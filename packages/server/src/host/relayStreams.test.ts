@@ -11,7 +11,7 @@ import {
 	memoryTransportPair,
 	type SecureChannel,
 } from "@thinkrail/channel";
-import { base64UrlToBytes, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { base64UrlToBytes, PROTOCOL_VERSION, WS_MAX_FRAME_BYTES } from "@thinkrail/contracts";
 import { LOCAL_OWNER } from "../access";
 import { SIGNED_IN_HEADER } from "../relay";
 import type { ChannelServing } from "./channelEndpoint";
@@ -153,6 +153,34 @@ test("taking a person's access away ends their dictation on the host too", async
 	for (const connection of connections) connection.close();
 	expect(connections.size).toBe(0);
 	expect(await reset).toBe(4403);
+});
+
+test("a message past the size limit ends the client on the host as well", async () => {
+	const connections: ChannelServing["connections"] = new Set();
+	const life: string[] = [];
+	const wire: ChannelServing["wire"] = {
+		open: () => void life.push("open"),
+		message: async () => {},
+		drain: () => {},
+		close: () => void life.push("close"),
+	};
+	const client = { clientKey: "tab", protocolVersion: PROTOCOL_VERSION, principal: LOCAL_OWNER };
+	for (const data of [
+		{ route: "wire", client },
+		{ route: "speech", principal: LOCAL_OWNER },
+	] satisfies SocketData[]) {
+		const channel = await relayEnd(upgradesTo(data), true, { connections, wire });
+		const stream = upgradeRequest(channel);
+		const reset = new Promise((resolve) => stream.onReset((code) => resolve(code)));
+		const oversized = new Uint8Array(5);
+		new DataView(oversized.buffer).setUint32(0, WS_MAX_FRAME_BYTES + 1);
+		oversized[4] = 1;
+		await stream.write(oversized);
+		expect(await reset).toBe(1009);
+		channel.close();
+	}
+	expect(life).toEqual(["open", "close"]);
+	expect(connections.size).toBe(0);
 });
 
 test("an answer tells the relay whether the request was signed in", async () => {

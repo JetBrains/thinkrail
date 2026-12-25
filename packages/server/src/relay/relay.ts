@@ -318,7 +318,10 @@ function pipe(
 	stream: ChannelStream,
 	mode: "client" | "socket",
 	exchange: Exchange,
-): Pipe & { read(message: StreamMessage): Promise<void> } {
+): Pipe & {
+	read(message: StreamMessage): Promise<void>;
+	refuse(code: number, reason: string): void;
+} {
 	let closed = false;
 	let drained: (() => void) | undefined;
 	const finish = (): void => {
@@ -331,12 +334,17 @@ function pipe(
 		finish();
 		ws.close(socketCloseCode(code), reason.slice(0, MAX_CLOSE_REASON));
 	};
+	const refuse = (code: number, reason: string): void => {
+		closeSocket(code, reason);
+		stream.reset(code, reason);
+	};
 	stream.onEnd(() => {
 		closeSocket(NORMAL);
 		stream.end();
 	});
 	stream.onReset((code, reason) => closeSocket(code, reason));
 	return {
+		refuse,
 		async read(message) {
 			if (closed) return;
 			if (mode === "client" && message === CLIENT_ADMITTED) {
@@ -349,8 +357,7 @@ function pipe(
 				return;
 			}
 			if (!exchange.count(Buffer.byteLength(message))) {
-				closeSocket(TRY_AGAIN, "relay limit");
-				stream.reset(TRY_AGAIN, "relay limit");
+				refuse(TRY_AGAIN, "relay limit");
 				return;
 			}
 			ws.send(message);
@@ -369,8 +376,7 @@ function pipe(
 						? new TextEncoder().encode(message)
 						: new Uint8Array(message);
 			if (!exchange.count(Buffer.byteLength(payload)) || stream.bufferedAmount > RECEIVE_LIMIT) {
-				closeSocket(TRY_AGAIN, "relay limit");
-				stream.reset(TRY_AGAIN, "relay limit");
+				refuse(TRY_AGAIN, "relay limit");
 				return;
 			}
 			writeStreamMessage(stream, payload).catch(() => {});
@@ -390,21 +396,18 @@ function pipe(
 	};
 }
 
-/** Messages from `stream`, starting with what came after the response head. */
-function readMessages(
-	stream: ChannelStream,
-	onMessage: (message: StreamMessage) => Promise<void>,
-): (chunk: Uint8Array) => Promise<void> {
+/** Feeds a stream's messages to `piped`; a malformed one ends the socket and the stream. */
+function readMessages(piped: ReturnType<typeof pipe>): (chunk: Uint8Array) => Promise<void> {
 	const reader = new StreamMessageReader(MAX_MESSAGE_BYTES);
 	return async (chunk) => {
 		let messages: StreamMessage[];
 		try {
 			messages = reader.push(chunk);
 		} catch {
-			stream.reset(PROTOCOL_ERROR, "malformed message");
+			piped.refuse(PROTOCOL_ERROR, "malformed message");
 			return;
 		}
-		for (const message of messages) await onMessage(message);
+		for (const message of messages) await piped.read(message);
 	};
 }
 
@@ -645,7 +648,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				);
 				const piped = pipe(ws, stream, "client", data.exchange);
 				data.pipe = piped;
-				stream.onData(readMessages(stream, piped.read));
+				stream.onData(readMessages(piped));
 				return;
 			}
 			if (data.early !== undefined) {
@@ -657,7 +660,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			}
 			const piped = pipe(ws, data.stream, "socket", data.exchange);
 			data.pipe = piped;
-			const read = readMessages(data.stream, piped.read);
+			const read = readMessages(piped);
 			void read(data.first).then(() => {
 				data.stream.onData(read);
 				data.handOver();

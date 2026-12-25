@@ -229,17 +229,20 @@ test("a reset reaches the peer and rejects pending writes", async () => {
 	expect(await reset).toEqual([42, "user cancelled"]);
 });
 
-test("a failing consumer resets its stream", async () => {
+test("a failing consumer resets its stream, and both sides hear of it", async () => {
 	const { client, server } = await channelPair();
-	server.onStream((stream) =>
+	const heard: string[] = [];
+	server.onStream((stream) => {
+		stream.onReset((_, reason) => heard.push(reason));
 		stream.onData(() => {
 			throw new Error("consumer bug");
-		}),
-	);
+		});
+	});
 	const stream = client.openStream("boom");
 	const reset = new Promise<string>((resolve) => stream.onReset((_, reason) => resolve(reason)));
 	await stream.write("x");
 	expect(await reset).toBe("consumer failed");
+	expect(heard).toEqual(["consumer failed"]);
 });
 
 test("closing the channel delivers the code and reason and resets open streams", async () => {

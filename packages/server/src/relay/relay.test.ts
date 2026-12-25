@@ -328,6 +328,20 @@ test("a socket the host ends is ended back, so neither side keeps its stream", a
 	);
 });
 
+test("a malformed message from the host closes the browser's socket and frees its place", async () => {
+	const relay = await relayWith({ limits: { streamsPerAddress: 1 } });
+	const { browserUrl } = await relay.host((stream) => {
+		respond(stream, 101);
+		void stream.write(new Uint8Array([0, 0, 0, 1, 9, 0])).catch(() => {});
+	});
+	for (let visit = 0; visit < 2; visit += 1) {
+		const tab = socket(`${browserUrl}/ws`);
+		expect(await tab.opened).toBe(true);
+		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
+		expect(tab.closed()).toBeDefined();
+	}
+});
+
 test("text counts against the limit by its bytes, both ways", async () => {
 	const text = "\u4e2d".repeat(4);
 	for (const from of ["host", "browser"]) {

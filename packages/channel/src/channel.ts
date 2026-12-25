@@ -1,5 +1,5 @@
 import { EMPTY, utf8 } from "./bytes";
-import { ChannelError, CloseCode, closeCodeFor } from "./errors";
+import { ChannelError, CloseCode, closeCodeFor, StreamFailure } from "./errors";
 import {
 	decodeCode,
 	decodeFrame,
@@ -48,7 +48,9 @@ export interface ChannelStream {
 	readonly bufferedAmount: number;
 	write(bytes: Uint8Array | string): Promise<void>;
 	end(): void;
+	/** Ends the stream without calling this side's `onReset`: the caller already knows. */
 	reset(code: number, reason?: string): void;
+	/** A handler that throws resets the stream, and this side's `onReset` is called too. */
 	onData(cb: (bytes: Uint8Array) => void | Promise<void>): void;
 	onEnd(cb: () => void): void;
 	onReset(cb: (code: number, reason: string) => void): void;
@@ -177,9 +179,7 @@ class Stream implements ChannelStream {
 	}
 
 	reset(code: number, reason = ""): void {
-		if (this.#terminated !== undefined) return;
-		this.#session.sendFrame(FrameType.reset, this.id, encodeCode(code, reason));
-		this.#terminate({ code, reason }, false);
+		this.#abort({ code, reason }, false);
 	}
 
 	onData(cb: (bytes: Uint8Array) => void | Promise<void>): void {
@@ -270,8 +270,13 @@ class Stream implements ChannelStream {
 			try {
 				const pending = handler(chunk);
 				if (pending !== undefined) await pending;
-			} catch {
-				this.reset(CONSUMER_FAILED, "consumer failed");
+			} catch (error) {
+				this.#abort(
+					error instanceof StreamFailure
+						? { code: error.code, reason: error.message }
+						: { code: CONSUMER_FAILED, reason: "consumer failed" },
+					true,
+				);
 				break;
 			}
 			this.#uncredited += chunk.length;
@@ -310,6 +315,13 @@ class Stream implements ChannelStream {
 
 	#maybeFinish(): void {
 		if (this.#endSent && this.#endConsumed) this.#session.forget(this);
+	}
+
+	#abort(termination: Termination, notify: boolean): void {
+		if (this.#terminated !== undefined) return;
+		const { code, reason } = termination;
+		this.#session.sendFrame(FrameType.reset, this.id, encodeCode(code, reason));
+		this.#terminate(termination, notify);
 	}
 
 	#terminate(termination: Termination, notify: boolean): void {
