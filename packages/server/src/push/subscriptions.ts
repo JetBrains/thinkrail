@@ -1,5 +1,6 @@
 import { createPublicKey } from "node:crypto";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { isObject, pushDir, readJsonFile, replacePrivateJson, setAside } from "./files";
 import { decodeBase64url, P256_POINT_BYTES, p256Jwk } from "./keys";
 
@@ -119,9 +120,11 @@ export function createPushSubscriptionStore(dir: string = pushDir()): PushSubscr
 			if (deviceId === "" || parsed === null) {
 				throw new TypeError("not a usable Web Push subscription");
 			}
+			const entry = { deviceId, subscription: parsed };
+			if (isDeepStrictEqual(held.get(parsed.endpoint), entry)) return;
 			const next = new Map(held);
 			next.delete(parsed.endpoint);
-			next.set(parsed.endpoint, { deviceId, subscription: parsed });
+			next.set(parsed.endpoint, entry);
 			const own = [...next].filter(([, entry]) => entry.deviceId === deviceId);
 			for (const [endpoint] of own.slice(0, -MAX_PER_DEVICE)) next.delete(endpoint);
 			save(next);

@@ -19,9 +19,12 @@ function fakeSubscription(key: Uint8Array, endpoint = "https://fcm.googleapis.co
 	return subscription;
 }
 
-function setup(options: { permission?: NotificationPermission; held?: Uint8Array } = {}) {
+function setup(
+	options: { permission?: NotificationPermission; held?: Uint8Array; refusals?: number } = {},
+) {
 	let permission: NotificationPermission = options.permission ?? "default";
 	let held = options.held ? fakeSubscription(options.held) : null;
+	let refusals = options.refusals ?? 0;
 	const calls: string[] = [];
 	const sent: WebPushSubscriptionJson[] = [];
 	const subscribedWith: Uint8Array[] = [];
@@ -31,6 +34,7 @@ function setup(options: { permission?: NotificationPermission; held?: Uint8Array
 			return { applicationServerKey: bytesToBase64Url(HOST_KEY) };
 		},
 		subscribe: async (subscription) => {
+			if (refusals-- > 0) throw new Error("refused");
 			sent.push(subscription);
 		},
 		unsubscribe: async (endpoint) => {
@@ -78,6 +82,17 @@ describe("webPushDevice", () => {
 		expect(subscribedWith).toEqual([HOST_KEY]);
 		expect(sent).toEqual([
 			{ endpoint: "https://fcm.googleapis.com/fcm/send/new", keys: { p256dh: "pub", auth: "sec" } },
+		]);
+	});
+
+	test("is on only once the host took the subscription, which reading the state hands over again", async () => {
+		const { device, sent } = setup({ permission: "granted", refusals: 2 });
+		await expect(device.subscribe()).rejects.toThrow("refused");
+		await expect(device.state()).rejects.toThrow("refused");
+		expect(sent).toEqual([]);
+		expect(await device.state()).toBe("on");
+		expect(sent.map(({ endpoint }) => endpoint)).toEqual([
+			"https://fcm.googleapis.com/fcm/send/new",
 		]);
 	});
 

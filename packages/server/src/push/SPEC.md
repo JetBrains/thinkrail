@@ -31,7 +31,7 @@ a push goes to and what it says.
   `WebPushSubscription`, `parseWebPushSubscription`, `isKnownPushService`, `createPushTriggers`,
   `PushTrigger`, `PushTriggers`.
 - **Allowed deps:** `persistence` (only `dataDir`, for the default folder); `@thinkrail/contracts`
-  (session state types); `@thinkrail/shared/secretFile`; `node:crypto`, `node:fs`, `node:path`. The caller injects `fetch` and the clock.
+  (session state types); `@thinkrail/shared/secretFile`; `node:crypto`, `node:fs`, `node:path`, `node:util`. The caller injects `fetch` and the clock.
 - **Forbidden:**
   - importing `host` or any feature module;
   - deciding who is notified or what a notification says, because the caller builds the payload;
@@ -103,7 +103,8 @@ that a push comes from the key the subscription was created with.
     stored as `{ version: 1, subscriptions: [{ deviceId, endpoint, keys: { p256dh, auth } }] }` with mode 0600.
   - The store reads the file once when it is created and atomically replaces it on each change.
   - `upsert` accepts only what `parseWebPushSubscription` accepts and throws a `TypeError`
-    otherwise. It moves an endpoint another device holds to this one, so re-pairing a browser never
+    otherwise. One it already holds, with the same device and keys, writes nothing, so a browser may hand
+    its own over again at any time. It moves an endpoint another device holds to this one, so re-pairing a browser never
     produces double notifications.
   - `remove(deviceId, endpoint)` removes that one subscription, and only while that device owns it. The
     device's other browsers, and one that re-subscribed meanwhile, keep theirs.
