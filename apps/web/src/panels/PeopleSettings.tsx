@@ -59,7 +59,7 @@ import {
 	SettingsSubheading,
 	useSettingsListRow,
 } from "@/settingsKit";
-import { toast, useAppStore } from "@/store";
+import { selectOwnPerson, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { expiryText, InviteDialog, type InviteTarget, ROLE_COPY } from "./InviteDialog";
@@ -591,6 +591,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 	const [rename, setRename] = useState<Rename | null>(null);
 	const [confirm, setConfirm] = useState<Confirm | null>(null);
 	const owner = state.people.find((person) => person.owner);
+	const self = useAppStore(selectOwnPerson);
 	const pending = state.pending.filter((join) => join.expiresAt > now);
 	const invites = state.invites.filter((candidate) => candidate.expiresAt > now);
 	const personById = (id: string) => state.people.find((person) => person.id === id);
@@ -627,14 +628,14 @@ function PeoplePage({ state }: { state: AccessState }) {
 							/>
 						}
 					/>
-					{owner ? (
+					{self ? (
 						<SettingsRow
 							{...settingProps(t, SETTING.addDevice)}
 							sides={
 								<InviteButton
 									testId="access-add-device"
 									label={t("settings.people.addDevice.button")}
-									onClick={() => setInvite({ kind: "device", person: owner })}
+									onClick={() => setInvite({ kind: "device", person: self })}
 								/>
 							}
 						/>

@@ -22,7 +22,14 @@ import type { ChatHeaderItem } from "@/chat/ChatHeader";
 import { useNow } from "@/components/useNow";
 import { relativeTime } from "@/lib";
 import { ownPushEndpoint } from "@/notifications";
-import { selectHostAdmin, selectWorkspaceById, toast, useAppStore } from "@/store";
+import {
+	selectHostAdmin,
+	selectOwnPerson,
+	selectWaitingJoins,
+	selectWorkspaceById,
+	toast,
+	useAppStore,
+} from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { type CreatedLink, LinkView } from "./InviteDialog";
 
@@ -36,8 +43,8 @@ type Sent =
 	| { readonly kind: "sent"; readonly count: number }
 	| { readonly kind: "failed"; readonly message: string };
 
-function useOwnerPerson(): AccessPerson | null {
-	const owner = useAppStore((s) => s.accessState?.people.find((person) => person.owner) ?? null);
+function useOwnPerson(): AccessPerson | null {
+	const person = useAppStore(selectOwnPerson);
 	const loaded = useAppStore((s) => s.accessState !== null);
 	useEffect(() => {
 		if (loaded) return;
@@ -46,7 +53,16 @@ function useOwnerPerson(): AccessPerson | null {
 			.then((state) => useAppStore.getState().installAccessState(state))
 			.catch(() => {});
 	}, [loaded]);
-	return owner;
+	return person;
+}
+
+/** The host publishes the invite before it answers, so one missing from the state was used or cancelled. */
+function cancelUnusedInvite(inviteId: string): void {
+	const state = useAppStore.getState().accessState;
+	if (state && !state.invites.some((invite) => invite.id === inviteId)) return;
+	void getTransport()
+		.request("access.cancelInvite", { inviteId })
+		.catch(() => {});
 }
 
 function decide(method: "access.approveJoin" | "access.denyJoin", joinId: string, failed: string) {
@@ -90,17 +106,17 @@ function PendingDevice({ join }: { join: PendingJoin }) {
 	);
 }
 
-function OwnerDevices({ owner }: { owner: AccessPerson }) {
+function OwnDevices({ person }: { person: AccessPerson }) {
 	const t = useT();
 	const now = useNow();
 	return (
 		<section className="flex flex-col gap-4">
 			<h3 className="tr-title-compact text-text-default">{t("remoteControl.devices")}</h3>
-			{owner.devices.length === 0 ? (
+			{person.devices.length === 0 ? (
 				<p className="tr-text-metadata text-text-muted">{t("remoteControl.noDevices")}</p>
 			) : (
 				<ul className="flex flex-col gap-2">
-					{owner.devices.map((device) => {
+					{person.devices.map((device) => {
 						const added = relativeTime(t, device.createdAt, now);
 						return (
 							<li
@@ -132,27 +148,32 @@ function OwnerDevices({ owner }: { owner: AccessPerson }) {
 
 function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose: () => void }) {
 	const t = useT();
-	const owner = useOwnerPerson();
-	const ownerId = owner?.id ?? null;
-	const pending = useAppStore((s) => s.accessState?.pending);
-	const invites = useAppStore((s) => s.accessState?.invites);
+	const person = useOwnPerson();
+	const personId = person?.id ?? null;
+	const accessState = useAppStore((s) => s.accessState);
+	const now = useNow();
 	const canPush = useAppStore((s) => (s.protocolVersion ?? 0) >= PUSH_PROTOCOL_VERSION);
-	const [created, setCreated] = useState<(CreatedLink & { inviteId: string }) | null>(null);
+	const [created, setCreated] = useState<CreatedLink | null>(null);
 	const [failed, setFailed] = useState<string | null>(null);
 	const [sending, setSending] = useState(false);
 	const [sent, setSent] = useState<Sent | null>(null);
 	const { projectId, workspaceId, sessionId } = target;
 
 	useEffect(() => {
-		if (ownerId === null) return;
-		let cancelled = false;
+		if (personId === null) return;
+		let ended = false;
+		let inviteId: string | null = null;
 		getTransport()
-			.request("access.invite", { role: "owner", forPersonId: ownerId, requireApproval: true })
+			.request("access.invite", { role: "owner", forPersonId: personId, requireApproval: true })
 			.then((invite) => {
+				if (ended) {
+					cancelUnusedInvite(invite.inviteId);
+					return;
+				}
+				inviteId = invite.inviteId;
 				const state = useAppStore.getState().accessState;
-				if (cancelled || !state) return;
+				if (!state) return;
 				setCreated({
-					inviteId: invite.inviteId,
 					link: inviteLink(
 						linkOrigin(location.origin, state.publicUrls),
 						invite.token,
@@ -164,22 +185,13 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 				});
 			})
 			.catch((err: unknown) => {
-				if (!cancelled) setFailed(errorText(err, translate("remoteControl.failed")));
+				if (!ended) setFailed(errorText(err, translate("remoteControl.failed")));
 			});
 		return () => {
-			cancelled = true;
+			ended = true;
+			if (inviteId !== null) cancelUnusedInvite(inviteId);
 		};
-	}, [ownerId, projectId, workspaceId, sessionId]);
-
-	const close = () => {
-		const inviteId = created?.inviteId;
-		if (inviteId && invites?.some((invite) => invite.id === inviteId)) {
-			void getTransport()
-				.request("access.cancelInvite", { inviteId })
-				.catch(() => {});
-		}
-		onClose();
-	};
+	}, [personId, projectId, workspaceId, sessionId]);
 
 	const openOnDevices = () => {
 		setSending(true);
@@ -203,15 +215,15 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 			.finally(() => setSending(false));
 	};
 
-	const waiting = (pending ?? []).filter(
-		(join) => ownerId !== null && join.forPersonId === ownerId,
+	const waiting = selectWaitingJoins({ accessState }, now).filter(
+		(join) => personId !== null && join.forPersonId === personId,
 	);
 
 	return (
 		<Dialog
 			open
 			onOpenChange={(next) => {
-				if (!next) close();
+				if (!next) onClose();
 			}}
 		>
 			<DialogContent data-testid="remote-control-dialog" size="md" className="gap-12">
@@ -227,7 +239,7 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 					<LinkView
 						created={created}
 						descriptionKey="remoteControl.linkDescription"
-						onLeave={close}
+						onLeave={onClose}
 					/>
 				) : null}
 				{waiting.length > 0 ? (
@@ -240,7 +252,7 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 						</ul>
 					</section>
 				) : null}
-				{owner ? <OwnerDevices owner={owner} /> : null}
+				{person ? <OwnDevices person={person} /> : null}
 				{sent ? (
 					<p
 						data-testid="remote-control-sent"
@@ -271,7 +283,7 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 							{t("remoteControl.openOnDevices")}
 						</Button>
 					) : null}
-					<Button tabIndex={0} data-testid="remote-control-done" onClick={close}>
+					<Button tabIndex={0} data-testid="remote-control-done" onClick={onClose}>
 						{t("common.done")}
 					</Button>
 				</DialogFooter>
@@ -280,7 +292,7 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 	);
 }
 
-/** The chat header's Remote control: for a host admin, a menu row opening a link that adds a device to the owner and opens this chat. */
+/** The chat header's Remote control: for a host admin, a menu row opening a link that adds one of their devices and opens this chat. */
 export function useRemoteControl(
 	workspaceId: string,
 	sessionId: string,
