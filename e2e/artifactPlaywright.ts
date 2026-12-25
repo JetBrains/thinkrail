@@ -76,6 +76,7 @@ export function artifactPlaywrightConfig(
 		use: {
 			baseURL,
 			trace: "on-first-retry",
+			waitForAnimations: true,
 		},
 		projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 	};
