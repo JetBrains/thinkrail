@@ -200,8 +200,9 @@ Electrobun bridge.
 **Native bridges in the active surface.** The surface preload is the old main-window preload, seeded per
 host (`__THINKRAIL_INITIAL_SURFACE__`, the host's preference map, the surface's share of the window chrome
 — the Windows caption buttons' right inset, and the macOS left inset only while no Hosts column holds the
-traffic lights; the share is sent again when the column comes or goes). Menu commands, the quit hint and the Linux
-Ctrl+Q go to the active surface; window controls and zoom requests
+traffic lights; the share is sent again when the column comes or goes). Menu commands and the quit hint
+go to the surface the shell says is shown (`surfaceShown`): behind a shell dialog or a status card there is none, so
+Command-W cannot close a tab nobody sees. The end of the hint goes to every surface, so one hidden meanwhile keeps none. Linux Ctrl+Q comes from the active surface; window controls and zoom requests
 are answered only from it. The Linux clipboard reader is the local host's alone: a remote page could read the
 clipboard at will, and the main process sees no paste action in a sandboxed view that would tell a real
 paste from the page's own call, so a remote surface gets no bridge (`surfaceBridges`) and its request is
@@ -257,7 +258,7 @@ with Command up and its last key-down newer than the last modifier change, so it
 late-handled tap arms instead: its Command release is a modifier change newer than Q's key-down. A
 late-handled press where Command is released but Q stays down can pass as a menu pick; handling takes
 milliseconds, so this is accepted. Key state unreadable
-at press quits directly; unreadable while armed cancels, unless release was already reached. With no visible hint (window minimized, or host boot before the window and RPC exist), a press skips
+at press quits directly; unreadable while armed cancels, unless release was already reached. With no visible hint (window minimized, no surface shown, or host boot before the window and RPC exist), a press skips
 confirmation and quits on release. The menu listener is attached right after the menu, so quit works
 during boot; commands drop until the window exists. Every
 confirmed quit goes through the quit coordinator. Dock Quit, Apple Event quit, and update restart bypass

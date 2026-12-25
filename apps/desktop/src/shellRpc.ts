@@ -20,7 +20,7 @@ export type ShellRpc = {
 			removeHost: { params: { hostId: string }; response: undefined };
 			surfacePreload: { params: { hostId: string }; response: string | null };
 		};
-		messages: Record<string, never>;
+		messages: { surfaceShown: { hostId: string | null } };
 	};
 	webview: {
 		requests: Record<string, never>;
