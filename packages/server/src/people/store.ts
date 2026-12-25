@@ -127,6 +127,31 @@ function isPeopleFile(value: unknown): value is PeopleFile {
 	);
 }
 
+interface IdentitiesInput {
+	readonly personId: string;
+	readonly prefix: string;
+	readonly identities: readonly string[];
+}
+
+function withIdentities(
+	file: PeopleFile,
+	{ personId, prefix, identities }: IdentitiesInput,
+): PeopleFile {
+	if (!file.people.some((person) => person.id === personId)) throw new UnknownPersonError();
+	const taken = new Set(identities);
+	return {
+		...file,
+		people: file.people.map((person) => {
+			const kept = (person.identities ?? []).filter((identity) =>
+				person.id === personId ? !identity.startsWith(prefix) : !taken.has(identity),
+			);
+			const next = person.id === personId ? [...kept, ...taken] : kept;
+			const { identities: _previous, ...rest } = person;
+			return next.length > 0 ? { ...rest, identities: next } : rest;
+		}),
+	};
+}
+
 export class UnknownPersonError extends Error {
 	constructor() {
 		super("No such person on this host.");
@@ -371,28 +396,19 @@ export class PeopleStore {
 
 	/** Replaces the person's identities that start with `prefix`, taking each new one from whoever held it. */
 	setIdentities(personId: string, prefix: string, identities: readonly string[]): void {
-		const file = this.#read();
-		if (!file.people.some((person) => person.id === personId)) throw new UnknownPersonError();
-		const taken = new Set(identities);
-		this.#write({
-			...file,
-			people: file.people.map((person) => {
-				const kept = (person.identities ?? []).filter((identity) =>
-					person.id === personId ? !identity.startsWith(prefix) : !taken.has(identity),
-				);
-				const next = person.id === personId ? [...kept, ...taken] : kept;
-				const { identities: _previous, ...rest } = person;
-				return next.length > 0 ? { ...rest, identities: next } : rest;
-			}),
-		});
+		this.#update((file) => withIdentities(file, { personId, prefix, identities }));
 	}
 
 	tailscale(): AccessTailscaleSettings {
 		return tailscaleOf(this.#read().tailscale);
 	}
 
-	setTailscale(settings: AccessTailscaleSettings): void {
-		this.#update((file) => ({ ...file, tailscale: settings }));
+	/** Saves the settings and, in the same write, `logins` as `setIdentities` does. */
+	setTailscale(settings: AccessTailscaleSettings, logins?: IdentitiesInput): void {
+		this.#update((file) => ({
+			...(logins ? withIdentities(file, logins) : file),
+			tailscale: settings,
+		}));
 	}
 
 	findDevice(deviceId: string): DeviceOf | undefined {

@@ -306,6 +306,7 @@ export async function whoami(
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
 		...(gatewayGuest ? { gatewayGuest: true as const } : {}),
+		...(isTailnetKey(principal.deviceId) ? { fromTailnet: true as const } : {}),
 	};
 }
 

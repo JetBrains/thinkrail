@@ -111,6 +111,13 @@ export class Joins {
 		return undefined;
 	}
 
+	/** The login is somebody on this host now, so it neither waits nor stays refused. */
+	forgetLogin(login: string): void {
+		for (const [id, join] of this.#byId) {
+			if (join.kind === "tailnet" && join.login === login) this.#byId.delete(id);
+		}
+	}
+
 	decide(id: string, status: "approved" | "denied"): void {
 		const join = this.#byId.get(id);
 		if (!join) return;

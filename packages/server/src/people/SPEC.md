@@ -146,7 +146,7 @@ outcome, never reported to Error Tracking.
 `tailnet.ts`, when the host runs next to `tailscaled` ([[submodule-server-tailscale]] answers who a peer
 is; `host` asks it). The setting is `{ enabled, newPeople, serve }` (contracts'
 `AccessTailscaleSettings`, default off / `ask` / off); the owner's own tailnet logins are the owner
-person's `tailscale:` identities.
+person's `tailscale:` identities, saved with the setting in one write.
 
 - **Keys.** A login is keyed `tailscale:<login>`, the login trimmed and lowercased
   (`normalizeTailnetLogin`); two logins differing only in case are one person.
@@ -158,7 +158,8 @@ person's `tailscale:` identities.
   gives), named by its display name; or, with `ask`, a **tailnet join** — the same pending join an owner
   approves or denies in People & devices, without a code (`tailnetLogin` instead), approved as
   `TAILNET_APPROVED_ROLE` (`viewer`). One join per login waits at a time; a denied login stays refused for
-  the decided join's 10-minute retention, then may ask again. The answer says whether a person or join was
+  the decided join's 10-minute retention, whatever `newPeople` says meanwhile, then may ask or join again. A
+  login that becomes somebody without an approval (provisioned, or named an owner login) leaves no join behind. The answer says whether a person or join was
   added (`changed`, so People & devices is told) and, for an anonymous login, `waiting: { loginName,
   status: "pending" | "denied" }`, which whoami passes on.
 - A removed tailnet person is provisioned or asked about again on their next visit: Tailscale's ACLs
@@ -226,7 +227,8 @@ returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change and a shar
 with —, `{ signInIds }` from `signOut`, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
 owner's logins change), by which `host` closes the live connections it carried.
 `peopleDevices` lists each person as a principal of their grants, whether they are the owner person, and
-the ids their connections carry as `deviceId` (devices and tailnet keys), for what the host sends on its
+the ids their connections carry as `deviceId` (devices, and tailnet keys only while Tailscale mode is on: the
+next push drops a tailnet login's subscription once it is off, and that browser hands it over again when its Settings show push), for what the host sends on its
 own: a Web Push reaches the devices of the people whose grants read the chat ([[submodule-server-host]]
 § Web Push). A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
 (`CodedError("ACCESS_UNKNOWN")`): another owner changed it meanwhile.

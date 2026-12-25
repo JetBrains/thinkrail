@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -10,6 +10,7 @@ import {
 	mintViewToken,
 	type PeopleState,
 	viewPrincipal,
+	whoami,
 } from "./flows";
 import { JOIN_TTL_MS } from "./joins";
 import { accessState, removePerson, setTailscale } from "./manage";
@@ -102,6 +103,43 @@ describe("attributeTailnet", () => {
 		});
 	});
 
+	test("a refused login stays refused when new people start joining by themselves", () => {
+		setTailscale(state, { enabled: true });
+		attributeTailnet(state, OLYA);
+		denyJoin(state, accessState(state, []).pending[0]?.id ?? "");
+		setTailscale(state, { newPeople: "viewer" });
+		expect(attributeTailnet(state, OLYA)).toEqual({
+			principal: ANONYMOUS,
+			waiting: { loginName: "olya@example.com", status: "denied" },
+			changed: false,
+		});
+		expect(state.store.people().filter((person) => person.name === "Olya")).toEqual([]);
+		now += 2 * JOIN_TTL_MS;
+		expect(attributeTailnet(state, OLYA).principal).toMatchObject({ kind: "person" });
+	});
+
+	test("a login let in without an approval no longer waits for one", () => {
+		setTailscale(state, { enabled: true });
+		attributeTailnet(state, OLYA);
+		setTailscale(state, { ownerLogins: ["olya@example.com"] });
+		expect(accessState(state, []).pending).toEqual([]);
+
+		const dana = { loginName: "dana@example.com", displayName: "Dana" };
+		attributeTailnet(state, dana);
+		expect(accessState(state, []).pending).toHaveLength(1);
+		setTailscale(state, { newPeople: "viewer" });
+		attributeTailnet(state, dana);
+		expect(accessState(state, []).pending).toEqual([]);
+	});
+
+	test("whoami says when only the tailnet login names the person", async () => {
+		setTailscale(state, { enabled: true, newPeople: "viewer" });
+		const { principal } = attributeTailnet(state, OLYA);
+		expect((await whoami(state, principal, 1, [])).fromTailnet).toBe(true);
+		const device = { ...principal, deviceId: "a-stored-device" };
+		expect((await whoami(state, device, 1, [])).fromTailnet).toBeUndefined();
+	});
+
 	test("the owner's logins are the owner person, taken from whoever held them", () => {
 		setTailscale(state, { enabled: true, newPeople: "full" });
 		const olya = attributeTailnet(state, OLYA).principal;
@@ -120,6 +158,19 @@ describe("attributeTailnet", () => {
 			newPeople: "viewer",
 			serve: true,
 		});
+	});
+
+	test("settings that cannot be saved leave the owner's logins, and saving them again ends the old connections", () => {
+		setTailscale(state, { enabled: true, ownerLogins: ["olya@example.com"] });
+		const change = { serve: false, ownerLogins: ["dana@example.com"] };
+		const write = spyOn(state.store, "setTailscale").mockImplementation(() => {
+			throw new Error("disk full");
+		});
+		expect(() => setTailscale(state, change)).toThrow("disk full");
+		write.mockRestore();
+		expect(state.store.ownerPerson().identities).toEqual(["tailscale:olya@example.com"]);
+		expect(setTailscale(state, change)).toEqual({ tailnet: true });
+		expect(state.store.ownerPerson().identities).toEqual(["tailscale:dana@example.com"]);
 	});
 
 	test("refuses malformed settings without changing anything", () => {

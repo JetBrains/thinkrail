@@ -19,6 +19,7 @@ import {
 	revokeGrant,
 	rotateOwnerToken,
 	setRole,
+	setTailscale,
 } from "./manage";
 import { VIEW_TOKEN_TTL_MS } from "./viewTokens";
 
@@ -134,10 +135,12 @@ test("revoking a device or removing a person ends its sessions and the person's 
 	expect(() => removePerson(state, person.id)).toThrow(AccessTargetGoneError);
 });
 
-test("people's devices carry each person's grants, the owner flag and every device and tailnet key", () => {
+test("people's devices carry each person's grants, the owner flag and every device, and tailnet keys only in Tailscale mode", () => {
 	const owner = state.store.ownerPerson();
 	const first = olya();
 	state.store.setIdentities(first.person.id, "tailscale:", ["tailscale:olya@example.com"]);
+	expect(peopleDevices(state).map((person) => person.deviceIds)).toEqual([[], [first.device.id]]);
+	setTailscale(state, { enabled: true });
 	expect(peopleDevices(state)).toEqual([
 		{
 			principal: { id: owner.id, kind: "person", grants: owner.grants, personId: owner.id },
