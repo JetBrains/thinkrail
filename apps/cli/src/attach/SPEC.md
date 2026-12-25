@@ -94,6 +94,8 @@ unit-tested without a terminal.
   its most urgent chat state from `session.stateList` and `session.state` pushes: *needs input* (any
   `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion),
   *interrupted* (a run the host or its crash cut off), else *done* (with *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
+  *New chat* in a chat without a project, which holds one conversation (`CHAT_HAS_SESSION`), makes and opens
+  a new chat beside it, as the web does.
 - **Transcript.** `session.getMessages` hydrates the chat (and re-opens a disk-only one); until it
   answers the chat's `pi.event`s are dropped and the composer sends nothing. Then `message_end` appends each
   transcript message and the streamed reply renders from each `message_update` snapshot, never from

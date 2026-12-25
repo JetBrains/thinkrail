@@ -24,7 +24,7 @@ import {
 	withEvent,
 	withRecord,
 } from "./model";
-import { type WireClient, WireTimeoutError } from "./wire";
+import { type WireClient, WireRequestError, WireTimeoutError } from "./wire";
 
 /** The attach client without its terminal: what the TUI shows and the gestures it can make. */
 export interface AttachController {
@@ -191,14 +191,34 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 
 	const setFlow = (flow: QuestionFlow | null): void => set({ ...state, flow });
 
-	async function openChat(sessionId: string): Promise<void> {
+	async function openChat(sessionId: string, workspace?: Workspace): Promise<void> {
 		const { screen } = state;
 		if (screen.kind !== "chats") return;
+		const elsewhere = workspace && workspace.id !== screen.workspace.id;
+		const home = workspace ?? screen.workspace;
 		go(
-			{ kind: "chat", project: screen.project, workspace: screen.workspace, sessionId },
-			{ transcript: EMPTY_TRANSCRIPT, hydrated: false, flow: null },
+			{ kind: "chat", project: screen.project, workspace: home, sessionId },
+			{
+				transcript: EMPTY_TRANSCRIPT,
+				hydrated: false,
+				flow: null,
+				...(elsewhere ? { chats: [] } : {}),
+			},
 		);
-		await loadChat(screen.workspace.id, sessionId);
+		await loadChat(home.id, sessionId);
+	}
+
+	/** One chat in the workspace; a projectless chat holds only one, so there a new one beside it. */
+	async function createChat(
+		workspace: Workspace,
+	): Promise<{ sessionId: string; workspace: Workspace }> {
+		try {
+			const { sessionId } = await wire.request("session.create", { workspaceId: workspace.id });
+			return { sessionId, workspace };
+		} catch (error) {
+			if (!(error instanceof WireRequestError) || error.code !== "CHAT_HAS_SESSION") throw error;
+			return wire.request("chat.create", {});
+		}
 	}
 
 	async function answer(choice: AnswerChoice): Promise<boolean> {
@@ -250,21 +270,14 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			go({ kind: "chats", project: screen.project, workspace }, { chats: [] });
 			await loadChats(workspace);
 		},
-		openChat,
+		openChat: (sessionId) => openChat(sessionId),
 		async newChat() {
 			const { screen } = state;
 			if (screen.kind !== "chats") return;
 			const asked = generation;
 			try {
-				const { sessionId } = await wire.request("session.create", {
-					workspaceId: screen.workspace.id,
-				});
-				if (asked !== generation) return;
-				set({
-					...state,
-					chats: await wire.request("session.list", { workspaceId: screen.workspace.id }),
-				});
-				if (asked === generation) await openChat(sessionId);
+				const { sessionId, workspace } = await createChat(screen.workspace);
+				if (asked === generation) await openChat(sessionId, workspace);
 			} catch (error) {
 				if (asked === generation) fail(error);
 			}

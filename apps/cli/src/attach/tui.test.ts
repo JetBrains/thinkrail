@@ -29,12 +29,14 @@ interface Request {
 /** A host that answers reads at once, unless told to hold them, and leaves every send to the test. */
 function scriptedHost() {
 	let events: WireEvents | undefined;
-	let held: Request[] | null = null;
+	let holding: WsMethodName | null = null;
+	const held: Request[] = [];
 	const sends: Request[] = [];
 	const results: Partial<Record<WsMethodName, unknown>> = {
 		"session.stateList": [],
 		"workspace.list": [workspace],
 		"session.list": chats,
+		"session.create": { sessionId: "c" },
 	};
 	const answer = (request: Request) =>
 		reply(request, {
@@ -64,19 +66,19 @@ function scriptedHost() {
 					const frame = JSON.parse(text) as Request;
 					if (!frame.method) return;
 					if (frame.method === "session.prompt") sends.push(frame);
-					else if (held && frame.method === "session.getMessages") held.push(frame);
+					else if (frame.method === holding) held.push(frame);
 					else queueMicrotask(() => answer(frame));
 				},
 				close() {},
 			};
 		},
 		drop: () => events?.close("network"),
-		holdReads: () => {
-			held = [];
+		hold: (method: WsMethodName) => {
+			holding = method;
 		},
-		releaseReads: () => {
-			for (const request of held?.splice(0) ?? []) answer(request);
-			held = null;
+		release: () => {
+			holding = null;
+			for (const request of held.splice(0)) answer(request);
 		},
 	};
 }
@@ -136,13 +138,13 @@ test("text typed in one chat stays there and never goes to another", async () =>
 
 test("text sent while the chat loads stays in the composer until the chat is there", async () => {
 	await openChat("a");
-	host.holdReads();
+	host.hold("session.getMessages");
 	host.drop();
 	await Bun.sleep(30);
 	terminal.type("important text");
 	expect(await drawn()).toContain("Not sent: the chat is still loading.");
 	expect(host.sends).toEqual([]);
-	host.releaseReads();
+	host.release();
 	await Bun.sleep(20);
 	expect(controller.state.notice).toBeNull();
 	terminal.press(ENTER);
@@ -180,4 +182,17 @@ test("a message without an answer comes back with the warning that it may still 
 	const shown = await drawn(mark);
 	expect(shown).toContain("Your message may still run: check the chat before you send it again.");
 	expect(shown).toContain("deploy");
+});
+
+test("going back from a chat just made stays back when a late reply arrives", async () => {
+	host.hold("session.list");
+	void controller.newChat();
+	await Bun.sleep(20);
+	expect(controller.state.screen).toMatchObject({ kind: "chat", sessionId: "c" });
+	controller.back();
+	controller.back();
+	expect(controller.state.screen.kind).toBe("workspaces");
+	host.release();
+	await Bun.sleep(20);
+	expect(controller.state.screen.kind).toBe("workspaces");
 });
