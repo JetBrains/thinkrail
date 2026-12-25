@@ -31,7 +31,6 @@ import {
 import {
 	canCreateAuxiliaryGroup,
 	canJoinAuxiliaryGroup,
-	canPlaceLayoutTab,
 	findAuxiliaryGroup,
 	isLayoutUnavailable,
 	type LayoutGroupLocation,
@@ -88,10 +87,7 @@ export function AuxiliaryRailButton({
 			? findAuxiliaryGroup(shared.document, entry.region, entry.groupId)
 			: null;
 	const dropEnabled =
-		!!group &&
-		!!shared.draggingTab &&
-		canPlaceLayoutTab(shared.draggingTab, entry.region) &&
-		canJoinAuxiliaryGroup(group, shared.draggingTab);
+		!!group && !!shared.draggingTab && canJoinAuxiliaryGroup(group, shared.draggingTab);
 	const { setNodeRef, isOver } = useDroppable({
 		id: tupleKey("dnd-rail-group", entry.key),
 		data: {
