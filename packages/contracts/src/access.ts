@@ -233,6 +233,8 @@ export const ACCESS_LINK_TOKEN_KEY = "k";
 export const ACCESS_LINK_FINGERPRINT_KEY = "fp";
 /** The fragment key that is `1` when a join link adds a device to an existing person, who keeps their name. */
 export const ACCESS_LINK_DEVICE_KEY = "device";
+/** The fragment key that proposes the name of the person an invite link is for. */
+export const ACCESS_LINK_NAME_KEY = "name";
 
 export const ACCESS_ERROR_CODES = [
 	"invalid-request",

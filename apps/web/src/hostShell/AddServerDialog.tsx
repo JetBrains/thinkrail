@@ -1,6 +1,10 @@
 import { RiAlertLine } from "@remixicon/react";
 import {
+	ACCESS_LINK_DEVICE_KEY,
+	ACCESS_LINK_NAME_KEY,
+	ACCESS_LINK_TOKEN_KEY,
 	CLAIM_PATH,
+	JOIN_PATH,
 	type NativeHostShellBridge,
 	normalizeAccessName,
 	type ShellAddError,
@@ -73,11 +77,18 @@ function KeepRunningDialog({ command, onClose }: { command: string; onClose: () 
 
 type Failure = Extract<ShellAddResult, { ok: false }>;
 
-function isClaimLink(link: string): boolean {
+/** The name a pasted link proposes for the new person it makes ("" for none); null when it makes no person. */
+export function newPersonName(link: string): string | null {
 	try {
-		return new URL(link.trim()).pathname === CLAIM_PATH;
+		const { pathname, hash } = new URL(link.trim());
+		const fragment = new URLSearchParams(hash.slice(1));
+		if (!fragment.get(ACCESS_LINK_TOKEN_KEY)) return null;
+		if (pathname === CLAIM_PATH) return "";
+		return pathname === JOIN_PATH && fragment.get(ACCESS_LINK_DEVICE_KEY) !== "1"
+			? (fragment.get(ACCESS_LINK_NAME_KEY) ?? "")
+			: null;
 	} catch {
-		return false;
+		return null;
 	}
 }
 
@@ -142,7 +153,7 @@ export function AddServerDialog({
 	const t = useT();
 	const [mode, setMode] = useState<"link" | "ssh">("link");
 	const [link, setLink] = useState("");
-	const [personName, setPersonName] = useState("");
+	const [typedName, setTypedName] = useState<string | null>(null);
 	const [deviceName, setDeviceName] = useState(() => t("hostShell.add.deviceDefault"));
 	const [aliases, setAliases] = useState<string[] | null>(null);
 	const [alias, setAlias] = useState<string | null>(null);
@@ -150,8 +161,9 @@ export function AddServerDialog({
 	const [busy, setBusy] = useState(false);
 	const [keepRunning, setKeepRunning] = useState<string | null>(null);
 	const updateNeeded = mode === "ssh" && failure?.error === "update-needed";
-	const claim = isClaimLink(link);
-	const person = claim ? normalizeAccessName(personName) : "";
+	const proposedName = newPersonName(link);
+	const personName = typedName ?? proposedName ?? "";
+	const person = proposedName === null ? "" : normalizeAccessName(personName);
 	const device = normalizeAccessName(deviceName);
 
 	useEffect(() => {
@@ -161,6 +173,11 @@ export function AddServerDialog({
 			.then(setAliases)
 			.catch(() => setAliases([]));
 	}, [aliases, bridge, mode]);
+
+	const changeLink = (next: string) => {
+		if (next.trim() !== link.trim()) setTypedName(null);
+		setLink(next);
+	};
 
 	const finish = (result: ShellAddResult) => {
 		setBusy(false);
@@ -235,15 +252,15 @@ export function AddServerDialog({
 							<Field
 								label={t("hostShell.add.link")}
 								value={link}
-								onChange={setLink}
+								onChange={changeLink}
 								testId="add-server-link"
 								placeholder={t("hostShell.add.linkPlaceholder")}
 							/>
-							{claim ? (
+							{proposedName !== null ? (
 								<Field
 									label={t("hostShell.add.personName")}
 									value={personName}
-									onChange={setPersonName}
+									onChange={setTypedName}
 									testId="add-server-person"
 								/>
 							) : null}
