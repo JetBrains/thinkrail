@@ -10,7 +10,12 @@ import {
 	type SessionSummary,
 	type WireModel,
 } from "@thinkrail/contracts";
-import { openChatMenu, openFixtureProject } from "./fixtures/app";
+import {
+	closeSettings,
+	openChatMenu,
+	openFixtureProject,
+	openSettingsSection,
+} from "./fixtures/app";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -310,7 +315,7 @@ test("the owner shares a chat as Prompter: the guest sees only it, writes as her
 	}
 });
 
-test("a guest opens a second share in the same browser: the owner approves it for the same person, and a used link says so", async ({
+test("a guest opens a second share in the same browser: the owner approves it in People for the same person, a role on the whole host asks first, and a used link says so", async ({
 	browser,
 	page,
 }) => {
@@ -343,22 +348,39 @@ test("a guest opens a second share in the same browser: the owner approves it fo
 		await dialog.getByTestId("share-done").click();
 
 		const second = await shareLink(PRIVATE);
+		await dialog.getByTestId("share-done").click();
 		await open(second);
 		const code = await guest.getByTestId("access-join-code").textContent();
-		const pending = dialog.getByTestId("share-pending");
+		const settings = await openSettingsSection(page, "people");
+		const pending = settings.getByTestId("access-pending");
 		await expect(pending).toHaveAttribute("data-code", code ?? "");
 		await expect(pending).toContainText("Sam");
-		await pending.getByTestId("share-approve").click();
+		await expect(pending).toContainText("1 chat: Prompter");
+		const person = settings.getByTestId("access-person").filter({ hasText: "Sam" });
+		await expect(person.getByTestId("access-person-shares")).toHaveText("1 chat: Prompter");
+		await pending.getByTestId("access-approve").click();
+		await expect(person.getByTestId("access-person-shares")).toHaveText("2 chats: Prompter");
 		await expect(guest.getByText("Notes for two.")).toBeVisible({ timeout: 15_000 });
 		await expect(guest.getByTestId("chat-item")).toHaveCount(2);
+
+		const roles = person.getByTestId("access-role-menu");
+		await expect(roles).toHaveText("Give a role");
+		await roles.click();
+		await expect(page.getByRole("menuitemradio")).toHaveCount(4);
+		await expect(page.getByRole("menuitemradio", { checked: true })).toHaveCount(0);
+		await page.getByTestId("access-role-viewer").click();
+		const confirm = page.getByTestId("confirm-dialog");
+		await expect(confirm).toContainText("Give Sam access to the whole host?");
+		await confirm.getByRole("button", { name: "Cancel" }).click();
+		await expect(roles).toHaveText("Give a role");
 		const { people } = await wire.request("access.state", {});
 		expect(people.filter((person) => !person.owner)).toMatchObject([
 			{ name: "Sam", role: null, devices: [{}], grants: [{}, {}] },
 		]);
+		await closeSettings(page);
 
 		await open(second);
 		await expect(guest.getByText("Notes for two.")).toBeVisible();
-		await dialog.getByTestId("share-done").click();
 		const unused = await shareLink(PRIVATE);
 		const { invites } = await wire.request("access.state", {});
 		for (const invite of invites) {

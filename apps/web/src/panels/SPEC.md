@@ -2100,11 +2100,12 @@ a project picker, the prompt hero, and the reused
   ([[submodule-web-access]], [[submodule-server-people]]) from the store's `accessState` (fetched at
   welcome for an admin and kept by `access.changed`; the section asks once more on mount when it is
   missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, each
-  opening `InviteDialog`); **Waiting for approval** (each pending join with its six-digit code, Approve and
-  Deny; an owner elsewhere in the app learns of it through `accessRequests`: `useAccessRequestBadge` puts the
+  opening `InviteDialog`); **Waiting for approval** (each pending join with what it asks for, "1 chat: Prompter" or "Whole host: Prompter",
+  its six-digit code, Approve and Deny; an owner elsewhere in the app learns of it through `accessRequests`: `useAccessRequestBadge` puts the
   count of `selectWaitingJoins` on both shells' Settings control and on this section's tab, and
   `useAccessRequestNotice`, mounted by both shells, raises one info toast per new request with **Review** —
-  one slot, so a second request replaces it; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person);
+  one slot, so a second request replaces it; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person; single shares are listed by kind and role, and
+  a person with no role on the host has none ticked, so a pick asks first because it opens the whole host);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
   revoke; **Open invites** with Cancel; **Remote access** (from `RELAY_PROTOCOL_VERSION`, `RelaySettings` over
   the props-driven `RelayPanel`, [[submodule-server-host]] § Relay): *Make reachable through my relay* — the
