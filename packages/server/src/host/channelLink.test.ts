@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ChannelKeys, createChannelKeys, wsTransport } from "@thinkrail/channel";
@@ -16,6 +16,7 @@ import {
 	serveEntryPoint,
 } from "@thinkrail/channel/link";
 import {
+	ACCESS_REQUEST_HEADER,
 	type AccessInviteCreated,
 	type AccessOwnerLink,
 	type AccessState,
@@ -262,6 +263,13 @@ test("a claimed device gets no cookie and runs the web app's wire and byte route
 	});
 	expect(await (await fetch(`${entry.origin}/health`, { headers })).text()).toBe("ok");
 
+	const tooLarge = await fetch(`${entry.origin}/access/claim`, {
+		method: "POST",
+		headers: { ...headers, [ACCESS_REQUEST_HEADER.name]: ACCESS_REQUEST_HEADER.value },
+		body: "x".repeat(20_000),
+	});
+	expect([tooLarge.status, await tooLarge.json()]).toEqual([413, { error: "too-large" }]);
+
 	const tab = await socket(entry.port, `/ws?client=tab-1&protocol=${PROTOCOL_VERSION}`, headers);
 	await until(() => tab.frames().length > 0, "the welcome");
 	const [welcome] = tab.frames();
@@ -350,6 +358,38 @@ test("the owner token's owner link adds a device to the owner person without app
 	const ownerPerson = peopleState().store.ownerPerson();
 	expect(ownerPerson.devices.map((one) => one.name)).toContain("Desktop over SSH");
 });
+
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+	"a device is served when its last visit cannot be stored",
+	async () => {
+		const { store } = peopleState();
+		const dir = join(root, "data", "access");
+		const known = await device();
+		const person = store.addPerson({ name: "Zoe", role: "full" });
+		const added = store.addDevice(person.id, {
+			name: "Desktop",
+			publicKey: known.deviceKey.publicKey,
+		});
+		const who = await (await fetch(`${origin}/access/whoami`)).json();
+		chmodSync(dir, 0o500);
+		try {
+			const opened = openHostLink({
+				route: origin,
+				pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
+				deviceKeys: known.channelKeys,
+				release: RELEASE,
+			});
+			cleanup.push(() => opened.close());
+			const entry = serveEntryPoint(opened);
+			cleanup.push(() => entry.stop());
+			const headers = await browse(entry);
+			expect((await fetch(`${entry.origin}/health`, { headers })).status).toBe(200);
+			expect(store.findDevice(added.id)?.device.lastSeenAt).toBeUndefined();
+		} finally {
+			chmodSync(dir, 0o700);
+		}
+	},
+);
 
 test("a link of another release stops with both versions; an unknown device is refused", async () => {
 	const claimed = peopleState().store.people()[0];

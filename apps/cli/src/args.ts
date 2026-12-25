@@ -11,6 +11,8 @@ import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 export const DEFAULT_PORT = 24242;
 export const DEFAULT_HOST = "127.0.0.1";
 export const HTTPS_PORT = 443;
+/** Answers the certificate check of a public host, relay or gateway, so nothing else can use it there. */
+export const CHALLENGE_PORT = 80;
 
 export interface CliOptions {
 	port: number;
@@ -46,7 +48,8 @@ export function parseSubcommand(argv: readonly string[]): Subcommand | undefined
 /** Whether this command line boots the host, so the compiled entry stages its assets first. */
 export function bootsHost(argv: readonly string[]): boolean {
 	const subcommand = parseSubcommand(argv);
-	return subcommand === undefined || subcommand === "serve" || subcommand === "gateway";
+	if (subcommand === "serve") return !argv.includes("--install");
+	return subcommand === undefined || subcommand === "gateway";
 }
 
 export const USAGE = `Usage: thinkrail [options] [project-dir]
@@ -249,7 +252,8 @@ Options:
   --install          Install a user service (systemd on Linux, launchd on macOS)
                      that runs \`thinkrail serve\` with the same options.
   --service          Set by --install: a service manager starts this host again when
-                     it ends, so an update may restart it.
+                     it ends, so an update may restart it, and with --public it
+                     waits for its first certificate.
   --no-analytics     Disable additional usage analytics this run.
   --verbose          Debug-level logging.
   -h, --help         Show this help.
@@ -292,6 +296,8 @@ Options:
                           (default ${RELAY_HOST_PORTS.first}-${RELAY_HOST_PORTS.last}).
   --install               Install a user service that runs this relay with these
                           options (systemd on Linux, launchd on macOS) and start it.
+  --service               Set by --install: a service manager starts this relay again
+                          when it ends, so it waits for its first certificate.
   --verbose               Debug-level logging.
   -h, --help              Show this help.
 
@@ -302,7 +308,7 @@ Env:
 
 export const RELAY_TOKEN_USAGE = `Usage: thinkrail relay-token
 
-Mints a new one-time token for pairing a host with the relay of this data dir
+Mints a new one-time token for pairing a host with the relay running on this data dir
 (the last one stops working). It works for an hour.`;
 
 export interface RelayOptions {
@@ -310,6 +316,8 @@ export interface RelayOptions {
 	hostPorts: PortRange;
 	identifiers: ServeIdentifier[];
 	install: boolean;
+	/** `--service`, which `--install` writes: a service manager starts this relay again when it ends. */
+	service: boolean;
 	verbose: boolean;
 	help: boolean;
 }
@@ -336,6 +344,15 @@ function relayUrlOf(raw: string): string {
 		throw new Error(`Invalid --relay-url: ${raw} (expected the wss://…#… URL the relay printed)`);
 	}
 	return raw;
+}
+
+/** Refuses the ports a public listener cannot be reached at under its advertised https URL. */
+function checkPublicPort(flag: string, port: number | undefined): void {
+	if (port === 0 || port === CHALLENGE_PORT) {
+		throw new Error(
+			`Invalid ${flag}: ${port}. A public port must be fixed, and ${CHALLENGE_PORT} answers the certificate check; choose another.`,
+		);
+	}
 }
 
 const DOMAIN =
@@ -417,6 +434,10 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	}
 	if (!publicMode && !behindProxy && identifiers.length > 0) {
 		throw new Error("--domain needs --public or --behind-proxy");
+	}
+	if (publicMode) {
+		checkPublicPort("--port", port);
+		checkPublicPort("--relay-port", relayPort);
 	}
 	if (relay && !publicMode)
 		throw new Error("--relay needs --public: browsers reach the relay over https");
@@ -654,6 +675,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 	let port: number | undefined;
 	let hostPorts: PortRange | undefined;
 	let install = false;
+	let service = false;
 	let verbose = false;
 	let help = false;
 	const identifiers: ServeIdentifier[] = [];
@@ -666,6 +688,7 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 		};
 		if (arg === "--verbose") verbose = true;
 		else if (arg === "--install") install = true;
+		else if (arg === "--service") service = true;
 		else if (arg === "-h" || arg === "--help") help = true;
 		else if (arg === "--port" || arg.startsWith("--port=")) {
 			const raw = value();
@@ -683,11 +706,13 @@ export function parseRelayArgs(argv: readonly string[]): RelayOptions {
 			identifiers.push({ type: "dns", value: raw.toLowerCase() });
 		} else throw new Error(`Unknown option: ${arg}`);
 	}
+	checkPublicPort("--port", port);
 	return {
 		port: port ?? HTTPS_PORT,
 		hostPorts: hostPorts ?? RELAY_HOST_PORTS,
 		identifiers,
 		install,
+		service,
 		verbose,
 		help,
 	};
@@ -704,6 +729,7 @@ export function relayArgv(options: RelayOptions): string[] {
 		String(options.port),
 		"--host-ports",
 		`${options.hostPorts.first}-${options.hostPorts.last}`,
+		"--service",
 		...(options.verbose ? ["--verbose"] : []),
 	];
 }

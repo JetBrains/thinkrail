@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { generateKeyPairSync, X509Certificate } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { observeLoggedErrors, setLogLevel } from "../log";
@@ -167,12 +167,12 @@ test("obtains on first start over the real client and the http-01 handler, then 
 	expect(changes).toEqual([certificate as ServedCertificate]);
 	expect(served.current()).toEqual(certificate);
 	const stem = readdirSync(dir)
-		.find((file) => file.endsWith(".key"))
-		?.slice(0, -".key".length);
+		.find((file) => file.endsWith(".pem"))
+		?.slice(0, -".pem".length);
 	expect(stem).toMatch(/^203\.0\.113\.20\.[0-9a-f]{8}$/);
-	expect(statSync(join(dir, `${stem}.key`)).mode & 0o777).toBe(0o600);
+	expect(statSync(join(dir, `${stem}.pem`)).mode & 0o777).toBe(0o600);
 	expect(statSync(join(dir, "account.json")).mode & 0o777).toBe(0o600);
-	expect(readFileSync(join(dir, `${stem}.pem`), "utf8")).toBe(certificate?.cert ?? "");
+	expect(store.readCertificate(stem ?? "")?.cert).toBe(certificate?.cert ?? "");
 	expect(served.http01Handler(new Request("http://203.0.113.20/index.html"))).toBeNull();
 	expect(
 		served.http01Handler(new Request("http://203.0.113.20/.well-known/acme-challenge/unknown"))
@@ -241,7 +241,7 @@ test("backs off from one minute, doubling to six hours, and keeps serving the st
 		1, 2, 4, 8, 16, 32, 64, 128, 256, 360, 360,
 	]);
 	expect(certificates.current()?.cert).toBe(stored);
-	expect(readFileSync(join(dir, "203.0.113.20.pem"), "utf8")).toBe(stored);
+	expect(store.readCertificate("203.0.113.20")?.cert).toBe(stored);
 
 	ca.failWith(null);
 	await timers.runNext();
@@ -268,6 +268,94 @@ test("a first start with nothing to serve rejects, then retries no sooner than t
 	await timers.runNext();
 	expect(changes).toHaveLength(1);
 	expect(timers.delays()).toEqual([2 * HOUR, HOUR]);
+});
+
+test("waiting for a first certificate keeps to the backoff, one order per try, and resolves with it", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "too many certificates", 2 * HOUR));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	let settled = false;
+	const started = certificates.start().finally(() => {
+		settled = true;
+	});
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	ca.failWith(new AcmeError("challenge", "port 80 is unreachable"));
+	await timers.runNext();
+	expect(settled).toBe(false);
+	ca.failWith(null);
+	await timers.runNext();
+	expect((await started)?.notAfter).toBe(T0 + VALIDITY);
+	expect(timers.delays()).toEqual([2 * HOUR, 2 * MINUTE, HOUR]);
+	expect(ca.orders).toHaveLength(3);
+});
+
+test("stop ends the wait for a first certificate", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("challenge", "port 80 is unreachable"));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	const started = certificates.start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	certificates.stop();
+	expect(await started).toBeNull();
+	expect(timers.live()).toHaveLength(0);
+});
+
+test.each(["directory", "new-nonce", "new-order"] as const)(
+	"a day-long Retry-After at %s is waited out in full",
+	async (limited) => {
+		const timers = fakeTimers();
+		const fake = startFakeAcme({
+			now: timers.now,
+			fetchChallenge: async () => null,
+			limitUnsigned: (path) => (path === limited ? "86400" : null),
+			fail: (endpoint) =>
+				endpoint === limited ? { status: 429, type: "rateLimited", retryAfter: "86400" } : null,
+		});
+		cleanups.push(() => fake.stop());
+		const acme = createAcmeClient({ accountKey: store.accountKey(), sleep: async () => {} });
+		const certificates = manager(timers, acme, { directoryUrl: fake.directoryUrl });
+		await expect(certificates.start()).rejects.toMatchObject({ reason: "rate-limited" });
+		expect(timers.delays()).toEqual([24 * HOUR]);
+	},
+);
+
+test("a Retry-After longer than a timer can hold does not fire at once", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "come back next year", 365 * 24 * HOUR));
+	await expect(manager(timers, ca.acme).start()).rejects.toMatchObject({ reason: "rate-limited" });
+	expect(timers.delays()).toEqual([2 ** 31 - 1]);
+});
+
+test("a Retry-After longer than a timer can hold is waited out over several timers before the next order", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	const wait = 60 * 24 * HOUR;
+	ca.failWith(new AcmeError("rate-limited", "come back in two months", wait));
+	const started = manager(timers, ca.acme, { waitForFirst: true }).start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	ca.failWith(null);
+	await timers.runNext();
+	await timers.runNext();
+	expect(ca.orders).toHaveLength(1);
+	expect(timers.delays().reduce((sum, delay) => sum + delay)).toBe(wait);
+	await timers.runNext();
+	expect(ca.orders).toHaveLength(2);
+	expect((await started)?.notAfter).toBe(T0 + VALIDITY);
+});
+
+test("a Retry-After past the last date there is only waits", async () => {
+	const timers = fakeTimers();
+	const ca = fakeAcme(timers);
+	ca.failWith(new AcmeError("rate-limited", "never", 1e300));
+	const certificates = manager(timers, ca.acme, { waitForFirst: true });
+	const started = certificates.start();
+	while (timers.delays().length === 0) await Bun.sleep(1);
+	certificates.stop();
+	expect(await started).toBeNull();
+	expect(ca.orders).toHaveLength(1);
 });
 
 test("a stored certificate for other identifiers or another key is replaced on start", async () => {

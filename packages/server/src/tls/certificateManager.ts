@@ -11,6 +11,8 @@ const CHECK_INTERVAL_MS = 60 * 60_000;
 const CHECK_JITTER = 0.1;
 const MIN_BACKOFF_MS = 60_000;
 const MAX_BACKOFF_MS = 6 * 60 * 60_000;
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+const MAX_DATE_MS = 8.64e15;
 const CHALLENGE_PATH = "/.well-known/acme-challenge/";
 
 /** Let's Encrypt issues IP-address certificates only under this profile. */
@@ -32,6 +34,8 @@ export interface CertificateManagerOptions {
 	profile?: string;
 	store: TlsStore;
 	acme: AcmeClient;
+	/** `start()` waits out the backoff until a first certificate instead of rejecting: for a process that would be started again at once. */
+	waitForFirst?: boolean;
 	now?: () => number;
 	schedule?: Schedule;
 	random?: () => number;
@@ -115,6 +119,8 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 	};
 	let held: Held | null = null;
 	let failures = 0;
+	let retryAt = 0;
+	let endWait: (() => void) | null = null;
 	let cancelNext: (() => void) | null = null;
 	let stopped = false;
 
@@ -123,6 +129,7 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 
 	function replace(next: Held): void {
 		held = next;
+		endWait?.();
 		const certificate = { cert: next.cert, key: next.key, notAfter: next.notAfter };
 		for (const listener of listeners) {
 			try {
@@ -137,13 +144,20 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 		cancelNext?.();
 		cancelNext = null;
 		if (stopped) return;
+		const step = Math.min(delayMs, MAX_TIMEOUT_MS);
 		cancelNext = schedule(() => {
 			cancelNext = null;
+			if (delayMs > step) {
+				plan(delayMs - step);
+				return;
+			}
 			check().catch((error: unknown) => {
-				log.warn("Certificate renewal failed; retrying with backoff.", error);
+				log.warn(`Certificate request failed; ${nextTry()}.`, error);
 			});
-		}, delayMs);
+		}, step);
 	}
+
+	const nextTry = (): string => `trying again after ${new Date(retryAt).toISOString()}`;
 
 	const checkDelay = (): number =>
 		Math.round(CHECK_INTERVAL_MS * (1 - CHECK_JITTER + 2 * CHECK_JITTER * random()));
@@ -151,7 +165,7 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 	function backoffDelay(error: unknown): number {
 		const retryAfter = error instanceof AcmeError ? (error.retryAfterMs ?? 0) : 0;
 		const doubled = MIN_BACKOFF_MS * 2 ** Math.min(failures - 1, 16);
-		return Math.min(Math.max(doubled, retryAfter), MAX_BACKOFF_MS);
+		return Math.max(Math.min(doubled, MAX_BACKOFF_MS), retryAfter);
 	}
 
 	async function renew(): Promise<void> {
@@ -191,7 +205,9 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 			await renew();
 		} catch (error) {
 			failures += 1;
-			plan(backoffDelay(error));
+			const delay = backoffDelay(error);
+			retryAt = Math.min(now() + delay, MAX_DATE_MS);
+			plan(delay);
 			throw error;
 		}
 		failures = 0;
@@ -209,8 +225,14 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 			try {
 				await check();
 			} catch (error) {
-				if (!held) throw error;
-				log.warn("Certificate renewal failed; serving the stored certificate.", error);
+				if (held) {
+					log.warn("Certificate renewal failed; serving the stored certificate.", error);
+				} else if (options.waitForFirst && !stopped) {
+					log.warn(`Could not get a first certificate; ${nextTry()}.`, error);
+					await new Promise<void>((resolve) => {
+						endWait = resolve;
+					});
+				} else throw error;
 			}
 			return served();
 		},
@@ -235,6 +257,7 @@ export function createCertificateManager(options: CertificateManagerOptions): Ce
 		},
 		stop() {
 			stopped = true;
+			endWait?.();
 			cancelNext?.();
 			cancelNext = null;
 		},

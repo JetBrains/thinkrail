@@ -27,8 +27,8 @@ function openBrowser(url: string): void {
 	spawnDetached(command);
 }
 
-function staticDirOf(configured: string | undefined): string {
-	const staticDir = configured ?? DEFAULT_STATIC_DIR;
+function staticDirOf(configured: string | undefined, bundled: string | undefined): string {
+	const staticDir = configured ?? bundled ?? DEFAULT_STATIC_DIR;
 	if (!existsSync(staticDir)) {
 		console.warn(`Web app not found at ${staticDir} — run \`bun run build:web\` to build the UI.`);
 	}
@@ -41,13 +41,15 @@ const hostUpdateFor = (build: BuildKind) =>
 		execPath: process.execPath,
 	});
 
-async function bootstrap(build: BuildKind): Promise<void> {
+async function bootstrap(build: BuildKind, bundledStaticDir: string | undefined): Promise<void> {
 	const argv = Bun.argv.slice(2);
 	const subcommand = parseSubcommand(argv);
 	if (subcommand === "serve") {
 		const exitCode = await runServe(argv.slice(1), {
 			build,
-			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR),
+			get staticDir() {
+				return staticDirOf(process.env.THINKRAIL_STATIC_DIR, bundledStaticDir);
+			},
 			hostUpdate: hostUpdateFor(build),
 		});
 		if (exitCode !== null) process.exit(exitCode);
@@ -56,7 +58,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 	if (subcommand === "gateway") {
 		const exitCode = await runGateway(argv.slice(1), {
 			build,
-			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR),
+			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR, bundledStaticDir),
 		});
 		if (exitCode !== null) process.exit(exitCode);
 		return;
@@ -99,7 +101,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		return;
 	}
 
-	const staticDir = staticDirOf(options.staticDir);
+	const staticDir = staticDirOf(options.staticDir, bundledStaticDir);
 	const hostUpdate = hostUpdateFor(build);
 	const { server, port, requested, ownerToken } = await bootHost({
 		port: options.port,
@@ -131,9 +133,10 @@ async function bootstrap(build: BuildKind): Promise<void> {
 	openUiThenStartAttribution(options.open, signedInUrl, openBrowser, server.startAttributionClaim);
 }
 
-export async function launch(build: BuildKind): Promise<void> {
+/** `bundledStaticDir`: the web app this binary staged; the environment keeps only what the user set, as terminals and services inherit it. */
+export async function launch(build: BuildKind, bundledStaticDir?: string): Promise<void> {
 	try {
-		await bootstrap(build);
+		await bootstrap(build, bundledStaticDir);
 	} catch (err) {
 		console.error(err instanceof Error ? err.message : String(err));
 		process.exit(1);

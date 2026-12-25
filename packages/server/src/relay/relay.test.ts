@@ -1,17 +1,23 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type ChannelStream,
+	type ChannelTransport,
 	decodeHttpRequestHead,
 	encodeHttpResponseHead,
 	HTTP_STREAM_KIND,
 	type HttpHeaders,
 	readStreamMessages,
 	writeStreamMessage,
+	wsTransport,
 } from "@thinkrail/channel";
 import { accessCookieNames } from "@thinkrail/contracts";
+import { findFreePort } from "@thinkrail/shared/freePort";
 import { CLIENT_ADMITTED, SIGNED_IN_HEADER } from "./protocol";
 import type { RelaySocket } from "./relay";
-import { testRelay } from "./testRelay";
+import { openedLink, testHostKeys, testRelay } from "./testRelay";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -222,3 +228,225 @@ test("a download cut at the limit or by a lost host ends for the client, even wh
 	};
 	expect(await Promise.all([outcome("/lost"), outcome("/big")])).toEqual(["cut", "cut"]);
 }, 15_000);
+
+const ignored = (stream: ChannelStream): void => stream.reset(1002);
+
+function holdPort(port: number): () => void {
+	const server = Bun.serve({
+		port,
+		hostname: "127.0.0.1",
+		reusePort: false,
+		fetch: () => new Response("another program"),
+	});
+	let held = true;
+	const free = () => {
+		if (held) void server.stop(true);
+		held = false;
+	};
+	cleanup.push(free);
+	return free;
+}
+
+test("a request the browser gives up, or whose upload crosses the limit, frees its place", async () => {
+	let clock = Date.now();
+	const relay = await relayWith({
+		now: () => clock,
+		limits: { streamsPerAddress: 1, bytesPerMinutePerAddress: 100_000 },
+	});
+	const arrived = Promise.withResolvers<void>();
+	const reset = Promise.withResolvers<number>();
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onData(() => {});
+		const { method, path } = decodeHttpRequestHead(stream.header);
+		if (method === "PUT") return;
+		if (path === "/slow") {
+			stream.onReset(reset.resolve);
+			arrived.resolve();
+			return;
+		}
+		respond(stream, 200);
+		stream.end();
+	});
+	const status = async (path: string, init?: RequestInit): Promise<number> => {
+		const response = await fetch(`${browserUrl}${path}`, init);
+		await response.arrayBuffer();
+		return response.status;
+	};
+
+	const abort = new AbortController();
+	const given = status("/slow", { signal: abort.signal }).catch(() => "aborted");
+	await arrived.promise;
+	abort.abort();
+	expect(await given).toBe("aborted");
+	expect(await reset.promise).toBe(1011);
+	expect(await status("/")).toBe(200);
+
+	const upload = { method: "PUT", body: new Uint8Array(200_000) };
+	expect(await Promise.race([status("/", upload), Bun.sleep(3_000)])).toBe(503);
+	clock += 60_000;
+	expect(await status("/")).toBe(200);
+});
+
+test("an upload cut at the limit while the answer is on its way ends the answer too", async () => {
+	const relay = await relayWith({ limits: { bytesPerMinutePerAddress: 100_000 } });
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onData(() => {});
+		respond(stream, 200);
+	});
+	const chunks = [new Uint8Array(1_000), new Uint8Array(200_000)];
+	const body = new ReadableStream<Uint8Array>({
+		async pull(controller) {
+			const chunk = chunks.shift();
+			if (chunk?.length === 200_000) await Bun.sleep(100);
+			if (chunk) controller.enqueue(chunk);
+			else controller.close();
+		},
+	});
+	const download = async (): Promise<void> => {
+		await (await fetch(browserUrl, { method: "PUT", body })).arrayBuffer();
+	};
+	const outcome = download().then(
+		() => "whole",
+		() => "cut",
+	);
+	expect(await Promise.race([outcome, Bun.sleep(3_000).then(() => "hangs")])).toBe("cut");
+});
+
+test("a socket the host ends is ended back, so neither side keeps its stream", async () => {
+	const relay = await relayWith();
+	const ended = Promise.withResolvers<string>();
+	const { browserUrl } = await relay.host((stream) => {
+		stream.onEnd(() => ended.resolve("ended"));
+		readStreamMessages(stream, 1 << 20, () => stream.end());
+		respond(stream, 101);
+	});
+	const tab = socket(`${browserUrl}/ws`);
+	expect(await tab.opened).toBe(true);
+	void tab.echo("replaced");
+	expect(await Promise.race([ended.promise, Bun.sleep(2_000).then(() => "left open")])).toBe(
+		"ended",
+	);
+});
+
+test("a malformed message from the host closes the browser's socket and frees its place", async () => {
+	const relay = await relayWith({ limits: { streamsPerAddress: 1 } });
+	const { browserUrl } = await relay.host((stream) => {
+		respond(stream, 101);
+		void stream.write(new Uint8Array([0, 0, 0, 1, 9, 0])).catch(() => {});
+	});
+	for (let visit = 0; visit < 2; visit += 1) {
+		const tab = socket(`${browserUrl}/ws`);
+		expect(await tab.opened).toBe(true);
+		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
+		expect(tab.closed()).toBeDefined();
+	}
+});
+
+test("text counts against the limit by its bytes, both ways", async () => {
+	const text = "\u4e2d".repeat(4);
+	for (const from of ["host", "browser"]) {
+		const relay = await relayWith({ limits: { bytesPerMinutePerAddress: 8 } });
+		const { browserUrl } = await relay.host((stream) => {
+			readStreamMessages(stream, 1 << 20, () => {});
+			respond(stream, 101);
+			if (from === "host") void writeStreamMessage(stream, text).catch(() => {});
+		});
+		const tab = socket(`${browserUrl}/ws`);
+		await tab.opened;
+		if (from === "browser") void tab.echo(text);
+		for (let tries = 0; tab.closed() === undefined && tries < 100; tries += 1) await Bun.sleep(10);
+		expect(tab.closed()).toBe(1013);
+	}
+});
+
+test("a host is given only a port the relay serves: the next one when another program holds the first", async () => {
+	const first = await findFreePort(31_000 + Math.floor(Math.random() * 1_000), "127.0.0.1");
+	holdPort(first);
+	const relay = await relayWith({ hostPorts: { first, last: first + 3 } });
+	const { browserUrl } = await relay.host((stream) => {
+		respond(stream, 200);
+		stream.end();
+	});
+	expect(Number(new URL(browserUrl).port)).toBeGreaterThan(first);
+	expect(await (await fetch(browserUrl)).text()).toBe("");
+});
+
+test("a paired host whose port another program took links again only once the port is free", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "trpi-relay-"));
+	cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+	const first = await findFreePort(32_000 + Math.floor(Math.random() * 1_000), "127.0.0.1");
+	const options = { dir, hostPorts: { first, last: first + 3 } };
+	const keys = await testHostKeys();
+	const before = await testRelay(options);
+	const paired = await before.open(ignored, {
+		keys: async () => keys,
+		token: before.relay.mintPairingToken().token,
+	});
+	const { browserUrl } = await openedLink(paired);
+	before.stop();
+
+	const free = holdPort(Number(new URL(browserUrl).port));
+	const after = await relayWith(options);
+	const link = await after.open(ignored, {
+		keys: async () => keys,
+		backoff: { initialMs: 20, maxMs: 40 },
+	});
+	const seen: string[] = [];
+	link.onState((state) => seen.push(state.kind));
+	for (let tries = 0; seen.length < 6 && tries < 200; tries += 1) await Bun.sleep(10);
+	expect(new Set(seen)).toEqual(new Set(["connecting", "waiting"]));
+	free();
+	expect((await openedLink(link)).browserUrl).toBe(browserUrl);
+});
+
+test("a waiting process never pushes out a link that opened while it was asking", async () => {
+	const relay = await relayWith();
+	const keys = await testHostKeys();
+	const own = { keys: async () => keys, standbyMs: 50 };
+	const lastMessage = Promise.withResolvers<() => void>();
+	let sent = 0;
+	let dials = 0;
+	const held = (url: string): ChannelTransport => {
+		const inner = wsTransport(new WebSocket(url));
+		dials += 1;
+		if (dials !== 2) return inner;
+		return {
+			...inner,
+			send(bytes) {
+				sent += 1;
+				if (sent === 3) lastMessage.resolve(() => inner.send(bytes));
+				else inner.send(bytes);
+			},
+		};
+	};
+	const waiting = await relay.open(ignored, {
+		...own,
+		connect: held,
+		token: relay.relay.mintPairingToken().token,
+	});
+	await openedLink(waiting);
+	const passing = await relay.open(ignored, own);
+	await openedLink(passing);
+	passing.close();
+	const release = await lastMessage.promise;
+	const active = await relay.open(ignored, own);
+	await openedLink(active);
+	release();
+	await Bun.sleep(300);
+	expect([active.state.kind, waiting.state.kind]).toEqual(["open", "replaced"]);
+});
+
+test("a host the relay cannot forget on disk stays paired and linked, and is told so", async () => {
+	const relay = await relayWith();
+	const link = await relay.open(ignored, { token: relay.relay.mintPairingToken().token });
+	await openedLink(link);
+	const file = join(relay.dir, "hosts.json");
+	rmSync(file);
+	mkdirSync(file);
+	expect(await link.unpair(2_000)).toBe(false);
+	expect(link.state.kind).toBe("open");
+	expect(relay.relay.hosts()).toEqual([expect.objectContaining({ online: true })]);
+	rmSync(file, { recursive: true });
+	expect(await link.unpair(2_000)).toBe(true);
+	expect(relay.relay.hosts()).toEqual([]);
+});

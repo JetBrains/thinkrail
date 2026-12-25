@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, type KeyObject, sign } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -1090,3 +1090,30 @@ describe("the Spawner setting", () => {
 		expect(contained.running(adminId)).toBe(false);
 	});
 });
+
+test.skipIf(process.platform === "win32")(
+	"a gateway start that fails once it listens leaves no port behind",
+	async () => {
+		const free = (from: number) => findFreePort(from, "127.0.0.1");
+		const port = await free(35_000 + Math.floor(Math.random() * 5_000));
+		const llmPort = await free(port + 1);
+		const hostPort = await free(llmPort + 1);
+		const dir = join(root, "failed-gateway");
+		const people = join(dir, "access", "people.json");
+		mkdirSync(join(dir, "access"), { recursive: true });
+		symlinkSync(people, people);
+		await expect(
+			createGateway({
+				port,
+				hostname: "127.0.0.1",
+				spawner: spawned.spawner,
+				dir,
+				llmPort,
+				hostPorts: { first: hostPort, last: hostPort },
+			}),
+		).rejects.toThrow("ELOOP");
+		for (const left of [port, llmPort]) {
+			expect(await free(left)).toBe(left);
+		}
+	},
+);

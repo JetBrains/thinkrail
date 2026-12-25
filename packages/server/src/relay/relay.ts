@@ -26,7 +26,7 @@ import {
 } from "@thinkrail/contracts";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
-import { fingerprintOf, HostChannelKey, loadIdentity } from "../people";
+import { fingerprintOf, HostChannelKey, hostIdOf, loadIdentity } from "../people";
 import { belongsToHost, cookiesForHost, credentialsOf } from "./cookies";
 import {
 	DEFAULT_RELAY_LIMITS,
@@ -40,6 +40,7 @@ import {
 	CLIENT_STREAM_KIND,
 	decodeHello,
 	encodeAssignment,
+	IN_USE,
 	RELAYED_FOR_HEADER,
 	REPLACED_CLOSE_CODE,
 	type RelayAssignment,
@@ -246,18 +247,19 @@ function responseHead(
 	});
 }
 
-/** Streams a request body to the host; the returned call resets the stream if any of it is still unsent. */
+/** Streams a request body to the host, or calls `cancel` when it cannot; the returned call resets the stream if any of it is still unsent. */
 function sendBody(
 	stream: ChannelStream,
 	body: ReadableStream<Uint8Array> | null,
 	exchange: Exchange,
+	cancel: (code: number, reason: string) => void,
 ): () => void {
 	let sent = false;
 	void (async () => {
 		if (body) {
 			for await (const chunk of body) {
 				if (!exchange.count(chunk.length)) {
-					stream.reset(TRY_AGAIN, "relay limit");
+					cancel(TRY_AGAIN, "relay limit");
 					return;
 				}
 				await stream.write(chunk);
@@ -265,7 +267,7 @@ function sendBody(
 		}
 		sent = true;
 		stream.end();
-	})().catch(() => stream.reset(CANCELLED, "request body failed"));
+	})().catch(() => cancel(CANCELLED, "request body failed"));
 	return () => {
 		if (!sent) stream.reset(CANCELLED, "answered without the rest of the body");
 	};
@@ -316,7 +318,10 @@ function pipe(
 	stream: ChannelStream,
 	mode: "client" | "socket",
 	exchange: Exchange,
-): Pipe & { read(message: StreamMessage): Promise<void> } {
+): Pipe & {
+	read(message: StreamMessage): Promise<void>;
+	refuse(code: number, reason: string): void;
+} {
 	let closed = false;
 	let drained: (() => void) | undefined;
 	const finish = (): void => {
@@ -329,9 +334,17 @@ function pipe(
 		finish();
 		ws.close(socketCloseCode(code), reason.slice(0, MAX_CLOSE_REASON));
 	};
-	stream.onEnd(() => closeSocket(NORMAL));
+	const refuse = (code: number, reason: string): void => {
+		closeSocket(code, reason);
+		stream.reset(code, reason);
+	};
+	stream.onEnd(() => {
+		closeSocket(NORMAL);
+		stream.end();
+	});
 	stream.onReset((code, reason) => closeSocket(code, reason));
 	return {
+		refuse,
 		async read(message) {
 			if (closed) return;
 			if (mode === "client" && message === CLIENT_ADMITTED) {
@@ -343,9 +356,8 @@ function pipe(
 				stream.end();
 				return;
 			}
-			if (!exchange.count(typeof message === "string" ? message.length : message.byteLength)) {
-				closeSocket(TRY_AGAIN, "relay limit");
-				stream.reset(TRY_AGAIN, "relay limit");
+			if (!exchange.count(Buffer.byteLength(message))) {
+				refuse(TRY_AGAIN, "relay limit");
 				return;
 			}
 			ws.send(message);
@@ -363,10 +375,8 @@ function pipe(
 					: typeof message === "string"
 						? new TextEncoder().encode(message)
 						: new Uint8Array(message);
-			const size = typeof payload === "string" ? payload.length : payload.byteLength;
-			if (!exchange.count(size) || stream.bufferedAmount > RECEIVE_LIMIT) {
-				closeSocket(TRY_AGAIN, "relay limit");
-				stream.reset(TRY_AGAIN, "relay limit");
+			if (!exchange.count(Buffer.byteLength(payload)) || stream.bufferedAmount > RECEIVE_LIMIT) {
+				refuse(TRY_AGAIN, "relay limit");
 				return;
 			}
 			writeStreamMessage(stream, payload).catch(() => {});
@@ -386,21 +396,18 @@ function pipe(
 	};
 }
 
-/** Messages from `stream`, starting with what came after the response head. */
-function readMessages(
-	stream: ChannelStream,
-	onMessage: (message: StreamMessage) => Promise<void>,
-): (chunk: Uint8Array) => Promise<void> {
+/** Feeds a stream's messages to `piped`; a malformed one ends the socket and the stream. */
+function readMessages(piped: ReturnType<typeof pipe>): (chunk: Uint8Array) => Promise<void> {
 	const reader = new StreamMessageReader(MAX_MESSAGE_BYTES);
 	return async (chunk) => {
 		let messages: StreamMessage[];
 		try {
 			messages = reader.push(chunk);
 		} catch {
-			stream.reset(PROTOCOL_ERROR, "malformed message");
+			piped.refuse(PROTOCOL_ERROR, "malformed message");
 			return;
 		}
-		for (const message of messages) await onMessage(message);
+		for (const message of messages) await piped.read(message);
 	};
 }
 
@@ -488,18 +495,23 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			exchange.close();
 			return offline();
 		}
+		const cancelled = Promise.withResolvers<Response>();
+		const cancel = (code: number, reason: string): void => {
+			stream.reset(code, reason);
+			cancelled.resolve(code === TRY_AGAIN ? busy() : offline());
+		};
 		let stopBody = (): void => {};
 		if (!upgrade) {
-			req.signal.addEventListener("abort", () => stream.reset(CANCELLED, "request aborted"), {
+			req.signal.addEventListener("abort", () => cancel(CANCELLED, "request aborted"), {
 				once: true,
 			});
-			stopBody = sendBody(stream, req.body, exchange);
+			stopBody = sendBody(stream, req.body, exchange, cancel);
 		}
-		const answer = await responseHead(stream);
-		if (!answer) {
+		const answer = await Promise.race([cancelled.promise, responseHead(stream)]);
+		if (!answer || answer instanceof Response) {
 			stopBody();
 			exchange.close();
-			return offline();
+			return answer ?? offline();
 		}
 		const { head, rest, handOver } = answer;
 		const signedIn = head.headers.some(([name]) => name === SIGNED_IN_HEADER);
@@ -530,6 +542,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		}
 		const body = streamBody(stream, rest);
 		stream.onReset(() => body.fail());
+		void cancelled.promise.then(() => body.fail());
 		handOver();
 		const cut = (): void => srv.timeout(req, CUT_CLOSE_SECONDS);
 		return new Response(meteredBody(body.body, exchange, stopBody, cut), {
@@ -540,6 +553,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 
 	const accept = async (transport: ServerSocketTransport, release: () => void): Promise<void> => {
 		let admitted: RelayedHost | undefined;
+		let standby = false;
 		let channel: SecureChannel;
 		try {
 			channel = await acceptChannel({
@@ -549,23 +563,24 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				admit: async (peer) => {
 					const publicKey = bytesToBase64Url(peer.signingPublicKey);
 					const hello = decodeHello(peer.payload);
+					standby = hello?.standby === true;
 					let relayed = hosts.byKey(publicKey);
-					if (relayed && hello?.standby && links.has(relayed.hostId)) {
-						return { ok: false, reason: "in-use" };
+					if (relayed && standby && links.has(relayed.hostId)) {
+						return { ok: false, reason: IN_USE };
 					}
 					if (!relayed) {
 						if (!hello?.token || !redeemPairingToken(options.dir, hello.token, now)) {
 							return { ok: false, reason: "unpaired" };
 						}
 						try {
-							relayed = hosts.pair(publicKey, hello.name);
+							relayed = hosts.pair(publicKey, hello.name, serveHost);
 						} catch (error) {
+							stopServing(hostIdOf(publicKey));
 							log.warn("could not pair a host", error);
 							return { ok: false, reason: "full" };
 						}
 						log.info(`paired host ${relayed.name} (${fingerprintOf(publicKey)})`);
-						serveHost(relayed);
-					}
+					} else if (!serveHost(relayed)) throw new Error("the host's port is not free");
 					admitted = relayed;
 					return { ok: true, payload: encodeAssignment(assignmentOf(relayed)) };
 				},
@@ -582,6 +597,10 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			channel.close();
 			return;
 		}
+		if (standby && links.has(admitted.hostId)) {
+			channel.close(REPLACED_CLOSE_CODE, "replaced");
+			return;
+		}
 		const linked: Linked = { channel, host: admitted };
 		const previous = links.get(admitted.hostId);
 		links.set(admitted.hostId, linked);
@@ -591,7 +610,12 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				stream.reset(PROTOCOL_ERROR, "unexpected stream");
 				return;
 			}
-			unpair(linked);
+			try {
+				unpair(linked);
+			} catch (error) {
+				log.warn(`could not unpair host ${linked.host.name}`, error);
+				stream.reset(CANCELLED, "unpair failed");
+			}
 		});
 		channel.onClose(() => {
 			if (links.get(linked.host.hostId) === linked) links.delete(linked.host.hostId);
@@ -624,18 +648,19 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				);
 				const piped = pipe(ws, stream, "client", data.exchange);
 				data.pipe = piped;
-				stream.onData(readMessages(stream, piped.read));
+				stream.onData(readMessages(piped));
 				return;
 			}
 			if (data.early !== undefined) {
 				data.exchange.close();
+				data.stream.end();
 				data.handOver();
 				ws.close(socketCloseCode(data.early));
 				return;
 			}
 			const piped = pipe(ws, data.stream, "socket", data.exchange);
 			data.pipe = piped;
-			const read = readMessages(data.stream, piped.read);
+			const read = readMessages(piped);
 			void read(data.first).then(() => {
 				data.stream.onData(read);
 				data.handOver();
@@ -658,8 +683,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 
 	const unpair = ({ channel, host: relayed }: Linked): void => {
 		hosts.unpair(relayed.hostId);
-		hostListeners.get(relayed.hostId)?.stop(true);
-		hostListeners.delete(relayed.hostId);
+		stopServing(relayed.hostId);
 		links.delete(relayed.hostId);
 		log.info(`unpaired host ${relayed.name} (${fingerprintOf(relayed.publicKey)}) at its request`);
 		channel.close(UNPAIRED_CLOSE_CODE, "unpaired");
@@ -668,8 +692,14 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 	const addressOf = (req: Request, srv: Server<RelaySocket>): string =>
 		srv.requestIP(req)?.address ?? "unknown";
 
-	const serveHost = (relayed: RelayedHost): void => {
-		if (hostListeners.has(relayed.hostId)) return;
+	const stopServing = (hostId: string): void => {
+		hostListeners.get(hostId)?.stop(true);
+		hostListeners.delete(hostId);
+	};
+
+	/** Whether the host's port is served, now or already. */
+	const serveHost = (relayed: RelayedHost): boolean => {
+		if (hostListeners.has(relayed.hostId)) return true;
 		try {
 			hostListeners.set(
 				relayed.hostId,
@@ -679,8 +709,10 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 				}),
 			);
 		} catch (error) {
-			log.error(`could not listen on port ${relayed.port} for host ${relayed.name}`, error);
+			log.warn(`could not listen on port ${relayed.port} for host ${relayed.name}`, error);
+			return false;
 		}
+		return true;
 	};
 
 	const main = options.listen(options.port, {

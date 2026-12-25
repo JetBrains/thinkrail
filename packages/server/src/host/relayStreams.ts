@@ -90,7 +90,10 @@ async function serveRequest(
 	const aborted = new AbortController();
 	let body: StreamBody | null = null;
 	if (!upgrade) {
-		body = head.method === "GET" || head.method === "HEAD" ? null : streamBody(stream);
+		body =
+			head.method === "GET" || head.method === "HEAD"
+				? null
+				: streamBody(stream, undefined, "discard");
 		if (!body) stream.onData(() => {});
 		stream.onReset(() => {
 			aborted.abort();

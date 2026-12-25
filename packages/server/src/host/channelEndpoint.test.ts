@@ -13,6 +13,7 @@ import {
 	encodeHttpRequestHead,
 	HTTP_STREAM_KIND,
 	type HttpHeaders,
+	memoryTransportPair,
 	readStreamMessages,
 	type SecureChannel,
 	verifyBinding,
@@ -44,6 +45,7 @@ import { resetJbcentralStateForTests } from "../auth";
 import { OWNER_TOKEN_ENV, ownerSignIn, peopleState } from "../people";
 import { resetConfigCache } from "../settings";
 import { accessWire } from "./accessWire";
+import { type ChannelServing, serveChannel } from "./channelEndpoint";
 import { createServer, type RunningServer } from "./server";
 import { until } from "./testFixtures";
 
@@ -306,6 +308,42 @@ test("a speech stream needs a write grant and a speech-capable client", async ()
 	const prompter = await connect((await pairedDevice("Prompter")).keys);
 	const old = prompter.openStream(SPEECH_STREAM_KIND, head("/speech?protocol=1"));
 	expect((await resetOf(old))[0]).toBe(1008);
+});
+
+test("a failure while a channel is set up closes that channel and nothing else", async () => {
+	const { keys } = await pairedDevice("Unlucky");
+	const [device, host] = memoryTransportPair();
+	const unused = () => {
+		throw new Error("not reached");
+	};
+	const connections: ChannelServing["connections"] = new Set();
+	const served = serveChannel(
+		host,
+		{
+			release: RELEASE,
+			outboundLimitBytes: LIMIT_BYTES,
+			wire: { open: unused, message: unused, drain: unused, close: unused },
+			connections,
+			prepareWire: unused,
+			handle: unused,
+			update: unused,
+		},
+		() => {
+			throw new Error("no space left");
+		},
+	);
+	const channel = await connectChannel({
+		transport: device,
+		keys,
+		expect: {
+			signingPublicKey: bytes(who.hostPublicKey),
+			staticPublicKey: bytes(who.channelPublicKey),
+		},
+		payload: encodeChannelRelease(RELEASE),
+	});
+	expect((await closed(channel)).code).toBe(1011);
+	await served;
+	await until(() => connections.size === 0, "the connection to go");
 });
 
 test("revoking the device closes its channel, and it is refused from then on", async () => {

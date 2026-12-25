@@ -30,13 +30,14 @@ export function relayReporter(options: RelayReportOptions): (link: AccessRelayLi
 		const [browserUrl, clientUrl] = [link.browserUrl, link.clientUrl].map((url) =>
 			replaceControlCharacters(url ?? ""),
 		);
-		if (!browserUrl || (reported === "connected" && announced === browserUrl)) return;
+		const addresses = `${browserUrl} ${clientUrl}`;
+		if (!browserUrl || (reported === "connected" && announced === addresses)) return;
 		reported = "connected";
-		if (announced === browserUrl) {
+		if (announced === addresses) {
 			options.log("Connected to the relay again.");
 			return;
 		}
-		announced = browserUrl;
+		announced = addresses;
 		options.log(`through the relay → ${browserUrl}`);
 		if (clientUrl) options.log(`installed clients → ${clientUrl}`);
 		void options.claimText(browserUrl).then((text) => {

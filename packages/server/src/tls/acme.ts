@@ -109,6 +109,9 @@ function retryAfterMs(response: Response): number | undefined {
 	return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
+const rateLimited = (response: Response, step: AcmeFailureReason, detail: string): AcmeError =>
+	new AcmeError("rate-limited", `ACME ${step} was rate limited: ${detail}`, retryAfterMs(response));
+
 async function problemOf(response: Response): Promise<{ type: string; detail: string }> {
 	try {
 		const body: unknown = await response.json();
@@ -151,6 +154,7 @@ export function createAcmeClient(options: AcmeClientOptions): AcmeClient {
 
 	async function loadDirectory(url: string): Promise<Directory> {
 		const response = await send(url, { method: "GET" }, "directory");
+		if (response.status === 429) throw rateLimited(response, "directory", "HTTP 429");
 		if (!response.ok)
 			throw new AcmeError("directory", `ACME directory answered HTTP ${response.status}.`);
 		const body = await bodyOf(response, "directory");
@@ -173,6 +177,7 @@ export function createAcmeClient(options: AcmeClientOptions): AcmeClient {
 			nonce = null;
 			if (saved !== null) return saved;
 			const response = await send(directory.newNonce, { method: "HEAD" }, "directory");
+			if (response.status === 429) throw rateLimited(response, "directory", "HTTP 429");
 			const fresh = response.headers.get("replay-nonce");
 			if (!response.ok || !fresh) {
 				throw new AcmeError(
@@ -223,11 +228,7 @@ export function createAcmeClient(options: AcmeClientOptions): AcmeClient {
 				const problem = await problemOf(response);
 				if (problem.type === `${PROBLEM}badNonce` && attempt === 0) continue;
 				if (problem.type === `${PROBLEM}rateLimited` || response.status === 429) {
-					throw new AcmeError(
-						"rate-limited",
-						`ACME ${reason} was rate limited: ${problem.detail}`,
-						retryAfterMs(response),
-					);
+					throw rateLimited(response, reason, problem.detail);
 				}
 				throw new AcmeError(
 					reason,

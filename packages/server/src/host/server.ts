@@ -365,6 +365,7 @@ import {
 } from "./settledLifecycle";
 import { socketClient } from "./socketClient";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
+import { cleanStart, type OnStartFailure } from "./startup";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { createTailnetIdentifier } from "./tailnetIdentity";
 import { taskObservation } from "./taskAnalytics";
@@ -525,7 +526,14 @@ const HOST_RESTART_DELAY_MS = 1_000;
 const tooManyHandshakes = (): Response =>
 	new Response("too many channel handshakes; try again in a minute", { status: 429 });
 
-export async function createServer(options: CreateServerOptions = {}): Promise<RunningServer> {
+export function createServer(options: CreateServerOptions = {}): Promise<RunningServer> {
+	return cleanStart((onFailure) => startServer(options, onFailure));
+}
+
+async function startServer(
+	options: CreateServerOptions,
+	onFailure: OnStartFailure,
+): Promise<RunningServer> {
 	if (options.relayLink && !parseRelayUrl(options.relayLink.url)) throw new RelayUrlError();
 	applyGitCeiling();
 	process.env.THINKRAIL_DATA_DIR = dataDir();
@@ -587,6 +595,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		REVIEW_REFRESH_INTERVAL_MS,
 	);
 	reviewRefreshTimer.unref?.();
+	onFailure(() => clearInterval(reviewRefreshTimer));
 	let hostUpdateActive = hostUpdate !== undefined;
 	let hostUpdateCheck: Promise<void> | undefined;
 	let hostUpdateRun: Promise<void> | undefined;
@@ -653,7 +662,6 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	};
 	const sideConnections = new Set<SideConnection>();
 	const gatewayAccess = options.gateway ? createGatewayAccess(options.gateway) : null;
-	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
 
 	const handle = async (req: Request, url: URL, from: AccessRequest): Promise<Response> => {
 		if (url.pathname.startsWith(ACCESS_ROUTE)) return accessRoutes.serve(req, url, from);
@@ -1091,6 +1099,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		},
 	});
 
+	onFailure(() => server.stop(true));
+	if (mintClaimToken(peopleState())) log.info("this host has no owner yet; a claim link is ready");
+
 	const relayedServing: RelayedServing = {
 		channel: channelServing,
 		guard: relayGuard,
@@ -1107,36 +1118,35 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			const link = relayHosting?.status() ?? null;
 			for (const listener of relayListeners) listener(link);
 		},
+		...(options.relayLink ? { link: options.relayLink } : {}),
 		...(options.relayConnect ? { connect: options.relayConnect } : {}),
 	});
-	if (options.relayLink) relayHosting.link(options.relayLink.url, options.relayLink.token);
+
+	const hosting = relayHosting;
+	onFailure(() => hosting.stop());
 
 	let relay: RunningRelay | null = null;
 	if (options.relay) {
 		const relayOptions = options.relay;
-		try {
-			relay = await startRelay({
-				dir: relayDir(),
-				publicHost: relayOptions.publicHost,
-				port: relayOptions.port,
-				hostPorts: relayOptions.hostPorts,
-				secure: tls !== undefined,
-				...(relayOptions.limits ? { limits: relayOptions.limits } : {}),
-				listen: (relayPort, handlers) => {
-					const listener = certifiedServer({
-						port: relayPort,
-						hostname: host,
-						certificates: tls?.certificates ?? null,
-						...handlers,
-					});
-					return { port: listener.port ?? relayPort, stop: listener.stop };
-				},
-			});
-		} catch (error) {
-			relayHosting.stop();
-			server.stop(true);
-			throw error;
-		}
+		const running = await startRelay({
+			dir: relayDir(),
+			publicHost: relayOptions.publicHost,
+			port: relayOptions.port,
+			hostPorts: relayOptions.hostPorts,
+			secure: tls !== undefined,
+			...(relayOptions.limits ? { limits: relayOptions.limits } : {}),
+			listen: (relayPort, handlers) => {
+				const listener = certifiedServer({
+					port: relayPort,
+					hostname: host,
+					certificates: tls?.certificates ?? null,
+					...handlers,
+				});
+				return { port: listener.port ?? relayPort, stop: listener.stop };
+			},
+		});
+		relay = running;
+		onFailure(() => running.stop());
 	}
 
 	const closeConnections = (matches: (principal: Principal) => boolean): void => {
@@ -1148,6 +1158,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	};
 	const lapseTimer = setInterval(() => closeConnections((p) => hasLapsed(p)), LAPSE_CHECK_MS);
+	onFailure(() => clearInterval(lapseTimer));
 
 	const backpressureReconciler = setInterval(() => {
 		for (const client of clients.all()) {
@@ -1165,6 +1176,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			resumeClientTerminals(clientKey);
 		}
 	}, BACKPRESSURE_RECONCILE_MS);
+	onFailure(() => clearInterval(backpressureReconciler));
 
 	const fanOut = (
 		channel: string,

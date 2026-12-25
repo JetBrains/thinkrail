@@ -1,17 +1,31 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { type NetworkInterfaceInfo, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pairDevice } from "@thinkrail/channel/link";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 import { parseServeArgs } from "./args";
+import { publicBindAddress } from "./bindAddress";
 import { servePlan } from "./serve";
+
+const address = (family: "IPv4" | "IPv6", internal = false): NetworkInterfaceInfo => ({
+	...(family === "IPv6" ? { family, scopeid: 0 } : { family }),
+	address: family === "IPv6" ? "2001:4860::8" : "198.51.100.1",
+	netmask: "",
+	mac: "00:00:00:00:00:00",
+	internal,
+	cidr: null,
+});
+const IPV4_ONLY = { lo: [address("IPv6", true)], eth0: [address("IPv4")] };
+const DUAL_STACK = { eth0: [address("IPv4"), address("IPv6")] };
 
 describe("servePlan", () => {
 	test("--public certifies the given identifiers, else the detected public address", () => {
-		expect(servePlan(parseServeArgs(["--public", "--domain", "host.example.com"]), null)).toEqual({
+		const named = parseServeArgs(["--public", "--domain", "host.example.com"]);
+		expect(servePlan(named, null, DUAL_STACK).hostname).toBe("::");
+		expect(servePlan(named, null, IPV4_ONLY)).toEqual({
 			hostname: "0.0.0.0",
 			identifiers: [{ type: "dns", value: "host.example.com" }],
 			publicUrls: ["https://host.example.com"],
@@ -24,6 +38,17 @@ describe("servePlan", () => {
 			publicUrls: ["https://[2001:4860::8]:8443"],
 		});
 		expect(() => servePlan(parseServeArgs(["--public"]), null)).toThrow("--ip <address>");
+	});
+
+	test("a domain is served over IPv6 too where the machine has it, an IP address over its own family", () => {
+		const domain = [{ type: "dns" as const, value: "host.example.com" }];
+		const v4 = [{ type: "ip" as const, value: "203.0.113.5" }];
+		const v6 = [{ type: "ip" as const, value: "2001:4860::8" }];
+		expect(publicBindAddress(domain, DUAL_STACK)).toBe("::");
+		expect(publicBindAddress([...v4, ...domain], DUAL_STACK)).toBe("::");
+		expect(publicBindAddress(domain, IPV4_ONLY)).toBe("0.0.0.0");
+		expect(publicBindAddress(v4, DUAL_STACK)).toBe("0.0.0.0");
+		expect(publicBindAddress(v6, IPV4_ONLY)).toBe("::");
 	});
 
 	test("behind a proxy or local, the host listens on loopback only", () => {
@@ -76,8 +101,14 @@ async function readUntil(
 	throw new Error(`the output ended without ${pattern}:\n${text}`);
 }
 
+test("a serve that starts no host asks for no web app", () => {
+	const help = Bun.spawnSync([process.execPath, entry, "serve", "--help"], { env: cliEnv() });
+	expect(help.exitCode).toBe(0);
+	expect(help.stderr.toString()).toBe("");
+}, 60_000);
+
 test("serve on an unclaimed host prints a claim link, and claim-link mints a new one", async () => {
-	const port = await findFreePort(45_200, "127.0.0.1");
+	const port = await findFreePort(21_200, "127.0.0.1");
 	const env = cliEnv();
 	const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
 		env,
@@ -105,7 +136,7 @@ test("serve on an unclaimed host prints a claim link, and claim-link mints a new
 }, 60_000);
 
 test("on a host that has an owner, claim-link prints a link that adds a device for the owner", async () => {
-	const port = await findFreePort(45_250, "127.0.0.1");
+	const port = await findFreePort(21_250, "127.0.0.1");
 	const env = { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, "owned") };
 	const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
 		env,
@@ -171,7 +202,7 @@ test("serve refuses a port another program holds, on loopback and on every addre
 }, 60_000);
 
 test("a second serve cannot join the first one's port", async () => {
-	const port = await findFreePort(45_400, "127.0.0.1");
+	const port = await findFreePort(21_400, "127.0.0.1");
 	const start = (data: string) =>
 		Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
 			env: { ...cliEnv(), THINKRAIL_DATA_DIR: join(root, data) },
@@ -193,7 +224,7 @@ test("a second serve cannot join the first one's port", async () => {
 }, 60_000);
 
 test("serve says when it cannot reach its relay", async () => {
-	const port = await findFreePort(45_300, "127.0.0.1");
+	const port = await findFreePort(21_300, "127.0.0.1");
 	const relayPort = await findFreePort(port + 1, "127.0.0.1");
 	const relayUrl = `ws://127.0.0.1:${relayPort}#${"A".repeat(43)}`;
 	const serve = Bun.spawn(

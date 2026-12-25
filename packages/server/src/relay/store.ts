@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { renameSync } from "node:fs";
+import { renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isAccessKey } from "@thinkrail/contracts";
 import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
@@ -105,34 +105,37 @@ export class RelayHosts {
 	unpair(hostId: string): RelayedHost | undefined {
 		const host = this.byId(hostId);
 		if (!host) return undefined;
-		this.#hosts = this.#hosts.filter((candidate) => candidate.hostId !== hostId);
-		this.#save();
+		this.#save(this.#hosts.filter((candidate) => candidate.hostId !== hostId));
 		return host;
 	}
 
-	#save(): void {
-		writeSecretFile(
-			this.#path,
-			`${JSON.stringify({ version: VERSION, hosts: this.#hosts }, null, "\t")}\n`,
-		);
+	/** Takes `hosts` once they are on disk; a failed write leaves the list as it was. */
+	#save(hosts: RelayedHost[]): void {
+		writeSecretFile(this.#path, `${JSON.stringify({ version: VERSION, hosts }, null, "\t")}\n`);
+		this.#hosts = hosts;
 	}
 
-	/** Remembers `publicKey` with the lowest free port of the range. */
-	pair(publicKey: string, name: string): RelayedHost {
-		const taken = new Set(this.#hosts.map((host) => host.port));
-		let port = this.#ports.first;
-		while (port <= this.#ports.last && (taken.has(port) || this.#reserved.has(port))) port += 1;
-		if (port > this.#ports.last) throw new RelayFullError();
-		const host: RelayedHost = {
-			hostId: hostIdOf(publicKey),
-			publicKey,
-			name,
-			port,
-			pairedAt: this.#now(),
-		};
-		this.#hosts = [...this.#hosts, host];
-		this.#save();
-		return host;
+	/** Remembers `publicKey` with the lowest free port of the range that `serve` can take. */
+	pair(
+		publicKey: string,
+		name: string,
+		serve: (host: RelayedHost) => boolean = () => true,
+	): RelayedHost {
+		const taken = new Set([...this.#reserved, ...this.#hosts.map((host) => host.port)]);
+		for (let port = this.#ports.first; port <= this.#ports.last; port += 1) {
+			if (taken.has(port)) continue;
+			const host: RelayedHost = {
+				hostId: hostIdOf(publicKey),
+				publicKey,
+				name,
+				port,
+				pairedAt: this.#now(),
+			};
+			if (!serve(host)) continue;
+			this.#save([...this.#hosts, host]);
+			return host;
+		}
+		throw new RelayFullError();
 	}
 }
 
@@ -170,15 +173,26 @@ export function redeemPairingToken(dir: string, token: string, now: () => number
 	return true;
 }
 
-/** A host's link to its relay (`<dir>/link.json`): the relay URL and, once admitted, its assignment. */
+/** The relay a data folder chose (`<dir>/link.json`) and, once it admitted the host, its assignment. */
 export interface RelayLinkRecord {
 	readonly url: string;
 	readonly assignment?: RelayAssignment;
 }
 
-export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null {
+function readLinkFile(dir: string): string | null {
 	try {
-		const stored = JSON.parse(readSecretFile(join(dir, LINK_FILE)) ?? "null") as {
+		return readSecretFile(join(dir, LINK_FILE));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return null;
+		throw error;
+	}
+}
+
+/** Null when no relay is chosen; throws when the file is there but cannot be read. */
+export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null {
+	const text = readLinkFile(dir);
+	try {
+		const stored = JSON.parse(text ?? "null") as {
 			version?: unknown;
 			url?: unknown;
 			assignment?: unknown;
@@ -191,9 +205,12 @@ export function readLinkRecord(dir: string = relayDir()): RelayLinkRecord | null
 	}
 }
 
+/** Null deletes the file, which a full disk still allows. */
 export function writeLinkRecord(record: RelayLinkRecord | null, dir: string = relayDir()): void {
-	writeSecretFile(
-		join(dir, LINK_FILE),
-		`${JSON.stringify(record ? { version: VERSION, ...record } : { version: VERSION }, null, "\t")}\n`,
-	);
+	const path = join(dir, LINK_FILE);
+	if (!record) {
+		rmSync(path, { force: true });
+		return;
+	}
+	writeSecretFile(path, `${JSON.stringify({ version: VERSION, ...record }, null, "\t")}\n`);
 }

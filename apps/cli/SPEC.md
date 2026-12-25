@@ -52,7 +52,7 @@ lives in `packages/server`.
 [--url <origin>]`, `thinkrail relay …`, `thinkrail relay-token`, `thinkrail gateway …`, `thinkrail attach [<host> |
 --pair <link> | --url <origin>]`) intercepted before the launch flags — see *Self-update* / *Uninstall* /
 *Headless host* / *Relay* / *Team gateway* below and [[submodule-cli-attach]]. The set lives in `args.ts`
-(`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch, `serve` and
+(`parseSubcommand`, `bootsHost`) because the compiled entry needs it too: only a launch, `serve` (without `--install`) and
 `gateway` (which serves the web build's admin page) stage the assets, so the others must not pay for (or,
 in `uninstall`'s case, re-create) the staged asset cache. `attach` parses its own options
 (`src/attach/args.ts`). Otherwise the launch args: `--port` (stable default 24242,
@@ -103,8 +103,10 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
 - **`--public`**: `bootHost({ acme })` serves https on `--port` (443) with a Let's Encrypt certificate for
   the `--ip` / `--domain` identifiers, else the address `detectPublicIp` finds on the interfaces (none
   behind NAT: the command refuses and asks for `--ip` / `--domain`), plus port 80 for http-01 and the
-  https redirect ([[submodule-server-host]] § Listeners). It binds `::` when an identifier is IPv6, else
-  `0.0.0.0`. `THINKRAIL_ACME_DIRECTORY` replaces the CA (Let's Encrypt staging for a trial run). Public
+  https redirect ([[submodule-server-host]] § Listeners). It binds `::`, which takes IPv4 too, for an
+  IPv6 identifier, and for a domain on a machine with an IPv6 address, since the domain may resolve to either
+  family; else `0.0.0.0` (`publicBindAddress`, `src/bindAddress.ts`). Ports 0 and 80 are refused: one changes at every
+  start, the other answers the certificate check. `THINKRAIL_ACME_DIRECTORY` replaces the CA (Let's Encrypt staging for a trial run). Public
   URLs are `https://<identifier>[:port]`, IPv6 bracketed.
 - **`--behind-proxy`**: `127.0.0.1:<port>`, trusting the loopback proxy's `X-Forwarded-*`; `--domain`
   names the proxy's public origin (`https://<domain>`), which also admits that name past the host's
@@ -121,7 +123,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
   origin; a refusal, a relay that is not the pinned one, or another ThinkRail with this data folder that took
   the link over is said on stderr. So is a relay that cannot be reached: once, after the link was down for
-  5 s, not on each retry; when it opens again `serve` says so in one line (`src/relayReport.ts`). The addresses
+  5 s, not on each retry; when it opens again `serve` says so in one line (`src/relayReport.ts`), or prints the
+  addresses again when either changed. The addresses
   come from the relay, so their control characters are taken out before the terminal shows them.
 - **`--gateway-secret-file <path>`** (needs `--socket`) makes it a team gateway's person host
   ([[submodule-server-host]] § Gateway): the file's person is its owner from boot and the gateway's signed
@@ -129,7 +132,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   --gateway-secret-file …`; with `--port 0` the printed and recorded origin carries the port it got.
 - **`--install`** writes a user service that runs the same options (`serveArgv`, restating the parsed
   options with the absolute socket path) with `THINKRAIL_DATA_DIR` / `THINKRAIL_STATIC_DIR` /
-  `THINKRAIL_ACME_DIRECTORY` passed through, and starts it (`src/service.ts`: `installUserService`, over
+  `THINKRAIL_ACME_DIRECTORY` / `THINKRAIL_ALLOWED_HOSTS` passed through where the user set them (`serviceEnvironment`; each start
+  of the service serves its own release's web app), and starts it (`src/service.ts`: `installUserService`, over
   the pure `serviceDefinition` of a role — `serve` here, `relay` for `thinkrail relay --install` — then
   `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
   for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
@@ -139,8 +143,11 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   itself with `SIGTERM`'s orderly shutdown. An argument, not an environment variable, because the host's own
   terminals and agents would inherit that. Without the flag, or when the process binds a port below 1024 only by
   the program's file capability (which the update dropped, so the new program could not start), it keeps running
-  and the device is told what a person must run. The relay flags are restated too, the one-time token included (the service's
-first start pairs with it; later starts send it and the relay ignores it). On Linux it prints `loginctl enable-linger` and, for a port below 1024,
+  and the device is told what a person must run: the lost capability first, on a service and on a host started by
+  hand alike. The relay flags are restated too, the one-time token included (the service's
+first start pairs with it; later starts send it and the relay ignores it). With `--public`, `--service` also
+makes a failed first certificate wait for its retry ([[submodule-server-tls]] § Certificate manager) where a
+person's run fails with the reason: ending would only have the service manager ask the CA again within seconds. On Linux it prints `loginctl enable-linger` and, for a port below 1024,
   `setcap cap_net_bind_service=+ep <program>` — a user manager cannot grant the capability itself, and a
   `thinkrail update` that replaces the binary drops it.
 
@@ -156,16 +163,17 @@ port. Options (`parseRelayArgs`, pure): `--ip` / `--domain` (certified, as `serv
 detected public IP by default, and the command refuses behind NAT), `--port` (443: the hosts' links and
 installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, kept across restarts),
 `--verbose`, and `--install`, which writes and starts a user service running the same options
-(`relayArgv`) exactly as `serve --install` does (`installUserService`), under names of its own
+(`relayArgv`) exactly as `serve --install` does (`installUserService`, `--service` included), under names of its own
 (`thinkrail-relay.service`, `ai.thinkrail.relay`), so a host and a relay can both be services; its lowest
-port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
-`0.0.0.0`, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
+port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds as
+`serve --public` does, refuses the same ports, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
 fragment is the relay's key, which the host pins), `fingerprint: …`, each paired host's browser URL and
 `pairingText`: a one-time pairing token (an hour) with the exact `thinkrail serve --relay-url … --relay-token …`
 line and the Settings alternative. The token is printed like the claim link: it grants pairing a host
 with this relay, not access to anything. While it runs, `<dataDir>/relay.json` (`{ pid, url }`) names the
 relay; `thinkrail relay-token` mints the next token into `<dataDir>/relay/` (the running relay reads it on
-the next pairing) and prints it with that URL.
+the next pairing) and prints it with that URL. Without a running relay it mints none and says to start one,
+since a relay mints its own token at start, which replaces any other.
 
 ## Team gateway (`thinkrail gateway`)
 
@@ -351,7 +359,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   then a sibling `<dir>.complete` marker written **last** — readiness is gated on the marker, so a killed
   first run leaves an incomplete cache that's re-extracted next launch. **No stage-then-rename**: Bun's
   `renameSync` of a fresh non-empty dir `EPERM`s on Windows, so the marker replaces the directory-rename
-  publish), makes the macOS helper executable, sets `THINKRAIL_STATIC_DIR`, then **awaits** the server's
+  publish), makes the macOS helper executable, hands the staged web app to `launch` (never through
+  `THINKRAIL_STATIC_DIR`, which holds only what the user set, because terminals and an installed service inherit it), then **awaits** the server's
   **`registerBundledRuntime`** seam — which injects the factories + staged skills dir + real trash-helper
   paths **and** performs pi's binary-only registrations (the
   statically-bundled OAuth flows + the Bedrock provider module, replacing pi's binary-hostile dynamic
@@ -485,9 +494,11 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
   `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
-  `gatewayClaimUrl`), `qrcode` (the terminal QR); for `src/attach/` only, `@thinkrail/contracts` (the wire
-  it speaks), `@thinkrail/channel` and its `./link` (pairing and the link to a paired host) and
-  `@earendil-works/pi-tui` (its terminal UI);
+  `gatewayClaimUrl`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
+  routes, addresses and relay status `args.ts`, `claimLink.ts` and `relayReport.ts` read);
+  `@earendil-works/pi-tui` (the terminal UI of `src/attach/`, and `replaceControlCharacters` in
+  `relayReport.ts`); for `src/attach/` only, `@thinkrail/channel` and its `./link` (pairing and the link to a
+  paired host);
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/loopback` (where an owner token may go) +

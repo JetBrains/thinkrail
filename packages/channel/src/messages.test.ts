@@ -83,9 +83,13 @@ test("messages cross a stream in order, and an oversized one resets it", async (
 	while (received.length < 3) await later(5);
 	expect(received).toEqual(["one", Uint8Array.of(1, 2, 3), big]);
 
+	const heard: number[] = [];
+	served.onReset((code) => heard.push(code));
 	const reset = new Promise<[number, string]>((resolve) =>
 		stream.onReset((code, reason) => resolve([code, reason])),
 	);
 	void writeStreamMessage(stream, "y".repeat(200_000)).catch(() => {});
 	expect(await reset).toEqual([1009, "message too big"]);
+	host.close();
+	expect(heard).toEqual([1009]);
 });

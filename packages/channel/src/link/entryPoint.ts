@@ -6,7 +6,7 @@ import {
 	WIRE_STREAM_KIND,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
-import type { ServerWebSocket } from "bun";
+import type { Server, ServerWebSocket } from "bun";
 import { concatBytes, equalBytes, utf8 } from "../bytes";
 import type { ChannelStream, SecureChannel } from "../channel";
 import {
@@ -17,7 +17,7 @@ import {
 	type StreamBody,
 	streamBody,
 } from "../http";
-import { readStreamMessages, type StreamMessage, writeStreamMessage } from "../messages";
+import { readStreamMessages, writeStreamMessage } from "../messages";
 import type { HostLink } from "./hostLink";
 
 const ENTRY_TOKEN_PARAM = "entry";
@@ -71,7 +71,7 @@ export interface EntryPointOptions {
 interface SocketData {
 	readonly kind: string;
 	readonly path: string;
-	readonly queue: StreamMessage[];
+	readonly channel: SecureChannel;
 	stream?: ChannelStream;
 	closed: boolean;
 	drained?: () => void;
@@ -201,6 +201,7 @@ async function forward(link: HostLink, req: Request, url: URL, cut: () => void):
 	let stream: ChannelStream;
 	try {
 		const channel = await link.channel();
+		if (req.signal.aborted) return unavailable();
 		stream = channel.openStream(
 			HTTP_STREAM_KIND,
 			encodeHttpRequestHead({
@@ -219,25 +220,38 @@ async function forward(link: HostLink, req: Request, url: URL, cut: () => void):
 	return receive(stream, req.method, cut);
 }
 
-async function attach(link: HostLink, ws: ServerWebSocket<SocketData>): Promise<void> {
-	const { data } = ws;
+/** Upgrades once the link is up: until then the page's socket is connecting, so its requests wait and expire in the page. */
+async function upgrade(
+	link: HostLink,
+	req: Request,
+	srv: Server<SocketData>,
+	head: Pick<SocketData, "kind" | "path">,
+): Promise<Response | undefined> {
 	let channel: SecureChannel;
-	let stream: ChannelStream;
 	try {
 		channel = await link.channel();
-		if (data.closed) return;
-		stream = channel.openStream(
+	} catch {
+		return unavailable();
+	}
+	if (req.signal.aborted) return unavailable();
+	return srv.upgrade(req, { data: { ...head, channel, closed: false } })
+		? undefined
+		: new Response("ws upgrade failed", { status: 400 });
+}
+
+function attach(ws: ServerWebSocket<SocketData>): void {
+	const { data } = ws;
+	let stream: ChannelStream;
+	try {
+		stream = data.channel.openStream(
 			data.kind,
 			encodeHttpRequestHead({ method: "GET", path: data.path, headers: [] }),
 		);
 	} catch {
-		if (!data.closed) ws.close(CANCELLED, "the host is unavailable");
+		ws.close(CANCELLED, "the host is unavailable");
 		return;
 	}
 	data.stream = stream;
-	for (const message of data.queue.splice(0)) {
-		writeStreamMessage(stream, message).catch(() => {});
-	}
 	stream.onEnd(() => ws.close());
 	stream.onReset((code, reason) =>
 		ws.close(socketCloseCode(code), reason.slice(0, MAX_CLOSE_REASON)),
@@ -275,11 +289,7 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 			}
 			const kind = SOCKET_KINDS[url.pathname];
 			if (kind !== undefined && req.headers.get("upgrade")?.toLowerCase() === "websocket") {
-				return srv.upgrade(req, {
-					data: { kind, path: pathOf(url), queue: [], closed: false },
-				})
-					? undefined
-					: new Response("ws upgrade failed", { status: 400 });
+				return upgrade(link, req, srv, { kind, path: pathOf(url) });
 			}
 			if (queried !== null && req.method === "GET") {
 				return new Response(null, {
@@ -298,12 +308,11 @@ export function serveEntryPoint(link: HostLink, options: EntryPointOptions = {})
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
 			backpressureLimit: OUTBOUND_LIMIT_BYTES,
 			open(ws) {
-				void attach(link, ws);
+				attach(ws);
 			},
 			message(ws, message) {
 				const payload = typeof message === "string" ? message : new Uint8Array(message);
 				if (ws.data.stream) writeStreamMessage(ws.data.stream, payload).catch(() => {});
-				else ws.data.queue.push(payload);
 			},
 			drain(ws) {
 				ws.data.drained?.();

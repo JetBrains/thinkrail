@@ -48,6 +48,8 @@ export interface KeepChannelOptions<Open, Stop> {
 	onState(state: KeptState<Open, Stop>): void;
 	/** Called instead once on `standby`: another process holds the channel, and this one asks now and then whether it is free. */
 	onStandby?(): void;
+	/** The refusal reason that means the holder still has the channel; any other refusal ends a standby. */
+	readonly inUse?: string;
 	readonly backoff?: LinkBackoff;
 	/** A uniform number in [0, 1), for the jitter. */
 	readonly random?: () => number;
@@ -99,10 +101,11 @@ export function keepChannel<Open, Stop>(
 			if (stopped) return;
 			const failure =
 				error instanceof ChannelError ? error : new ChannelError("closed", String(error));
-			if (standingBy) standBy();
-			else if (failure.code === "refused" || failure.code === "identity_mismatch") {
+			const held = standingBy && failure.code === "refused" && failure.reason === options.inUse;
+			if (!held && (failure.code === "refused" || failure.code === "identity_mismatch")) {
 				stop(failure.code);
-			} else retry(attempt, failure);
+			} else if (standingBy) standBy();
+			else retry(attempt, failure);
 			return;
 		}
 		if (stopped) {

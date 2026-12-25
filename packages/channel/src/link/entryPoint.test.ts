@@ -10,12 +10,12 @@ import {
 import { utf8 } from "../bytes";
 import type { ChannelStream } from "../channel";
 import { testIdentity } from "../fixtures/identity";
-import { acceptChannel } from "../handshake";
+import { acceptChannel, connectChannel } from "../handshake";
 import { decodeHttpRequestHead, encodeHttpResponseHead, HTTP_STREAM_KIND } from "../http";
 import { writeStreamMessage } from "../messages";
 import { memoryTransportPair } from "../transport";
 import { type EntryPoint, serveEntryPoint } from "./entryPoint";
-import { openHostLink } from "./hostLink";
+import { type HostLink, openHostLink } from "./hostLink";
 
 const RELEASE: ChannelRelease = { version: "1.0.0", protocolVersion: 1 };
 const cleanup: (() => void)[] = [];
@@ -143,6 +143,102 @@ test("a request waits 12 s for the host, past the usual idle timeout of a server
 	});
 	expect(page.status).toBe(502);
 }, 20_000);
+
+/** An entry point whose link waits until `restore`; `opened` lists the streams its host then got. */
+async function offlineEntry() {
+	const [identity, device] = await Promise.all([testIdentity(), testIdentity()]);
+	const { signingPublicKey, staticPublicKey } = identity.keys;
+	const [a, b] = memoryTransportPair();
+	const [channel, host] = await Promise.all([
+		connectChannel({
+			transport: a,
+			keys: device.keys,
+			expect: { signingPublicKey, staticPublicKey },
+		}),
+		acceptChannel({ transport: b, keys: identity.keys, admit: async () => ({ ok: true }) }),
+	]);
+	const opened: string[] = [];
+	host.onStream((stream) => {
+		opened.push(`${stream.kind} ${decodeHttpRequestHead(stream.header).path}`);
+		answerAsHost(stream);
+	});
+	const back = Promise.withResolvers<typeof channel>();
+	let waiting = 0;
+	const link: HostLink = {
+		state: { kind: "connecting", attempt: 0 },
+		onState: () => () => {},
+		channel: () => {
+			waiting += 1;
+			return back.promise;
+		},
+		close() {},
+	};
+	const offline = serveEntryPoint(link);
+	cleanup.push(() => offline.stop());
+	const landing = await fetch(offline.url, { redirect: "manual" });
+	const headers = { Cookie: (landing.headers.get("set-cookie") ?? "").split(";")[0] ?? "" };
+	return {
+		origin: offline.origin,
+		headers,
+		opened,
+		page: () => new ClientWebSocket(`${offline.origin.replace("http", "ws")}/ws`, { headers }),
+		async waits(count: number) {
+			while (waiting < count) await Bun.sleep(5);
+		},
+		restore: () => back.resolve(channel),
+		stopped: () => back.reject(new Error("stopped")),
+	};
+}
+
+test("a page's socket opens only once the link is back, so nothing it sends waits here", async () => {
+	const entry = await offlineEntry();
+	const page = entry.page();
+	const first = new Promise((resolve) => {
+		page.onmessage = (event) => resolve(event.data);
+	});
+	await entry.waits(1);
+	await Bun.sleep(100);
+	expect(page.readyState).toBe(WebSocket.CONNECTING);
+	entry.restore();
+	expect(await first).toBe("host");
+	page.close();
+});
+
+test("a page's socket is refused once the link stopped", async () => {
+	const entry = await offlineEntry();
+	const page = entry.page();
+	const closed = new Promise((resolve) => {
+		page.onclose = () => resolve("closed");
+	});
+	await entry.waits(1);
+	entry.stopped();
+	expect(await closed).toBe("closed");
+	expect(entry.opened).toEqual([]);
+});
+
+test("what a page gives up while the link is down never reaches the host", async () => {
+	const entry = await offlineEntry();
+	const giveUp = new AbortController();
+	const upload = fetch(`${entry.origin}/attachments/a.txt`, {
+		method: "PUT",
+		headers: entry.headers,
+		body: "secret",
+		signal: giveUp.signal,
+	}).then(
+		() => "answered",
+		() => "aborted",
+	);
+	const page = entry.page();
+	await entry.waits(2);
+	giveUp.abort();
+	page.close();
+	expect(await upload).toBe("aborted");
+	await Bun.sleep(100);
+	entry.restore();
+	const after = await fetch(`${entry.origin}/after`, { headers: entry.headers });
+	expect(await after.text()).toBe("host");
+	expect(entry.opened).toEqual(["http /after"]);
+});
 
 test("the landing redirect stays on this origin, whatever the path looks like", async () => {
 	const client = connect(entry.port, "127.0.0.1");

@@ -90,8 +90,15 @@ export interface StreamBody {
 	fail(): void;
 }
 
-/** Takes over the stream's DATA and END as a body (after `first`), crediting the peer as it is read. */
-export function streamBody(stream: ChannelStream, first?: Uint8Array): StreamBody {
+/**
+ * Takes over the stream's DATA and END as a body (after `first`), crediting the peer as it is read. Cancelling
+ * the body resets the stream, or with `discard` only drops the rest of it, so an answer can still be written.
+ */
+export function streamBody(
+	stream: ChannelStream,
+	first?: Uint8Array,
+	onCancel: "reset" | "discard" = "reset",
+): StreamBody {
 	let wake: (() => void) | undefined;
 	let done = false;
 	let fail: () => void = () => {};
@@ -125,7 +132,7 @@ export function streamBody(stream: ChannelStream, first?: Uint8Array): StreamBod
 			},
 			cancel() {
 				done = true;
-				stream.reset(CANCELLED, "body cancelled");
+				if (onCancel === "reset") stream.reset(CANCELLED, "body cancelled");
 				wake?.();
 			},
 		},

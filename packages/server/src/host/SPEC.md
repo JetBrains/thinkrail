@@ -224,10 +224,14 @@ pair, so all listeners serve the same handlers.
   `directoryUrl`). `httpPort` (80) comes up first, answering `http01Handler` and redirecting anything else
   (`308`) to the same path on https at the request's hostname and the https port; then `start()` is awaited
   and the main listener serves its certificate. A failed first certificate stops both and fails
-  `createServer`. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
+  `createServer`; with `acme.waitForFirst`, which a service sets, the start waits for a retry instead
+  ([[submodule-server-tls]]), the challenge port still up. **Renewal:** Bun's `server.reload` swaps handlers but keeps the TLS context (checked on
   Bun 1.4.5), so `onChange` stops the old listener without closing its connections (`stop(false)`: open
   sockets and keep-alive requests finish on it) and binds a new one on the same port in the same tick;
-  drained old listeners are dropped at the next swap. `stop` stops the manager and every listener.
+  drained old listeners are dropped at the next swap. `stop` stops the manager and every listener, and so does
+  any step of the start that fails, also after they are up: `createServer` runs in `cleanStart`, which undoes
+  the finished steps, last first (the relay role, the relay link, the listeners, the timers), and then rejects. An unowned host's claim token is minted once the listeners are up, so waiting
+  for a certificate takes nothing off its ten minutes.
 - **Unreadable requests:** every listener (these, the relay's and the gateway's model proxy) serves through
   `plainFailures`: a request whose URL does not parse, because its `Host` is malformed, is a plain 400 before any
   handler sees it, and a handler's fault is logged and answered with a plain 500. Without it Bun answers with its
@@ -251,7 +255,8 @@ pair, so all listeners serve the same handlers.
 - **One certified port:** `certifiedServer` is the main listener's half that serves a started manager's
   certificate and rebinds on renewal; the relay role's ports use it too (§ Relay).
 - **Unix socket:** `socket` adds a listener on that path for the same handlers, created under a 0177
-  umask and chmod 0600 (a stale socket file is replaced; any other file refuses). Requests on it carry
+  umask and chmod 0600 (a leftover socket file that refuses connections is replaced; one
+  that answers, or whose state cannot be told, refuses the start, as does any other file). Requests on it carry
   credentials like any other; it exists for a gateway that spawns hosts ([[remote-access]] Decision 3).
   `fetch` learns which listener a request came on (`ListenerKind`, `tcp` | `socket`): only the socket may
   carry a gateway-signed principal (§ Gateway).
@@ -297,7 +302,7 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   it again after the folder refresh, as `/ws` does. The channel keeps the principal it was admitted with
   for its whole life, like a socket. `admit` changes nothing, because an IK first message
   can be replayed: the device's last seen moves (`deviceSeen`) and `access.changed` goes out only once the
-  channel is open.
+  channel is open. A failure while a channel is set up is logged and closes that channel alone (1011).
 - **Version.** The device's handshake payload is its `ChannelRelease` `{ version, protocolVersion }`; the
   host's accept payload is a `ChannelAdmission` carrying the host's own (`appVersion`, or `source` for a
   build without one, and `PROTOCOL_VERSION`) ([[module-contracts]] § Channel). A release that does not
@@ -328,7 +333,9 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   the origin the client loaded it from. Bodies stream both ways under the channel's flow control, and a
   reset aborts the request's signal (a `/blob` relay kills its `git`). Once the answer is sent, what a
   route left unread of the body is dropped and the rest credited, here and for a relayed request (§ Relay),
-  so a refused upload never stays in memory.
+  so a refused upload never stays in memory; a route that cancels the body halfway (413) still delivers its
+  answer. A response body that fails after its head resets the stream (1011), so the viewer's download
+  fails instead of waiting.
 - **`speech` streams** are voice-input relays ([[submodule-server-speech]]), refused below
   `SPEECH_PROTOCOL_VERSION` (reset 1008) and, like `/speech`, without a host `write` grant (reset 4403).
   Any other kind is reset.
@@ -345,12 +352,13 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
 
 - **The link.** `createServer({ relayLink: { url, token? } })` (`serve --relay-url`) or `access.relayLink`
   (Settings) pairs with the relay at `url` and replaces any other link; the token travels in the
-  handshake and only until the relay admits the host once. Once the link opened, `<dataDir>/relay/link.json`
-  remembers the URL and the assignment, and the next start returns to it without a token;
-  `access.relayUnlink` forgets it (the relay keeps the host paired), and `access.relayUnpair` first asks the
+  handshake and only until the relay admits the host once. A start returns to the relay `link.json` names (below)
+  without a token, unless it is given a `relayLink` of its own, which it then dials alone.
+  `access.relayUnlink` leaves the relay (which keeps the host paired), and `access.relayUnpair` first asks the
   relay over the open link to forget the host ([[submodule-server-relay]] § Identity and pairing), then
-  forgets the link the same way; without an open link, or when the relay does not confirm, it is
-  `RELAY_UNPAIR_FAILED` and nothing changes here. The host's identity and channel key
+  leaves it the same way; without an open link, or when the relay does not confirm, it is
+  `RELAY_UNPAIR_FAILED` and nothing changes here. A link that is left or replaced is dropped at once; an open one is closed
+  after the reply, which may travel over it, and one still pairing is closed right away, so the relay does not admit it. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
   (`connecting`, `connected`, `retrying`, `refused`, `mismatch`, `replaced`), and `RunningServer.relayLink()` /
@@ -360,6 +368,20 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   takes the link again once the newer is gone, or at once by `access.relayLink` or a restart, which
   replaces the other. *Why no lock:*
   the relay already decides who holds the link, also for a copied data folder on another machine.
+- **`link.json` is the folder's choice of relay**: a URL or none, and the assignment beside it. A process writes it in
+  two cases only:
+  1. *The owner chose in it.* A link writes the URL before the old link is let go; leaving or unpairing deletes the
+     file, unless it names another relay by then.
+  2. *It holds the open link* and the file still names what it did when this process chose: it adds the assignment,
+     or a choice that could not be saved before.
+
+  Every process follows the file: before a waiting one asks, when a link opens and once a minute, one whose relay the
+  file no longer names ends its link and leaves the file alone. It does not take up the new choice; the process that made
+  it, or the next start, does. A file that cannot be read changes nothing.
+- **When the choice cannot be saved** (a full disk, a read-only folder): switching away from a relay the file
+  names is refused `RELAY_NOT_SAVED` and changes nothing, since another process would take the old one back. A first
+  link, and a start's own `relayLink`, go ahead and are saved later. Leaving always ends the link, then answers
+  `RELAY_NOT_SAVED` when the file still names the relay.
 - **Public URLs.** While a link is remembered, its `browserUrl` joins `publicUrls` for `whoami`,
   `access.state` and the invite links.
 - **`client` streams** are installed clients' channels: after the `/channel` rate limit (by the
@@ -1545,7 +1567,7 @@ enabled/confirmed choice before entering analytics attribution.
 
 - **Public surface (barrel):** `createServer`, `CreateServerOptions`, `RunningServer`, `HostRelayOptions`,
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
-  `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `createRequestGuard`,
+  `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `cleanStart`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
   `cookieValue`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);
@@ -1823,7 +1845,8 @@ enabled/confirmed choice before entering analytics attribution.
     it is a name, any `*.ts.net` name, the host names of `publicUrls` (§ Listeners), for a request the relay
     forwarded the relay's own name (§ Relay), and
     `THINKRAIL_ALLOWED_HOSTS` entries (comma-separated, read once at `createServer`; a leading `.` or `*.`
-    also admits subdomains, a `:port` is ignored). Behind a trusted proxy the forwarded host is the one
+    also admits subdomains, a `:port` and a final dot are ignored, a name with other letters is compared in its
+    ASCII form). Behind a trusted proxy the forwarded host is the one
     checked, and `Origin` is compared with it. A missing `Host`
     passes (no browser omits one), a malformed one is refused, and the 403 names the refused host and the
     variable that admits it. A rebinding attacker controls only a DNS name, so an IP literal is never one.

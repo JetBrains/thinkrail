@@ -44,13 +44,15 @@ token (`pairing-token.json`), all 0600.
   compares with the relay's terminal.
 - **Pairing token:** one at a time, 32 random bytes, an hour (`PAIRING_TOKEN_TTL_MS`); only its SHA-256
   is stored, compared in constant time, and a match overwrites it, so it works once. `mintPairingToken`
-  replaces the live one: `thinkrail relay` mints one at start, `thinkrail relay-token` another, which the
-  running relay reads on the next pairing (the file is read fresh). *Why a file:* the relay is a
+  replaces the live one: `thinkrail relay` mints one at start, `thinkrail relay-token` another while it runs, which the
+  relay reads on the next pairing (the file is read fresh). *Why a file:* the relay is a
   headless service, and a token minted from a second command needs no control socket.
 - **Paired hosts:** `{ hostId, publicKey, name, port, pairedAt }`; `hostId` is people's `hostIdOf` of the
   key, the same id the host advertises. Each gets the lowest free port of `hostPorts` (never the relay's
-  own port) and keeps it, so a host's browser origin and its cookies survive restarts. The relay process
-  is the file's only writer; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
+  own port) that the relay can listen on and keeps it, so a host's browser origin and its cookies survive
+  restarts. While another program holds a paired host's port, the link is not admitted and the host keeps
+  retrying: an assignment never names a port the relay does not serve. The relay process
+  is the file's only writer, and the list in memory changes only once the write succeeded; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
 - **Unpairing** is the host's own request over its link (below): the relay drops it from the file, stops
   its browser port and closes the link, after which its key is refused like any unpaired one and its port
   goes back to the range (the owner's relay serves only the owner's hosts, so the next host on that port
@@ -65,9 +67,10 @@ A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the 
 key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
 assignment `{ hostId, browserUrl, clientUrl }`; a host refuses one whose addresses hold control or format
 characters or white space (`assignmentFrom`). A new link for a host replaces its old one (closed
-4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused while the host's link is up. The relay opens streams; the one stream a host may open is `unpair`
+4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused `in-use` (`IN_USE`) while the host's
+link is up, and closed 4409 when that link opened during its handshake. The relay opens streams; the one stream a host may open is `unpair`
 (`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
-(`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so
+(`UNPAIRED_CLOSE_CODE`), or resets the stream and keeps the link when `hosts.json` cannot be written; any other is reset. *Why the link:* only the host's own channel proves its key, so
 nobody but the host can unpair it, and no relay-side command or file edit is needed.
 
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
@@ -75,12 +78,18 @@ full-jitter backoff, the loop being `keepChannel` ([[submodule-channel-link]]), 
 token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
 After a 4409 close it is `replaced`: another process with this host's key holds the link, and dialing as
 usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
-other process is gone.
+other process is gone; a refusal for any reason but `in-use`, or another relay key, stops it. `onStandbyDial`
+runs before each such dial, so the caller can close a link nobody wants any more. `close()` also ends a
+handshake under way. **A pairing is made when the relay admits the host**, before the host has read the answer: a
+link closed until then leaves nothing at the relay and the token usable; closed after, the relay keeps the
+host, offline, with its port. *Why not once the host confirms:* an answer lost on the way would leave the host
+with a used token and no pairing; so it returns without one, and unpairs over its link.
 `RelayLink.unpair()` opens the `unpair` stream on the open link and answers true once the relay closed it
-4410, false when no link is open, the relay reset the stream (one that predates unpairing) or did not
+4410, false when no link is open, the relay reset the stream (it could not, or predates unpairing) or did not
 answer within 10 s. The token is sent until the relay
-admits the host once. The remembered link is `<dataDir>/relay/link.json` (`{ url, assignment? }`),
-written by [[submodule-server-host]] once the link opened.
+admits the host once. The data folder's choice of relay is `<dataDir>/relay/link.json` (`{ url, assignment? }`, no
+file for none; deleting it works on a full disk); [[submodule-server-host]] § Relay says who writes it when.
+`readLinkRecord` throws when the file cannot be read, so that is never taken for a relay that was left.
 
 ## Streams
 
@@ -100,7 +109,8 @@ written by [[submodule-server-host]] once the link opened.
   on a request or an upgrade, and may set only those named by its port (`cookies.ts`): one paired host
   never sees or replaces the session a browser holds on another.
   A request body the host did not wait for ends with its answer: the relay stops sending it and resets
-  the stream, so a refused upload holds nothing here.
+  the stream, so a refused upload holds nothing here. A request the browser gives up ends the same way, and
+  a socket's stream is ended back when the host ends it.
   A WebSocket upgrade keeps `upgrade: websocket`; a `101` head turns the stream into the socket's
   messages both ways, any other head is answered as a plain response. The relay terminates TLS for this
   traffic, so it sees what a browser sends ([[remote-access]] Decision 6).
@@ -123,7 +133,8 @@ written by [[submodule-server-host]] once the link opened.
   guessed cookie or a revoked one gains nothing. A first request, and an installed client until its
   handshake is done, draws on its address's share; many addresses together can still use those up.
 - Past a limit a request or upgrade gets 503, and the stream whose bytes cross it ends — a response body
-  errors, a socket closes 1013, a request body resets. An errored response, here or when the host's link
+  errors, a socket closes 1013, a request body resets
+  and, before the host answered, gets 503. A text message counts by its UTF-8 bytes. An errored response, here or when the host's link
   drops, also gets a one-second idle timeout, since Bun does not always close its connection: the client
   sees a failed download, never one that hangs. *Why cut, not throttle:* the bound protects the
   owner's server from abuse, not fairness between a host's streams, and Bun's server sockets cannot be
