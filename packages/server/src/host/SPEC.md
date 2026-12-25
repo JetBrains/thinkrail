@@ -143,9 +143,12 @@ Then:
   session ([[submodule-server-people]] § Flows). A
   body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
   `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
-  declares nothing. An anonymous address gets 30 requests a minute and 10 failed proofs
+  declares nothing. An anonymous address gets 30 requests a minute, 300 challenges, and 10 failed proofs
   (`invalid-proof`, `unknown-device`, `unknown-token`, `unknown-join`) a minute, after which the proof
-  routes answer 429 until the window turns. The only exemption is a **valid** `join-status` poll — a
+  routes answer 429 until the window turns. Asking `whoami` is free and a `session` sign-in counts only when it
+  fails: after a restart every open tab of everybody behind one address signs in again within a second, and
+  that must not use up what stops guessing. Challenges have a budget of their own, well under what
+  [[submodule-server-people]] keeps, so one address cannot push out another's. The other exemption is a **valid** `join-status` poll — a
   well-formed body naming a live pending join — which spends its join's own budget instead (40 a
   minute per join id; the page polls every 2 s), so a joiner behind a busy address still learns the
   outcome. Every other poll (malformed, missing the header, an unknown or decided join) spends the

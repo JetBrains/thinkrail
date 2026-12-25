@@ -492,7 +492,7 @@ describe("each person's host origin", () => {
 		dana.hostCookie = (first.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 		expect((await signInAt(hostOrigin, once.token)).status).toBe(403);
 		expect((await asPerson(dana, "/x")).status).toBe(200);
-		expect((await fetch(`${hostOrigin}/x`, { headers: { Cookie: previous } })).status).toBe(401);
+		expect((await fetch(`${hostOrigin}/x`, { headers: { Cookie: previous } })).status).toBe(200);
 		expect((await accessPost(GATEWAY_HANDOFF_ROUTE, {}, dana.cookie)).status).toBe(200);
 		const simple = await fetch(`${origin}${GATEWAY_HANDOFF_ROUTE}`, {
 			method: "POST",

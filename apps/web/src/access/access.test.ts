@@ -309,6 +309,39 @@ describe("a signed-in person opens a link", () => {
 	});
 });
 
+test("a page told to wait before signing in tries again, and keeps the link it was opened with", async () => {
+	const realFetch = globalThis.fetch;
+	const answers = [
+		Response.json({ error: "rate-limited" }, { status: 429 }),
+		Response.json({
+			hostId: "abcdefghijklmnop",
+			hostPublicKey: key32(1),
+			principal: { kind: "anonymous", role: null },
+		}),
+	];
+	globalThis.fetch = Object.assign(async () => answers.shift() ?? Response.error(), {
+		preconnect: realFetch.preconnect,
+	});
+	const page = new URL("https://team.example/join#k=link-token");
+	Object.defineProperties(globalThis, {
+		location: { value: page, configurable: true },
+		history: { value: { state: null, replaceState: () => {} }, configurable: true },
+	});
+	try {
+		let waits = 0;
+		const boot = await bootAccess(async () => {
+			waits += 1;
+			page.hash = "";
+		});
+		expect(waits).toBe(1);
+		expect(boot).toMatchObject({ kind: "link", link: { token: "link-token" } });
+	} finally {
+		globalThis.fetch = realFetch;
+		Reflect.deleteProperty(globalThis, "location");
+		Reflect.deleteProperty(globalThis, "history");
+	}
+});
+
 test("a gateway person's join carries no device key: the token MACs the gateway transcript, whose hash is the code", async () => {
 	const hostPublicKey = key32(3);
 	const challenge = key32(4);
