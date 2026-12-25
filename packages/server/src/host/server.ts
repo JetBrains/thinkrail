@@ -1118,9 +1118,9 @@ async function startServer(
 			const link = relayHosting?.status() ?? null;
 			for (const listener of relayListeners) listener(link);
 		},
+		...(options.relayLink ? { link: options.relayLink } : {}),
 		...(options.relayConnect ? { connect: options.relayConnect } : {}),
 	});
-	if (options.relayLink) relayHosting.link(options.relayLink.url, options.relayLink.token);
 
 	const hosting = relayHosting;
 	onFailure(() => hosting.stop());

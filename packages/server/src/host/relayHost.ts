@@ -23,6 +23,8 @@ export interface RelayHostingOptions {
 	/** Called on every change of the link, for `access.changed`. */
 	readonly onChange: () => void;
 	readonly dir?: string;
+	/** The relay to start with instead of the remembered one. */
+	readonly link?: { readonly url: string; readonly token?: string };
 	readonly connect?: (url: string) => ChannelTransport;
 	readonly standbyMs?: number;
 }
@@ -78,6 +80,12 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 	let link: RelayLink | null = null;
 	let opened = false;
 
+	/** Drops the link now and closes it once a reply that travels over it has gone out. */
+	const detach = (next: RelayLink | null): void => {
+		const previous = link;
+		link = next;
+		if (previous) setTimeout(() => previous.close(), 0);
+	};
 	const remember = (next: RelayLinkRecord): void => {
 		if (isDeepStrictEqual(readLinkRecord(dir), next)) return;
 		try {
@@ -90,7 +98,6 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 	const start = (url: string, token?: string): void => {
 		const relay = parseRelayUrl(url);
 		if (!relay) throw new RelayUrlError();
-		link?.close();
 		const known = record?.url === relay.url ? record.assignment : undefined;
 		record = known ? { url: relay.url, assignment: known } : { url: relay.url };
 		opened = false;
@@ -103,7 +110,7 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 			...(options.connect ? { connect: options.connect } : {}),
 			...(options.standbyMs ? { standbyMs: options.standbyMs } : {}),
 		});
-		link = current;
+		detach(current);
 		current.onState((state) => {
 			if (link !== current) return;
 			if (state.kind === "open") {
@@ -116,11 +123,9 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 		options.onChange();
 	};
 
-	const stored = readLinkRecord(dir);
-	if (stored) {
-		record = stored;
-		start(stored.url);
-	}
+	record = readLinkRecord(dir);
+	const first = options.link ?? record;
+	if (first) start(first.url, options.link?.token);
 
 	return {
 		status() {
@@ -137,10 +142,9 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 		browserUrl: () => record?.assignment?.browserUrl ?? null,
 		link: start,
 		unlink() {
-			link?.close();
-			link = null;
-			record = null;
 			writeLinkRecord(null, dir);
+			detach(null);
+			record = null;
 			options.onChange();
 		},
 		async unpair() {

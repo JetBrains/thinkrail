@@ -351,11 +351,13 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
 - **The link.** `createServer({ relayLink: { url, token? } })` (`serve --relay-url`) or `access.relayLink`
   (Settings) pairs with the relay at `url` and replaces any other link; the token travels in the
   handshake and only until the relay admits the host once. Once the link opened, `<dataDir>/relay/link.json`
-  remembers the URL and the assignment, and the next start returns to it without a token;
+  remembers the URL and the assignment, and the next start returns to it without a token, unless it is given
+  a `relayLink` of its own, which it then dials alone. A link that cannot be written there stays up and is logged;
   `access.relayUnlink` forgets it (the relay keeps the host paired), and `access.relayUnpair` first asks the
   relay over the open link to forget the host ([[submodule-server-relay]] § Identity and pairing), then
   forgets the link the same way; without an open link, or when the relay does not confirm, it is
-  `RELAY_UNPAIR_FAILED` and nothing changes here. The host's identity and channel key
+  `RELAY_UNPAIR_FAILED` and nothing changes here. A link that is left or replaced is dropped at once and closed
+  after the reply, which may travel over it. The host's identity and channel key
   are its people ones, so the relay pins the host by the same key its devices do. Each change of the
   link publishes `access.changed`; `access.state.relay` is `{ url, status, browserUrl?, clientUrl? }`
   (`connecting`, `connected`, `retrying`, `refused`, `mismatch`, `replaced`), and `RunningServer.relayLink()` /

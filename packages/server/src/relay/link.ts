@@ -87,6 +87,7 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 	let token = options.token;
 	let state: RelayLinkState = { kind: "connecting", attempt: 0 };
 	let current: SecureChannel | undefined;
+	let pending: ChannelTransport | undefined;
 
 	const set = (next: RelayLinkState): void => {
 		state = next;
@@ -94,10 +95,13 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 	};
 
 	const kept = keepChannel<RelayAssignment, "unpaired">({
-		dial: async (standby) =>
-			connectChannel({
-				transport: connect(options.relay.linkUrl),
-				keys: await options.keys(),
+		async dial(standby) {
+			const keys = await options.keys();
+			if (state.kind === "stopped") throw new ChannelError("closed", "the link was closed");
+			pending = connect(options.relay.linkUrl);
+			return connectChannel({
+				transport: pending,
+				keys,
 				expect: { signingPublicKey: relayKey },
 				payload: encodeHello({
 					name: options.name,
@@ -107,7 +111,10 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
 				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
 				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
-			}),
+			}).finally(() => {
+				pending = undefined;
+			});
+		},
 		inUse: IN_USE,
 		answer(channel) {
 			const assignment = decodeAssignment(channel.peer.payload);
@@ -166,6 +173,9 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 				}
 			});
 		},
-		close: kept.close,
+		close() {
+			kept.close();
+			pending?.close();
+		},
 	};
 }
