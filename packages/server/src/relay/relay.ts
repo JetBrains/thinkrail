@@ -329,7 +329,10 @@ function pipe(
 		finish();
 		ws.close(socketCloseCode(code), reason.slice(0, MAX_CLOSE_REASON));
 	};
-	stream.onEnd(() => closeSocket(NORMAL));
+	stream.onEnd(() => {
+		closeSocket(NORMAL);
+		stream.end();
+	});
 	stream.onReset((code, reason) => closeSocket(code, reason));
 	return {
 		async read(message) {
@@ -343,7 +346,7 @@ function pipe(
 				stream.end();
 				return;
 			}
-			if (!exchange.count(typeof message === "string" ? message.length : message.byteLength)) {
+			if (!exchange.count(Buffer.byteLength(message))) {
 				closeSocket(TRY_AGAIN, "relay limit");
 				stream.reset(TRY_AGAIN, "relay limit");
 				return;
@@ -363,8 +366,7 @@ function pipe(
 					: typeof message === "string"
 						? new TextEncoder().encode(message)
 						: new Uint8Array(message);
-			const size = typeof payload === "string" ? payload.length : payload.byteLength;
-			if (!exchange.count(size) || stream.bufferedAmount > RECEIVE_LIMIT) {
+			if (!exchange.count(Buffer.byteLength(payload)) || stream.bufferedAmount > RECEIVE_LIMIT) {
 				closeSocket(TRY_AGAIN, "relay limit");
 				stream.reset(TRY_AGAIN, "relay limit");
 				return;
@@ -635,6 +637,7 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			}
 			if (data.early !== undefined) {
 				data.exchange.close();
+				data.stream.end();
 				data.handOver();
 				ws.close(socketCloseCode(data.early));
 				return;
