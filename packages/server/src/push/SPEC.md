@@ -139,6 +139,6 @@ that a push comes from the key the subscription was created with.
 - **The first record of a chat primes** without a trigger, as the web notifications do, so a host that
   starts, or a chat a client attaches, never pushes for what was already waiting.
 
-`stillDue(trigger)` says whether the chat is still in that episode or still shows that completion
-unread, so a caller that delays a push (to let a watching client read it first) can drop it; `titleOf`
+`stillDue(trigger)` says whether the chat is still in that episode or has shown that completion
+unread ever since (once read it is never due again, even relit by hand), so a caller that delays a push (to let a watching client read it first) can drop it; `titleOf`
 is the chat's last title (or first prompt); `forget` drops a deleted chat.
