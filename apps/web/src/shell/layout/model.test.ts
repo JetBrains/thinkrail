@@ -3,6 +3,7 @@ import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import type { LayoutAttention } from "../../lib";
 import {
 	adoptToolSelections,
+	canShowSide,
 	changedToolSelections,
 	closeLayoutTab,
 	closePlacedResource,
@@ -705,6 +706,7 @@ describe("workspace layout model", () => {
 			groupId: "right-a",
 			index: 0,
 		});
+		expect(canShowSide(document, "right")).toBe(true);
 		const revealed = mutation(showSide(document, "right", 6));
 		expect(revealed.document.right.visible).toBe(true);
 		expect(revealed.document.right.groups[0]?.folded).toBe(false);
@@ -712,6 +714,7 @@ describe("workspace layout model", () => {
 		expect(revealed.focusTabId).toBe("tool:files");
 
 		const missingRestoreMetadata = { ...document, toolRestoreTargets: {} };
+		expect(canShowSide(missingRestoreMetadata, "right")).toBe(true);
 		expect(
 			findTabLocation(
 				mutation(showSide(missingRestoreMetadata, "right", 6)).document,

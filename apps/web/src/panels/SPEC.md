@@ -3503,7 +3503,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   panel's active path cover both files (`tabReviewPaths`).
 - **File tabs use the same renderer dispatch as diffs.** `FilePane` describes the first `fs.readFile`
   metadata (provisionally text before it lands — and permanently text against a host that predates
-  v75 and never sends `meta`, which is that host's own legacy surface, so no
+  `RESOURCE_META_PROTOCOL_VERSION` and never sends `meta`, which is that host's own legacy surface, so no
   protocol gate is needed for byte-only rendering), resolves `view`, and mounts the selected lazy candidate. Its Suspense fallback is `file-pane-loading`; a
   preloaded implementation never shows it.
   `thinkrail/markdown` remains the higher-ranked match for `.md`/`.mdx`, so documents open in

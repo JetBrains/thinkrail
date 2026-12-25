@@ -57,10 +57,7 @@ export const tokenRange = (
 	limits: ModelContextWindowLimits = MODEL_CONTEXT_WINDOW_LIMITS,
 ) => `${tokens(t, limits.min)}–${tokens(t, limits.max)}`;
 
-function supported(
-	protocolVersion: number | null,
-	minimum: number = CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
-): boolean {
+function supported(protocolVersion: number | null, minimum: number): boolean {
 	return protocolVersion !== null && protocolVersion >= minimum;
 }
 

@@ -118,7 +118,7 @@ not this module; the theme-aware highlighter remains app-local.
   renders whole: Pierre 0.4's `LiveTokenizer` reads it as plain text and would show the escape codes. It answers with the
   lines finished since the last reply plus the unfinished line, and from line 0 when the text stops being an
   append. Each tokenizer owns a WASM instance, so at most 8 live, oldest dropped first, and each is freed when
-  idle for 30 s or when its block unmounts (`releaseHighlight`); a dropped one rebuilds on the next request.
+  idle for 30 s or when its block unmounts (the client's `release`); a dropped one rebuilds on the next request.
   The release also drops the block's queued request and ignores line updates still on their way, so the worker keeps no state for a dead key.
   `highlightHtml.ts` holds the Pierre-free helpers the client and the DOM share: `assembleHighlight` joins the
   lines and marks the unfinished one, and `applyHighlightHtml` parses only the added part into the shown block: `stable` is the shown HTML that later updates keep, and `added` is the unfinished line plus the lines finished since. A block without its tail marker is replaced whole rather than patched.
