@@ -83,7 +83,9 @@ else opens `/`). The worker never intercepts a fetch. `webPush.ts` is this devic
   container, `PushManager` or `Notification`.
 - `webPushDevice(port, env)` over the host's `push.vapidKey` / `push.subscribe` / `push.unsubscribe` / `push.test` (the
   injected `WebPushPort`): `state()` is `on` only while the browser holds a subscription made with the
-  host's current VAPID key ([[submodule-server-push]]: a new host key orphans old subscriptions), `denied`
+  host's current VAPID key ([[submodule-server-push]]: a new host key orphans old subscriptions) and the host
+  took it, which `state()` hands over again each time (the host's store is idempotent), so a registration the
+  host refused or lost is repaired or shown as off; `denied`
   when notifications are blocked; `subscribe()` asks notification permission first (the user's gesture),
   replaces a subscription made with another key, subscribes with `userVisibleOnly` and hands its
   `toJSON()` to the host; `unsubscribe()` tells the host, then drops the browser's subscription;
