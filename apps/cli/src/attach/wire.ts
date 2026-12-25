@@ -171,8 +171,8 @@ export function createWireClient(
 					return;
 				}
 				retryMs = reconnect.initialMs;
-				setStatus({ kind: "open", welcome });
 				flush();
+				setStatus({ kind: "open", welcome });
 			}
 			for (const listener of pushListeners) listener(frame.channel, frame.data);
 			return;
