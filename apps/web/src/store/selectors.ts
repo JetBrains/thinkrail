@@ -2044,6 +2044,17 @@ export function selectSkillsStale(
 	);
 }
 
+export function selectOffersSkillsReload(
+	state: SkillsStaleState & Parameters<typeof selectAllows>[0],
+	workspaceId: string,
+	sessionId: string,
+): boolean {
+	return (
+		selectSkillsStale(state, workspaceId, sessionId) &&
+		selectAllows(state, "session.reloadResources", { workspaceId, sessionId })
+	);
+}
+
 export interface TerminalState {
 	activeWorkspaceId: string | null;
 	terminalsByWorkspace: Record<string, TerminalTab[]>;

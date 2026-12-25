@@ -222,7 +222,7 @@ const ChatTranscript = forwardRef<
 		landingChord: string;
 		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
-		onTryAgain: () => void;
+		onTryAgain?: (() => void) | undefined;
 		historyOpen: boolean;
 		latestEdgeCovered: boolean;
 		stillRunning: StillRunning | undefined;

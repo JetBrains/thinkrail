@@ -38,13 +38,13 @@ import {
 	selectCatalogModel,
 	selectChatPersisted,
 	selectComposerFocusRequested,
+	selectOffersSkillsReload,
 	selectOtherViewers,
 	selectPickerModels,
 	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
 	selectScopedGuest,
 	selectSelfPersonId,
-	selectSkillsStale,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
 	selectWorkspaceById,
@@ -179,6 +179,9 @@ export default function ChatView({
 	const mayPrompt = useAppStore((s) =>
 		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
 	);
+	const mayEditQueue = useAppStore((s) =>
+		selectAllows(s, "session.removeQueued", { workspaceId, sessionId }),
+	);
 	const selfPersonId = useAppStore(selectSelfPersonId);
 	const scopedGuest = useAppStore(selectScopedGuest);
 	const viewers = useAppStore(useShallow((s) => selectOtherViewers(s, sessionId)));
@@ -266,7 +269,7 @@ export default function ChatView({
 		return workspace && !isChatWorkspace(workspace) ? workspace.projectId : null;
 	});
 	const [skillsOpen, setSkillsOpen] = useState(false);
-	const skillsStale = useAppStore((s) => selectSkillsStale(s, workspaceId, sessionId));
+	const skillsStale = useAppStore((s) => selectOffersSkillsReload(s, workspaceId, sessionId));
 	const persisted = useAppStore((s) => selectChatPersisted(s, workspaceId, sessionId));
 	const headerLinks = useMemo(
 		() =>
@@ -972,8 +975,8 @@ export default function ChatView({
 			onOpenCard={resourcesCard.open}
 			onOpenFinished={openResources}
 			queue={queue}
-			onEditQueued={onEditQueued}
-			onRemoveQueued={onRemoveQueued}
+			onEditQueued={mayEditQueue ? onEditQueued : undefined}
+			onRemoveQueued={mayEditQueue ? onRemoveQueued : undefined}
 		/>
 	);
 	const composer = mayPrompt ? (
@@ -1084,15 +1087,17 @@ export default function ChatView({
 			}}
 			onCommandsChanged={refreshCommands}
 		/>,
-		<SuggestionChips
-			key="chips"
-			sessionId={sessionId}
-			suggestions={suggestions}
-			onSend={sendSuggestion}
-			onEdit={editSuggestion}
-			shortcuts={suggestionShortcuts}
-			chatRoot={chatRoot}
-		/>,
+		mayPrompt ? (
+			<SuggestionChips
+				key="chips"
+				sessionId={sessionId}
+				suggestions={suggestions}
+				onSend={sendSuggestion}
+				onEdit={editSuggestion}
+				shortcuts={suggestionShortcuts}
+				chatRoot={chatRoot}
+			/>
+		) : null,
 		<TypingLine key="typing" viewers={viewers} className={composerAtTop ? "mt-4" : "mb-4"} />,
 		awaitingOther ? (
 			<AwaitingOtherLine key="awaiting-other" className={composerAtTop ? "mt-4" : "mb-4"} />
@@ -1164,7 +1169,7 @@ export default function ChatView({
 						landingChord={landingChord}
 						openSubagentTranscript={openSubagentTranscript}
 						resultOpener={resultOpener}
-						onTryAgain={onTryAgain}
+						onTryAgain={mayPrompt ? onTryAgain : undefined}
 						historyOpen={historyState.open}
 						latestEdgeCovered={resourcesCard.coversLatest}
 						stillRunning={stillRunning}

@@ -846,9 +846,9 @@ function SessionBlock({
 	allDone: boolean;
 	glance: PlanGlance;
 	renderLive: () => ReactNode;
-	onAdd: (title: string) => Promise<void>;
+	onAdd: ((title: string) => Promise<void>) | undefined;
 	onOpenChat: () => void;
-	onSend: (text: string) => Promise<void> | void;
+	onSend: ((text: string) => Promise<void> | void) | undefined;
 	renderGroup: (group: TodoGroupItem) => ReactNode;
 	renderItem: (item: TodoItem) => ReactNode;
 }) {
@@ -888,18 +888,20 @@ function SessionBlock({
 						{t("plan.session.question")}
 					</button>
 				) : null}
-				<Button
-					variant="ghost"
-					size="m"
-					iconLeft={Plus}
-					data-testid="plan-add-task"
-					data-focus-slot="plan-add-task"
-					onClick={() => setAdding((v) => !v)}
-					tooltip={t("plan.session.addTaskTitle")}
-					className="ml-auto shrink-0"
-				>
-					{t("plan.session.task")}
-				</Button>
+				{onAdd ? (
+					<Button
+						variant="ghost"
+						size="m"
+						iconLeft={Plus}
+						data-testid="plan-add-task"
+						data-focus-slot="plan-add-task"
+						onClick={() => setAdding((v) => !v)}
+						tooltip={t("plan.session.addTaskTitle")}
+						className="ml-auto shrink-0"
+					>
+						{t("plan.session.task")}
+					</Button>
+				) : null}
 			</div>
 			{renderLive()}
 			{hasActive ? (
@@ -919,7 +921,12 @@ function SessionBlock({
 					) : null}
 				</>
 			) : null}
-			{idleEmpty && !adding ? (
+			{idleEmpty && !onAdd ? (
+				<p data-testid="plan-now-idle" className="px-4 py-2 tr-text-ui text-text-subtle">
+					{t("plan.session.emptyReadOnly")}
+				</p>
+			) : null}
+			{idleEmpty && onAdd && !adding ? (
 				<button
 					type="button"
 					data-testid="plan-now-idle"
@@ -935,19 +942,21 @@ function SessionBlock({
 					</span>
 				</button>
 			) : null}
-			<div hidden={glance === "waiting_question" || idleEmpty}>
-				<PlanComposer
-					icon={MessageSquare}
-					testId="plan-session-chat"
-					placeholder={
-						glance === "working"
-							? t("plan.session.steerPlaceholder")
-							: t("plan.session.messagePlaceholder")
-					}
-					onSubmit={onSend}
-				/>
-			</div>
-			{adding ? (
+			{onSend ? (
+				<div hidden={glance === "waiting_question" || idleEmpty}>
+					<PlanComposer
+						icon={MessageSquare}
+						testId="plan-session-chat"
+						placeholder={
+							glance === "working"
+								? t("plan.session.steerPlaceholder")
+								: t("plan.session.messagePlaceholder")
+						}
+						onSubmit={onSend}
+					/>
+				</div>
+			) : null}
+			{adding && onAdd ? (
 				<PlanComposer
 					icon={Plus}
 					testId="plan-add-input"
@@ -1025,6 +1034,10 @@ export default function PlanPane({
 	});
 	const prBusy = ship.busy;
 	const mayOpenPr = useAppStore((s) => selectAllows(s, "pr.open", { workspaceId, sessionId }));
+	const mayPrompt = useAppStore((s) =>
+		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
+	);
+	const mayAddTask = useAppStore((s) => selectAllows(s, "todo.add", { workspaceId, sessionId }));
 	const [focusRequest, setFocusRequest] = useState<{ id: string; tick: number } | null>(null);
 	const agentComments = useAppStore((s) => selectAgentReviewCommentCount(s, workspaceId));
 	const reviewComments = useAppStore((s) => s.reviewsByWorkspace[workspaceId]?.comments);
@@ -1129,6 +1142,32 @@ export default function PlanPane({
 				});
 			},
 		);
+	const sendToSession = async (text: string) => {
+		const send = async () => {
+			await hydrateSessionRuntime(workspaceId, sessionId);
+			const store = useAppStore.getState();
+			const runtime = store.sessions[sessionId];
+			if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
+			if (runtime.isStreaming) {
+				await getTransport().request("session.steer", { sessionId, text });
+			} else if (selectPromptMayQueue(store, sessionId)) {
+				await getTransport().request("session.prompt", { sessionId, text });
+			} else {
+				store.appendUserMessage(sessionId, text);
+				void getTransport()
+					.request("session.prompt", { sessionId, text })
+					.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
+			}
+		};
+		await send().catch((err: unknown) => {
+			pushToast({
+				variant: "error",
+				title: t("plan.session.sendFailed"),
+				message: errorText(err),
+			});
+			throw err;
+		});
+	};
 	const copyMarkdown = () => {
 		void copyText(exportMarkdown()).then((copied) =>
 			pushToast(
@@ -1476,38 +1515,11 @@ export default function PlanPane({
 							landingChord={landingChord}
 						/>
 					)}
-					onAdd={(title) => plan.add(title, "page")}
+					onAdd={mayAddTask ? (title) => plan.add(title, "page") : undefined}
 					onOpenChat={() => {
 						void openChatInTab(workspaceId, sessionId);
 					}}
-					onSend={async (text) => {
-						const send = async () => {
-							await hydrateSessionRuntime(workspaceId, sessionId);
-							const store = useAppStore.getState();
-							const runtime = store.sessions[sessionId];
-							if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
-							if (runtime.isStreaming) {
-								await getTransport().request("session.steer", { sessionId, text });
-							} else if (selectPromptMayQueue(store, sessionId)) {
-								await getTransport().request("session.prompt", { sessionId, text });
-							} else {
-								store.appendUserMessage(sessionId, text);
-								void getTransport()
-									.request("session.prompt", { sessionId, text })
-									.catch((err) =>
-										useAppStore.getState().appendErrorTurn(sessionId, errorText(err)),
-									);
-							}
-						};
-						await send().catch((err: unknown) => {
-							pushToast({
-								variant: "error",
-								title: t("plan.session.sendFailed"),
-								message: errorText(err),
-							});
-							throw err;
-						});
-					}}
+					onSend={mayPrompt ? sendToSession : undefined}
 					renderGroup={renderGroup}
 					renderItem={renderItem}
 				/>

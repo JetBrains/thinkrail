@@ -38,8 +38,8 @@ export interface IslandBubblesProps {
 	onOpenCard: (column: ResourcesCardColumn, opener: HTMLElement) => void;
 	onOpenFinished: () => void;
 	queue: SessionQueueState;
-	onEditQueued: ComponentProps<typeof QueueCard>["onEdit"];
-	onRemoveQueued: ComponentProps<typeof QueueCard>["onRemove"];
+	onEditQueued?: ComponentProps<typeof QueueCard>["onEdit"];
+	onRemoveQueued?: ComponentProps<typeof QueueCard>["onRemove"];
 }
 
 export function recentFinishes(finishedAt: readonly number[], now: number): number[] {

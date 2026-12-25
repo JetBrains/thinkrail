@@ -1065,7 +1065,8 @@ a project picker, the prompt hero, and the reused
   — and an overflow menu (Exposure, Sign in / Sign out for OAuth servers, Test connection
   for HTTP, Show log, Edit or Review & approve, Share with repo when a user server has a project setting, Details,
   Remove behind a confirm). Reconnect and Reload now act per chat: they run, one chat after another,
-  for the live chats that report the row's state (`McpServerRow.sessions.reporting`) — `mcp.reconnect`, and
+  for the live chats that report the row's state (`McpServerRow.sessions.reporting`) and where this
+  connection may take them (`mcpActionChats`; no button when there are none, `mcpPermittedView`) — `mcp.reconnect`, and
   `session.reloadResources` through the skills baseline (so the chat's skills badge clears too). Failures
   stay on the row as the host's text (pi's reconnect failure masked by the host; a busy chat's "Can't
   reload while the chat is busy", which stays pending and reloads by itself once idle), one line per chat
@@ -2258,7 +2259,7 @@ a project picker, the prompt hero, and the reused
   so the plan stays honest about what the agent is doing right now; it renders nothing only when the pending-ask case takes the slot or there is
   no agent message yet. Below the items the Session ends in a **chat/steer
   composer** (`plan-session-chat`, a `PlanComposer` textarea that works like the chat composer — Enter
-  sends, Shift+Enter newlines) whose send adapts to the run: while the agent is streaming it **steers**
+  sends, Shift+Enter newlines; absent without `session.prompt`, as **Add task** is without `todo.add`) whose send adapts to the run: while the agent is streaming it **steers**
   (`session.steer`, "Steer the agent…"), otherwise it **starts a turn** (`session.prompt`, "Message the
   agent…"). A Plan tab restored without its Chat has no local runtime, and chat reconciliation only
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
