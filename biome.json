@@ -9,7 +9,6 @@
 		"ignoreUnknown": true,
 		"includes": [
 			"**",
-			"!designs",
 			"!design-audit/buttons.html",
 			"!**/.claude",
 			"!apps/web/src/styles/generated",
