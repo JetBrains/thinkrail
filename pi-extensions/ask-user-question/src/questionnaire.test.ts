@@ -149,7 +149,7 @@ describe("discussion, previews and the travelling note", () => {
 		],
 	};
 
-	test("a discussion wins over everything else and carries its reason and text", () => {
+	test("a discussion wins over everything else and carries its text", () => {
 		const state = {
 			...emptyQuestionState(),
 			option: "Split",

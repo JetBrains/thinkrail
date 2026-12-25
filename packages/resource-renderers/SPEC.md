@@ -503,7 +503,7 @@ effect so a drag's first geometry is already final. It is the higher-ranked SVG 
 percent-encoded `data:image/svg+xml` URL; SVG source never enters the document's HTML stream. The frame
 has no script or same-origin capability and a CSP of `default-src 'none'; img-src data:; style-src
 'unsafe-inline'`, so SVG scripts and external references remain inert. The document receives only
-resolved workspace/content background and foreground semantic token values and is rebuilt via
+the resolved workspace/content background semantic token value and is rebuilt via
 `onThemeSwap` from `@thinkrail/ui/theme`. A drag over the frame authors the same normalized `region`
 selector a raster image does, measured against the intrinsic size parsed from the root's
 `width`/`height`/`viewBox` (the frame is sized to that aspect, so the contained rectangle is the frame).

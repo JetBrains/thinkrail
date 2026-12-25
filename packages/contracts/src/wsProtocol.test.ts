@@ -923,6 +923,8 @@ test("extension queries are pinned to v130 with their two refusal codes", () => 
 	expect(EXTENSION_QUERY_PROTOCOL_VERSION).toBe(130);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_QUERY_PROTOCOL_VERSION);
 	expect(WS_METHODS.extensionQuery).toBe("extension.query");
+	const refusals: WsErrorCode[] = ["EXTENSION_DISABLED", "UNKNOWN_EXTENSION_QUERY"];
+	expect(refusals).toHaveLength(2);
 });
 
 test("ask_user_question discuss answers are pinned to v105, after background workspace creation", () => {

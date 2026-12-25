@@ -444,7 +444,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   - the **extension-UI frames** **`ExtUiRequest`** / **`ExtUiResponse`** — our wire shape for pi's in-process
     `uiContext` calls (`select`/`confirm`/`input`/`editor` round-trip; `notify`/`setStatus`/`setWidget`/
     `setTitle`/`setEditorText`/`pasteToEditor`/`dismiss` are fire-and-forget), carried on the
-    `pi.extensionUi` channel. `setEditorText` and `pasteToEditor` (v115) carry `text` for the addressed session's composer: the first replaces the draft (an empty string
+    `pi.extensionUi` channel. `setEditorText` and `pasteToEditor` (v115) carry `text`
+    for the addressed session's composer: the first replaces the draft (an empty string
     clears it), the second inserts like a paste. Older clients ignore the unknown kinds. One member is
     host-authored, not pi's: `notice` (v99) carries a closed `ProviderWarning` code for a session, such
     as the Anthropic extra-usage warning. It has no text, so the client localizes it, and older clients
@@ -1101,7 +1102,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   (**`loginStart`** — mints a `loginId` and runs pi's login flow **detached** (`type` `"oauth"` |
   `"api_key"`, issue #97 — both auth routes ride one channel; a flow can take minutes and must
   not sit on the request nor block the WS pump) / **`loginReply`** — answers a live `select`/`prompt`,
-  correlated by `loginId` / **`loginCancel`** / **`logout`** / **`disableWarning`** (v99: `{ warning: ProviderWarning }` turns off pi's global
+  correlated by `loginId` / **`loginCancel`** / **`logout`** / **`disableWarning`** (v99:
+  `{ warning: ProviderWarning }` turns off pi's global
   `warnings.<warning>`, the chat notice's "Don't warn again"; no client-side way to turn it back on) /
   the **JetBrains AI** set **`jbcentralConnect`** / **`jbcentralDisconnect`** /
   **`jbcentralStartProxy`** / **`jbcentralUpdate`** / **`jbcentralLogin`** (native global Central actions
