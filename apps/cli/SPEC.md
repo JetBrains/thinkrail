@@ -494,9 +494,11 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
   `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
-  `gatewayClaimUrl`), `qrcode` (the terminal QR); for `src/attach/` only, `@thinkrail/contracts` (the wire
-  it speaks), `@thinkrail/channel` and its `./link` (pairing and the link to a paired host) and
-  `@earendil-works/pi-tui` (its terminal UI);
+  `gatewayClaimUrl`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
+  routes, addresses and relay status `args.ts`, `claimLink.ts` and `relayReport.ts` read);
+  `@earendil-works/pi-tui` (the terminal UI of `src/attach/`, and `replaceControlCharacters` in
+  `relayReport.ts`); for `src/attach/` only, `@thinkrail/channel` and its `./link` (pairing and the link to a
+  paired host);
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +
   `@thinkrail/shared/loopback` (where an owner token may go) +
