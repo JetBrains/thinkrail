@@ -4,6 +4,7 @@ import { type ChannelTransport, ServerSocketTransport } from "@thinkrail/channel
 import type {
 	AccessRelayLink,
 	HostPlatform,
+	HostUpdateAnswer,
 	HostUpdateNotice,
 	MethodAccess,
 	PresenceViewer,
@@ -405,6 +406,8 @@ export interface CreateServerOptions {
 		intervalMs: number;
 		check(): Promise<HostUpdateNotice | null>;
 		run(): Promise<void>;
+		/** How the installed release gets started; a person must do it unless given (`end`: a service manager will). */
+		restart?: { readonly by: "self"; end(): void } | { readonly by: "port" };
 	};
 	outboundBufferLimitBytes?: number;
 	/** The tailscaled LocalAPI Tailscale mode asks; tests pass a fake one. */
@@ -516,6 +519,9 @@ function sameHostUpdateRelease(
 	);
 }
 
+/** Lets the answer to the device leave before the process ends. */
+const HOST_RESTART_DELAY_MS = 1_000;
+
 const tooManyHandshakes = (): Response =>
 	new Response("too many channel handshakes; try again in a minute", { status: 429 });
 
@@ -582,7 +588,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	);
 	reviewRefreshTimer.unref?.();
 	let hostUpdateActive = hostUpdate !== undefined;
-	let hostUpdateChecking = false;
+	let hostUpdateCheck: Promise<void> | undefined;
+	let hostUpdateRun: Promise<void> | undefined;
+	let hostRestarting = false;
 	let requestHostUpdate = (): void => {
 		throw new Error("Host update is unavailable.");
 	};
@@ -929,8 +937,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		handle: (request, principal, address) =>
 			handle(request, new URL(request.url), { principal, address, cookies: null }),
 		update: (principal) => {
-			authorize(principal, "host.update", {}, resourceLocator);
-			requestHostUpdate();
+			try {
+				authorize(principal, "host.update", {}, resourceLocator);
+			} catch {
+				return Promise.resolve({ ok: false, error: "unavailable" });
+			}
+			return updateHostForDevice();
 		},
 	};
 
@@ -1241,11 +1253,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	const hostUpdateBlocksDiscovery = (): boolean =>
 		hostUpdateNotice?.status === "running" || hostUpdateNotice?.status === "succeeded";
 
-	const checkForHostUpdate = async (): Promise<void> => {
-		if (!hostUpdate || !hostUpdateActive || hostUpdateChecking || hostUpdateBlocksDiscovery()) {
-			return;
-		}
-		hostUpdateChecking = true;
+	const checkForHostUpdate = (): Promise<void> => {
+		hostUpdateCheck ??= discoverHostUpdate().finally(() => {
+			hostUpdateCheck = undefined;
+		});
+		return hostUpdateCheck;
+	};
+
+	const discoverHostUpdate = async (): Promise<void> => {
+		if (!hostUpdate || !hostUpdateActive || hostUpdateBlocksDiscovery()) return;
 		try {
 			const result = await hostUpdate.check();
 			if (!hostUpdateActive || hostUpdateBlocksDiscovery()) return;
@@ -1257,10 +1273,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					status: "available",
 				});
 			}
-		} catch {
-		} finally {
-			hostUpdateChecking = false;
-		}
+		} catch {}
 	};
 
 	requestHostUpdate = (): void => {
@@ -1271,7 +1284,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			return;
 		}
 		publishHostUpdate({ ...hostUpdateNotice, status: "running" });
-		void (async () => {
+		hostUpdateRun = (async () => {
 			try {
 				await hostUpdate.run();
 				if (!hostUpdateActive || hostUpdateNotice?.status !== "running") return;
@@ -1282,6 +1295,23 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				publishHostUpdate({ ...hostUpdateNotice, status: "failed" });
 			}
 		})();
+	};
+
+	/** A device of another release cannot use this host at all, so for it an update includes the restart. */
+	const updateHostForDevice = async (): Promise<HostUpdateAnswer> => {
+		await checkForHostUpdate();
+		if (!hostUpdate || !hostUpdateActive || !hostUpdateNotice) {
+			return { ok: false, error: "unavailable" };
+		}
+		requestHostUpdate();
+		await hostUpdateRun;
+		if (hostUpdateNotice.status !== "succeeded") return { ok: false, error: "failed" };
+		const { restart } = hostUpdate;
+		if (restart?.by === "self" && !hostRestarting) {
+			hostRestarting = true;
+			setTimeout(restart.end, HOST_RESTART_DELAY_MS);
+		}
+		return { ok: true, restart: restart?.by ?? "manual" };
 	};
 
 	const stopHostUpdateChecks = (): void => {

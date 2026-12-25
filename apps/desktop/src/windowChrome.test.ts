@@ -10,6 +10,7 @@ import {
 	MAX_WINDOW_CHROME_INSET,
 	readWindowChromeFlag,
 	readWindowChromeGeometry,
+	surfaceChromeGeometry,
 	type WindowChromeRoot,
 	windowChromeGeometry,
 	windowChromePreloadSeed,
@@ -48,6 +49,12 @@ test("native fullscreen collapses both insets and restores them afterwards", () 
 	const policy = { ...desktopWindowChrome("darwin"), geometry: { insetLeft: 64, insetRight: 22 } };
 	expect(windowChromeGeometry(policy, true)).toEqual({ insetLeft: 0, insetRight: 0 });
 	expect(windowChromeGeometry(policy, false)).toEqual(policy.geometry);
+});
+
+test("a surface keeps the traffic-light inset only while no Hosts column stands beside it", () => {
+	const geometry = { insetLeft: 64, insetRight: 22 };
+	expect(surfaceChromeGeometry(geometry, false)).toEqual(geometry);
+	expect(surfaceChromeGeometry(geometry, true)).toEqual({ insetLeft: 0, insetRight: 22 });
 });
 
 test("geometry payloads accept only finite non-negative bounded insets", () => {

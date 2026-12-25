@@ -1,1 +1,1 @@
-export { isHostSurface, startHostSurface } from "./surface";
+export { startHostSurface } from "./surface";

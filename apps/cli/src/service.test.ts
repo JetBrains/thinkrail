@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+	bindsByFileCapability,
 	LAUNCHD_LABEL,
 	RELAY_LAUNCHD_LABEL,
 	RELAY_SERVICE_NAME,
+	restartAfterUpdate,
 	SERVICE_NAME,
 	type ServiceInput,
 	serviceDefinition,
@@ -31,6 +33,7 @@ describe("serviceDefinition", () => {
 		);
 		expect(unit?.content).toContain('Environment="THINKRAIL_DATA_DIR=/srv/thinkrail data"\n');
 		expect(unit?.content).toContain("WantedBy=default.target");
+		expect(unit?.content).toContain("Restart=always\n");
 		expect(unit?.steps.map((step) => step.argv)).toEqual([
 			["systemctl", "--user", "daemon-reload"],
 			["systemctl", "--user", "enable", "--now", SERVICE_NAME],
@@ -106,5 +109,20 @@ describe("serviceDefinition", () => {
 
 	test("no service elsewhere", () => {
 		expect(serviceDefinition(input({ platform: "win32" }))).toBeNull();
+	});
+});
+
+describe("restartAfterUpdate", () => {
+	test("only a host that a service manager starts again ends itself", () => {
+		expect(restartAfterUpdate(false, 24242)).toBeUndefined();
+		expect(restartAfterUpdate(true, 24242)?.by).toBe("self");
+	});
+
+	test("a program that lost its file capability could not bind its port again", () => {
+		const status = (effective: string) => `Name:\tthinkrail\nCapEff:\t${effective}\n`;
+		expect(bindsByFileCapability(1000, status("0000000000000400"))).toBe(true);
+		expect(bindsByFileCapability(1000, status("0000000000000000"))).toBe(false);
+		expect(bindsByFileCapability(0, status("000001ffffffffff"))).toBe(false);
+		expect(bindsByFileCapability(1000, "")).toBe(false);
 	});
 });

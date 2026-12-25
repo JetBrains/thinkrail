@@ -5,7 +5,6 @@ import {
 	RiCloudLine,
 	RiComputerLine,
 	RiDeleteBinLine,
-	RiDownloadLine,
 	RiFolderFill,
 	RiFolderLine,
 	RiGitBranchLine,
@@ -135,7 +134,6 @@ function HostSection({
 	view,
 	onSelect,
 	onOpen,
-	onUpdate,
 	onRemove,
 }: {
 	host: ShellHost;
@@ -143,7 +141,6 @@ function HostSection({
 	view: HostView | undefined;
 	onSelect: (hostId: string) => void;
 	onOpen: (hostId: string, route: string) => void;
-	onUpdate: (host: ShellHost) => void;
 	onRemove: (host: ShellHost) => void;
 }) {
 	const t = useT();
@@ -180,17 +177,6 @@ function HostSection({
 						</span>
 					)}
 				</button>
-				{host.status === "needs-update" ? (
-					<IconButton
-						variant="ghost"
-						size="s"
-						icon={RiDownloadLine}
-						label={t("hostShell.update.action")}
-						data-testid="host-update"
-						disabled={host.updating === true}
-						onClick={() => onUpdate(host)}
-					/>
-				) : null}
 				{host.kind === "local" ? null : (
 					<IconButton
 						variant="ghost"
@@ -228,7 +214,6 @@ export function HostTree({
 	views,
 	onSelect,
 	onOpen,
-	onUpdate,
 	onRemove,
 }: {
 	hosts: readonly ShellHost[];
@@ -236,7 +221,6 @@ export function HostTree({
 	views: ReadonlyMap<string, HostView>;
 	onSelect: (hostId: string) => void;
 	onOpen: (hostId: string, route: string) => void;
-	onUpdate: (host: ShellHost) => void;
 	onRemove: (host: ShellHost) => void;
 }) {
 	const t = useT();
@@ -250,7 +234,6 @@ export function HostTree({
 					view={views.get(host.hostId)}
 					onSelect={onSelect}
 					onOpen={onOpen}
-					onUpdate={onUpdate}
 					onRemove={onRemove}
 				/>
 			))}

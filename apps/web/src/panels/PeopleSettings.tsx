@@ -586,6 +586,7 @@ function PeoplePage({ state }: { state: AccessState }) {
 	const t = useT();
 	const now = useNow();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const addServer = useAppStore((s) => s.desktopHosts?.addServer);
 	const [invite, setInvite] = useState<InviteTarget | null>(null);
 	const [rename, setRename] = useState<Rename | null>(null);
 	const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -601,6 +602,20 @@ function PeoplePage({ state }: { state: AccessState }) {
 				title={t("settings.nav.people")}
 				description={t("settings.people.pageDescription")}
 			>
+				{addServer ? (
+					<SettingsGroup title={t("settings.people.addServer.title")}>
+						<SettingsRow
+							{...settingProps(t, SETTING.addServer)}
+							sides={
+								<InviteButton
+									testId="settings-add-server"
+									label={t("hostShell.add.open")}
+									onClick={addServer}
+								/>
+							}
+						/>
+					</SettingsGroup>
+				) : null}
 				<SettingsGroup title={t("settings.people.inviteTitle")} testId="access-invite-group">
 					<SettingsRow
 						{...settingProps(t, SETTING.invitePerson)}

@@ -21,7 +21,9 @@ import { HostStore } from "../../apps/desktop/src/hosts/store";
 import { frameableEntry } from "./frameableEntry";
 
 const rootDir = resolve(import.meta.dir, "../..");
-const [laneOrigin = "", ownerToken = "", staticDir = "", secondRepo = ""] = process.argv.slice(2);
+const [laneOrigin = "", ownerToken = "", staticDir = "", secondRepo = "", mode = ""] =
+	process.argv.slice(2);
+const alone = mode === "alone";
 const dir = mkdtempSync(join(tmpdir(), "tr-host-shell-"));
 
 function freePort(): number {
@@ -155,18 +157,20 @@ async function startStaleHost(): Promise<{
 const laneHost = (await (await fetch(`${laneOrigin}/access/whoami`)).json()) as AccessWhoami;
 const stale = await startStaleHost();
 const staleDevice = await newDeviceIdentity();
-new HostStore(join(dir, "hosts")).save(
-	{
-		hostId: "staleserveraaaaa",
-		name: "Old server",
-		fingerprint: "0000 0000 0000 0000",
-		kind: "link",
-		route: stale.origin,
-		pins: stale.pins,
-		addedAt: 1,
-	},
-	staleDevice.stored,
-);
+const saveStaleHost = () =>
+	new HostStore(join(dir, "hosts")).save(
+		{
+			hostId: "staleserveraaaaa",
+			name: "Old server",
+			fingerprint: "0000 0000 0000 0000",
+			kind: "link",
+			route: stale.origin,
+			pins: stale.pins,
+			addedAt: 1,
+		},
+		staleDevice.stored,
+	);
+if (!alone) saveStaleHost();
 const routes = new Map<string, string>();
 const hosts = new HostManager({
 	dir: join(dir, "hosts"),
@@ -185,12 +189,13 @@ const hosts = new HostManager({
 await hosts.start();
 const claimLink = await startSecondHost(/^claim → (\S+)$/m);
 await openSecondProject();
-const added = await hosts.addByLink({
-	link: claimLink,
-	personName: "Dana",
-	deviceName: "E2E desktop",
-});
-if (!added.ok) throw new Error(`pairing with the second host failed: ${JSON.stringify(added)}`);
+const addSecond = () =>
+	hosts.addByLink({ link: claimLink, personName: "Dana", deviceName: "E2E desktop" });
+const added = alone ? null : await addSecond();
+if (added && !added.ok) {
+	throw new Error(`pairing with the second host failed: ${JSON.stringify(added)}`);
+}
+const secondHostId = added?.hostId ?? "none";
 hosts.select("local");
 
 type Call = { method: string; arg?: unknown };
@@ -225,12 +230,14 @@ const api = Bun.serve({
 			case "startSecond":
 				await startSecondHost(/^thinkrail serve → (\S+)$/m);
 				return Response.json(null);
+			case "addByLink":
+				return Response.json(alone ? await addSecond() : { ok: false, error: "failed" });
 			case "sshHosts":
 				return Response.json(["old-box"]);
 			case "addBySsh":
 				return Response.json(
 					(arg as { update?: boolean }).update
-						? { ok: true, hostId: added.hostId, keepRunning: "sudo loginctl enable-linger dana" }
+						? { ok: true, hostId: secondHostId, keepRunning: "sudo loginctl enable-linger dana" }
 						: { ok: false, error: "update-needed", detail: "0.4.0 → 0.5.0" },
 				);
 			default:
@@ -247,4 +254,4 @@ const stop = () => {
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
-console.log(`ready ${api.port} ${added.hostId}`);
+console.log(`ready ${api.port} ${secondHostId}`);

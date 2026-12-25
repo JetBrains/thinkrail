@@ -11,7 +11,10 @@ const views = new Map<string, HostView>();
 const listeners = new Set<() => void>();
 let snapshot: ReadonlyMap<string, HostView> = new Map();
 
-export function recordSurfaceMessage(hostId: string, message: SurfaceMessage): void {
+export function recordSurfaceMessage(
+	hostId: string,
+	message: Extract<SurfaceMessage, { type: "overview" | "route" }>,
+): void {
 	const view = views.get(hostId) ?? {};
 	views.set(
 		hostId,

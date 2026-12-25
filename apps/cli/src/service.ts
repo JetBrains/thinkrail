@@ -1,6 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type BuildKind, dataDir } from "@thinkrail/server";
+import { type BootHostOptions, type BuildKind, dataDir } from "@thinkrail/server";
 
 /** Which command a user service runs: a host (`thinkrail serve`) or a relay (`thinkrail relay`). */
 export type ServiceRole = "serve" | "relay";
@@ -92,7 +92,7 @@ function systemdUnit(input: ServiceInput, role: ServiceRole): ServiceDefinition 
 		"[Service]",
 		`ExecStart=${input.command.map(systemdWord).join(" ")}`,
 		...environment,
-		"Restart=on-failure",
+		"Restart=always",
 		"RestartSec=5",
 		"",
 		"[Install]",
@@ -162,6 +162,34 @@ function launchdAgent(input: ServiceInput, role: ServiceRole): ServiceDefinition
 		],
 		notes: [`Logs: ${log}`],
 	};
+}
+
+const CAP_NET_BIND_SERVICE = 10n;
+
+/** Whether the process may bind below 1024 only by `setcap` on its program, which replacing the program drops. */
+export function bindsByFileCapability(uid: number, processStatus: string): boolean {
+	const effective = /^CapEff:\s*([0-9a-f]+)$/m.exec(processStatus)?.[1];
+	return (
+		uid !== 0 &&
+		effective !== undefined &&
+		((BigInt(`0x${effective}`) >> CAP_NET_BIND_SERVICE) & 1n) === 1n
+	);
+}
+
+/** How this `serve` gets its installed release running: ending is enough when a service manager starts it again. */
+export function restartAfterUpdate(
+	service: boolean,
+	lowestPort: number,
+): NonNullable<BootHostOptions["hostUpdate"]>["restart"] {
+	if (!service) return undefined;
+	if (
+		process.platform === "linux" &&
+		lowestPort < PRIVILEGED_PORT_LIMIT &&
+		bindsByFileCapability(process.getuid?.() ?? 0, readFileSync("/proc/self/status", "utf8"))
+	) {
+		return { by: "port" };
+	}
+	return { by: "self", end: () => process.kill(process.pid, "SIGTERM") };
 }
 
 /** The user service that runs `command` at login and keeps it up; null where none is supported. */

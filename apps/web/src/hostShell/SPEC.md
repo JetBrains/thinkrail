@@ -12,21 +12,29 @@ tags: [ui, remote, security]
 ## Responsibility
 
 The trusted shell of [[remote-access]] Decision 7: a second page of the web build (`shell.html`) that the
-desktop opens in its window as packaged code (`views://web/shell.html`, never a host's origin). It shows
-every host in one tree with attention across hosts, switches the window between hosts, and holds Add
+desktop opens in its window as packaged code (`views://web/shell.html`, never a host's origin). Once a
+server is added it shows every host in one tree with attention across hosts, switches the window between hosts, and holds Add
 server. It never runs a host's code: each host's workbench is a **surface**, a separate view in that
 host's own origin and store, and the shell only places, shows and hides it and exchanges the small
 protocol of [[module-contracts]] § Host shell with it.
 
 ## Layout
 
-A left column — a drag header (the macOS traffic lights sit in its inset), the host tree, Add server —
+While this computer is the only host there is no column: its surface fills the window and is the app a
+person without servers knows, project list included. The column appears with the first server and goes with
+the last, without mounting a surface again. The shell tells each surface which it is (`hosts`, after every message
+the surface sends, since a reloaded page has forgotten it), and opens Add server when the local host's surface
+asks (`add-server`: its Settings and palette offer it); it ignores that request from any other host.
+
+With servers, a left column — a drag header (the macOS traffic lights sit in its inset), the host tree, Add server —
 beside the active host's surface. Each host section shows its status (`connecting`, `connected`,
 `unreachable`, `needs update`, `access revoked`, `identity changed`), the projects its surface reported
 with their attention markers, and the active project's workspaces. Selecting a host shows its surface; a
 project or workspace also sends the surface `navigate` with that route. A host that cannot serve its
-surface shows a status card; `needs update` carries the update action (the host's `host.update`, or the
-desktop's own update check when the desktop is the older side). Removing a host asks first. For assistive technology the selected host, project and workspace carry
+surface shows a status card; `needs update` carries the update action (the host's own update, or the
+desktop's own update check when the desktop is the older side). The card is the only place to start it, because it
+says first that the host restarts and its agents stop. While the update runs the card says so; afterwards it says
+what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). Removing a host asks first. For assistive technology the selected host, project and workspace carry
 `aria-current`, the open project `aria-expanded`, and Add server's progress and pairing code sit in a
 `role="status"` region.
 

@@ -39,6 +39,7 @@ import {
 	RiQuestionLine,
 	RiResetLeftLine,
 	RiSearchEyeLine,
+	RiServerLine,
 	RiSettings3Line,
 	RiShapesLine,
 	RiSparkling2Line,
@@ -106,6 +107,8 @@ export interface PaletteCatalogDeps {
 	/** Whether this connection may add a project at all; `canCreateProject` is whether the host can start one. */
 	readonly mayAddProjects: boolean;
 	readonly canCreateProject: boolean;
+	/** Opens the desktop shell's Add server dialog; `null` where this page may not. */
+	readonly addServer: (() => void) | null;
 	readonly nativeShortcuts: boolean;
 	readonly keybindings: ResolvedKeybindings;
 	readonly pageZoom: NativePageZoomBridge | null;
@@ -518,6 +521,16 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 			run: actions.openShortcuts,
 		},
 	);
+	if (deps.addServer) {
+		commands.push({
+			id: "hosts.addServer",
+			title: t("commands.hosts.addServer"),
+			group: "settings",
+			icon: RiServerLine,
+			keywords: ["host", "remote", "ssh", "machine", "connect", "pair"],
+			run: deps.addServer,
+		});
+	}
 	if (deps.canStartChat) {
 		commands.push(
 			{

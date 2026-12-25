@@ -482,13 +482,6 @@ export function findPlacedResource(
 	);
 }
 
-let hiddenTools: ReadonlySet<LayoutToolId> = new Set();
-
-/** Tools this page never shows, set once at startup: a desktop host surface leaves Projects to the shell's tree. */
-export function hideLayoutTools(tools: readonly LayoutToolId[]): void {
-	hiddenTools = new Set(tools);
-}
-
 function withoutEmptyGroup(
 	document: WorkspaceLayoutDocument,
 	area: LayoutAuxiliaryRegion,
@@ -501,20 +494,6 @@ function withoutEmptyGroup(
 		...document,
 		[area]: { ...region, groups, visible: region.visible && groups.length > 0 },
 	};
-}
-
-/** The document as this page shows it: the hidden tools closed wherever they are placed, and a group they leave empty gone. */
-export function withoutHiddenTools(document: WorkspaceLayoutDocument): WorkspaceLayoutDocument {
-	let shown = document;
-	for (const tool of hiddenTools) {
-		const placed = findPlacedResource(shown, toolTab(tool));
-		const location = placed ? findTabLocation(shown, placed.id) : null;
-		shown = closePlacedResource(shown, toolTab(tool)).document;
-		if (location && location.area !== "center") {
-			shown = withoutEmptyGroup(shown, location.area, location.groupId);
-		}
-	}
-	return shown;
 }
 
 /** The document for a page that may not run terminals: every terminal tab gone, and a group that leaves empty or, at the bottom, is empty (it offers only a new terminal). */
@@ -534,9 +513,7 @@ export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLa
 }
 
 export function unplacedTools(document: WorkspaceLayoutDocument): readonly LayoutToolId[] {
-	return LAYOUT_TOOLS.filter(
-		(tool) => !hiddenTools.has(tool) && findPlacedResource(document, toolTab(tool)) === null,
-	);
+	return LAYOUT_TOOLS.filter((tool) => findPlacedResource(document, toolTab(tool)) === null);
 }
 
 export function unplacedToolsForRegion(
