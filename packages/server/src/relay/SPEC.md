@@ -67,7 +67,7 @@ assignment `{ hostId, browserUrl, clientUrl }`; a host refuses one whose address
 characters or white space (`assignmentFrom`). A new link for a host replaces its old one (closed
 4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused while the host's link is up. The relay opens streams; the one stream a host may open is `unpair`
 (`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
-(`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so
+(`UNPAIRED_CLOSE_CODE`), or resets the stream and keeps the link when `hosts.json` cannot be written; any other is reset. *Why the link:* only the host's own channel proves its key, so
 nobody but the host can unpair it, and no relay-side command or file edit is needed.
 
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
@@ -77,7 +77,7 @@ After a 4409 close it is `replaced`: another process with this host's key holds 
 usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
 other process is gone.
 `RelayLink.unpair()` opens the `unpair` stream on the open link and answers true once the relay closed it
-4410, false when no link is open, the relay reset the stream (one that predates unpairing) or did not
+4410, false when no link is open, the relay reset the stream (it could not, or predates unpairing) or did not
 answer within 10 s. The token is sent until the relay
 admits the host once. The remembered link is `<dataDir>/relay/link.json` (`{ url, assignment? }`),
 written by [[submodule-server-host]] once the link opened.

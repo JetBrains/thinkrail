@@ -105,16 +105,14 @@ export class RelayHosts {
 	unpair(hostId: string): RelayedHost | undefined {
 		const host = this.byId(hostId);
 		if (!host) return undefined;
-		this.#hosts = this.#hosts.filter((candidate) => candidate.hostId !== hostId);
-		this.#save();
+		this.#save(this.#hosts.filter((candidate) => candidate.hostId !== hostId));
 		return host;
 	}
 
-	#save(): void {
-		writeSecretFile(
-			this.#path,
-			`${JSON.stringify({ version: VERSION, hosts: this.#hosts }, null, "\t")}\n`,
-		);
+	/** Takes `hosts` once they are on disk; a failed write leaves the list as it was. */
+	#save(hosts: RelayedHost[]): void {
+		writeSecretFile(this.#path, `${JSON.stringify({ version: VERSION, hosts }, null, "\t")}\n`);
+		this.#hosts = hosts;
 	}
 
 	/** Remembers `publicKey` with the lowest free port of the range. */
@@ -130,8 +128,7 @@ export class RelayHosts {
 			port,
 			pairedAt: this.#now(),
 		};
-		this.#hosts = [...this.#hosts, host];
-		this.#save();
+		this.#save([...this.#hosts, host]);
 		return host;
 	}
 }
