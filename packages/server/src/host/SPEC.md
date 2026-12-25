@@ -302,7 +302,7 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   it again after the folder refresh, as `/ws` does. The channel keeps the principal it was admitted with
   for its whole life, like a socket. `admit` changes nothing, because an IK first message
   can be replayed: the device's last seen moves (`deviceSeen`) and `access.changed` goes out only once the
-  channel is open.
+  channel is open. A failure while a channel is set up is logged and closes that channel alone (1011).
 - **Version.** The device's handshake payload is its `ChannelRelease` `{ version, protocolVersion }`; the
   host's accept payload is a `ChannelAdmission` carrying the host's own (`appVersion`, or `source` for a
   build without one, and `PROTOCOL_VERSION`) ([[module-contracts]] § Channel). A release that does not
