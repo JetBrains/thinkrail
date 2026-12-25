@@ -308,7 +308,7 @@ Env:
 
 export const RELAY_TOKEN_USAGE = `Usage: thinkrail relay-token
 
-Mints a new one-time token for pairing a host with the relay of this data dir
+Mints a new one-time token for pairing a host with the relay running on this data dir
 (the last one stops working). It works for an hour.`;
 
 export interface RelayOptions {
