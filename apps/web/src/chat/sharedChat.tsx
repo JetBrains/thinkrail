@@ -30,7 +30,7 @@ export function AuthorLine({ author }: { author: MessageAuthor | undefined }) {
 	);
 }
 
-/** Who answered a question or dialog on a tool call, under its card. */
+/** Who answered a question or dialog on a tool call, under its card, when that is someone other than this connection's person. */
 export function AnsweredBy({
 	author,
 	className,
@@ -39,7 +39,8 @@ export function AnsweredBy({
 	className?: string;
 }) {
 	const t = useT();
-	if (!author) return null;
+	const self = useContext(ChatSelfContext);
+	if (!author || author.personId === self) return null;
 	return (
 		<p
 			data-testid="answered-by"
