@@ -454,6 +454,7 @@ async function startGateway(
 		if (!session || principal.personId === undefined) return gatewayRefusal("forbidden");
 		const asked = await handoffRequestOf(req);
 		if (!asked) return gatewayRefusal("invalid-request");
+		if (!hosts.allowed(principal.personId)) return gatewayRefusal("forbidden");
 		let hostPort: number;
 		try {
 			if (asked.port === undefined || asked.port === ports.heldBy(principal.personId)) {

@@ -1004,6 +1004,8 @@ describe("removing a person", () => {
 		expect((await state()).access.people.find((person) => person.id === danaId)?.devices).toEqual(
 			[],
 		);
+		expect((await adminApi("invite", { forPersonId: danaId })).status).toBe(400);
+		expect((await fetch(`${dana.hostOrigin}/view/~token/ws1/style.css`)).status).toBe(401);
 
 		spawned.allowClosing(true);
 		const removed = await adminApi("remove-person", { personId: danaId });
