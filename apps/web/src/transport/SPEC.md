@@ -210,7 +210,7 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   `TransportOptions`, `runHostUpdate`, `supportsHostUpdateRun`, `supportsPlanReview`,
   `supportsPlanSummaryGeneration`, `supportsChangeMutations`, `supportsRichAnchors`, `supportsTurnChanges`,
   `supportsUserThemes`, `supportsFonts`, `supportsExtensionSettings`, `supportsKeybindings`,
-  `updateKeybindings`, `supportsExtensionQuery`, `supportsSpeech`, `openSpeechSocket`,
+  `updateKeybindings`, `supportsExtensionQuery`, `openSpeechSocket`,
   `hostUrl`, `uploadUserFont`, `supportsChatAttachments`, `uploadPromptFiles`, `attachmentFailureText`,
   `supportsToolResponses`, `respondToTool`,
   `supportsTextSearch` (v112 — Find in Files asks `search.text` and listens on `search.textResults` only of a
@@ -253,7 +253,7 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   installs `failed`). An older host is never asked at welcome, so its traffic is unchanged. `openSpeechSocket()`
   opens the dictation side socket (`/speech?protocol=`) on the same endpoint for [[submodule-web-speech]].
   It carries binary audio and never a request. `server.welcome`'s `speech` seed and every `speech.changed`
-  push install the store's `speech` status whole; `supportsSpeech` (v107) gates the same way.
+  push install the store's `speech` status whole.
   `supportsPlanReview` is exported
   because a sibling panel (`PlanPane`) gates the plan-review UI on it — an older host serves no
   `todo.startReview`/`reviewAll`, so the client must not offer them; `supportsPlanSummaryGeneration` (v69) is

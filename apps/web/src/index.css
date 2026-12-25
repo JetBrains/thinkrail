@@ -342,7 +342,6 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	--diffs-font-size: var(--tr-font-size-code-dense);
 	--diffs-line-height: var(--tr-code-row-height);
 	font-variant-ligatures: var(--tr-font-ligatures-code);
-	--diffs-foreground: var(--code-foreground);
 	--diffs-fg: var(--code-foreground);
 	--diffs-fg-number-override: var(--text-muted);
 	--diffs-addition-color-override: var(--feedback-success);
@@ -358,11 +357,9 @@ html[data-hint-mode] [data-hint-reveal="inline-flex"] {
 	--diffs-decoration-bar-color: var(--text-subtle);
 }
 .pierre-diff-surface {
-	--diffs-background: var(--container-content-bg);
 	--diffs-bg: var(--container-content-bg);
 }
 .pierre-file-surface {
-	--code-background: var(--container-workspace-bg);
 	--diffs-bg: var(--container-workspace-bg);
 	--diffs-bg-context-override: var(--container-workspace-bg);
 }

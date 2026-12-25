@@ -32,7 +32,6 @@ test("transcriptSyncNeed requests an authoritative read for an older connection 
 	expect(transcriptSyncNeed(runtime(), 5)).toEqual({
 		connectionGeneration: 5,
 		compactionTurnId: null,
-		reason: "reconnect",
 	});
 });
 
@@ -46,7 +45,6 @@ test("transcriptSyncNeed recognizes only successful live compactions without a d
 	expect(transcriptSyncNeed(runtime({ turns: [liveDone] }), 4)).toEqual({
 		connectionGeneration: null,
 		compactionTurnId: "live-done",
-		reason: "compaction",
 	});
 	for (const turn of [
 		{ ...liveDone, status: "running" as const },
@@ -68,7 +66,6 @@ test("synchronizeTranscript compare-and-installs one canonical snapshot", async 
 			sessionId: "session-1",
 			expectedEventRevision: 9,
 			connectionGeneration: 6,
-			reason: "compaction",
 		},
 		{
 			read: async () => ({ result: { summary: hostSummary, messages: [] }, syncedTick: 0 }),
@@ -97,7 +94,6 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 			sessionId: "session-1",
 			expectedEventRevision: 9,
 			connectionGeneration: 6,
-			reason: "reconnect",
 		},
 		{
 			read: async () => ({
@@ -133,7 +129,6 @@ test("synchronizeTranscript defers a streaming compaction snapshot without hydra
 			sessionId: "session-1",
 			expectedEventRevision: 9,
 			connectionGeneration: 6,
-			reason: "compaction",
 		},
 		{
 			read: async () => ({
@@ -174,7 +169,6 @@ test("synchronizeTranscript rejects a response from an overtaken connection gene
 			sessionId: "session-1",
 			expectedEventRevision: 2,
 			connectionGeneration: 4,
-			reason: "reconnect",
 		},
 		{
 			read: async () => ({ result: { summary: summary(), messages: [] }, syncedTick: 0 }),
@@ -201,7 +195,6 @@ test("synchronizeTranscript distinguishes an idle crossed snapshot so a stale st
 			sessionId: "session-1",
 			expectedEventRevision: 2,
 			connectionGeneration: 4,
-			reason: "reconnect",
 		},
 		{
 			read: async () => ({ result: { summary: summary(), messages: [] }, syncedTick: 0 }),
@@ -226,7 +219,6 @@ test("transcriptSyncNeed combines reconnect and compaction into one read", () =>
 	).toEqual({
 		connectionGeneration: 8,
 		compactionTurnId: "compact-1",
-		reason: "reconnect",
 	});
 });
 
@@ -254,7 +246,6 @@ test("concurrent syncs of one session, generation and revision share a single tr
 		sessionId: "session-1",
 		expectedEventRevision: 9,
 		connectionGeneration: 6,
-		reason: "reconnect" as const,
 	};
 	const first = sharedSynchronizeTranscript(input, deps);
 	const second = sharedSynchronizeTranscript(input, deps);
