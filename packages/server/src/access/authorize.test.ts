@@ -80,6 +80,22 @@ describe("authorize", () => {
 		}
 	});
 
+	test("a prompter sees that terminals are open but cannot add, use or close one", () => {
+		const prompter = person({ role: "prompter", on: "host" });
+		const full = person({ role: "full", on: "host" });
+		expect(allowed(prompter, "terminal.list", { workspaceId: "w1" })).toBe(true);
+		for (const [method, params] of [
+			["terminal.reserve", { workspaceId: "w1", tabKey: "t1" }],
+			["terminal.attach", { workspaceId: "w1", tabKey: "t1" }],
+			["terminal.close", { workspaceId: "w1", tabKey: "t1", force: true }],
+			["terminal.write", { id: "term1" }],
+			["terminal.resize", { id: "term1" }],
+		] as const) {
+			expect([method, allowed(prompter, method, params)]).toEqual([method, false]);
+			expect([method, allowed(full, method, params)]).toEqual([method, true]);
+		}
+	});
+
 	test("a prompter of the whole host drafts a PR but cannot push, merge or delete a remote branch", () => {
 		const prompter = person({ role: "prompter", on: "host" });
 		const full = person({ role: "full", on: "host" });

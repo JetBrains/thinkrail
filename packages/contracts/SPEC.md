@@ -308,7 +308,7 @@ or a path that is not in that method's params fails to compile.
 - **Levels** (`METHOD_ACCESS_LEVELS`, each includes the ones before; `accessIncludes(granted, required)`):
   `read` observes state or refreshes a host cache; `write` changes domain state of the named resources
   (prompting included — what a guest-driven turn may then run is the agent's tool policy, not this
-  table); `execute` runs commands or reaches host files directly (terminal attach/write/resize,
+  table); `execute` runs commands or reaches host files directly (terminal reserve/attach/write/resize, and close, which stops what runs there,
   `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`) or points the host at a folder of the
   caller's choice (`project.open` / `inspect` / `init` / `create` / `cloneDestination` / `clone` /
   `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; or changes the
