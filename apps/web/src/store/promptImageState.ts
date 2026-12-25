@@ -1,5 +1,6 @@
 import type { AttachedImage } from "../chat/imageAttachment";
-import { randomId } from "../lib";
+import type { ChatAttachment } from "../chat/types";
+import { randomId, randomUuid } from "../lib";
 
 export interface PromptImage extends AttachedImage {
 	id: string;
@@ -40,6 +41,15 @@ export function newPromptImagesState(): PromptImagesState {
 		upload: null,
 		generation: randomId("prompt-images"),
 	};
+}
+
+export function withRestoredImages(
+	state: PromptImagesState,
+	attachments: readonly ChatAttachment[],
+): PromptImagesState {
+	if (attachments.length === 0) return state;
+	const restored = attachments.map((attachment) => ({ id: randomUuid(), ...attachment }));
+	return { ...state, images: [...restored, ...state.images] };
 }
 
 export function withoutPromptChips(

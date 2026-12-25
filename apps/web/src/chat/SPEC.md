@@ -2719,7 +2719,11 @@ Unknown custom messages retain their existing behavior.
   host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
   staged; the error turn says so in the user's language), so their text and images also go back to the
   composer, to be trimmed, or resent once the removal is undone. One refused as **`SEND_ALREADY_RECEIVED`**
-  (resent over a host restart) goes back too: the error turn asks the person to check the chat first.
+  (resent over a host restart) goes back too, with no error turn, since the transcript read after the reconnect
+  would drop it: `SendUnconfirmedNotice` above the composer asks the person to check the chat first, until they
+  dismiss it or the composer sends that draft (a suggestion or Try again leaves both; a resend that comes back brings it along). The
+  other senders of a chat message (`panels/refusedSend.ts`: Plan, New workspace, Ask) do the same. A refused
+  message that was to be queued has no bubble, so its text and images return too.
 
 ## Streaming model
 

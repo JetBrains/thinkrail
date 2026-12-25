@@ -118,6 +118,7 @@ import {
 	shallowEqualArrays,
 	tupleKey,
 	userText,
+	withRestoredDraft,
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,
@@ -143,7 +144,11 @@ import {
 	type McpWorkspaceProjection,
 	withoutMcpSession,
 } from "./mcp";
-import { newPromptImagesState, type PromptImagesState } from "./promptImageState";
+import {
+	newPromptImagesState,
+	type PromptImagesState,
+	withRestoredImages,
+} from "./promptImageState";
 import {
 	artifactsWatermark,
 	type HistoryTarget,
@@ -684,6 +689,8 @@ export interface SessionRuntime {
 	draft: string;
 	composerEdit: ComposerEdit | null;
 	promptImages: PromptImagesState;
+	/** Set while the draft holds a message the host took but could not confirm: it may have run. A new one each time. */
+	sendUnconfirmed: object | null;
 	readingAnchor: ChatReadingAnchor | null;
 	composerFocusWonOver: string | null;
 	pendingExtUi: ExtUiDialogRequest | null;
@@ -724,6 +731,7 @@ function newRuntime(
 		draft: "",
 		composerEdit: null,
 		promptImages: newPromptImagesState(),
+		sendUnconfirmed: null,
 		readingAnchor: null,
 		composerFocusWonOver: null,
 		pendingExtUi: null,
@@ -755,6 +763,13 @@ function consumeFailureRecoveries(turns: ChatTurn[]): ChatTurn[] {
 		const { recovery, ...rest } = turn;
 		return rest;
 	});
+}
+
+/** A refused message waits for no echo, so a later message with the same text cannot replace it. */
+function withoutEchoMark(turn: ChatTurn): ChatTurn {
+	if (turn.kind !== "user") return turn;
+	const { optimistic: _refused, ...rest } = turn;
+	return rest;
 }
 
 function removeSupersededAssistant(
@@ -1788,8 +1803,15 @@ interface AppState {
 		expectedEventRevision: number,
 		connectionGeneration: number,
 	) => boolean;
-	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => void;
-	appendErrorTurn: (sessionId: string, text: string) => void;
+	/** Returns the added turn's id, for `appendErrorTurn` should the host refuse the message. */
+	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => string;
+	appendErrorTurn: (sessionId: string, text: string, refusedTurnId?: string) => void;
+	returnPromptToComposer: (
+		sessionId: string,
+		prompt: { text: string; attachments: readonly ChatAttachment[]; unconfirmed?: boolean },
+	) => void;
+	/** Clears exactly this warning; one that came since then stays. */
+	dismissSendUnconfirmed: (sessionId: string, warning: object | null) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -5201,7 +5223,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		});
 		return applied;
 	},
-	appendUserMessage: (sessionId, text, attachments) =>
+	appendUserMessage: (sessionId, text, attachments) => {
+		const id = randomUuid();
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
@@ -5209,7 +5232,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...consumeFailureRecoveries(rt.turns),
 					{
 						kind: "user",
-						id: randomUuid(),
+						id,
 						optimistic: true,
 						message: {
 							role: "user",
@@ -5228,13 +5251,33 @@ export const useAppStore = create<AppState>((set, get) => ({
 					},
 				],
 			})),
-		),
-	appendErrorTurn: (sessionId, text) =>
+		);
+		return id;
+	},
+	appendErrorTurn: (sessionId, text, refusedTurnId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
-				turns: [...rt.turns, { kind: "error", id: randomUuid(), text }],
+				turns: [
+					...rt.turns.map((turn) => (turn.id === refusedTurnId ? withoutEchoMark(turn) : turn)),
+					{ kind: "error", id: randomUuid(), text },
+				],
 			})),
+		),
+	returnPromptToComposer: (sessionId, { text, attachments, unconfirmed }) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({
+				...rt,
+				draft: text.trim() ? withRestoredDraft(text, rt.draft) : rt.draft,
+				promptImages: withRestoredImages(rt.promptImages, attachments),
+				sendUnconfirmed: unconfirmed ? {} : rt.sendUnconfirmed,
+			})),
+		),
+	dismissSendUnconfirmed: (sessionId, warning) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) =>
+				rt.sendUnconfirmed === warning ? { ...rt, sendUnconfirmed: null } : rt,
+			),
 		),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
 		set((s) =>

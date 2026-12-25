@@ -397,17 +397,23 @@ roster's catalog reads ([[submodule-web-panels]]).
   `clearWorkspaceState` drop it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
   `setCurrentModel` / `setThinkingLevel` / `setChatDraft` / `consumeComposerEdit` / `setChatReadingAnchor` / `clearPendingExtUi`)
   take a `sessionId`.
-  **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
+  **`appendErrorTurn(sessionId, text, refusedTurnId?)`** appends an `error` turn for a **rejected** turn-driving wire call
   (`session.prompt`/`steer`/`followUp`/`create`) — e.g. `prompt()` throwing "no API key" / a bad model —
   so a failed send lands in the chat instead of being swallowed; it carries no recovery action because Pi
-  never accepted the missing turn. It does not clear `isStreaming` or the active assistant id: a rejected
+  never accepted the missing turn. `refusedTurnId` (what `appendUserMessage` returned) takes the `optimistic`
+  mark off the refused message in the same write, so a later message with the same text, another person's image
+  included, lands beside it instead of replacing it. It does not clear `isStreaming` or the active assistant id: a rejected
   steer/follow-up cannot settle work the host is still running. A *streaming* fault instead ends the run through
   **`reduceSessionEvent`** at `agent_settled`, using the host-projected final terminal metadata:
   `stopReason: "error"` carries Pi's `errorMessage`, and `stopReason: "length"` becomes an actionable
   truncation error — neither may end in a "Done" footer. The closer is placed by `chat`'s `insertRoundCloser`
   (ahead of trailing results that woke nobody, the same rule hydration uses). That settlement-created error turn alone carries the
   web-local `recovery: "try-again"` marker; hydration gives the same marker only to its synthesized current
-  final failure. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
+  final failure. **`returnPromptToComposer`** gives a message that did not run back to the session's `draft` and
+  `promptImages` in one write, so it returns whole while its composer is unmounted; `unconfirmed` also sets
+  `sendUnconfirmed`, the warning that it may have run, which a transcript re-read keeps until
+  `dismissSendUnconfirmed` clears it. Each warning is its own object and the call names the one it clears, so a send captures the
+  warning its draft had when it was submitted, and one that comes back meanwhile stays. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
   follow-on user turn, while `agent_start` consumes it for work begun by another client or a custom message.
   Thus the renderer can offer one ordinary `Try again.` send without parsing errors or leaving an actionable
   historical failure. `agent_end` is attempt-level and never clears `isStreaming`; settlement alone finishes
