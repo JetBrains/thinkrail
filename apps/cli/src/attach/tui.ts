@@ -11,7 +11,7 @@ import {
 	TuiMainScreen,
 } from "@earendil-works/pi-tui";
 import type { AttachController } from "./controller";
-import type { AttachState } from "./model";
+import type { AttachState, QuestionFlow } from "./model";
 import {
 	chatItems,
 	DONE,
@@ -108,18 +108,28 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 	);
 	const empty = new Lines((width) => [style.dim(emptyText(controller.state).slice(0, width))]);
 	const editors = new Map<string, Editor>();
-	const editorFor = (sessionId: string): Editor => {
-		const known = editors.get(sessionId);
+	const editorFor = (key: string, submit: (text: string) => Promise<boolean>): Editor => {
+		const known = editors.get(key);
 		if (known) return known;
 		const editor = new Editor(tui, editorTheme);
 		editor.onSubmit = async (text) => {
-			if (await controller.send(text)) return;
+			if (await submit(text)) return;
 			const typed = editor.getText();
 			editor.setText(typed ? `${text}\n${typed}` : text);
 			tui.requestRender();
 		};
-		editors.set(sessionId, editor);
+		editors.set(key, editor);
 		return editor;
+	};
+	const composerFor = (sessionId: string, flow: QuestionFlow | null): Editor => {
+		if (!flow) return editorFor(sessionId, controller.send);
+		const call = `${sessionId}\n${flow.pending.occurrence}\n`;
+		for (const key of editors.keys()) {
+			if (key.startsWith(`${sessionId}\n`) && !key.startsWith(call)) editors.delete(key);
+		}
+		return flow.typing
+			? editorFor(`${call}${flow.index}`, controller.answerOther)
+			: editorFor(sessionId, controller.send);
 	};
 	const lists: ListSlot = { key: "", list: null };
 	const answers: ListSlot = { key: "", list: null };
@@ -165,13 +175,13 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 		} else {
 			body.addChild(transcript);
 			const { flow } = state;
-			const editor = editorFor(state.screen.sessionId);
+			const editor = composerFor(state.screen.sessionId, flow);
 			const items = flow ? questionItems(flow) : [];
 			if (flow) body.addChild(question);
 			if (flow && items.length > 0) {
 				const list = listFor(
 					answers,
-					`${flow.pending.toolCallId}:${flow.index}`,
+					`${flow.pending.occurrence}:${flow.index}`,
 					items,
 					visible(),
 					(item) => {
