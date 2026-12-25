@@ -11,6 +11,7 @@ import { fetchWhoami } from "./api";
 import { hasDeviceCrypto } from "./deviceKey";
 import { accessEndpoint } from "./endpoint";
 import { accessErrorKey, type PendingShare, requestShare } from "./linkFlows";
+import { announceSignedIn } from "./otherTabs";
 import { keyFingerprintOf } from "./proofs";
 import { signInWithStoredKey } from "./signIn";
 
@@ -144,6 +145,7 @@ export async function bootAccess(): Promise<AccessBoot> {
 		return { kind: "app" };
 	}
 	if (who.principal.kind !== "anonymous") {
+		announceSignedIn();
 		const share = addsShare(link, who) ? await openShare(link, who) : null;
 		if (share) return share;
 		if (link) history.replaceState(history.state, "", link.route ?? accessEndpoint().home);
@@ -153,15 +155,20 @@ export async function bootAccess(): Promise<AccessBoot> {
 	return { kind: "link", link, who, matches: await linkMatches(link, who) };
 }
 
-/** Called each time the app's connection drops: signs in again after a host restart, or locks the page. */
-export async function recheckAccess(onLocked: () => void): Promise<void> {
-	let who: AccessWhoami;
+export type AccessRecheck =
+	| { readonly kind: "known" }
+	| { readonly kind: "unanswered" }
+	| { readonly kind: "locked"; readonly who: AccessWhoami };
+
+/** Asked each time the app's connection drops: signs in again after a host restart when a key can. */
+export async function recheckAccess(): Promise<AccessRecheck> {
 	try {
-		who = await fetchWhoami();
-		if (who.principal.kind !== "anonymous") return;
-		if (await signInWithStoredKey(who)) return;
+		const who = await fetchWhoami();
+		if (who.principal.kind !== "anonymous" || (await signInWithStoredKey(who))) {
+			return { kind: "known" };
+		}
+		return { kind: "locked", who };
 	} catch {
-		return;
+		return { kind: "unanswered" };
 	}
-	onLocked();
 }

@@ -5,4 +5,3 @@ export type {
 	LoginInputSelect,
 	LoginState,
 } from "./loginState";
-export { isLoopbackHost } from "./uiOrigin";

@@ -5,7 +5,16 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { inputClass } from "@thinkrail/ui/input";
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import {
+	type FormEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from "react";
+import { isLoopbackHost } from "../lib";
 import { AccessRequestError, fetchWhoami } from "./api";
 import type { AccessBoot, AccessLink } from "./boot";
 import { hasDeviceCrypto } from "./deviceKey";
@@ -20,6 +29,8 @@ import {
 	requestJoin,
 	signInAfterJoin,
 } from "./linkFlows";
+import { onSignedInElsewhere } from "./otherTabs";
+import { keptLock, subscribeKeptLock } from "./watch";
 
 const JOIN_POLL_MS = 2_000;
 const TAILNET_POLL_MS = 5_000;
@@ -117,6 +128,13 @@ function ErrorLine({ message }: { message: MessageKey | null }) {
 	);
 }
 
+function lockedDescription(): MessageKey {
+	if (accessEndpoint().route !== ACCESS_ROUTE) return "access.locked.description";
+	return isLoopbackHost(globalThis.location?.hostname ?? "")
+		? "access.locked.localDescription"
+		: "access.locked.hostDescription";
+}
+
 function lockedCopy(tailnet: AccessWhoami["tailnet"]): {
 	title: MessageKey;
 	description: MessageKey;
@@ -130,40 +148,33 @@ function lockedCopy(tailnet: AccessWhoami["tailnet"]): {
 	if (tailnet?.status === "denied") {
 		return { title: "access.tailnet.deniedTitle", description: "access.tailnet.deniedDescription" };
 	}
-	return {
-		title: "access.locked.title",
-		description:
-			accessEndpoint().route === ACCESS_ROUTE
-				? "access.locked.hostDescription"
-				: "access.locked.description",
-	};
+	return { title: "access.locked.title", description: lockedDescription() };
 }
 
-/** Locked, or a tailnet login waiting for the owner, which opens the app once approved. */
+/** Locked, or a tailnet login waiting for the owner; opens the app once approved or signed in from another tab. */
 export function LockedPage({ who }: { who: AccessWhoami }) {
 	const t = useT();
 	const [tailnet, setTailnet] = useState(who.tailnet);
 	const waiting = tailnet?.status === "pending";
 	useEffect(() => {
-		if (!waiting) return;
 		let stopped = false;
-		const timer = setInterval(() => {
+		const check = () => {
 			fetchWhoami()
 				.then((next) => {
 					if (stopped) return;
 					if (next.principal.kind !== "anonymous") {
 						stopped = true;
 						openApp();
-					} else if (next.tailnet?.status !== "pending") {
-						stopped = true;
-						setTailnet(next.tailnet);
-					}
+					} else if (next.tailnet?.status !== "pending") setTailnet(next.tailnet);
 				})
 				.catch(() => {});
-		}, TAILNET_POLL_MS);
+		};
+		const timer = waiting ? setInterval(check, TAILNET_POLL_MS) : undefined;
+		const stopListening = onSignedInElsewhere(check);
 		return () => {
 			stopped = true;
 			clearInterval(timer);
+			stopListening();
 		};
 	}, [waiting]);
 	const copy = lockedCopy(tailnet);
@@ -176,6 +187,40 @@ export function LockedPage({ who }: { who: AccessWhoami }) {
 		>
 			<Fingerprint who={who} />
 		</AccessFrame>
+	);
+}
+
+/** Covers the owner's page while a restarted host does not know it; the page below stays as it was. */
+export function KeptLock() {
+	const t = useT();
+	const who = useSyncExternalStore(subscribeKeptLock, keptLock);
+	const dialogRef = useRef<HTMLDialogElement>(null);
+	const locked = who !== null;
+	useEffect(() => {
+		const dialog = dialogRef.current;
+		if (!locked || !dialog) return;
+		dialog.showModal();
+		return () => dialog.close();
+	}, [locked]);
+	if (!who) return null;
+	return (
+		<dialog
+			ref={dialogRef}
+			onCancel={(event) => event.preventDefault()}
+			onClose={({ currentTarget }) => {
+				if (currentTarget.isConnected && !currentTarget.open) currentTarget.showModal();
+			}}
+			className="pointer-events-auto m-0 size-full max-h-none max-w-none p-0"
+		>
+			<AccessFrame
+				testId="access-kept"
+				icon={<RiLockLine className="size-24" />}
+				title={t("access.kept.title")}
+				description={t("access.kept.description")}
+			>
+				<Fingerprint who={who} />
+			</AccessFrame>
+		</dialog>
 	);
 }
 
