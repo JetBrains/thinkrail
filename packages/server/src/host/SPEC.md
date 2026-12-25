@@ -1572,7 +1572,7 @@ enabled/confirmed choice before entering analytics attribution.
   `bootHost`, `BootHostOptions`, `BootedHost`, `bootRelay`, `BootRelayOptions`, `BuildKind`, `ownerUrl`,
   `claimUrl`, `ownerLinkUrl`, `reportDesktopError`, `listen`, `certifiedServer`, `plainFailures`, `HostTls`, `cleanStart`, `createRequestGuard`,
   `refusalResponse`, `allowedHostsFromEnv`, `ALLOWED_HOSTS_ENV`, `forwardedRequest`, `createAccessRoutes`,
-  `cookieValue`.
+  `cookieValue`, `viewTokenOf`.
 - The names from `listen` on are the HTTP layer the gateway reuses ([[submodule-server-gateway]]);
   `createAccessRoutes`' `state` option serves another people state than the host's.
 - **Allowed deps:** `tls` (the certificate manager `bootHost` builds and `listeners.ts` serves); `relay`

@@ -204,8 +204,8 @@ the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay wi
   `tls`: `host` hands it a `listen` that serves its ports with the certificate
 - `push` → `persistence` (`dataDir`), `contracts` (session state types); it never logs: `host` decides who a push reaches and what it says, and logs what failed
 - `gateway` → `host` (its HTTP layer only: `listen`, `certifiedServer`, the request guard,
-  `forwardedRequest`, `createAccessRoutes`, `cookieValue`), `people` (its own people state and flows, the
-  link and signed-principal codec), `spawner`, `tls`, `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
+  `forwardedRequest`, `createAccessRoutes`, `cookieValue`, `viewTokenOf`), `people` (its own people state
+  and flows, the link and signed-principal codec), `spawner`, `tls`, `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`);
   nothing imports it but the package barrel. `host` reaches the gateway's other half through `people`
   (verifying the signed principal) and `agent` (`setGatewayModels`), never `gateway` itself

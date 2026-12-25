@@ -139,6 +139,10 @@ export class PersonHosts {
 		return host;
 	}
 
+	running(personId: string): ReachedHost | undefined {
+		return this.#ready.get(personId);
+	}
+
 	/** The host stopped answering on its socket; the next request ensures it again. */
 	forget(personId: string): void {
 		this.#ready.delete(personId);

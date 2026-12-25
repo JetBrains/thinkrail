@@ -34,6 +34,7 @@ import {
 	listen,
 	plainFailures,
 	refusalResponse,
+	viewTokenOf,
 } from "../host";
 import { logger } from "../log";
 import { createPeopleState, liveClaimToken, mintClaimToken, principalFor } from "../people";
@@ -48,7 +49,7 @@ import {
 } from "../tls";
 import { createAdminApi, gatewayRefusal } from "./admin";
 import { HostSessions, type HostVisitor } from "./handoff";
-import { PersonHosts } from "./hosts";
+import { PersonHosts, type ReachedHost } from "./hosts";
 import { createModelProxy } from "./modelProxy";
 import { HostPorts, type PortRange } from "./ports";
 import {
@@ -336,6 +337,15 @@ async function startGateway(
 		}
 	};
 
+	const viewThroughToken = async (req: Request, url: URL, host: ReachedHost): Promise<Response> => {
+		try {
+			return await proxyHttp(req, url, host, null);
+		} catch (error) {
+			log.warn("a person's host did not answer for a page it previews", error);
+			return text("Your ThinkRail host is not answering.", 502);
+		}
+	};
+
 	const signIn = async (req: Request, url: URL, port: number): Promise<Response> => {
 		if (req.method !== "POST") return text("method not allowed", 405);
 		if (req.headers.get("origin") !== gatewayOrigin(url)) {
@@ -383,6 +393,10 @@ async function startGateway(
 				}`,
 			);
 		if (owner === undefined || alias === null || !hosts.allowed(owner)) {
+			if (owner !== undefined && hosts.allowed(owner) && !isWrite(req) && !isUpgrade(req)) {
+				const host = viewTokenOf(url.pathname) ? hosts.running(owner) : undefined;
+				if (host) return viewThroughToken(req, url, host);
+			}
 			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
 				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
 			}
