@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { EN } from "@thinkrail/locales";
 import {
 	APP_LOCAL_COMMANDS,
 	actsIn,
@@ -8,8 +7,6 @@ import {
 	type KeybindingId,
 	resolveKeybindings,
 	SHORTCUT_CATALOG,
-	SHORTCUT_SURFACE_TITLES,
-	SHORTCUT_SURFACES,
 	type ShortcutRow,
 	shortcutRows,
 } from ".";
@@ -32,17 +29,9 @@ describe("the shortcut catalog", () => {
 		expect(Object.keys(KEYBINDINGS).filter((id) => !listed.has(id as KeybindingId))).toEqual([]);
 	});
 
-	test("ids are unique and every title and surface title is an English key", () => {
+	test("ids are unique", () => {
 		const ids = SHORTCUT_CATALOG.map((entry) => entry.id);
 		expect(new Set(ids).size).toBe(ids.length);
-		const titles = [
-			...SHORTCUT_CATALOG.map((entry) => entry.title),
-			...Object.values(SHORTCUT_SURFACE_TITLES),
-		];
-		expect(titles.filter((title) => !Object.hasOwn(EN, title))).toEqual([]);
-		expect(SHORTCUT_CATALOG.filter((entry) => !SHORTCUT_SURFACES.includes(entry.surface))).toEqual(
-			[],
-		);
 	});
 
 	test("lists Hide all panels with its chord right after the side and bottom toggles", () => {

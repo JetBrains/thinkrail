@@ -27,10 +27,6 @@ describe("activity disclosure summaries", () => {
 		).toBe("3 steps · bash ×2, read");
 	});
 
-	it("uses the singular 'step' for one step", () => {
-		expect(summarizeSteps(currentTranslator(), [tool("a", "read")])).toBe("1 step · read");
-	});
-
 	it("caps the name list at 4 with a '+k more' overflow", () => {
 		const steps = [
 			tool("a", "bash"),

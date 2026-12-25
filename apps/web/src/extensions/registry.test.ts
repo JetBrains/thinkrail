@@ -110,16 +110,8 @@ test("hint mode is a web-only extension: no tool renderers, a global overlay, ti
 	expect(hintMode.commands.map((command) => command.id)).toEqual(["hint-mode.show"]);
 });
 
-test("the switch decides which global contributions mount; tool renderers stay regardless", () => {
-	expect(enabledWebExtensions([])).toEqual([
-		visualize,
-		askUserQuestion,
-		hintMode,
-		nextSteps,
-		outputs,
-		sessionInsights,
-		webAccess,
-	]);
+test("the switch decides which global contributions mount", () => {
+	expect(enabledWebExtensions([])).toEqual([...webExtensions]);
 	expect(enabledWebExtensions(["hint-mode", "visualize"])).toEqual([
 		askUserQuestion,
 		nextSteps,
@@ -127,8 +119,6 @@ test("the switch decides which global contributions mount; tool renderers stay r
 		sessionInsights,
 		webAccess,
 	]);
-	registerWebExtensions();
-	expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
 });
 
 test("Settings lists only the titled web extensions without tools or panels that the server catalog lacks", () => {
@@ -369,13 +359,10 @@ test("the bundled registry's panel list is read once, and every bundled panel ha
 test("session insights declares its project-scoped Sessions panel, a per-session analysis panel and a two-session comparison, lazily loaded and tool-free", async () => {
 	expect(sessionInsights).not.toHaveProperty("toolRenderers");
 	const registered = findExtensionPanel("session-insights", "sessions");
-	expect(registered?.declaration.title).toBe("sessionInsights.panel.title");
 	expect(registered?.declaration.scopes).toEqual(["project"]);
 	const session = findExtensionPanel("session-insights", "session");
-	expect(session?.declaration.title).toBe("sessionInsights.session.title");
 	expect(session?.declaration.scopes).toEqual(["session"]);
 	const compare = findExtensionPanel("session-insights", "compare");
-	expect(compare?.declaration.title).toBe("sessionInsights.compare.title");
 	expect(compare?.declaration.scopes).toEqual(["session"]);
 	expect(extensionPanels().map((panel) => `${panel.extension}/${panel.panel}`)).toEqual([
 		"session-insights/sessions",

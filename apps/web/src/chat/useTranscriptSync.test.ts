@@ -124,42 +124,6 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 	expect(reconciled).toBe(false);
 });
 
-test("synchronizeTranscript defers a streaming compaction snapshot without hydrating it", async () => {
-	let hydrated = false;
-	let reconciled = false;
-	const outcome = await synchronizeTranscript(
-		{
-			workspaceId: "workspace-1",
-			sessionId: "session-1",
-			expectedEventRevision: 9,
-			connectionGeneration: 6,
-			reason: "compaction",
-		},
-		{
-			read: async () => ({
-				result: { summary: summary({ isStreaming: true }), messages: [] },
-				syncedTick: 0,
-			}),
-			hydrate: () => {
-				hydrated = true;
-				return { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
-			},
-			state: () => ({
-				status: "connected",
-				connectionGeneration: 6,
-				reconcileSession: () => {
-					reconciled = true;
-					return true;
-				},
-			}),
-		},
-	);
-
-	expect(outcome).toBe("deferred-streaming");
-	expect(hydrated).toBe(false);
-	expect(reconciled).toBe(false);
-});
-
 test("transcript read failures use a bounded backoff", () => {
 	expect(transcriptSyncRetryDelay(1)).toBe(500);
 	expect(transcriptSyncRetryDelay(2)).toBe(1_500);

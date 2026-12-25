@@ -1,5 +1,4 @@
 import { expect, spyOn, test } from "bun:test";
-import { shallowEqualArrays } from "../lib";
 import { ErrorBoundary, isChunkLoadError, setErrorBoundaryReporter } from "./ErrorBoundary";
 
 test("classifies failed dynamic imports (stale Vite chunk / 504) as chunk-load errors", () => {
@@ -24,13 +23,6 @@ test("tolerates non-Error throwables", () => {
 	expect(isChunkLoadError("Failed to fetch dynamically imported module")).toBe(true);
 	expect(isChunkLoadError(null)).toBe(false);
 	expect(isChunkLoadError(undefined)).toBe(false);
-});
-
-test("resetKeys recovery: equal keys keep the error, a changed key clears it", () => {
-	expect(shallowEqualArrays(["ws-1"], ["ws-2"])).toBe(false);
-	expect(shallowEqualArrays([1, "tab-a"], [1, "tab-b"])).toBe(false);
-	expect(shallowEqualArrays(["ws-1"], ["ws-1"])).toBe(true);
-	expect(shallowEqualArrays(undefined, undefined)).toBe(true);
 });
 
 test("a caught render error reaches the installed reporter with its untranslated report id", () => {

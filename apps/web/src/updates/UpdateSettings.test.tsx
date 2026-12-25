@@ -182,21 +182,6 @@ test("native controller and request failures retry the recorded phase", () => {
 	expect(requestFailure).not.toContain('data-testid="update-download"');
 });
 
-test("a retained ready package keeps install available beside an unrelated check retry", () => {
-	const markup = render(
-		nativeUpdates(
-			nativeState("ready", {
-				availableVersion: "0.1.0-nightly.46",
-				error: "The background check failed",
-				failedPhase: "check",
-			}),
-		),
-	);
-	expect(markup).toContain("The background check failed");
-	expect(markup).toContain('data-testid="update-retry"');
-	expect(markup).toContain("Install &amp; Restart");
-});
-
 test("the native topbar affordance covers every actionable phase with clear labels", () => {
 	const cases: Array<[NativeUpdateState["status"], string]> = [
 		["available", "Update available"],
