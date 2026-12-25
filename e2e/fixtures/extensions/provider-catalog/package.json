@@ -1,0 +1,14 @@
+{
+	"name": "e2e-ext-catalog",
+	"version": "1.0.0",
+	"description": "An extension whose server half registers a provider for the boot catalog.",
+	"keywords": [
+		"thinkrail-extension"
+	],
+	"type": "module",
+	"thinkrail": {
+		"api": "1.0",
+		"title": "Catalog provider",
+		"server": "./server.ts"
+	}
+}
