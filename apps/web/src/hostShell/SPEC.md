@@ -58,8 +58,11 @@ entry point changed after a host update — opens on the route it last reported.
 
 ## Add server
 
-The dialog shows each step and, for a join that waits, the six digits. `update-needed` turns its button into
-"Update and add", which repeats the SSH add with `update`. A result with `keepRunning` ends on that command
+The dialog asks for the person's name for every link that makes a new person: a claim, and an invite that is not for
+another device of somebody (`device=1`), filled with the name the invite proposes. It shows each step and, for a join
+that waits, the six digits. `update-needed` turns its button into
+"Update and add", which repeats the SSH add with `update`. A name typed for one link is never sent with another:
+a changed link starts again from the name it proposes. A result with `keepRunning` ends on that command
 instead of closing.
 
 ## Browsers

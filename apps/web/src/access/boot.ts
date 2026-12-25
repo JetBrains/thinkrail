@@ -1,6 +1,7 @@
 import {
 	ACCESS_LINK_DEVICE_KEY,
 	ACCESS_LINK_FINGERPRINT_KEY,
+	ACCESS_LINK_NAME_KEY,
 	ACCESS_LINK_TOKEN_KEY,
 	type AccessWhoami,
 	isAppRoute,
@@ -42,7 +43,6 @@ export type AccessBoot =
 	  }
 	| { readonly kind: "locked"; readonly who: AccessWhoami };
 
-const LINK_NAME_KEY = "name";
 const LINK_ROUTE_KEY = "to";
 
 /** Reads a claim or join link's fragment and removes it from the address, so the token is not kept. */
@@ -54,7 +54,7 @@ export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): A
 	const fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
 	const token = fragment.get(ACCESS_LINK_TOKEN_KEY);
 	if (!token) return null;
-	const name = fragment.get(LINK_NAME_KEY);
+	const name = fragment.get(ACCESS_LINK_NAME_KEY);
 	const route = fragment.get(LINK_ROUTE_KEY);
 	return {
 		kind,
@@ -77,7 +77,7 @@ export function inviteLink(
 		[ACCESS_LINK_TOKEN_KEY]: token,
 		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
 	});
-	if (options.name) fragment.set(LINK_NAME_KEY, options.name);
+	if (options.name) fragment.set(ACCESS_LINK_NAME_KEY, options.name);
 	if (options.forPerson) fragment.set(ACCESS_LINK_DEVICE_KEY, "1");
 	if (isAppRoute(options.route)) fragment.set(LINK_ROUTE_KEY, options.route);
 	return `${origin}${accessEndpoint().joinPath}#${fragment.toString()}`;

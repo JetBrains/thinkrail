@@ -3,7 +3,7 @@ import type { ShellHost, SurfaceOverview } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { parseHTML } from "linkedom";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Progress } from "./AddServerDialog";
+import { newPersonName, Progress } from "./AddServerDialog";
 import { StatusCard } from "./HostShell";
 import { HostTree } from "./HostTree";
 
@@ -60,6 +60,17 @@ test("the open project and workspace are marked for assistive technology, the ot
 	const [cart, styles] = buttons(html, "host-workspace");
 	expect(cart).not.toContain("aria-current");
 	expect(styles).toContain('aria-current="true"');
+});
+
+test("Add server asks for a name for every link that makes a new person, with the name the link proposes", () => {
+	const at = "https://team.example.test";
+	expect(newPersonName(` ${at}/claim#k=t&fp=f `)).toBe("");
+	expect(newPersonName(`${at}/join#k=t&fp=f`)).toBe("");
+	expect(newPersonName(`${at}/join#k=t&fp=f&name=Pat+Doe`)).toBe("Pat Doe");
+	expect(newPersonName(`${at}/join#k=t&fp=f&device=1`)).toBeNull();
+	for (const other of ["", "not a link", `${at}/join`, `${at}/other#k=t`]) {
+		expect(newPersonName(other)).toBeNull();
+	}
 });
 
 test("the pairing progress and its code are announced as a status", () => {
