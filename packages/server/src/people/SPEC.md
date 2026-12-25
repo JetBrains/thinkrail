@@ -91,14 +91,22 @@ outcome, never reported to Error Tracking.
   the device (or the invite's name). A share's join creates the person with just the scoped grant; one for an
   existing person adds the grant to them. A **device already on this host** may open a share (a guest
   given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
-  invite without it) adds the share's grant to that device's person. A device not on this host yet, on a
-  request that is already somebody's (a tailnet login), opens a share as that person and is added to them,
-  so nobody becomes two people. A share for no more than the opener's role on the host adds nothing to them:
-  it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just gets the chat.
+  invite without it) adds the share's grant to that device's person. So does a page whose body says `signedIn`
+  and whose request is already somebody's (a tailnet login): it needs no device, so its key is not registered,
+  and a request that is nobody's is refused. A share for no more than the role such an opener holds on the host
+  adds nothing: it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just
+  gets the chat.
+  Any other **new device on somebody's request** is a client pairing itself: it is added to that person, so
+  nobody becomes two people. It gets all their access, not only the share's, so it always waits for an owner,
+  also when the invite needs no approval, and is told `joined` only once it is added. When their host role
+  covers the share, the join is for that role on the whole host, without scope or end, and approving it
+  changes none of their grants or guest approvals.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
-- **Pending joins**: 10 minutes to decide, a share's never past its `grantExpiresAt`; `approveJoin` adds the person and device (a tailnet login, or a
+- **Pending joins**: 10 minutes to decide, a share's never past its `grantExpiresAt`; `approveJoin` adds the person and device in one write, so a failed one leaves the join waiting and a claim or invite link unspent (a tailnet login, or a
   gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
-  `denyJoin` refuses. A decided or expired join still answers
+  `denyJoin` refuses. A share given to someone already here first forgets their guest approvals there, then
+  writes the grant (and device): a failed write of either gives no access and leaves the join or link to use again.
+  A decided or expired join still answers
   `join-status` for 10 more minutes.
 - **Only `signIn` makes a session.** A claim or join answers who the device now is and no credential,
   whoever asked: an installed client pairs over plain HTTP routes a relay can read, and then proves its
@@ -220,7 +228,7 @@ guest whose share is revoked is anonymous again, devices and sessions gone), `re
 `signOutPerson` (all of their access, the person stays listed), `removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
-person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
+person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions and denies the share it waits for;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
 returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change and a share given to someone already here
 (`approvePendingJoin`, `Joined.revoked`) too, since a connection carries the grants it was admitted

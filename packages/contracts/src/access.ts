@@ -56,7 +56,7 @@ export interface PendingJoin {
 	personName: string;
 	/** The joining device's name; for a tailnet login its machine, empty when `tailscale serve` named none. */
 	deviceName: string;
-	/** Present when the invite adds a device to this existing person. */
+	/** Present when approval adds a device to this existing person: it gets all their access, besides `role` on `scope`. */
 	forPersonId?: string;
 	role: AccessRole;
 	/** The six digits both the joining device and the owner see, from the join handshake; absent for a tailnet login. */
@@ -319,6 +319,7 @@ export interface AccessJoinRequest {
 	devicePublicKey: string;
 	deviceName: string;
 	personName?: string;
+	signedIn?: true;
 	signature: string;
 	mac: string;
 }

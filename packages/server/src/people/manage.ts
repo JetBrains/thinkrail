@@ -206,7 +206,8 @@ export function revokeGrant(state: PeopleState, personId: string, scope: unknown
 }
 
 export function revokeDevice(state: PeopleState, deviceId: string): Revoked {
-	gone(() => state.store.revokeDevice(deviceId));
+	const { device } = gone(() => state.store.revokeDevice(deviceId));
+	state.joins.forgetDevice(device.publicKey);
 	state.sessions.dropWhere((session) => session.deviceId === deviceId);
 	state.viewTokens.dropDevice(deviceId);
 	return { deviceId };
