@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { locateDesktopLauncher, waitForDocument, within } from "@thinkrail/artifact-tests";
+import { artifactRun, runArtifactLanes } from "./artifactLanes";
 import { artifactHostEnvironment } from "./artifactPlaywright";
 import { buildExtensionFixtures } from "./extensionFixtures";
 import {
@@ -16,7 +17,6 @@ import {
 import globalSetup from "./global-setup";
 import globalTeardown from "./global-teardown";
 import { holdE2eIdleSleep } from "./idleSleep";
-import { laneShard, parseJobShard } from "./shardPlan";
 import { shardTestListArgs } from "./shardTestLists";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -138,13 +138,15 @@ async function startDesktop() {
 }
 
 await holdE2eIdleSleep();
-const playwrightArgs = ["-c", "e2e/playwright.desktop.config.ts", ...process.argv.slice(2)];
-const fixturesBuilt = await buildExtensionFixtures(playwrightArgs);
+const run = artifactRun(process.argv.slice(2));
+const playwrightArgs = ["-c", "e2e/playwright.desktop.config.ts", ...run.playwrightArgs];
+const fixturesBuilt = run.insideLane ? 0 : await buildExtensionFixtures(playwrightArgs);
 if (fixturesBuilt !== 0) process.exit(fixturesBuilt);
+if (run.lanes > 1) process.exit(await runArtifactLanes("e2e/run-desktop.ts", run));
 const listDir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-test-lists-"));
 const testListArgs = shardTestListArgs(
 	playwrightArgs,
-	[laneShard(parseJobShard(process.env.THINKRAIL_E2E_JOB_SHARD), 1, 1)],
+	[run.shard],
 	{ ...process.env, THINKRAIL_E2E_DESKTOP_ORIGIN: "http://localhost" },
 	listDir,
 );
