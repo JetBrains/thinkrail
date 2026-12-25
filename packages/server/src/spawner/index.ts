@@ -11,6 +11,7 @@ export {
 	nodeSpawnerFs,
 	type OsUserSpawnerOptions,
 	osUserForPerson,
+	personQueue,
 	runtimeDirFor,
 	type SpawnerFileStat,
 	type SpawnerFs,

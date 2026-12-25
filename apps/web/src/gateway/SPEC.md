@@ -60,9 +60,9 @@ is not shared with them and offers their own workspace.
   base URL stays at the same origin (elsewhere Save waits for a key), and nothing ever fills it back. The base URL follows the kind until the admin edits it.
 - **Spawner** (only while `GatewayState.spawner` is present): what new hosts start under — OS users, or
   containers of an engine, image and optional network — and Save once it changed. A change of kind or
-  engine first asks "Switch the spawner?": chats and files do not move (each backend keeps its own copy), and
-  switching back brings them back; a person's row says
-  "Restart to use the new spawner" while their host still runs under another (`GatewayHost.spawner`).
+  engine first asks "Switch the spawner?": chats and files do not move (each backend keeps its own copy, a
+  person starts empty the first time they use one), and switching back brings them back; a person's row says
+  "Restart to use the new spawner" while their host still runs under an earlier setting (`GatewayHost.outdated`).
 - **Usage:** per person and provider, requests and input / output / cache-read tokens, newest first.
 - "Open my workspace" opens the admin's own host the same way (`openWorkspace`).
 

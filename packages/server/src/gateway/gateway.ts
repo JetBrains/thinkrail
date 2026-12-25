@@ -222,12 +222,17 @@ async function startGateway(
 		llmPort,
 		...(tls?.httpPort === undefined ? [] : [tls.httpPort]),
 	]);
+	const choice = options.spawnerChoice;
 	const hosts = new PersonHosts({
 		backend: {
-			spawner,
-			personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
-			personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+			backend: {
+				spawner,
+				personDataDir: options.personDataDir ?? OS_USER_LAYOUT.personDataDir,
+				personSocket: options.personSocket ?? OS_USER_LAYOUT.personSocket,
+			},
+			...(choice ? { setting: choice.setting } : {}),
 		},
+		...(choice ? { choice } : {}),
 		store,
 		people,
 		env: passedHosts.length > 0 ? { [ALLOWED_HOSTS_ENV]: passedHosts.join(",") } : {},
@@ -241,7 +246,6 @@ async function startGateway(
 		publicUrls: () => publicUrls,
 		state: people,
 	});
-	const choice = options.spawnerChoice;
 	let spawnerSetting = choice?.setting;
 	const admin = createAdminApi({
 		people,
@@ -256,7 +260,7 @@ async function startGateway(
 					choose: (setting) => {
 						const backend = choice.build(setting);
 						writeSpawnerSetting(dir, setting);
-						hosts.use(backend);
+						hosts.use({ backend, setting });
 						spawnerSetting = setting;
 					},
 				}

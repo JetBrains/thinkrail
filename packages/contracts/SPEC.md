@@ -513,8 +513,8 @@ version, since the page and the gateway ship in one binary:
 - **Admin API:** `GatewayState { access: AccessState, hosts: GatewayHost[], revoked, providers:
   GatewayProvider[], usage: GatewayUsage[], spawner? }` from `GET state` — `spawner` the
   `GatewaySpawnerSetting` new hosts start under (`{ kind: "os-user" }` or `{ kind: "container", engine, image,
-  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.spawner`
-  the kind a running host was started under; `GatewayApiParams` names each `POST` route's
+  network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.outdated`
+  the earlier one a host was started under, while it runs or cannot be asked; `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `revoke-device`, `host`, `provider`,
   `remove-provider`, `model-access`, `spawner`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,

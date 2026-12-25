@@ -31,8 +31,8 @@ requests, knows people beyond their id, or reads a person's data.
   (`runtimeDirFor`).
 - **Public surface:** `HostSpawner`, `PersonHostSpec`, `PersonHostStatus`, `createOsUserSpawner`,
   `OsUserSpawnerOptions`, `CommandRunner`, `CommandResult`, `SpawnerFs`, `SpawnerFileStat`,
-  `nodeSpawnerFs`, `osUserForPerson`, `runtimeDirFor`, `createContainerSpawner`, `ContainerSpawnerOptions`,
-  `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
+  `nodeSpawnerFs`, `osUserForPerson`, `personQueue`, `runtimeDirFor`, `createContainerSpawner`,
+  `ContainerSpawnerOptions`, `ContainerEngine`, `CONTAINER_HOME`, `createSpawner`, `SPAWNER_KINDS`, `SpawnerKind`, `isSpawnerKind`.
 - **Allowed deps:** `@thinkrail/shared` (`CodedError`), `@thinkrail/contracts` (the codes), `node:crypto`,
   `node:fs`, `node:net` (`isIP`), `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
   root; § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its
@@ -112,9 +112,9 @@ runs every step below even when one fails, then throws the first failure, which 
    their home leads root nowhere.
 
 An account that resolves to uid 0 is refused before any step, and a person without one is done. The container
-backend has no `retire`: `stop` removes the container, and nothing of the person runs outside it. Removal
-closes the backend the person's host runs under now; an account left from before a switch to containers is
-the admin's to close.
+backend has no `retire`: `stop` removes the container, and nothing of the person runs outside it. The gateway
+remembers who was given an account, so a removal also closes that of a person who has since moved to
+containers ([[submodule-server-gateway]] § State).
 
 ## The gateway link
 
