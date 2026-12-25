@@ -63,6 +63,7 @@ const HOST_ERROR: { readonly [E in GatewayHostError]: MessageKey } = {
 	SPAWNER_INVALID_SPEC: "gateway.hostError.invalidSpec",
 	SPAWNER_COMMAND_FAILED: "gateway.hostError.commandFailed",
 	SPAWNER_START_TIMEOUT: "gateway.hostError.startTimeout",
+	SPAWNER_HOME_OPEN: "gateway.hostError.homeOpen",
 	GATEWAY_HOST_UNREACHABLE: "gateway.hostError.unreachable",
 };
 

@@ -298,14 +298,29 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		return RUNNING_STATES.has(state) ? "running" : "stopped";
 	}
 
-	async function ensureUser(user: string): Promise<number> {
+	async function ensureUser(user: string): Promise<OsAccount> {
 		const existing = await lookupAccount(user);
-		if (existing) return existing.uid;
+		if (existing) return existing;
 		await must(["useradd", "--create-home", "--shell", NO_LOGIN_SHELL, "--user-group", user]);
-		const created =
+		return (
 			(await lookupAccount(user)) ??
-			refuse("SPAWNER_COMMAND_FAILED", "useradd succeeded but the user does not resolve");
-		return created.uid;
+			refuse("SPAWNER_COMMAND_FAILED", "useradd succeeded but the user does not resolve")
+		);
+	}
+
+	/** Runs as the person, so a link in their home leads root nowhere. */
+	const asPerson = (user: string, ...argv: string[]): string[] => [
+		"setpriv",
+		`--reuid=${user}`,
+		`--regid=${user}`,
+		"--clear-groups",
+		...argv,
+	];
+
+	async function closeFolders({ user, home }: OsAccount, dataDir: string): Promise<void> {
+		const argv = asPerson(user, "install", "-d", "-m", "0700", "--", home, dataDir);
+		const result = await run(argv);
+		if (result.exitCode !== 0) refuse("SPAWNER_HOME_OPEN", describeFailure(argv, result));
 	}
 
 	async function socketHeld(path: string, held: string, uid: number): Promise<boolean> {
@@ -348,7 +363,8 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		validateSpec(spec);
 		await requireSupport();
 		const user = spec.osUser;
-		const uid = await ensureUser(user);
+		const account = await ensureUser(user);
+		await closeFolders(account, spec.dataDir);
 		await must(["install", "-d", "-m", "0755", RUNTIME_ROOT]);
 		await must(["install", "-d", "-m", "0700", "-o", user, "-g", user, runtimeDirFor(user)]);
 		for (const argv of installGatewaySecret(spec.gatewaySecretFile, runtimeDirFor(user), user)) {
@@ -356,7 +372,7 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		}
 		if ((await unitState(user)) === "stopped") await start(spec);
 		const held = heldSocketFor(runtimeDirFor(user));
-		if (!(await socketHeld(spec.socketPath, held, uid))) {
+		if (!(await socketHeld(spec.socketPath, held, account.uid))) {
 			await run(["systemctl", "stop", unitFor(user)]);
 			refuse("SPAWNER_START_TIMEOUT", "the person's host did not open its socket in time");
 		}
@@ -384,19 +400,17 @@ export function createOsUserSpawner(options: OsUserSpawnerOptions): HostSpawner 
 		}
 	}
 
-	/** Runs as the person, so a link in their home leads root nowhere. */
 	const removeSshKeys = ({ user, home }: OsAccount): Promise<CommandResult> =>
-		must([
-			"setpriv",
-			`--reuid=${user}`,
-			`--regid=${user}`,
-			"--clear-groups",
-			"rm",
-			"-f",
-			"--",
-			`${home}/.ssh/authorized_keys`,
-			`${home}/.ssh/authorized_keys2`,
-		]);
+		must(
+			asPerson(
+				user,
+				"rm",
+				"-f",
+				"--",
+				`${home}/.ssh/authorized_keys`,
+				`${home}/.ssh/authorized_keys2`,
+			),
+		);
 
 	async function retire(user: string): Promise<void> {
 		const account = await lookupAccount(user);

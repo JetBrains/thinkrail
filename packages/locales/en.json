@@ -808,6 +808,7 @@
 	"gateway.host.unknown": "Host status unknown",
 	"gateway.host.withError": "{{status}} · {{error}}",
 	"gateway.hostError.commandFailed": "a system command failed",
+	"gateway.hostError.homeOpen": "their home folder is open to others and could not be closed",
 	"gateway.hostError.invalidSpec": "its settings were refused",
 	"gateway.hostError.startTimeout": "it did not start in time",
 	"gateway.hostError.unreachable": "it is not answering",

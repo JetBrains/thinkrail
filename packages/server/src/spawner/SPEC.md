@@ -37,8 +37,8 @@ requests, knows people beyond their id, or reads a person's data.
   `node:fs`, `node:net` (`isIP`), `node:path`. Every side effect is injected: `run(argv)` (the gateway supplies it, running as
   root; § Privileges), `fs`, `now`, `sleep`. A leaf: never `host`, `subprocess` or a feature module. Its
   one user is [[submodule-server-gateway]].
-- **Forbidden:** shell strings or interpolation of any kind, creating or chowning a person's data
-  directory, improvising on a system without systemd (OS users) or a reachable engine (containers).
+- **Forbidden:** shell strings or interpolation of any kind, touching a person's home or data
+  directory as root, improvising on a system without systemd (OS users) or a reachable engine (containers).
 
 ## OS-user backend
 
@@ -56,7 +56,8 @@ requests, knows people beyond their id, or reads a person's data.
   remembered; a failure is not saved: the next call checks again, at most once a second.
 - **`ensure`, in order:** `getent passwd <user>` (exit 2 = absent), else `useradd --create-home --shell
   /usr/sbin/nologin --user-group <user>` (nobody logs in to the account; the host gets `SHELL=/bin/bash`, which
-  its terminals use); an account that resolves to uid 0 is refused. Then
+  its terminals use); an account that resolves to uid 0 is refused. Then their home and data directory are
+  closed (§ Closed folders), then
   `install -d -m 0755 /run/thinkrail` and `install -d -m 0700 -o <user> -g <user> /run/thinkrail/<user>`
   (separately, so the shared parent is never owned by a person), then the person's own copy of their gateway
   link, refreshed on every `ensure`, which their host reads at start (§ The gateway link). Then `systemctl show
@@ -77,7 +78,22 @@ requests, knows people beyond their id, or reads a person's data.
   code and `null` for a launch failure.
 - The person's host (`thinkrail serve --socket`, [[remote-access]] Decision 3) creates its socket with
   mode 0600. The data directory belongs to the gateway's per-person layout (by default under the person's
-  home, which the host creates as that user); one data directory never serves two people.
+  home, created as that user); one data directory never serves two people.
+
+## Closed folders
+
+**Decision: every start closes the person's home and data directory to other accounts (0700).** `useradd`
+takes the home's mode from `/etc/login.defs`, which leaves it readable by everybody on Debian 11 and 12 and
+Ubuntu 20.04, and an account made before this rule may still be open. `setpriv --reuid=<user> --regid=<user>
+--clear-groups install -d -m 0700 -- <home> <dataDir>` runs as the person, so a link in their home leads root
+nowhere; it also creates the data directory, which holds their chats and worktrees. It runs on every
+`ensure`, a running host included. When it fails, nothing starts and the error is `SPAWNER_HOME_OPEN`, which
+the admin page names. An account whose host nobody starts keeps the mode it has. *Rejected:* a umask for the
+host, which would also take read permission away inside files people build or deploy from there.
+
+The container backend keeps the same promise without a step of its own: a person's home is their own named
+volume, which no other container mounts and which the engine keeps below a directory other accounts cannot
+enter, and `socketRoot` is 0700.
 
 ## Removing a person
 
@@ -218,7 +234,7 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
 ## Privileges
 
 For the OS-user backend, `getent`, `systemctl show` and `systemd-run --version` need none. `useradd`, `retire`'s commands, the
-four `install`s, `systemd-run`, `systemctl stop` and holding the socket need root. Root is the supported deployment, and
+four `install`s, closing the person's folders, `systemd-run`, `systemctl stop` and holding the socket need root. Root is the supported deployment, and
 `thinkrail gateway` requires it ([[submodule-server-gateway]] § Runtime), because `ensure` links the socket
 out of a 0700 directory owned by the person into a root-owned one, and the gateway then connects to a 0600
 socket of theirs. A gateway that delegated only the commands would need sudo ≥ 1.9.10 (anchored
@@ -236,6 +252,7 @@ Cmnd_Alias TR_PROVISION = \
   /usr/bin/loginctl ^(disable-linger|terminate-user) tr-[0-9a-f]{24}$, \
   /usr/bin/pkill ^--signal KILL --uid tr-[0-9a-f]{24}$, \
   /usr/bin/crontab ^-u tr-[0-9a-f]{24} -[lr]$, \
+  /usr/bin/setpriv ^--reuid=tr-[0-9a-f]{24} --regid=tr-[0-9a-f]{24} --clear-groups install -d -m 0700 -- /home/tr-[0-9a-f]{24} /home/tr-[0-9a-f]{24}/\.thinkrail$, \
   /usr/bin/setpriv ^--reuid=tr-[0-9a-f]{24} --regid=tr-[0-9a-f]{24} --clear-groups rm -f -- /home/tr-[0-9a-f]{24}/\.ssh/authorized_keys /home/tr-[0-9a-f]{24}/\.ssh/authorized_keys2$, \
   /usr/bin/systemd-run ^--uid=tr-[0-9a-f]{24} --gid=tr-[0-9a-f]{24} --unit=thinkrail-host-tr-[0-9a-f]{24} --collect --property=Restart=on-failure( --setenv=[A-Za-z_][A-Za-z0-9_]*=[^ ]*)* -- /opt/thinkrail/bin/thinkrail serve --port 0 --socket /run/thinkrail/tr-[0-9a-f]{24}/[^/ ]+ --gateway-secret-file /run/thinkrail/tr-[0-9a-f]{24}\.gateway/gateway-secret$
 thinkrail-gateway ALL=(root) NOPASSWD: TR_PROVISION
