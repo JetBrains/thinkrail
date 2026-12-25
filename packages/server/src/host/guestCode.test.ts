@@ -1,8 +1,9 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
 import type { Workspace } from "@thinkrail/contracts";
+import * as analytics from "../analytics";
 import { startGuestHost } from "./guestHost.fixture";
 import { until } from "./testFixtures";
 
@@ -78,10 +79,15 @@ test("a guest cannot rename, move, copy or delete a file into or out of the fold
 		["fs.delete", { workspaceId, path: ".pi/extensions/owner.ts" }],
 	];
 	const guest = await guests.guest("prompter", { kind: "workspace", id: workspaceId });
+	const reported = spyOn(analytics, "reportError");
 	for (const [method, params] of calls) {
 		const { ok, error } = await guest.call(method, params);
 		expect([method, ok, error]).toEqual([method, false, expect.stringContaining("not allowed")]);
 	}
+	expect(reported).not.toHaveBeenCalled();
+	await guest.call("fs.rename", { workspaceId, path: "missing.ts", name: "other.ts" });
+	expect(reported).toHaveBeenCalledTimes(1);
+	reported.mockRestore();
 	expect(existsSync(at(".pi/extensions/guest.ts"))).toBe(false);
 	await guest.request("fs.rename", { workspaceId, path: "guest.ts", name: "plain.ts" });
 	await host.request("fs.move", { ...into, sourcePath: "plain.ts" });
