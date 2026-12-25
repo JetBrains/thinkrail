@@ -142,7 +142,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   itself with `SIGTERM`'s orderly shutdown. An argument, not an environment variable, because the host's own
   terminals and agents would inherit that. Without the flag, or when the process binds a port below 1024 only by
   the program's file capability (which the update dropped, so the new program could not start), it keeps running
-  and the device is told what a person must run. The relay flags are restated too, the one-time token included (the service's
+  and the device is told what a person must run: the lost capability first, on a service and on a host started by
+  hand alike. The relay flags are restated too, the one-time token included (the service's
 first start pairs with it; later starts send it and the relay ignores it). With `--public`, `--service` also
 makes a failed first certificate wait for its retry ([[submodule-server-tls]] § Certificate manager) where a
 person's run fails with the reason: ending would only have the service manager ask the CA again within seconds. On Linux it prints `loginctl enable-linger` and, for a port below 1024,

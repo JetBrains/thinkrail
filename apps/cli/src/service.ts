@@ -188,19 +188,20 @@ export function bindsByFileCapability(uid: number, processStatus: string): boole
 	);
 }
 
-/** How this `serve` gets its installed release running: ending is enough when a service manager starts it again. */
+const ownStatus = (): string =>
+	process.platform === "linux" ? readFileSync("/proc/self/status", "utf8") : "";
+
+/** How this `serve` gets its installed release running: a lost port right needs a person first; else ending is enough when a service manager starts it again. */
 export function restartAfterUpdate(
 	service: boolean,
 	lowestPort: number,
+	uid = process.getuid?.() ?? 0,
+	processStatus = ownStatus(),
 ): NonNullable<BootHostOptions["hostUpdate"]>["restart"] {
-	if (!service) return undefined;
-	if (
-		process.platform === "linux" &&
-		lowestPort < PRIVILEGED_PORT_LIMIT &&
-		bindsByFileCapability(process.getuid?.() ?? 0, readFileSync("/proc/self/status", "utf8"))
-	) {
+	if (lowestPort < PRIVILEGED_PORT_LIMIT && bindsByFileCapability(uid, processStatus)) {
 		return { by: "port" };
 	}
+	if (!service) return undefined;
 	return { by: "self", end: () => process.kill(process.pid, "SIGTERM") };
 }
 
