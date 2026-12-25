@@ -1,5 +1,3 @@
-import { cn } from "@thinkrail/extension-sdk/ui/utils";
-
 const W = 100;
 const H = 16;
 
@@ -7,11 +5,9 @@ const H = 16;
 export function Sparkline({
 	values,
 	fill = "fill-series-1",
-	testId,
 }: {
 	values: readonly number[];
 	fill?: string;
-	testId?: string;
 }) {
 	const max = Math.max(0, ...values);
 	const n = Math.max(1, values.length);
@@ -25,12 +21,11 @@ export function Sparkline({
 	return (
 		<svg
 			aria-hidden="true"
-			data-testid={testId}
 			viewBox={`0 0 ${W} ${H}`}
 			preserveAspectRatio="none"
 			className="h-16 w-96 shrink-0 border-border-muted border-b"
 		>
-			<path d={path} className={cn(fill)} />
+			<path d={path} className={fill} />
 		</svg>
 	);
 }

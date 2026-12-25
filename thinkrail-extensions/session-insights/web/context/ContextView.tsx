@@ -579,7 +579,6 @@ export function ContextView({
 							testId="context-misses-figure"
 							label={t("sessionInsights.context.misses")}
 							sources={sources}
-							{...((data.misses.value ?? 0) > 0 ? { tone: "warning" as const } : {})}
 							figures={[
 								{
 									metric: "cacheMisses",

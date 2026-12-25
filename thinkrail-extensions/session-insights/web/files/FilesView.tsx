@@ -135,7 +135,7 @@ function Matrix({
 	const t = useT();
 	const locale = localeOf(t);
 	const bodyRef = useRef<HTMLTableSectionElement>(null);
-	const turnGroups: { key: string; n: number | null; title: string; span: number }[] = [];
+	const turnGroups: { key: string; n: number | null; span: number }[] = [];
 	if (files.columns === "steps")
 		for (const column of files.cols) {
 			const last = turnGroups.at(-1);
@@ -144,7 +144,6 @@ function Matrix({
 				turnGroups.push({
 					key: `${column.turnId}:${turnGroups.length}`,
 					n: column.turnN,
-					title: column.turnId ?? "",
 					span: 1,
 				});
 		}

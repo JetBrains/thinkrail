@@ -445,5 +445,3 @@ export function niceStep(span: number, count: number): number {
 	const unit = raw / power;
 	return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * power;
 }
-
-export { yOf };

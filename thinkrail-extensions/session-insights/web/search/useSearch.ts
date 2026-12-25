@@ -1,7 +1,5 @@
 import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
-	DigestProgress,
-	IndexState,
 	ListProject,
 	ParsedSearch,
 	SearchFacets,
@@ -62,8 +60,6 @@ export interface SearchState {
 	scanned: SessionsSearchResult["scanned"] | null;
 	facets: SearchFacets | null;
 	vocabulary: SearchVocabulary | null;
-	index: IndexState | null;
-	digests: DigestProgress | null;
 	next: string | null;
 	stopping: boolean;
 	pending: Request | null;
@@ -150,8 +146,6 @@ export function searchReducer(state: SearchState, action: SearchAction): SearchS
 				projects: result.projects.length > 0 ? result.projects : state.projects,
 				facets: result.facets,
 				vocabulary: result.vocabulary ?? state.vocabulary,
-				index: result.state,
-				digests: result.digests,
 				loadingMore,
 			};
 			if (request.group !== null) return { ...base, pending: null };
@@ -240,8 +234,6 @@ export function initialSearch(scope: SessionsListScope): SearchState {
 		scanned: null,
 		facets: null,
 		vocabulary: null,
-		index: null,
-		digests: null,
 		next: null,
 		stopping: false,
 		pending: null,
