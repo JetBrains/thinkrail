@@ -13,14 +13,7 @@ async function forceBadModelOnCreate(page: Page): Promise<void> {
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: WireFrame;
-			try {
-				frame = JSON.parse(raw) as WireFrame;
-			} catch {
-				server.send(message);
-				return;
-			}
+			const frame = JSON.parse(message.toString()) as WireFrame;
 			if (frame.method === "session.create" && frame.params?.model) {
 				frame.params.model = { ...frame.params.model, id: BOGUS_MODEL_ID, name: "Bogus 9x" };
 				server.send(JSON.stringify(frame));
