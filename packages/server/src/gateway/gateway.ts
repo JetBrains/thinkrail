@@ -25,6 +25,7 @@ import {
 	ALLOWED_HOSTS_ENV,
 	allowedHostsFromEnv,
 	certifiedServer,
+	cleanStart,
 	cookieValue,
 	createAccessRoutes,
 	createRequestGuard,
@@ -197,7 +198,14 @@ async function handoffRequestOf(req: Request): Promise<GatewayHandoffRequest | n
 }
 
 /** The team server: its own people, one host per person through the spawner, routing, and the model proxy. */
-export async function createGateway(options: GatewayOptions): Promise<RunningGateway> {
+export function createGateway(options: GatewayOptions): Promise<RunningGateway> {
+	return cleanStart((onFailure) => startGateway(options, onFailure));
+}
+
+async function startGateway(
+	options: GatewayOptions,
+	onFailure: (undo: () => void) => void,
+): Promise<RunningGateway> {
 	const { port, hostname, spawner, behindProxy = false, publicUrls = [] } = options;
 	const dir = options.dir ?? join(dataDir(), "gateway");
 	const tls = options.tls ?? (options.acme ? acmeTls(options.acme, dir) : undefined);
@@ -250,7 +258,6 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	});
 	const modelProxy = createModelProxy({ store, people });
 	const guard = createRequestGuard({ bindHost: hostname, allowedHosts: passedHosts });
-	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 
 	const serveModels = (hostname: string) =>
 		Bun.serve({
@@ -267,6 +274,11 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const llm = serveModels(LOOPBACK);
 	llmPort = llm.port ?? llmPort;
 	const hostSideListeners = new Map<string, ReturnType<typeof serveModels>>();
+	const stopModels = (): void => {
+		llm.stop(true);
+		for (const listener of hostSideListeners.values()) listener.stop(true);
+	};
+	onFailure(stopModels);
 	const modelOriginFor = async (backend: HostSpawner): Promise<string> => {
 		if (!backend.hostAddress) return `http://${LOOPBACK}:${llmPort}`;
 		const address = await backend.hostAddress();
@@ -476,6 +488,13 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		},
 		websocket: relay.handler,
 	});
+	const stopPages = (): void => {
+		relay.closeAll();
+		for (const listener of personListeners.values()) listener.stop(true);
+		listeners.stop(true);
+	};
+	onFailure(stopPages);
+	if (mintClaimToken(state)) log.info("this gateway has no admin yet; a claim link is ready");
 	gatewayPort = listeners.port ?? port;
 	for (const held of ports.all()) {
 		try {
@@ -499,11 +518,8 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 			return spawnerSetting?.kind ?? spawner.kind;
 		},
 		stop() {
-			relay.closeAll();
-			for (const listener of personListeners.values()) listener.stop(true);
-			listeners.stop(true);
-			llm.stop(true);
-			for (const listener of hostSideListeners.values()) listener.stop(true);
+			stopPages();
+			stopModels();
 			store.flush();
 		},
 	};
