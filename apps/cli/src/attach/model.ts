@@ -305,6 +305,57 @@ export function flowResult(flow: QuestionFlow): AskResult | null {
 		: null;
 }
 
+/** A sent text that came back to its composer; `order` counts that composer's sends. */
+export interface ReturnedText {
+	readonly order: number;
+	readonly text: string;
+}
+
+const joinTexts = (texts: readonly ReturnedText[]): string =>
+	texts.map(({ text }) => text).join("\n");
+
+/** Puts `failed` into a draft, among the texts that came back before it and ahead of what was typed since. */
+export function withReturned(
+	draft: string,
+	returned: readonly ReturnedText[],
+	failed: ReturnedText,
+): { readonly draft: string; readonly returned: readonly ReturnedText[] } {
+	const before = joinTexts(returned);
+	const untouched = returned.length > 0 && `${draft}\n`.startsWith(`${before}\n`);
+	const typed = untouched ? draft.slice(before.length + 1) : draft;
+	const next = [...(untouched ? returned : []), failed].sort((a, b) => a.order - b.order);
+	return { draft: [joinTexts(next), typed].filter(Boolean).join("\n"), returned: next };
+}
+
+/** Why one submission was not taken. */
+export interface SendNotice {
+	readonly by: "message" | "answer";
+	readonly text: string;
+}
+
+const COMPACT_OVER = 50_000;
+const SHOWN_EDGE = 500;
+/** What the editor shows for its first paste, and replaces with that paste wherever its text has it. */
+const PASTE_MARKER = "[paste #1";
+
+/** A place near `at` that splits no character and before which an editor adds no space to a pasted path. */
+const cutAt = (text: string, at: number): number =>
+	/^(?:\w[/~.]|[\uD800-\uDBFF][\uDC00-\uDFFF])/.test(text.slice(at - 1, at + 1)) ? at + 1 : at;
+
+/** A long draft as its two ends and what an editor holds as one paste between them; null for a short one. */
+export function compactDraft(
+	draft: string,
+): { readonly start: string; readonly pasted: string; readonly end: string } | null {
+	if (draft.length <= COMPACT_OVER) return null;
+	const from = cutAt(draft, SHOWN_EDGE);
+	const to = cutAt(draft, draft.length - SHOWN_EDGE);
+	const start = draft.slice(0, from);
+	const end = draft.slice(to);
+	return [start, end].some((shown) => shown.includes(PASTE_MARKER))
+		? { start: "", pasted: draft, end: "" }
+		: { start, pasted: draft.slice(from, to), end };
+}
+
 export type Screen =
 	| { readonly kind: "projects" }
 	| { readonly kind: "workspaces"; readonly project: Project }
@@ -321,8 +372,8 @@ export interface AttachState {
 	readonly connection: "connecting" | "open" | "closed";
 	/** Why the connection is down, or the last request that failed. */
 	readonly notice: string | null;
-	/** Per chat, why the last text sent there was given back. */
-	readonly sendNotices: ReadonlyMap<string, string>;
+	/** Per chat, why texts sent there were given back: one notice per submission. */
+	readonly sendNotices: ReadonlyMap<string, readonly SendNotice[]>;
 	readonly projects: readonly Project[];
 	readonly workspaces: readonly Workspace[];
 	readonly chats: readonly SessionSummary[];
@@ -379,19 +430,26 @@ export function withRecord(state: AttachState, record: SessionStateRecord): Atta
 	return syncFlow({ ...state, states });
 }
 
-export function withSendNotice(
+export const sendNoticesOf = (state: AttachState, sessionId: string): readonly SendNotice[] =>
+	state.sendNotices.get(sessionId) ?? [];
+
+/** Drops the chat's `superseded` notices and adds `added`; any other notice there stays. */
+export function withSendNotices(
 	state: AttachState,
 	sessionId: string,
-	notice: string | null,
+	superseded: readonly SendNotice[],
+	added: SendNotice | null = null,
 ): AttachState {
-	if ((state.sendNotices.get(sessionId) ?? null) === notice) return state;
+	if (superseded.length === 0 && !added) return state;
+	const kept = sendNoticesOf(state, sessionId).filter((notice) => !superseded.includes(notice));
+	const next = added ? [...kept, added] : kept;
 	const sendNotices = new Map(state.sendNotices);
-	if (notice === null) sendNotices.delete(sessionId);
-	else sendNotices.set(sessionId, notice);
+	if (next.length === 0) sendNotices.delete(sessionId);
+	else sendNotices.set(sessionId, next);
 	return { ...state, sendNotices };
 }
 
-export function withoutRecords(
+function withoutRecords(
 	state: AttachState,
 	gone: (record: SessionStateRecord) => boolean,
 ): AttachState {

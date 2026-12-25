@@ -109,8 +109,8 @@ unit-tested without a terminal.
   after them, so no control character or escape sequence it holds reaches the terminal.
 - **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`. Each chat has its
   own editor, so text typed in one never goes to another. Text the client could not send (the chat is still
-  loading, the host refused it, it timed out) comes back to that chat's editor, before anything typed
-  since. Why stays with that chat until its next accepted send: in its footer, and as *message failed* on its
+  loading, the host refused it, it timed out) comes back to that chat's editor whole, pastes included, before anything typed
+  since; several come back in the order they were sent. Why stays with that chat until its next accepted send: in its footer, and as *message failed* on its
   row in the list; another chat never shows it. The header scrolls away in a long chat, so in a chat the
   footer carries the notices and the lost connection.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is

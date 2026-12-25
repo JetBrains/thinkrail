@@ -18,15 +18,16 @@ import {
 	initialState,
 	type QuestionFlow,
 	type Screen,
+	type SendNotice,
+	sendNoticesOf,
 	setTyping,
-	startFlow,
 	syncFlow,
 	toggleTick,
 	withEvent,
 	withoutChat,
 	withoutWorkspace,
 	withRecord,
-	withSendNotice,
+	withSendNotices,
 } from "./model";
 import { type WireClient, WireRequestError, WireTimeoutError } from "./wire";
 
@@ -130,12 +131,36 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			chats,
 		}));
 
+	const stillReading = (sessionId: string): SendNotice[] =>
+		sendNoticesOf(state, sessionId).filter(({ text }) => text === STILL_READING);
+
+	/** Starts a submission; the result ends it, and drops only the notices it was sent after. */
+	function submission(sessionId: string, by: SendNotice["by"]): (failure: string | null) => void {
+		const superseded = sendNoticesOf(state, sessionId).filter(
+			(notice) => by === "message" || notice.by === by,
+		);
+		return (failure) =>
+			set(
+				withSendNotices(
+					state,
+					sessionId,
+					superseded,
+					failure === null ? null : { by, text: failure },
+				),
+			);
+	}
+
+	function refuseUnread(sessionId: string, by: SendNotice["by"]): false {
+		const added = { by, text: STILL_READING };
+		set(withSendNotices(state, sessionId, stillReading(sessionId), added));
+		return false;
+	}
+
 	function hydrate(summary: SessionSummary, messages: AttachState["transcript"]["messages"]) {
 		const screen = state.screen;
 		const { sessionId } = summary;
 		const loaded = { ...state, transcript: { messages, streaming: null }, hydrated: true };
-		const waited = state.sendNotices.get(sessionId) === STILL_READING;
-		const next = waited ? withSendNotice(loaded, sessionId, null) : loaded;
+		const next = withSendNotices(loaded, sessionId, stillReading(sessionId));
 		if (!summary.state || screen.kind !== "chat") return syncFlow(next);
 		const known = state.states.get(sessionId);
 		return withRecord(next, {
@@ -252,9 +277,6 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		}
 	});
 
-	const setSendNotice = (sessionId: string, notice: string | null): void =>
-		set(withSendNotice(state, sessionId, notice));
-
 	const setFlow = (flow: QuestionFlow | null): void => set({ ...state, flow });
 
 	async function openChat(sessionId: string, workspace?: Workspace): Promise<void> {
@@ -289,26 +311,29 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 
 	async function answer(choice: AnswerChoice): Promise<boolean> {
 		const sessionId = attachedSessionId(state);
-		if (!state.flow || !sessionId) return false;
-		const flow = answerQuestion(state.flow, choice);
+		const asked = state.flow;
+		if (!asked || asked.sent || !sessionId) return false;
+		if (!state.hydrated) return refuseUnread(sessionId, "answer");
+		const flow = answerQuestion(asked, choice);
 		const result = flowResult(flow);
 		if (!result) {
 			setFlow(flow);
 			return true;
 		}
-		setFlow({ ...flow, sent: true });
+		const settle = submission(sessionId, "answer");
+		const sent = { ...flow, sent: true };
+		setFlow(sent);
 		try {
 			await wire.request("session.respondToTool", {
 				sessionId,
 				toolCallId: flow.pending.toolCallId,
 				response: result,
 			});
-			setSendNotice(sessionId, null);
+			settle(null);
 			return true;
 		} catch (error) {
-			const asking = state.flow?.pending.toolCallId === flow.pending.toolCallId;
-			if (asking) setFlow(startFlow(flow.pending));
-			setSendNotice(sessionId, sendFailure(error));
+			if (state.flow === sent) setFlow(asked);
+			settle(sendFailure(error));
 			return false;
 		}
 	}
@@ -359,29 +384,24 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			const sessionId = attachedSessionId(state);
 			const message = text.trim();
 			if (!sessionId || !message) return false;
-			if (!state.hydrated) {
-				setSendNotice(sessionId, STILL_READING);
-				return false;
-			}
+			if (!state.hydrated) return refuseUnread(sessionId, "message");
 			const method = attachedVerb(state) === "steer" ? "session.steer" : "session.prompt";
+			const settle = submission(sessionId, "message");
+			const { notice } = state;
 			try {
 				await wire.request(method, { sessionId, text: message });
-				setSendNotice(sessionId, null);
-				if (attachedSessionId(state) === sessionId) set({ ...state, notice: null });
+				settle(null);
+				if (attachedSessionId(state) === sessionId && state.notice === notice) {
+					set({ ...state, notice: null });
+				}
 				return true;
 			} catch (error) {
-				setSendNotice(sessionId, sendFailure(error));
+				settle(sendFailure(error));
 				return false;
 			}
 		},
 		async answerOther(text) {
-			const sessionId = attachedSessionId(state);
-			if (!sessionId || !state.flow?.typing) return false;
-			if (!state.hydrated) {
-				setSendNotice(sessionId, STILL_READING);
-				return false;
-			}
-			return answer({ kind: "other", text });
+			return state.flow?.typing ? answer({ kind: "other", text }) : false;
 		},
 		async chooseOption(index) {
 			const { flow } = state;

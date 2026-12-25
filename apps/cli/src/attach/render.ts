@@ -19,6 +19,7 @@ import {
 	currentQuestion,
 	type QuestionFlow,
 	rollupStatus,
+	sendNoticesOf,
 	type Transcript,
 } from "./model";
 
@@ -256,11 +257,10 @@ export function footerLines(state: AttachState, width: number): string[] {
 				: "Enter: open · Esc: back · Ctrl+C: detach";
 	const inChat = state.screen.kind === "chat";
 	const sessionId = attachedSessionId(state);
-	const notices = [sessionId && state.sendNotices.get(sessionId), state.notice].flatMap(
-		(notice) => notice || [],
-	);
+	const sendNotices = sessionId ? sendNoticesOf(state, sessionId).map(({ text }) => text) : [];
+	const notices = new Set([...sendNotices, ...(state.notice ? [state.notice] : [])]);
 	return [
-		...(inChat ? notices.flatMap((text) => wrap(cleanLines(text), width).map(style.red)) : []),
+		...(inChat ? [...notices].flatMap((text) => wrap(cleanLines(text), width).map(style.red)) : []),
 		...(inChat && state.connection !== "open"
 			? [truncateToWidth(style.yellow("Not connected: what you send waits for the host."), width)]
 			: []),

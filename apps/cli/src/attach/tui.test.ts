@@ -1,141 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import {
-	PROTOCOL_VERSION,
-	type SessionState,
-	type SessionStateRecord,
-	type SessionSummary,
-	type WsMethodName,
-} from "@thinkrail/contracts";
 import { type AttachController, createAttachController } from "./controller";
 import { chatItems, footerLines, projectItems } from "./render";
+import { askCall, asking, failed, record, scriptedHost } from "./scriptedHost.fixture";
 import { CTRL_C, DOWN, ENTER, ESC, ScriptedTerminal, UP } from "./scriptedTerminal.fixture";
 import { type AttachTui, startAttachTui } from "./tui";
-import { createWireClient, type WireEvents } from "./wire";
-
-const project = { id: "p", name: "repo", path: "/r", slug: "repo", lastOpened: 1 };
-const workspace = { id: "w", projectId: "p", name: "main", branch: "main", worktreePath: "/r" };
-const summary = (sessionId: string, updatedAt: number): SessionSummary => ({
-	sessionId,
-	workspaceId: "w",
-	title: `Chat ${sessionId}`,
-	model: null,
-	thinkingLevel: "off",
-	isStreaming: false,
-	messageCount: 0,
-	updatedAt,
-	live: true,
-});
-const askCall = {
-	role: "assistant",
-	content: [
-		{
-			type: "toolCall",
-			id: "q",
-			name: "ask_user_question",
-			arguments: {
-				questions: [{ question: "Which colour?", header: "", options: [{ label: "Red" }] }],
-			},
-		},
-	],
-};
-const asking = {
-	execution: "running",
-	needsInput: { interactionId: "i", kind: "tool-response", toolCallId: "q" },
-} as const;
-const chats = [summary("a", 2), summary("b", 1)];
-
-const idle: SessionState = {
-	execution: "idle",
-	runId: null,
-	needsInput: null,
-	completion: null,
-	completionUnread: false,
-	queuedCount: 0,
-	backgroundWork: false,
-};
-const record = (sessionId: string, state: Partial<SessionState>): SessionStateRecord => ({
-	sessionId,
-	workspaceId: "w",
-	projectId: "p",
-	state: { ...idle, ...state },
-});
-const failed = { completion: { completionId: "c", outcome: "failed", failure: "error" } } as const;
-
-const SENDS: readonly WsMethodName[] = ["session.prompt", "session.steer", "session.respondToTool"];
-
-interface Request {
-	id: string;
-	method: WsMethodName;
-	params: { sessionId?: string; text?: string; response?: unknown };
-}
-
-/** A host that answers reads at once, unless told to hold them, and leaves every send to the test. */
-function scriptedHost() {
-	let events: WireEvents | undefined;
-	let holding: WsMethodName | null = null;
-	const held: Request[] = [];
-	const sends: Request[] = [];
-	const transcripts: Record<string, unknown[]> = {};
-	const results: Partial<Record<WsMethodName, unknown>> = {
-		"session.stateList": [],
-		"workspace.list": [workspace],
-		"session.list": chats,
-		"session.create": { sessionId: "c" },
-	};
-	const answer = (request: Request) =>
-		reply(request, {
-			ok: true,
-			result:
-				request.method === "session.getMessages"
-					? {
-							summary: chats.find((c) => c.sessionId === request.params.sessionId),
-							messages: transcripts[request.params.sessionId ?? ""] ?? [],
-						}
-					: results[request.method],
-		});
-	const reply = (request: Request, body: object) =>
-		events?.message(JSON.stringify({ id: request.id, ...body }));
-	return {
-		sends,
-		transcripts,
-		reply,
-		connect(_path: string, next: WireEvents) {
-			events = next;
-			queueMicrotask(() =>
-				next.message(
-					JSON.stringify({
-						channel: "server.welcome",
-						data: { protocolVersion: PROTOCOL_VERSION, projects: [project] },
-					}),
-				),
-			);
-			return {
-				send(text: string) {
-					const frame = JSON.parse(text) as Request;
-					if (!frame.method) return;
-					if (SENDS.includes(frame.method)) sends.push(frame);
-					else if (frame.method === holding) held.push(frame);
-					else queueMicrotask(() => answer(frame));
-				},
-				close() {},
-			};
-		},
-		push: (channel: string, data: unknown) => events?.message(JSON.stringify({ channel, data })),
-		drop: () => events?.close("network"),
-		hold: (method: WsMethodName) => {
-			holding = method;
-		},
-		release: () => {
-			holding = null;
-			for (const request of held.splice(0)) answer(request);
-		},
-		failHeld: (error: string) => {
-			holding = null;
-			for (const request of held.splice(0)) reply(request, { ok: false, error });
-		},
-	};
-}
+import { createWireClient } from "./wire";
 
 let host: ReturnType<typeof scriptedHost>;
 let terminal: ScriptedTerminal;
@@ -146,6 +16,11 @@ const refuse = (index: number, error: string): void => {
 	const request = host.sends[index];
 	if (!request) throw new Error(`send ${index} never went out`);
 	host.reply(request, { ok: false, error });
+};
+const accept = (index: number): void => {
+	const request = host.sends[index];
+	if (!request) throw new Error(`send ${index} never went out`);
+	host.reply(request, { ok: true, result: { ok: true } });
 };
 const footer = (): string =>
 	footerLines(controller.state, 200).map(stripTerminalSequences).join("\n");
@@ -231,7 +106,7 @@ test("a refused send returns its text, before what was typed since, and says why
 	host.drop();
 	await Bun.sleep(40);
 	expect(controller.state.connection).toBe("open");
-	expect(controller.state.sendNotices.get("a")).toBe("Unknown session: a");
+	expect(footer()).toContain("Unknown session: a");
 	terminal.press(ENTER);
 	await drawn();
 	expect(host.sends.at(-1)?.params.text).toBe("first try\nnext");
@@ -361,4 +236,225 @@ test("an own answer left with Esc stays with its question and out of the compose
 	terminal.press(ENTER);
 	await drawn();
 	expect(host.sends).toHaveLength(1);
+});
+
+test("messages that fail one after another come back in the order they were sent", async () => {
+	await openChat("a");
+	terminal.type("first");
+	terminal.type("second");
+	terminal.press(..."third");
+	refuse(0, "no");
+	refuse(1, "no");
+	await Bun.sleep(10);
+	terminal.press(ENTER);
+	expect(host.sends.at(-1)?.params.text).toBe("first\nsecond\nthird");
+});
+
+test("a long paste typed since a failed message is kept whole", async () => {
+	await openChat("a");
+	terminal.type("one");
+	const pasted = "x".repeat(1200);
+	terminal.press(`\x1b[200~${pasted}\x1b[201~`);
+	refuse(0, "no");
+	await Bun.sleep(10);
+	terminal.press(ENTER);
+	expect(host.sends.at(-1)?.params.text).toBe(`one\n${pasted}`);
+});
+
+test("a later question that uses the same call id starts with an empty answer", async () => {
+	await askOther();
+	terminal.press(..."abandoned", ESC, UP, ENTER);
+	accept(0);
+	host.push("session.state", record("a", { execution: "running" }));
+	host.push("pi.event", {
+		sessionId: "a",
+		event: { type: "message_end", message: { ...askCall, timestamp: 2 } },
+	});
+	host.push("session.state", record("a", asking));
+	await Bun.sleep(10);
+	terminal.press(DOWN, ENTER);
+	terminal.type("Teal, please");
+	expect(host.sends.at(-1)?.params.response).toMatchObject({
+		answers: [{ kind: "custom", answer: "Teal, please" }],
+	});
+});
+
+test("a question left for the chat list and opened again keeps its own answer", async () => {
+	await askOther();
+	terminal.press(..."Teal", ESC, ESC);
+	await openChat("a");
+	terminal.press(ENTER, ..."!", ENTER);
+	expect(host.sends.at(-1)?.params.response).toMatchObject({ answers: [{ answer: "Teal!" }] });
+});
+
+test("a refused answer reopens the question where it was, with what was answered before", async () => {
+	const [call] = askCall.content;
+	const [question] = call?.arguments.questions ?? [];
+	const questions = [question, { ...question, question: "And why?" }];
+	host.transcripts.a = [{ ...askCall, content: [{ ...call, arguments: { questions } }] }];
+	host.push("session.state", record("a", asking));
+	await openChat("a");
+	terminal.press(DOWN, ENTER);
+	terminal.type("Teal");
+	terminal.press(DOWN, ENTER);
+	terminal.type("calm");
+	refuse(0, "busy");
+	await Bun.sleep(10);
+	expect(controller.state.flow).toMatchObject({ index: 1, typing: true, sent: false });
+	terminal.press(ENTER);
+	expect(host.sends[1]?.params.response).toMatchObject({
+		answers: [{ answer: "Teal" }, { answer: "calm" }],
+	});
+});
+
+test("a question reopened while its answer was on the way keeps what was ticked since", async () => {
+	const [call] = askCall.content;
+	const [question] = call?.arguments.questions ?? [];
+	const questions = [{ ...question, multiSelect: true }];
+	host.transcripts.a = [{ ...askCall, content: [{ ...call, arguments: { questions } }] }];
+	host.push("session.state", record("a", asking));
+	await openChat("a");
+	terminal.press(ENTER, DOWN, DOWN, ENTER);
+	await openChatFromChat("a");
+	terminal.press(UP, UP, ENTER);
+	const { flow } = controller.state;
+	expect(flow?.ticked).toEqual([0]);
+	refuse(0, "busy");
+	await Bun.sleep(10);
+	expect(controller.state.flow).toBe(flow);
+});
+
+test("an option chosen while the chat is read again is not sent", async () => {
+	await askOther();
+	terminal.press(ESC, UP);
+	host.results["session.stateList"] = [record("a", asking)];
+	host.hold("session.getMessages");
+	host.drop();
+	await Bun.sleep(30);
+	terminal.press(ENTER);
+	expect(host.sends).toEqual([]);
+	expect(footer()).toContain("the chat is still loading");
+	host.release();
+	await Bun.sleep(20);
+	terminal.press(ENTER);
+	expect(host.sends).toHaveLength(1);
+});
+
+test("an accepted answer leaves the warning of a message that failed after it", async () => {
+	await askOther();
+	terminal.type("Teal");
+	terminal.type("a steer");
+	refuse(1, "steer refused");
+	await Bun.sleep(10);
+	accept(0);
+	await Bun.sleep(10);
+	expect(footer()).toContain("steer refused");
+	host.push("session.state", record("a", { execution: "running" }));
+	terminal.press(ENTER);
+	accept(2);
+	await Bun.sleep(10);
+	expect(controller.state.sendNotices.size).toBe(0);
+});
+
+test("each message sent at the same time keeps its own warning", async () => {
+	await openChat("a");
+	for (const text of ["one", "two", "three"]) terminal.type(text);
+	refuse(0, "one refused");
+	refuse(1, "two refused");
+	accept(2);
+	await Bun.sleep(10);
+	expect(footer()).toContain("one refused");
+	expect(footer()).toContain("two refused");
+	terminal.press(ENTER);
+	expect(host.sends.at(-1)?.params.text).toBe("one\ntwo");
+	accept(3);
+	await Bun.sleep(10);
+	expect(controller.state.sendNotices.size).toBe(0);
+});
+
+test("an accepted send leaves a read failure that came after it", async () => {
+	await openChat("a");
+	terminal.type("go on");
+	host.hold("session.stateList");
+	host.drop();
+	await Bun.sleep(30);
+	host.failHeld("states unavailable");
+	await Bun.sleep(20);
+	accept(0);
+	await Bun.sleep(10);
+	expect(footer()).toContain("states unavailable");
+});
+
+test("a deleted chat leaves the list at once, and a list asked for before does not bring it back", async () => {
+	host.hold("session.list");
+	host.push("session.created", { workspaceId: "w", sessionId: "c" });
+	const rows = () => chatItems(controller.state).map((item) => item.value);
+	expect(rows()).toContain("a");
+	host.push("session.deleted", { workspaceId: "w", sessionId: "a" });
+	expect(rows()).not.toContain("a");
+	host.releaseFirst();
+	await Bun.sleep(10);
+	expect(rows()).not.toContain("a");
+});
+
+test("a deleted open chat and a removed workspace leave their lists before those are read again", async () => {
+	await openChat("a");
+	host.hold("session.list");
+	host.push("session.deleted", { workspaceId: "w", sessionId: "a" });
+	expect(controller.state.chats.map((chat) => chat.sessionId)).toEqual(["b"]);
+	host.hold("workspace.list");
+	host.push("workspace.removed", { projectId: "p", id: "w" });
+	expect(controller.state.screen.kind).toBe("workspaces");
+	expect(controller.state.workspaces).toEqual([]);
+});
+
+test("Enter twice on New chat makes one chat", async () => {
+	host.hold("session.create");
+	terminal.press(ENTER, ENTER);
+	await Bun.sleep(10);
+	expect(host.held).toHaveLength(1);
+	host.release();
+	await Bun.sleep(20);
+	expect(controller.state.screen).toMatchObject({ kind: "chat", sessionId: "c" });
+});
+
+test("a huge message that comes back stays one paste in the composer and goes out whole", async () => {
+	await openChat("a");
+	const pasted = "x".repeat(200_000);
+	terminal.press(..."read ", `\x1b[200~${pasted}\x1b[201~`, ..." please", ENTER);
+	await drawn();
+	const mark = terminal.written.length;
+	refuse(0, "no");
+	const shown = await drawn(mark);
+	expect(shown).toMatch(/\[paste #1 \d+ chars\]/);
+	expect(shown).toContain(" please");
+	terminal.press(ENTER);
+	expect(host.sends.at(-1)?.params.text).toBe(`read ${pasted} please`);
+});
+
+test.each([
+	["starts", `terminal log: [paste #1 1200 chars]\n${"x".repeat(60_000)}`],
+	["ends", `${"x".repeat(60_000)}\n[paste #1 +20 lines] was the log`],
+])(
+	"a huge message that %s with the editor's own paste text comes back unchanged",
+	async (_, log) => {
+		await openChat("a");
+		terminal.press(`\x1b[200~${log}\x1b[201~`, ENTER);
+		await Bun.sleep(10);
+		refuse(0, "no");
+		await Bun.sleep(10);
+		terminal.press(..."!", ENTER);
+		expect(host.sends.at(-1)?.params.text).toBe(`${log}!`);
+	},
+);
+
+test("Enter on an empty composer changes nothing in what comes back", async () => {
+	await openChat("a");
+	terminal.type("first");
+	terminal.press(ENTER);
+	await Bun.sleep(10);
+	refuse(0, "no");
+	await Bun.sleep(10);
+	terminal.press(..."!", ENTER);
+	expect(host.sends.at(-1)?.params.text).toBe("first!");
 });

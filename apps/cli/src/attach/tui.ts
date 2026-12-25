@@ -11,7 +11,13 @@ import {
 	TuiMainScreen,
 } from "@earendil-works/pi-tui";
 import type { AttachController } from "./controller";
-import type { AttachState, QuestionFlow } from "./model";
+import {
+	type AttachState,
+	compactDraft,
+	type QuestionFlow,
+	type ReturnedText,
+	withReturned,
+} from "./model";
 import {
 	chatItems,
 	DONE,
@@ -90,6 +96,15 @@ function emptyText(state: AttachState): string {
 		: "Nothing here yet.";
 }
 
+/** Keeps the middle of a long draft as one paste: the editor lays out every character of a long line on each edit. */
+function putDraft(editor: Editor, draft: string): void {
+	const compact = compactDraft(draft);
+	editor.setText(compact ? compact.start : draft);
+	if (!compact) return;
+	editor.handleInput(`\x1b[200~${compact.pasted}\x1b[201~`);
+	editor.insertTextAtCursor(compact.end);
+}
+
 /** Runs the attach client in `terminal` until the person detaches. */
 export function startAttachTui(controller: AttachController, terminal: Terminal): AttachTui {
 	const tui = new TuiMainScreen(terminal);
@@ -112,10 +127,16 @@ export function startAttachTui(controller: AttachController, terminal: Terminal)
 		const known = editors.get(key);
 		if (known) return known;
 		const editor = new Editor(tui, editorTheme);
+		let sends = 0;
+		let returned: readonly ReturnedText[] = [];
 		editor.onSubmit = async (text) => {
-			if (await submit(text)) return;
-			const typed = editor.getText();
-			editor.setText(typed ? `${text}\n${typed}` : text);
+			const order = sends;
+			sends += 1;
+			returned = [];
+			if (!text || (await submit(text))) return;
+			const restored = withReturned(editor.getExpandedText(), returned, { order, text });
+			returned = restored.returned;
+			putDraft(editor, restored.draft);
 			tui.requestRender();
 		};
 		editors.set(key, editor);

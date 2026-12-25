@@ -9,7 +9,7 @@ import { removeServeRecord, runClaimLink, writeServeRecord } from "../claimLink"
 import { localConnect } from "./connect";
 import { createAttachController } from "./controller";
 import { runAttach } from "./run";
-import { CTRL_C, DOWN, ENTER, ScriptedTerminal } from "./scriptedTerminal.fixture";
+import { CTRL_C, DOWN, ENTER, ESC, ScriptedTerminal, UP } from "./scriptedTerminal.fixture";
 import { readHosts } from "./store";
 import { createWireClient, type WireClient } from "./wire";
 
@@ -116,7 +116,7 @@ function fakeModel(): Bun.Server<undefined> {
 												tool_calls: [
 													{
 														index: 0,
-														id: `call_${requests.length}`,
+														id: "call_1",
 														type: "function",
 														function: {
 															name: "ask_user_question",
@@ -281,7 +281,7 @@ test("lists, attaches, prompts and answers a question on the local host as its o
 	await until(() => terminal.text(mark).includes("Which colour should the button be?"), "the card");
 	expect(terminal.text(mark)).toContain("Calm and familiar");
 	expect(terminal.text(mark)).toContain("Other…");
-	terminal.press(DOWN, ENTER);
+	terminal.press(DOWN, DOWN, ENTER, ..."abandoned", ESC, UP, ENTER);
 	await until(
 		() => terminal.text(mark).includes("The answer reached the model"),
 		"the answered question's turn",
