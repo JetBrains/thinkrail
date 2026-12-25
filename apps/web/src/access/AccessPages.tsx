@@ -376,6 +376,7 @@ function OpenAppButton({ who }: { who: AccessWhoami }) {
 function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">) {
 	const t = useT();
 	const gateway = who.gatewayGuest === true;
+	const known = gateway || share !== undefined;
 	const [personName, setPersonName] = useState(link.name ?? "");
 	const [deviceName, setDeviceName] = useState(() => deviceNameGuess(t, navigator.userAgent));
 	const [phase, setPhase] = useState<JoinPhase>(() => startPhase(share));
@@ -402,12 +403,12 @@ function JoinPage({ who, link, share }: Pick<LinkBoot, "who" | "link" | "share">
 	const approved = phase.kind === "approved";
 	useEffect(() => {
 		if (!approved) return;
-		(gateway ? Promise.resolve() : signInAfterJoin(who))
+		(known ? Promise.resolve() : signInAfterJoin(who))
 			.then(() => openApp(link.route))
 			.catch((error: unknown) =>
 				setPhase({ kind: "failed", error: accessErrorKey(error), joined: true }),
 			);
-	}, [approved, gateway, who, link.route]);
+	}, [approved, known, who, link.route]);
 
 	const submit = (event: FormEvent) => {
 		event.preventDefault();

@@ -67,7 +67,8 @@ export function hasDeviceCrypto(): boolean {
 	return typeof indexedDB !== "undefined" && globalThis.crypto?.subtle !== undefined;
 }
 
-async function generated(): Promise<DeviceKey> {
+/** A key that is kept nowhere yet. */
+export async function newDeviceKey(): Promise<DeviceKey> {
 	const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, false, [
 		"sign",
 		"verify",
@@ -92,7 +93,7 @@ export async function storedDeviceKey(hostId: string): Promise<DeviceKey | null>
 export async function deviceKeyFor(hostId: string): Promise<DeviceKey> {
 	const stored = await storedDeviceKey(hostId);
 	if (stored) return stored;
-	return keyStore.keep(hostId, await generated());
+	return keyStore.keep(hostId, await newDeviceKey());
 }
 
 /** Points the device keys at another store (tests). */

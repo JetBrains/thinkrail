@@ -99,7 +99,7 @@ function waitWithLink(holdsLink: boolean): Promise<void> | null {
 
 function startApp(hostId: string | null): void {
 	initTransport();
-	watchAccess();
+	watchAccess(hostId);
 	installClientErrorReporting();
 	setErrorBoundaryReporter((error, reportId) =>
 		reportClientError(clientErrorReport("render", error, reportId)),

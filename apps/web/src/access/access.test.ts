@@ -12,7 +12,7 @@ import {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { AccessRequestError } from "./api";
-import { bootAccess, inviteLink, linkOrigin, takeAccessLink } from "./boot";
+import { bootAccess, inviteLink, linkOrigin, recheckAccess, takeAccessLink } from "./boot";
 import { type DeviceKey, indexedDbKeyStore, setDeviceKeyStore } from "./deviceKey";
 import { deviceNameGuess, plainDeviceName } from "./deviceName";
 import { accessErrorKey, claimHost, requestJoin, signInAfterJoin } from "./linkFlows";
@@ -217,10 +217,17 @@ describe("a signed-in person opens a link", () => {
 		chat: string,
 		join: Response,
 		options: { forPerson?: boolean; route?: string } = { route: chatRoute("p", "w", chat) },
-		host: { fromTailnet?: true; knowsKey?: boolean } = {},
+		host: { fromTailnet?: true; knowsKey?: boolean; key?: null } = {},
 	) {
 		const key = await newKey();
-		setDeviceKeyStore({ load: async () => key, keep: async () => key });
+		let kept: DeviceKey | null = host.key === null ? null : key;
+		setDeviceKeyStore({
+			load: async () => kept,
+			keep: async (_hostId, made) => {
+				kept ??= made;
+				return kept;
+			},
+		});
 		const savedFetch = globalThis.fetch;
 		const hostPublicKey = key32(1);
 		const link = new URL(
@@ -327,6 +334,35 @@ describe("a signed-in person opens a link", () => {
 				share: { status: "refused", error },
 			});
 		}
+	});
+
+	test("a browser known by its tailnet login alone signs in as the device it was paired as", async () => {
+		const viewer = { kind: "person", name: "Olya", role: "viewer" } as const;
+		const plain = {};
+		const paired = await open(viewer, "chat-1", refused("expired"), plain, { fromTailnet: true });
+		expect(paired.posted).toEqual(["session"]);
+		expect(paired.boot).toMatchObject({ kind: "app", who: { principal: { name: "Device" } } });
+
+		const forgotten = { fromTailnet: true, knowsKey: false } as const;
+		const stranger = await open(viewer, "chat-1", refused("expired"), plain, forgotten);
+		expect(stranger.boot).toMatchObject({ kind: "app", who: { principal: { name: "Olya" } } });
+		expect(await recheckAccess()).toEqual({ kind: "known" });
+		expect(stranger.posted).toEqual(["session", "session"]);
+
+		const device = await open(viewer, "chat-1", refused("expired"), plain);
+		await recheckAccess();
+		expect(device.posted).toEqual([]);
+	});
+
+	test("a page known without a device key opens a share and keeps no key the host never added", async () => {
+		const viewer = { kind: "person", name: "Olya", role: "viewer" } as const;
+		const route = { route: chatRoute("p", "w", "chat-1") };
+		const keyless = { fromTailnet: true, key: null } as const;
+		const joined = Response.json({ status: "joined" });
+		const { boot, posted } = await open(viewer, "chat-1", joined, route, keyless);
+		expect(boot.kind).toBe("app");
+		expect(await recheckAccess()).toEqual({ kind: "known" });
+		expect(posted.filter((sent) => sent === "session")).toEqual([]);
 	});
 
 	test("an owner, a host invite and a device link ask for nothing", async () => {
