@@ -13,7 +13,6 @@ export interface CsvRow {
 export type CsvDelimiter = "," | "\t" | ";" | "|";
 
 export interface CsvTable {
-	delimiter: CsvDelimiter;
 	rows: CsvRow[];
 }
 
@@ -82,7 +81,7 @@ export function sniffDelimiter(path: string, ...texts: readonly string[]): CsvDe
 }
 
 export function parseCsv(text: string, delimiter: CsvDelimiter = ","): CsvTable {
-	if (text.length === 0) return { delimiter, rows: [] };
+	if (text.length === 0) return { rows: [] };
 	const rows: CsvRow[] = [];
 	let cells: string[] = [];
 	let field = "";
@@ -162,7 +161,7 @@ export function parseCsv(text: string, delimiter: CsvDelimiter = ","): CsvTable 
 	}
 
 	if (rowStartOffset < text.length || cells.length > 0 || field.length > 0) finishRow(text.length);
-	return { delimiter, rows };
+	return { rows };
 }
 
 export function changedCellIndices(original: CsvRow, modified: CsvRow): number[] {

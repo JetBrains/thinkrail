@@ -581,7 +581,6 @@ test("only mockup paths get the Interactive candidate, ranked above the static p
 
 class FakeFrame {
 	readonly posted: unknown[] = [];
-	maxTop = Number.POSITIVE_INFINITY;
 	postMessage(message: unknown) {
 		this.posted.push(message);
 	}

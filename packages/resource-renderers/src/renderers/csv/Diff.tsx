@@ -31,7 +31,6 @@ interface SelectionState {
 interface ThreadEntry {
 	thread: ReviewThread;
 	number: number;
-	side: Side;
 }
 
 function rowForSide(row: AlignedCsvRow, side: Side): CsvRow | null {
@@ -101,7 +100,7 @@ export default function CsvDiff({
 				number += 1;
 				const key = `${side}:${cell.row}:${cell.col}`;
 				const entries = result.get(key) ?? [];
-				entries.push({ thread, number, side });
+				entries.push({ thread, number });
 				result.set(key, entries);
 			}
 		}

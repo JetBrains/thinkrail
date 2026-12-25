@@ -299,7 +299,7 @@ outside one an item is natively tabbable and unmarked, as in an extension's tree
 - **An active IME owns the key** ([[module-web]]'s text-field rule). `isImeComposing` is `isComposing`
   or the legacy `keyCode` 229 sentinel, the same test cmdk applies. The sentinel is needed because
   `compositionend` may come before the final keydown, leaving `isComposing` false while the IME still
-  owns that event. `DialogContent`, `DialogPanel` and `PopoverContent` wrap the caller's
+  owns that event. `DialogContent` and `PopoverContent` wrap the caller's
   `onEscapeKeyDown` in `yieldEscapeToIme`. A composing Escape is `preventDefault`ed, so Radix's
   document-level Escape listener keeps the layer open, and the caller's handler never sees it. Menus hold
   no text fields and stay unwrapped. `keyboard.test.ts` scans the app, ui, `resource-renderers` and
@@ -342,7 +342,7 @@ outside one an item is natively tabbable and unmarked, as in an extension's tree
   border (`border-feedback-*-muted`) on a neutral `bg-container-elevated-bg` background. `ToastAction` is
   unstyled: the caller supplies the control through `asChild`. Queue ownership, icons, and notification
   lifetimes stay in the app (`panels/Toaster` composes the primitives).
-- `DialogContent` and `DialogPanel` stay open for a press that began in the toast viewport (the viewport
+- `DialogContent` stays open for a press that began in the toast viewport (the viewport
   records its `pointerdown`s; `isToastPress` reads them) and for focus landing in the viewport, so a toast's
   action or close works over a dialog. Radix would do this through its
   dismissable-layer branch, but the dialog and the toast resolve different copies of that module; the

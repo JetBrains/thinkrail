@@ -9,7 +9,6 @@ function token(name: string): string {
 function readTokens(diff: boolean): SvgThemeTokens {
 	return {
 		background: diff ? token("--container-content-bg") : token("--container-workspace-bg"),
-		foreground: token("--text-default"),
 	};
 }
 

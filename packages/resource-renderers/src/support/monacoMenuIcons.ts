@@ -1,14 +1,8 @@
 import {
-	RiArrowRightUpLine as ArrowUpRight,
-	RiBracesLine as Braces,
-	RiClipboardLine as ClipboardPaste,
 	RiCommandLine as Command,
 	RiFileCopyLine as Copy,
-	RiEyeLine as Eye,
-	RiLinkM as Link2,
 	type RemixiconComponentType as LucideIcon,
 	RiChatNewLine as MessageSquarePlus,
-	RiScissorsLine as Scissors,
 } from "@remixicon/react";
 import { t } from "@thinkrail/locales/react";
 import type * as monaco from "monaco-editor/editor/editor.api.js";
@@ -21,12 +15,6 @@ const COMMENT_ICON = svg(MessageSquarePlus);
 
 const MONACO_ICONS = new Map<string, string>([
 	["Copy", svg(Copy)],
-	["Cut", svg(Scissors)],
-	["Paste", svg(ClipboardPaste)],
-	["Go to Definition", svg(ArrowUpRight)],
-	["Go to References", svg(Link2)],
-	["Go to Symbol", svg(Braces)],
-	["Peek", svg(Eye)],
 	["Command Palette", svg(Command)],
 ]);
 

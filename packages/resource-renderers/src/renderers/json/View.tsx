@@ -53,7 +53,7 @@ export default function JsonView({
 			if (!node) continue;
 			number += 1;
 			const entries = result.get(node.pointer) ?? [];
-			entries.push({ thread, number, side: "worktree" });
+			entries.push({ thread, number });
 			result.set(node.pointer, entries);
 		}
 		return result;
