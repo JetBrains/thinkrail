@@ -183,6 +183,24 @@ describe("parseServeArgs", () => {
 		expect(() => parseServeArgs(["repo"])).toThrow("Unknown option");
 	});
 
+	test("a public host, gateway or relay refuses the ports it cannot be reached at", () => {
+		for (const port of ["0", "80"]) {
+			const domain = ["--domain", "a.example"];
+			expect(() => parseServeArgs(["--public", ...domain, "--port", port])).toThrow(
+				`Invalid --port: ${port}`,
+			);
+			expect(() =>
+				parseServeArgs(["--public", ...domain, "--relay", "--relay-port", port]),
+			).toThrow(`Invalid --relay-port: ${port}`);
+			expect(() => parseGatewayArgs(["--public", ...domain, "--port", port])).toThrow(
+				`Invalid --port: ${port}`,
+			);
+			expect(() => parseRelayArgs([...domain, "--port", port])).toThrow(`Invalid --port: ${port}`);
+			expect(parseServeArgs(["--port", port]).port).toBe(Number(port));
+			expect(parseServeArgs(["--behind-proxy", "--port", port]).port).toBe(Number(port));
+		}
+	});
+
 	test("public URLs bracket IPv6 and leave the https port out", () => {
 		expect(
 			publicUrlsOf(

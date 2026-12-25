@@ -103,8 +103,10 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
 - **`--public`**: `bootHost({ acme })` serves https on `--port` (443) with a Let's Encrypt certificate for
   the `--ip` / `--domain` identifiers, else the address `detectPublicIp` finds on the interfaces (none
   behind NAT: the command refuses and asks for `--ip` / `--domain`), plus port 80 for http-01 and the
-  https redirect ([[submodule-server-host]] § Listeners). It binds `::` when an identifier is IPv6, else
-  `0.0.0.0`. `THINKRAIL_ACME_DIRECTORY` replaces the CA (Let's Encrypt staging for a trial run). Public
+  https redirect ([[submodule-server-host]] § Listeners). It binds `::`, which takes IPv4 too, for an
+  IPv6 identifier, and for a domain on a machine with an IPv6 address, since the domain may resolve to either
+  family; else `0.0.0.0` (`publicBindAddress`, `src/bindAddress.ts`). Ports 0 and 80 are refused: one changes at every
+  start, the other answers the certificate check. `THINKRAIL_ACME_DIRECTORY` replaces the CA (Let's Encrypt staging for a trial run). Public
   URLs are `https://<identifier>[:port]`, IPv6 bracketed.
 - **`--behind-proxy`**: `127.0.0.1:<port>`, trusting the loopback proxy's `X-Forwarded-*`; `--domain`
   names the proxy's public origin (`https://<domain>`), which also admits that name past the host's
@@ -161,8 +163,8 @@ installed clients), `--host-ports <a>-<b>` (8443–8542, one per paired host, ke
 `--verbose`, and `--install`, which writes and starts a user service running the same options
 (`relayArgv`) exactly as `serve --install` does (`installUserService`, `--service` included), under names of its own
 (`thinkrail-relay.service`, `ai.thinkrail.relay`), so a host and a relay can both be services; its lowest
-port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds `::` for an IPv6 identifier, else
-`0.0.0.0`, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
+port is the smallest of `--port`, 80 and the host ports; port 80 answers http-01 and redirects. It binds as
+`serve --public` does, refuses the same ports, and honours `THINKRAIL_ACME_DIRECTORY`. It prints `thinkrail relay → <relay URL>` (the
 fragment is the relay's key, which the host pins), `fingerprint: …`, each paired host's browser URL and
 `pairingText`: a one-time pairing token (an hour) with the exact `thinkrail serve --relay-url … --relay-token …`
 line and the Settings alternative. The token is printed like the claim link: it grants pairing a host
