@@ -42,6 +42,11 @@ keeps no domain state of its own.
   is refused with a pointer to `--pair`, an https host is reached at loopback with TLS checked against
   the name its certificate holds, no redirect is followed and no `HTTP_PROXY` is used. A `whoami` with the token as a bearer first proves the host is reachable and
   takes this data dir's token, so a wrong port fails with a sentence, not a retry loop.
+- **One release.** A client and a host work together only at the same version and protocol
+  ([[remote-access]] Decision 9); a host that sends no version
+  runs from source and counts as `0.0.0-dev`, a source CLI's own version. Each welcome is checked before anything is sent or replayed: another
+  release ends the client with which one to update and exit code 1, also when the host was replaced while
+  the client was reconnecting.
 - **Paired** (`<host>`: a name, host id, origin or host name from `hosts.json`): `openHostLink` with the
   pins from pairing and the CLI's release, then one `wire` stream per connection, its head the `/ws`
   path and query. The link reconnects the channel; a stopped link (refused or revoked, other keys, other

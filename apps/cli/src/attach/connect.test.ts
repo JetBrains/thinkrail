@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createServer, type Server, type Socket } from "node:net";
 import { createSecureContext, createServer as createTlsServer } from "node:tls";
-import { localConnect } from "./connect";
+import { PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { version } from "@thinkrail/shared/version";
+import { localConnect, refuseOtherRelease } from "./connect";
 
 const LIVENESS = { keepaliveMs: 20, deadMs: 100 };
 const sockets: Socket[] = [];
@@ -89,4 +91,24 @@ test("an https host is reached where it listens, by the name its certificate hol
 	expect(await asked.promise).toBe("host.example.com");
 	transport.close();
 	secure.close();
+});
+
+test("two source builds work together, also when the host sends no version", () => {
+	const refuse = refuseOtherRelease({ version, protocolVersion: PROTOCOL_VERSION });
+	expect(refuse({ protocolVersion: PROTOCOL_VERSION })).toBeNull();
+	expect(refuse({ protocolVersion: PROTOCOL_VERSION, appVersion: version })).toBeNull();
+});
+
+test("a refusal names what differs and the side to update", () => {
+	const refuse = refuseOtherRelease({ version, protocolVersion: PROTOCOL_VERSION });
+	expect(refuse({ protocolVersion: PROTOCOL_VERSION, appVersion: "9.9.9" })).toBe(
+		`The host runs 9.9.9, this CLI ${version}: update the older one.`,
+	);
+	const older = PROTOCOL_VERSION - 1;
+	expect(refuse({ protocolVersion: older, appVersion: version })).toBe(
+		`The host runs ${version} (protocol ${older}), this CLI ${version} (protocol ${PROTOCOL_VERSION}): update the host.`,
+	);
+	expect(refuse({ protocolVersion: PROTOCOL_VERSION + 1, appVersion: version })).toContain(
+		": update this CLI.",
+	);
 });

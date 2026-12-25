@@ -70,6 +70,7 @@ export interface WireClientOptions {
 	readonly clientId?: string;
 	readonly timeoutMs?: number;
 	readonly reconnect?: { readonly initialMs: number; readonly maxMs: number };
+	readonly refuse?: (welcome: ServerWelcome) => string | null;
 }
 
 interface Pending {
@@ -131,6 +132,24 @@ export function createWireClient(
 		}
 	};
 
+	const end = (reason: string, final: boolean): void => {
+		active = null;
+		transport = null;
+		for (const request of pending.values()) request.sent = false;
+		if (closed) return;
+		setStatus({ kind: "closed", reason, final });
+		if (final) {
+			for (const request of pending.values()) {
+				clearTimeout(request.timer);
+				request.reject(new WireRequestError(reason));
+			}
+			pending.clear();
+			return;
+		}
+		retryTimer = setTimeout(open, retryMs);
+		retryMs = Math.min(reconnect.maxMs, retryMs * 2);
+	};
+
 	const onMessage = (text: string): void => {
 		let frame: { channel?: unknown; data?: unknown; id?: unknown; ok?: unknown } & Record<
 			string,
@@ -143,8 +162,16 @@ export function createWireClient(
 		}
 		if (typeof frame.channel === "string") {
 			if (frame.channel === WS_CHANNELS.serverWelcome) {
+				const welcome = frame.data as ServerWelcome;
+				const refusal = options.refuse?.(welcome) ?? null;
+				if (refusal !== null) {
+					const refused = transport;
+					end(refusal, true);
+					refused?.close();
+					return;
+				}
 				retryMs = reconnect.initialMs;
-				setStatus({ kind: "open", welcome: frame.data as ServerWelcome });
+				setStatus({ kind: "open", welcome });
 				flush();
 			}
 			for (const listener of pushListeners) listener(frame.channel, frame.data);
@@ -177,22 +204,7 @@ export function createWireClient(
 				if (active === connection) onMessage(text);
 			},
 			close: (reason, final = false) => {
-				if (active !== connection) return;
-				active = null;
-				transport = null;
-				for (const request of pending.values()) request.sent = false;
-				if (closed) return;
-				setStatus({ kind: "closed", reason, final });
-				if (final) {
-					for (const request of pending.values()) {
-						clearTimeout(request.timer);
-						request.reject(new WireRequestError(reason));
-					}
-					pending.clear();
-					return;
-				}
-				retryTimer = setTimeout(open, retryMs);
-				retryMs = Math.min(reconnect.maxMs, retryMs * 2);
+				if (active === connection) end(reason, final);
 			},
 		});
 		if (active === connection) transport = opened;
