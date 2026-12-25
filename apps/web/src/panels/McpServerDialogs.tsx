@@ -515,12 +515,10 @@ function McpImport({
 }
 
 function PresetList({
-	presets,
 	existing,
 	disabled,
 	onAdd,
 }: {
-	presets: readonly McpPreset[];
 	existing: readonly McpServerSummary[];
 	disabled: boolean;
 	onAdd: (preset: McpPreset) => void;
@@ -530,7 +528,7 @@ function PresetList({
 		<section className="flex flex-col gap-8" data-testid="mcp-presets">
 			<h4 className="tr-text-eyebrow text-text-muted">{t("mcp.presets.title")}</h4>
 			<ul className="flex flex-col gap-4">
-				{presets.map((preset) => (
+				{MCP_PRESETS.map((preset) => (
 					<li
 						key={preset.id}
 						data-testid="mcp-preset"
@@ -759,14 +757,7 @@ export function McpAddDialog({
 						/>
 					) : (
 						<div className="flex flex-col gap-16">
-							{MCP_PRESETS.length > 0 ? (
-								<PresetList
-									presets={MCP_PRESETS}
-									existing={existing}
-									disabled={saving}
-									onAdd={addPreset}
-								/>
-							) : null}
+							<PresetList existing={existing} disabled={saving} onAdd={addPreset} />
 							<GithubRecipe
 								added={existing.some((server) => server.name === "github")}
 								disabled={saving}

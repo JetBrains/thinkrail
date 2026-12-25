@@ -1,13 +1,9 @@
 import { expect, test } from "bun:test";
-import {
-	createReadSequencer,
-	createTabReader,
-	tickReadDecision,
-	tickReadSettle,
-} from "./useLiveTabContent";
+import { createLatestOperation } from "./latestOperation";
+import { createTabReader, tickReadDecision, tickReadSettle } from "./useLiveTabContent";
 
 test("the response of a superseded read never applies; the newest read always does", () => {
-	const sequencer = createReadSequencer();
+	const sequencer = createLatestOperation();
 
 	const fsRead = sequencer.begin();
 	expect(fsRead()).toBe(true);
@@ -20,13 +16,13 @@ test("the response of a superseded read never applies; the newest read always do
 });
 
 test("an uncontested read applies whenever it resolves", () => {
-	const sequencer = createReadSequencer();
+	const sequencer = createLatestOperation();
 	const only = sequencer.begin();
 	expect(only()).toBe(true);
 });
 
 test("each new read supersedes every earlier one, not just the immediately preceding read", () => {
-	const sequencer = createReadSequencer();
+	const sequencer = createLatestOperation();
 	const first = sequencer.begin();
 	const second = sequencer.begin();
 	const third = sequencer.begin();
@@ -36,8 +32,8 @@ test("each new read supersedes every earlier one, not just the immediately prece
 });
 
 test("sequencers are per-tab: one tab's read does not supersede another's", () => {
-	const a = createReadSequencer();
-	const b = createReadSequencer();
+	const a = createLatestOperation();
+	const b = createLatestOperation();
 	const aRead = a.begin();
 	b.begin();
 	expect(aRead()).toBe(true);

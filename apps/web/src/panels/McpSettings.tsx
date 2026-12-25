@@ -729,39 +729,35 @@ export function McpEmptyState({
 			className="flex flex-col items-stretch gap-12 py-8"
 		>
 			<p className="px-8 tr-text-ui text-text-default">{t("mcp.empty.title")}</p>
-			{MCP_PRESETS.length > 0 ? (
-				<div className="flex w-full flex-col gap-4" data-testid="mcp-empty-presets">
-					{MCP_PRESETS.map((preset) => (
-						<SettingsLine
-							key={preset.id}
-							rowId={`${row}/preset/${preset.id}`}
-							className="flex items-center gap-8 py-4"
-						>
-							<span className="flex min-w-0 flex-1 flex-col">
-								<span className="tr-title-compact text-text-default">{t(preset.title)}</span>
-								<span className="break-words text-text-muted tr-text-metadata">
-									{t(
-										userOnly && preset.userDescription
-											? preset.userDescription
-											: preset.description,
-									)}
-								</span>
+			<div className="flex w-full flex-col gap-4" data-testid="mcp-empty-presets">
+				{MCP_PRESETS.map((preset) => (
+					<SettingsLine
+						key={preset.id}
+						rowId={`${row}/preset/${preset.id}`}
+						className="flex items-center gap-8 py-4"
+					>
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span className="tr-title-compact text-text-default">{t(preset.title)}</span>
+							<span className="break-words text-text-muted tr-text-metadata">
+								{t(
+									userOnly && preset.userDescription ? preset.userDescription : preset.description,
+								)}
 							</span>
-							<Button
-								variant="outline"
-								size="m"
-								iconLeft={Plus}
-								tabIndex={0}
-								aria-label={t("mcp.empty.addPreset", { name: t(preset.title) })}
-								disabled={disabled}
-								onClick={() => onPreset(preset)}
-							>
-								{t("common.add")}
-							</Button>
-						</SettingsLine>
-					))}
-				</div>
-			) : null}
+						</span>
+						<Button
+							variant="outline"
+							size="m"
+							iconLeft={Plus}
+							tabIndex={0}
+							aria-label={t("mcp.empty.addPreset", { name: t(preset.title) })}
+							disabled={disabled}
+							onClick={() => onPreset(preset)}
+						>
+							{t("common.add")}
+						</Button>
+					</SettingsLine>
+				))}
+			</div>
 			<SettingsLine rowId={`${row}/add`} className="flex flex-wrap gap-8 py-4">
 				<Button
 					variant="primary"

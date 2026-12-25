@@ -424,7 +424,6 @@ export function ModelContextControls({
 }) {
 	const t = useT();
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(defaultExpanded));
-	if (!supported(protocolVersion)) return null;
 	const rows = modelContextRows(settings, customServers);
 	const gpt = rows?.filter((model) => !isCustomEndpointId(model.provider)) ?? [];
 	const shared = gpt.filter(isSharedModelContextTarget);
