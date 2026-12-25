@@ -84,6 +84,7 @@ export function GatewayApp() {
 			.then((result) => {
 				setState(result.state);
 				setLink({
+					inviteId: result.invite.inviteId,
 					link: inviteLink(
 						location.origin,
 						result.invite.token,

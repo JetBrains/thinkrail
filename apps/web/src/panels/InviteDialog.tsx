@@ -19,10 +19,9 @@ import {
 } from "@thinkrail/ui/dialog";
 import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import QRCode from "qrcode";
 import { type FormEvent, useEffect, useId, useState } from "react";
-import { inviteLink, linkOrigin } from "@/access";
+import { DEFAULT_INVITE_MINUTES, InviteExpiry, inviteLink, linkOrigin } from "@/access";
 import { useNow } from "@/components/useNow";
 import { copyText, isLoopbackHost } from "@/lib";
 import { SettingsNotice } from "@/settingsKit";
@@ -38,15 +37,6 @@ export const ROLE_COPY: { readonly [R in AccessRole]: { label: MessageKey; hint:
 	full: { label: "settings.people.roles.full", hint: "settings.people.roles.fullHint" },
 	owner: { label: "settings.people.roles.owner", hint: "settings.people.roles.ownerHint" },
 };
-
-const EXPIRIES: readonly { minutes: number; label: MessageKey }[] = [
-	{ minutes: 10, label: "settings.people.inviteDialog.expiry10m" },
-	{ minutes: 60, label: "settings.people.inviteDialog.expiry1h" },
-	{ minutes: 24 * 60, label: "settings.people.inviteDialog.expiry1d" },
-	{ minutes: 7 * 24 * 60, label: "settings.people.inviteDialog.expiry7d" },
-];
-
-const DEFAULT_EXPIRY_MINUTES = 24 * 60;
 
 /** Who the link is for: a new person, or another device of an existing one (the owner's own, say). */
 export type InviteTarget =
@@ -250,7 +240,7 @@ export function InviteDialog({
 	const [name, setName] = useState("");
 	const [role, setRole] = useState<AccessRole>("viewer");
 	const [requireApproval, setRequireApproval] = useState(true);
-	const [ttlMinutes, setTtlMinutes] = useState(DEFAULT_EXPIRY_MINUTES);
+	const [ttlMinutes, setTtlMinutes] = useState(DEFAULT_INVITE_MINUTES);
 	const [confirmingOwner, setConfirmingOwner] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -370,22 +360,7 @@ export function InviteDialog({
 								tabIndex={0}
 							/>
 						</div>
-						<div className="flex flex-col gap-4">
-							<span className="tr-title-compact text-text-default">
-								{t("settings.people.inviteDialog.expiry")}
-							</span>
-							<div className="flex flex-wrap gap-4 self-start rounded-sm border border-border-muted p-2">
-								{EXPIRIES.map((expiry) => (
-									<ToggleSegment
-										key={expiry.minutes}
-										testid={`invite-expiry-${expiry.minutes}`}
-										label={t(expiry.label)}
-										active={ttlMinutes === expiry.minutes}
-										onClick={() => setTtlMinutes(expiry.minutes)}
-									/>
-								))}
-							</div>
-						</div>
+						<InviteExpiry minutes={ttlMinutes} onChange={setTtlMinutes} />
 						{error ? (
 							<p role="alert" className="text-feedback-error tr-text-ui">
 								{error}

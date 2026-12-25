@@ -150,8 +150,8 @@ export function isGatewayNextPath(value: unknown): value is string {
 
 /** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
 export interface GatewayApiParams {
-	/** `forPersonId`: the link adds a device to that person instead of a new person. */
-	invite: { admin?: boolean; name?: string; forPersonId?: string };
+	/** `forPersonId`: the link adds a device to that person instead of a new person. `ttlMinutes` as in `AccessInviteParams`. */
+	invite: { admin?: boolean; name?: string; forPersonId?: string; ttlMinutes?: number };
 	"cancel-invite": { inviteId: string };
 	approve: { joinId: string };
 	deny: { joinId: string };

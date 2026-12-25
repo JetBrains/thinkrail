@@ -113,7 +113,9 @@ say so instead of drawing its QR code ([[submodule-web-panels]]).
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, and `tokenIdOf` (a link token's
+  `watchAccess`, `AccessScreen`, `KeptLock`, `setAccessEndpoint`, `AccessEndpoint`, `InviteExpiry` with
+  `DEFAULT_INVITE_MINUTES` (24 h: how long an invite link works, one choice for the People dialog and the
+  gateway page), and `tokenIdOf` (a link token's
   SHA-256, which the gateway page sends as a Share link's `inviteId`).
 - **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status and principal the watch
   follows), `lib` (`isLoopbackHost`), `ui`, `@thinkrail/locales/react`, React, Remix Icon.

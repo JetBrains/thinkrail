@@ -445,6 +445,13 @@ describe("people on the gateway", () => {
 		).toBe(403);
 	});
 
+	test("an invite lives as long as the admin chose", async () => {
+		const before = Date.now();
+		const { body } = await adminApi<GatewayInviteResult>("invite", { ttlMinutes: 24 * 60 });
+		expect(body.invite.expiresAt).toBeGreaterThanOrEqual(before + 24 * 60 * 60_000);
+		await adminApi("cancel-invite", { inviteId: body.invite.inviteId });
+	});
+
 	test("the gateway origin serves only the gateway: its page, access routes, admin API and handoff", async () => {
 		const page = await fetch(`${origin}/`, {
 			redirect: "manual",
