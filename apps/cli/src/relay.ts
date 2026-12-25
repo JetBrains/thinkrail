@@ -124,7 +124,7 @@ export async function runRelay(
 	return null;
 }
 
-/** `thinkrail relay-token`: a new pairing token for the relay of this data dir. */
+/** `thinkrail relay-token`: a new pairing token for the relay running on this data dir. */
 export function runRelayToken(argv: readonly string[]): number {
 	if (argv.includes("-h") || argv.includes("--help")) {
 		console.log(RELAY_TOKEN_USAGE);
@@ -134,13 +134,14 @@ export function runRelayToken(argv: readonly string[]): number {
 		console.error(`Unknown option: ${argv[0]}\n\n${RELAY_TOKEN_USAGE}`);
 		return 1;
 	}
-	const { token, expiresAt } = mintPairingToken();
 	const record = readRelayRecord();
-	if (record) {
-		console.log(pairingText(record.url, token, expiresAt));
-		return 0;
+	if (!record) {
+		console.error(
+			"No relay runs on this data dir now. Start it first (`thinkrail relay`): it prints a pairing token itself.",
+		);
+		return 1;
 	}
-	console.log(`pairing token: ${token}`);
-	console.log("No relay runs on this data dir now; the token works once it does, for an hour.");
+	const { token, expiresAt } = mintPairingToken();
+	console.log(pairingText(record.url, token, expiresAt));
 	return 0;
 }

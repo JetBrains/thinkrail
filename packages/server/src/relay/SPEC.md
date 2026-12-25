@@ -44,8 +44,8 @@ token (`pairing-token.json`), all 0600.
   compares with the relay's terminal.
 - **Pairing token:** one at a time, 32 random bytes, an hour (`PAIRING_TOKEN_TTL_MS`); only its SHA-256
   is stored, compared in constant time, and a match overwrites it, so it works once. `mintPairingToken`
-  replaces the live one: `thinkrail relay` mints one at start, `thinkrail relay-token` another, which the
-  running relay reads on the next pairing (the file is read fresh). *Why a file:* the relay is a
+  replaces the live one: `thinkrail relay` mints one at start, `thinkrail relay-token` another while it runs, which the
+  relay reads on the next pairing (the file is read fresh). *Why a file:* the relay is a
   headless service, and a token minted from a second command needs no control socket.
 - **Paired hosts:** `{ hostId, publicKey, name, port, pairedAt }`; `hostId` is people's `hostIdOf` of the
   key, the same id the host advertises. Each gets the lowest free port of `hostPorts` (never the relay's

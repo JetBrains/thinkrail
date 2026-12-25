@@ -171,7 +171,8 @@ fragment is the relay's key, which the host pins), `fingerprint: …`, each pair
 line and the Settings alternative. The token is printed like the claim link: it grants pairing a host
 with this relay, not access to anything. While it runs, `<dataDir>/relay.json` (`{ pid, url }`) names the
 relay; `thinkrail relay-token` mints the next token into `<dataDir>/relay/` (the running relay reads it on
-the next pairing) and prints it with that URL.
+the next pairing) and prints it with that URL. Without a running relay it mints none and says to start one,
+since a relay mints its own token at start, which replaces any other.
 
 ## Team gateway (`thinkrail gateway`)
 
