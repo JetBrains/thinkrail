@@ -12,8 +12,12 @@ import {
 	type SecureChannel,
 } from "@thinkrail/channel";
 import { base64UrlToBytes, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { LOCAL_OWNER } from "../access";
 import { SIGNED_IN_HEADER } from "../relay";
+import type { ChannelServing } from "./channelEndpoint";
+import type { SocketData } from "./incoming";
 import { type RelayedServing, serveRelayStream } from "./relayStreams";
+import { until } from "./testFixtures";
 
 const open: SecureChannel[] = [];
 afterEach(() => {
@@ -30,7 +34,11 @@ async function keys() {
 }
 
 /** A relay's end of the link to a host that serves its streams with `route`. */
-async function relayEnd(route: RelayedServing["route"], signedIn = false): Promise<SecureChannel> {
+async function relayEnd(
+	route: RelayedServing["route"],
+	signedIn = false,
+	channel: Partial<ChannelServing> = {},
+): Promise<SecureChannel> {
 	const [relay, host] = memoryTransportPair();
 	const [hostKeys, relayKeys] = await Promise.all([keys(), keys()]);
 	const [linked, served] = await Promise.all([
@@ -54,6 +62,7 @@ async function relayEnd(route: RelayedServing["route"], signedIn = false): Promi
 			update: unused,
 			prepareWire: unused,
 			handle: unused,
+			...channel,
 		},
 		guard: () => () => null,
 		admitChannel: () => true,
@@ -120,6 +129,30 @@ test("a response whose body fails halfway resets the stream", async () => {
 	const reset = new Promise((resolve) => stream.onReset((code) => resolve(code)));
 	stream.onData(() => {});
 	expect(await Promise.race([reset, Bun.sleep(2000).then(() => "no end")])).toBe(1011);
+});
+
+const upgradeRequest = (channel: SecureChannel): ChannelStream =>
+	channel.openStream(
+		HTTP_STREAM_KIND,
+		encodeHttpRequestHead({ method: "GET", path: "/", headers: [["upgrade", "websocket"]] }),
+	);
+
+const upgradesTo =
+	(data: SocketData): RelayedServing["route"] =>
+	async ({ upgrade }) => {
+		upgrade(data);
+		return undefined;
+	};
+
+test("taking a person's access away ends their dictation on the host too", async () => {
+	const connections: ChannelServing["connections"] = new Set();
+	const route = upgradesTo({ route: "speech", principal: LOCAL_OWNER });
+	const stream = upgradeRequest(await relayEnd(route, true, { connections }));
+	const reset = new Promise((resolve) => stream.onReset((code) => resolve(code)));
+	await until(() => connections.size === 1, "the dictation");
+	for (const connection of connections) connection.close();
+	expect(connections.size).toBe(0);
+	expect(await reset).toBe(4403);
 });
 
 test("an answer tells the relay whether the request was signed in", async () => {
