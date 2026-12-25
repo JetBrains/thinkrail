@@ -1,4 +1,5 @@
 import {
+	GATEWAY_MODEL_PROVIDER_PREFIX,
 	isCustomEndpointId,
 	type JbcentralInstall,
 	type JbcentralStatus,
@@ -80,13 +81,16 @@ export function buildProviderReport(sources: ProviderStatusSources): ProviderSta
 	};
 }
 
+const mayArriveLater = (id: string): boolean =>
+	isCustomEndpointId(id) || id.startsWith(GATEWAY_MODEL_PROVIDER_PREFIX);
+
 export function statusProviderIds(
 	allowlist: ReadonlySet<string>,
 	opaque: ReadonlySet<string>,
 	current: readonly string[],
 	extension: ReadonlySet<string>,
 ): string[] {
-	const added = current.filter((id) => isCustomEndpointId(id) && !opaque.has(id));
+	const added = current.filter((id) => mayArriveLater(id) && !opaque.has(id));
 	const extensionAdded = [...extension].filter((id) => !opaque.has(id));
 	return [...new Set([...allowlist, ...extensionAdded, ...added])].filter(
 		(id) => !isHiddenProvider(id),

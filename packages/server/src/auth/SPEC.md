@@ -47,9 +47,9 @@ ourselves and never surface a credential value over the wire.
     Assembly is a pure `buildProviderReport(sources)` over a narrow sources slice, unit-tested with
     fixture data; the kind/detail mapping itself is `agent`'s `describeProviderAuth`, shared with the
     catalog's per-model `WireModel.auth` projection so a provider row and a picker row never disagree. Its runtime reads are restricted to the generation's provider-id allowlist captured before
-    the opaque Central extension loads (after invariant host registrations), plus any `custom-*` provider the
+    the opaque Central extension loads (after invariant host registrations), plus any `custom-*` or `gateway-*` provider the
     runtime knows now that is not opaque, plus the generation's `extensionProviderIds` that are not opaque,
-    minus any hidden provider (`isHiddenProvider`) (`statusProviderIds`), so a custom server saved after the generation started counts as connected without
+    minus any hidden provider (`isHiddenProvider`) (`statusProviderIds`), so a custom server saved, or a team's shared provider pushed ([[submodule-server-gateway]]), after the generation started counts as connected without
     a host restart, and a provider a user's pi extension registered is an ordinary row (named by that
     extension) that counts as a model source for onboarding (#1351): providers Central *introduces*
     never become rows or cross the wire, and an id that is both Central and a user extension's stays
