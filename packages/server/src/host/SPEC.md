@@ -278,7 +278,7 @@ single-owner host. `gatewayAccess.ts`:
   mode and the per-person secret are what bound it — the same reach the owner token already has.
 - **Models.** `PUT /gateway/models`, signed as the owner, on the socket only, writes the pushed shared
   providers through `agent`'s `setGatewayModels` (204; 403 for another person, 400 for a malformed body,
-  bounded at 256 KiB). The gateway never routes a browser to it: it keeps `/gateway/*` for itself.
+  bounded at 4 MiB, above the largest set the gateway's own limits let an admin save). The gateway never routes a browser to it: it keeps `/gateway/*` for itself.
 - **Guests.** A request signed for another gateway person carries `gatewayGuest` (their gateway id) beside
   its principal: whoami then says `gatewayGuest: true`, and
   `/access/gateway-join` redeems an invite for them ([[submodule-server-people]] § Gateway-spawned hosts).

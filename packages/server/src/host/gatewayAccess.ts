@@ -18,7 +18,7 @@ import type { RequestAccess } from "./accessAuth";
 import type { ListenerKind } from "./listeners";
 
 const log = logger("host");
-const MAX_MODELS_BODY_BYTES = 256 * 1024;
+const MAX_MODELS_BODY_BYTES = 4 * 1024 * 1024;
 
 /** A gateway-spawned host's side of its gateway: the signed principal on the socket, and the models push. */
 export interface GatewayAccess {
