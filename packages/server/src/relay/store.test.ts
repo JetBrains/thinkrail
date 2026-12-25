@@ -116,5 +116,5 @@ test("a host remembers its relay link and its assignment, and forgets it on unli
 	expect(readLinkRecord(dir)).toEqual({ url: "wss://relay#k", assignment });
 	writeLinkRecord(null, dir);
 	expect(readLinkRecord(dir)).toBeNull();
-	expect(existsSync(join(dir, "link.json"))).toBe(true);
+	expect(existsSync(join(dir, "link.json"))).toBe(false);
 });
