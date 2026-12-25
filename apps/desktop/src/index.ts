@@ -24,7 +24,6 @@ import {
 	readMenuAction,
 	readMenuLabels,
 } from "./applicationMenu";
-import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
@@ -538,16 +537,13 @@ async function start(): Promise<void> {
 		rpc.send.openFile(request);
 	};
 	let ready = false;
-	const startAttributionClaim = attributionClaimOnFirstReadiness(() =>
-		host.server.startAttributionClaim(),
-	);
 	mainWindow.webview.on("dom-ready", () => {
 		if (ready) return;
 		ready = true;
 		releaseStartupSplash?.();
 		startupSplash = undefined;
 		if (!neutral) deliverDeepLinkWhenReady(revealDeepLink);
-		startAttributionClaim();
+		host.server.startAttributionClaim();
 		updateController.start();
 		const readyPath = process.env.THINKRAIL_DESKTOP_READY_FILE;
 		if (readyPath) {

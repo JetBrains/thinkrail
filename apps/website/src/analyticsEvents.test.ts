@@ -82,11 +82,7 @@ function captureLog(): { capture: Capture; events: CapturedEvent[] } {
 	};
 }
 
-function elementAt(selector: string) {
-	return elementWithin(selector);
-}
-
-function elementWithin(...selectors: string[]) {
+function elementAt(...selectors: string[]) {
 	return {
 		closest(candidate: string) {
 			return selectors.includes(candidate) ? this : null;
@@ -202,10 +198,10 @@ describe("CTA classification", () => {
 	});
 
 	test("attributes the post-header install row to the row, not the post or a header", () => {
-		expect(ctaLocationForElement(elementWithin("header", ".blog-post-header", ".blog-post"))).toBe(
+		expect(ctaLocationForElement(elementAt("header", ".blog-post-header", ".blog-post"))).toBe(
 			"post_header",
 		);
-		expect(ctaLocationForElement(elementWithin(".blog-post", "header"))).toBe("blog_post");
+		expect(ctaLocationForElement(elementAt(".blog-post", "header"))).toBe("blog_post");
 	});
 
 	test("does not invent a location for an unrelated element", () => {
@@ -373,7 +369,7 @@ describe("install command copies and link shares", () => {
 		expect(
 			installLinkShareClickedEvent(
 				"blog/the-chat",
-				elementWithin("header", ".blog-post-header", ".blog-post"),
+				elementAt("header", ".blog-post-header", ".blog-post"),
 			),
 		).toEqual({
 			event: "install_link_share_clicked",

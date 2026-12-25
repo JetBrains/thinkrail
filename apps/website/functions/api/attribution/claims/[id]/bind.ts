@@ -6,10 +6,9 @@ import {
 type FunctionContext = {
 	request: Request;
 	env: AttributionEnvironment;
-	params: { id: string | string[] };
+	params: { id: string };
 };
 
 export function onRequestPost(context: FunctionContext): Promise<Response> {
-	const claimId = context.params.id;
-	return handleBindClaim(context.request, context.env, typeof claimId === "string" ? claimId : "");
+	return handleBindClaim(context.request, context.env, context.params.id);
 }
