@@ -1,10 +1,11 @@
 import { isIP } from "node:net";
+import { domainToASCII } from "node:url";
 
 export const ALLOWED_HOSTS_ENV = "THINKRAIL_ALLOWED_HOSTS";
 const REFUSAL_WARNING_INTERVAL_MS = 60_000;
 
 const DEFAULT_ALLOWED_HOSTS = ["localhost", ".ts.net"];
-const HOST_HEADER = /^(?:\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::\d{1,5})?$/i;
+const HOST_HEADER = /^(?:\[[0-9a-f:.]+\]|[a-z0-9._-]+)(?::\d{1,5})?$/i;
 
 export type RequestRefusalCode = "HOST_NAME_NOT_ALLOWED" | "HOST_FOREIGN_ORIGIN";
 
@@ -66,8 +67,11 @@ function hostnameOf(hostHeader: string): string | null {
 }
 
 function allowListName(entry: string): string {
-	const name = normalizeName(entry.trim().replace(/^\*\./, "."));
-	return isIpLiteral(name) ? "" : name.replace(/:\d+$/, "");
+	const listed = entry.trim().replace(/^\*\./, ".");
+	if (isIpLiteral(listed)) return "";
+	const suffix = listed.startsWith(".") ? "." : "";
+	const name = normalizeName(domainToASCII(listed.slice(suffix.length).replace(/:\d+$/, "")));
+	return name === "" || isIpLiteral(name) ? "" : `${suffix}${name}`;
 }
 
 function sameOrigin(origin: string, hostHeader: string | null): boolean {
@@ -86,7 +90,7 @@ export function createRequestGuard({ bindHost, allowedHosts }: RequestGuardOptio
 	const suffixes: string[] = [];
 	for (const entry of [...DEFAULT_ALLOWED_HOSTS, bindHost, ...allowedHosts]) {
 		const name = allowListName(entry);
-		if (name === "" || name === ".") continue;
+		if (name === "") continue;
 		if (name.startsWith(".")) suffixes.push(name);
 		else exact.add(name);
 	}
