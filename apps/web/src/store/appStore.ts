@@ -979,7 +979,15 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			const toolResponse = readToolResponseMessage(event.message);
 			if (toolResponse) {
 				const { toolCallId, response } = toolResponse;
-				return { ...rt, toolResponses: { ...rt.toolResponses, [toolCallId]: response } };
+				const held = rt.toolResults[toolCallId];
+				const answeredBy = event.message.role === "custom" ? event.message.answeredBy : undefined;
+				return {
+					...rt,
+					toolResponses: { ...rt.toolResponses, [toolCallId]: response },
+					...(held && answeredBy
+						? { toolResults: { ...rt.toolResults, [toolCallId]: { ...held, answeredBy } } }
+						: {}),
+				};
 			}
 			if (isBackgroundCommandCompletionMessage(event.message)) {
 				return {

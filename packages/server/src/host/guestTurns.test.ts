@@ -6,9 +6,12 @@ import {
 	type ChatContinuation,
 	type ChatCreateResult,
 	METHOD_POLICIES,
+	readToolResponseMessage,
+	type SessionEventPayload,
 	TODO_NUDGE_PREFIX,
 	type TranscriptMessage,
 	type Workspace,
+	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { sendHostMessageToSession } from "../agent";
 import { startGuestHost } from "./guestHost.fixture";
@@ -533,5 +536,26 @@ describe("a turn that carries on a guest's", () => {
 				host.send("session.answerQuestion", { sessionId, toolCallId, result: answer }),
 			),
 		).toBe(true);
+	});
+
+	test("a question answered after a host restart names who answered it to everyone at once", async () => {
+		const chat = await workspaceChat();
+		const { sessionId, workspace } = chat;
+		const toolCallId = await askQuestion(chat, "late-name");
+		await guests.restart();
+		host = await guests.owner();
+		misha = await guests.guest("prompter");
+		await host.request("session.getMessages", { sessionId, workspaceId: workspace.id });
+		guests.faux.setResponses([done()]);
+		await settles(sessionId, () =>
+			misha.send("session.respondToTool", { sessionId, toolCallId, response: answer }),
+		);
+		const answered = host
+			.pushes<SessionEventPayload>(WS_CHANNELS.piEvent)
+			.flatMap(({ event }) => (event.type === "message_end" ? [event.message] : []))
+			.filter((message) => readToolResponseMessage(message)?.toolCallId === toolCallId);
+		expect(answered).toEqual([
+			expect.objectContaining({ answeredBy: expect.objectContaining({ name: "Misha" }) }),
+		]);
 	});
 });

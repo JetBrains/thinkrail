@@ -59,6 +59,7 @@ import {
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
+	readToolResponseMessage,
 	sameModel,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
@@ -3399,7 +3400,7 @@ function recordAnswer(entry: Entry, toolCallId: string, sender: TurnSender): voi
 	}
 }
 
-/** The live event with its user message's `author` or its tool result's `answeredBy`. */
+/** The live event with its user message's `author`, or `answeredBy` on what carries an answer. */
 function withAuthors(entry: Entry, projected: PiEvent, event: AgentSessionEvent): PiEvent {
 	if (
 		(projected.type !== "message_start" && projected.type !== "message_end") ||
@@ -3414,6 +3415,11 @@ function withAuthors(entry: Entry, projected: PiEvent, event: AgentSessionEvent)
 	}
 	if (message.role === "toolResult") {
 		const answeredBy = entry.answerAuthors.get(message.toolCallId);
+		return answeredBy ? { ...projected, message: { ...message, answeredBy } } : projected;
+	}
+	if (message.role === "custom") {
+		const response = readToolResponseMessage(message);
+		const answeredBy = response && entry.answerAuthors.get(response.toolCallId);
 		return answeredBy ? { ...projected, message: { ...message, answeredBy } } : projected;
 	}
 	return projected;

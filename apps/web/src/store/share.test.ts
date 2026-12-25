@@ -256,4 +256,26 @@ describe("shared chat state", () => {
 		});
 		expect(again.toolResults.c1?.answeredBy).toEqual(answeredBy);
 	});
+
+	test("a late answer names who gave it on the result it answers", () => {
+		const answeredBy = { personId: "p_olya", name: "Olya" };
+		const pending = { status: "done" as const, raw: { details: { kind: "ack" } } };
+		const answered = reduceSessionEvent(
+			{ ...EMPTY_RUNTIME, toolResults: { c1: pending } },
+			{
+				type: "message_end",
+				message: {
+					role: "custom",
+					customType: "tool-response",
+					content: "Keep it",
+					display: false,
+					details: { toolCallId: "c1", response: "Keep it" },
+					timestamp: 2,
+					answeredBy,
+				},
+			},
+		);
+		expect(answered.toolResponses.c1).toBe("Keep it");
+		expect(answered.toolResults.c1).toEqual({ ...pending, answeredBy });
+	});
 });
