@@ -64,7 +64,6 @@ export {
 	reclaimWorktree,
 	recordWorkspaceActivity,
 	recordWorkspaceHead,
-	removeWorkspace,
 	renameWorkspace,
 	seedWorkspaceHead,
 	settleWorkspace,

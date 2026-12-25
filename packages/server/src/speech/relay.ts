@@ -21,7 +21,6 @@ const LANGUAGE_TAG = /\s*<[a-z]{2,3}-[A-Z]{2}>\s*$/;
 
 export interface SpeechClientSocket {
 	send(message: string): unknown;
-	close(): void;
 }
 
 function errorCode(err: unknown): SpeechErrorCode {

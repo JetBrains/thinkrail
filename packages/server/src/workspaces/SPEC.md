@@ -39,7 +39,7 @@ store), and the refusal helpers (`assertNotChatsContainer`, `assertNotChatWorksp
 The session, the terminal and the teardown are composed in `host` (`host/chats.ts`): a chat owns exactly
 one top-level session, a second one is a new chat, and deleting trashes the transcripts file by file, the
 delegated conversations and then the folder (`trash` is not this module's dependency). Refused here: `renameWorkspace`, settle /
-unsettle, `setWorkspaceDiffBase`, `forgetWorkspace` / `removeWorkspace` (delete the chat instead),
+unsettle, `setWorkspaceDiffBase`, `forgetWorkspace` (delete the chat instead),
 `workspaceDiffStats`; `reclaimWorktree`, `recordWorkspaceHead` and `setWorkspaceReview` are no-ops;
 `listWorkspaces(container)` returns the chat rows without Default ensure, external refresh or diff stats;
 `openProjectById` never hands the container to `createWorkspace` / `openExistingWorktree`, and a worktree
@@ -318,9 +318,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   keeps the branch; asynchronous rm + `prune` if git fails, so reclamation never blocks the host's event
   loop; **refuses both user-owned kinds and,
   defense-in-depth, any record whose `worktreePath` resolves to the project folder** — the rm-fallback must
-  never see the user's repo or an attached checkout, however a corrupt/hand-edited record got there), and
-  `removeWorkspace(id)` (the awaited composition of the two, kept for callers/tests that want the whole
-  archive in one call), and **`checkWorkspaceRemoval(ids)`** (async, four rows at a time: uncommitted
+  never see the user's repo or an attached checkout, however a corrupt/hand-edited record got there), and **`checkWorkspaceRemoval(ids)`** (async, four rows at a time: uncommitted
   files from `git status --porcelain`, untracked included (`null` when any index entry is assume-unchanged or
   skip-worktree, since those hide tracked edits from both status and `worktree remove`), and commits not on the push target — `null`
   unless HEAD is attached to the recorded branch (detached commits would be unreachable once the worktree
@@ -504,7 +502,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `openExistingWorktree`,
   `listWorkspaces`, `listWorkspaceRecords`, `listAllWorkspaceRecords`, `resolveWorkspacePath`, `previewRefPaths`,
   `matchWorkspacePaths`, `WorkspacePathOwner`, `forgetWorkspace`,
-  `reclaimWorktree`, `removeWorkspace`, `checkWorkspaceRemoval`, `stageWorktreeRemoval`,
+  `reclaimWorktree`, `checkWorkspaceRemoval`, `stageWorktreeRemoval`,
   `assertWorkspaceAcceptsInput`,
   `workspaceDiffStats`, `workspaceDiffKey`, `getWorkspace`, `renameWorkspace`, `syncWorkspaceBranch`, `branchMoveOwed`,
   `completeInitialTerminalReservation`, `ensureWorkspaceScratchDir`, `setWorkspacePublisher`,

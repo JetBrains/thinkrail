@@ -236,24 +236,13 @@ export class ExtensionCatalogSource {
 	}
 }
 
-let shared: ExtensionCatalogSource | null = null;
-
-export function extensionCatalogSource(): ExtensionCatalogSource {
-	shared ??= new ExtensionCatalogSource();
-	return shared;
-}
-
-export function resetExtensionCatalogSourceForTests(next: ExtensionCatalogSource | null): void {
-	shared = next;
-}
+const shared = new ExtensionCatalogSource();
 
 export async function browseExtensions(
 	installedNames: ReadonlySet<string>,
 	options: { force?: boolean; source?: ExtensionCatalogSource } = {},
 ): Promise<ExtensionBrowseResult> {
-	const catalog = await (options.source ?? extensionCatalogSource()).read({
-		force: options.force === true,
-	});
+	const catalog = await (options.source ?? shared).read({ force: options.force === true });
 	return {
 		generatedAt: catalog.generatedAt,
 		extensions: catalog.extensions.map((listing) => ({

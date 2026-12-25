@@ -513,7 +513,3 @@ function runCatalogRefresh(runtime: CatalogRefreshRuntime, force: boolean): Prom
 		})
 		.finally(() => clearTimeout(timer));
 }
-
-export function refreshCatalogsDetached(runtime: CatalogRefreshRuntime): void {
-	void refreshCatalogs(runtime);
-}

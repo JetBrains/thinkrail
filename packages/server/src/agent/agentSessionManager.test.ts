@@ -27,12 +27,7 @@ import {
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import {
-	AgentSession,
-	ModelRuntime,
-	SessionManager,
-	SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentSettlement,
 	ExtUiRequest,
@@ -1854,24 +1849,21 @@ test("an idle chat adopts an agent-review policy change live — request_review 
 		});
 		sessionId = session.sessionId;
 
-		// On by default: the tool is active and its guidance is in the (rebuilt) system prompt.
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
 		await promptSession(sessionId, "Check enabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_ON");
 
-		// Toggle off live: the tool leaves the active set AND its guidance leaves the rebuilt prompt.
 		enabled = false;
 		refreshAgentReviewTool(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
 		await promptSession(sessionId, "Check disabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_OFF");
 
-		// And back on.
 		enabled = true;
 		refreshAgentReviewTool(workspaceId);
-		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
+		fauxA.setResponses([(context) => fauxAssistantMessage(`BACK_${reviewToolState(context)}`)]);
 		await promptSession(sessionId, "Check re-enabled review tool.");
-		expect(seen(sessionId)).toContain("REVIEW_ON");
+		expect(seen(sessionId)).toContain("BACK_REVIEW_ON");
 	} finally {
 		setAgentReviewEnabledResolver(() => true);
 		if (sessionId) await removeSession(sessionId);
@@ -2580,28 +2572,6 @@ test("every session's cache-warming getter follows pi's settings.json: chats, de
 		expect(child.getCacheWarmingMode()).toBe("streaming");
 	} finally {
 		rmSync(settingsPath, { force: true });
-	}
-});
-
-test("a live chat's warmer reads the mode through the file-backed getter", async () => {
-	const settingsPath = join(process.env.PI_CODING_AGENT_DIR ?? "", "settings.json");
-	const s = await createSession({
-		cwd: tmpCwd("trpi-cache-warming-live-"),
-		workspaceId: "ws-cache-warming",
-		model: toWireModel(fauxA.getModel()),
-	});
-	const applied = jest.spyOn(SettingsManager.prototype, "setCacheWarmingMode");
-	try {
-		await writeCacheWarmingMode("off");
-		// The host writes once; no per-session setter runs, yet every live getter already answers "off".
-		expect(applied.mock.calls.map(([mode]) => mode)).toEqual(["off"]);
-		expect(
-			buildSessionSettings(tmpCwd("trpi-cache-warming-probe-"), false).getCacheWarmingMode(),
-		).toBe("off");
-	} finally {
-		applied.mockRestore();
-		rmSync(settingsPath, { force: true });
-		await removeSession(s.sessionId);
 	}
 });
 

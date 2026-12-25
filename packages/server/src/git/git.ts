@@ -800,10 +800,6 @@ export async function listCommits(workspaceId: string): Promise<{ commits: GitCo
 	return { commits };
 }
 
-// Commits made in `sinceSha..HEAD`, oldest-first, for the TODO work-window commit-adoption
-// (see submodule-server-todos): subagent/loose commits landed while an item was in_progress. `sinceSha`
-// comes from the item's own baseline sidecar (`gitHeadSha` at in_progress); it is shape-checked and
-// bracketed by `--end-of-options` regardless. A null/unborn baseline head has no range → no commits.
 export async function listCommitsSince(
 	workspaceId: string,
 	sinceSha: string | null,
@@ -913,12 +909,6 @@ export interface PushDivergence {
 	behind: number;
 }
 
-/**
- * How the local branch stands against origin/<branch>: `ahead` (unpushed commits) and `behind` (remote
- * commits HEAD lacks). `behind > 0` means the branch diverged, so only `--force-with-lease` will land.
- * `null` when there is no remote ref yet. With `fetch`, best-effort refreshes origin/<branch> first so the
- * comparison reflects the real remote; offline falls back to the last-known ref rather than failing.
- */
 export async function countPushDivergence(
 	worktreePath: string,
 	branch: string,

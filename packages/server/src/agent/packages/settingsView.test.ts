@@ -39,7 +39,6 @@ describe("createPiSettings", () => {
 		expect(enabled.getProjectSettings().packages).toEqual([]);
 		const none = createPiSettings(cwd, agentDir, { projectTrusted: true, packages: "none" });
 		expect(none.getGlobalSettings().packages).toEqual([]);
-		expect(none.getGlobalSettings().packages).toEqual([]);
 		expect(() => enabled.setPackages([])).toThrow();
 		expect(() => none.setProjectPackages([])).toThrow();
 		all.setPackages(["npm:keep"]);

@@ -25,9 +25,8 @@ pi's `turn_*` (one assistant message): a receipt per message would fragment one 
 
 - **Owns:** `TurnTracker` (per-session pending run → settle, plus `drain()` for in-flight recording), `turns.json` under the data dir
   (`persistence.loadTurns` / `saveTurns`, versioned, atomic, capped at 30 runs per workspace, dropped
-  with the workspace), `listTurns(workspaceId)`, `turnScope(turn)`, the `turn.changed` publisher seam.
-- **Public surface (barrel):** `TurnTracker`, `listTurns`, `forgetWorkspaceTurns`, `setTurnPublisher`,
-  `turnScope`.
+  with the workspace), `listTurns(workspaceId)`, the `turn.changed` publisher seam.
+- **Public surface (barrel):** `TurnTracker`, `listTurns`, `forgetWorkspaceTurns`, `setTurnPublisher`.
 - **Consumers:** `host` wires the tracker into the session publisher beside run analytics and serves
   `workspace.turns`; `git` resolves a `turn` scope as `diff <baseTree> <headTree>` with both sides
   immutable (no untracked pass, `modifiedRef` set — so `changes` refuses to mutate it, exactly like a

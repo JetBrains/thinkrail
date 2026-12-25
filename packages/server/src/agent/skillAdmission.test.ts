@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-	decideSkill,
-	isSkillLoaded,
-	type SkillAdmissionContext,
-	sourceMayLoad,
-} from "./skillAdmission";
+import { decideSkill, type SkillAdmissionContext, sourceMayLoad } from "./skillAdmission";
 
 const EMPTY: SkillAdmissionContext = {
 	trusted: false,
@@ -131,13 +126,6 @@ describe("decideSkill — group / source disable (per-project baseline)", () => 
 
 	it("a disabled group still can't un-gate an untrusted project alias (trust checked first)", () => {
 		expect(decideSkill(alias("a"), { ...EMPTY, disabledGroups: ["project"] })).toBe("untrusted");
-	});
-});
-
-describe("isSkillLoaded", () => {
-	it("is true only for a 'load' verdict", () => {
-		expect(isSkillLoaded(own("a"), EMPTY)).toBe(true);
-		expect(isSkillLoaded(alias("a"), EMPTY)).toBe(false);
 	});
 });
 

@@ -1,7 +1,5 @@
 import { isSkillGroupEnabled, type Project, type SkillDecision } from "@thinkrail/contracts";
 
-export type { SkillDecision };
-
 export interface SkillAdmissionContext {
 	trusted: boolean;
 	piResourceTrusted: boolean;
@@ -68,8 +66,4 @@ export function sourceMayLoad(
 ): boolean {
 	if (!isSkillGroupEnabled(ctx, source.group, ctx.otherAgentSkills)) return false;
 	return !source.isPlugin || isSkillGroupEnabled(ctx, "@plugins", ctx.otherAgentSkills);
-}
-
-export function isSkillLoaded(skill: SkillFacts, ctx: SkillAdmissionContext): boolean {
-	return decideSkill(skill, ctx) === "load";
 }

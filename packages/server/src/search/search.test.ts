@@ -879,9 +879,7 @@ describe("search.query", () => {
 	});
 
 	test("a quoted phrase is one term for transcripts", async () => {
-		const service = createSearchService(
-			readers({ files: new FileListCache(async () => ({ paths: [], truncated: false })) }),
-		);
+		const service = createSearchService(readers());
 		const ids = async (query: string) =>
 			(await service.query({ query, kinds: ["transcript"], context })).groups.flatMap((group) =>
 				group.hits.map((hit) => hit.id),
@@ -908,7 +906,6 @@ describe("search.query", () => {
 		};
 		const service = createSearchService(
 			readers({
-				files: new FileListCache(async () => ({ paths: [], truncated: false })),
 				sessions: async () => ({ sessions: [accented], state: "ready" }),
 				sections: () => {
 					const index = indexSections([
@@ -941,15 +938,12 @@ describe("search.query", () => {
 	test("a plan whose session the history has not reached yet answers indexing, so it is asked again", async () => {
 		const building = createSearchService(
 			readers({
-				files: new FileListCache(async () => ({ paths: [], truncated: false })),
 				sessions: async () => ({ sessions: [], state: "cold" }),
 			}),
 		);
 		const cold = await building.query({ query: "refresh", kinds: ["plan"], context });
 		expect(cold.groups[0]).toMatchObject({ kind: "plan", state: "indexing", hits: [] });
-		const built = createSearchService(
-			readers({ files: new FileListCache(async () => ({ paths: [], truncated: false })) }),
-		);
+		const built = createSearchService(readers());
 		const warm = await built.query({ query: "refresh", kinds: ["plan"], context });
 		expect(warm.groups[0]?.state).toBe("ready");
 		expect(warm.groups[0]?.hits.map((hit) => hit.id)).toContain("plan:w-feature:s1:t1");
