@@ -44,7 +44,27 @@ jobs:
           { echo "app=$app"; echo "artifacts=$artifacts"; } | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    name: Lint & Typecheck
+    name: Lint & conformance
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run check:deps
+      - run: bun run check:boundaries
+      # Canary for the compiled-binary seam: fails when a pi bump introduces a new bundler-opaque
+      # dynamic import that registerBundledRuntime doesn't statically register (see the script header).
+      - run: bun run check:seams
+      - run: bun run check:spec-surface
+      - run: bun run check:i18n
+      - run: bun run check:compiler
+      - run: bun run lint
+
+  typecheck:
+    name: Typecheck
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
@@ -57,15 +77,6 @@ jobs:
         with:
           node-version: 22
       - run: bun install --frozen-lockfile
-      - run: bun run check:deps
-      - run: bun run check:boundaries
-      # Canary for the compiled-binary seam: fails when a pi bump introduces a new bundler-opaque
-      # dynamic import that registerBundledRuntime doesn't statically register (see the script header).
-      - run: bun run check:seams
-      - run: bun run check:spec-surface
-      - run: bun run check:i18n
-      - run: bun run check:compiler
-      - run: bun run lint
       - name: Download the Electrobun toolchain
         run: .github/scripts/prepare-electrobun.sh
       - run: bun run typecheck
@@ -333,6 +344,7 @@ jobs:
       [
         changes,
         lint,
+        typecheck,
         test,
         pi-packages,
         e2e-shard,
