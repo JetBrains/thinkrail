@@ -65,7 +65,9 @@ gateway), written 0600 through a temporary file and a rename:
   host; a browser signs in again with its device key.
 - `providers.json` — the shared providers `{ id, name, kind, baseUrl, models, apiKey, createdAt,
   updatedAt }`. The key is write-only: no answer of the admin API, no push and no log carries it; an edit
-  without a key keeps the stored one. `id` is minted from the name (lowercase, dashes) and never changes.
+  without a key keeps the stored one only while the base URL stays at the same origin, else it is refused, so
+  a key never reaches a service it was not given for. `id` is minted from the name (lowercase, dashes), never
+  one `usage.json` still counts under, and never changes.
 - `model-tokens.json` — one model-proxy token per person, `trg_` + 32 random bytes, issued on first need;
   an admin revocation replaces it with `{ revokedAt }`, and restoring issues a new token, so a leaked old
   one stays dead. Lookup is by SHA-256 of the token.

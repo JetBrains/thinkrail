@@ -117,7 +117,7 @@ export class GatewayStore {
 	readonly #dir: string;
 	readonly #now: () => number;
 	#providers: StoredProvider[];
-	readonly #tokens: Record<string, StoredToken>;
+	#tokens: Readonly<Record<string, StoredToken>>;
 	#byToken = new Map<string, string>();
 	/** People whose removal has begun and is not finished. */
 	readonly #removing: Set<string>;
@@ -192,7 +192,15 @@ export class GatewayStore {
 		);
 	}
 
-	/** Adds or replaces a shared provider; a new one needs its key, an edit without one keeps the stored key. */
+	/** The shared providers' ids, and those usage is still counted under. */
+	#providerIdsEverUsed(): ReadonlySet<string> {
+		return new Set([
+			...this.#providers.map((provider) => provider.id),
+			...this.usage().map((row) => row.providerId),
+		]);
+	}
+
+	/** Adds or replaces a shared provider; a new one, or one moved to another origin, needs its key, any other edit without one keeps the stored key. */
 	saveProvider(draft: GatewayProviderDraft): GatewayProvider {
 		const name = typeof draft.name === "string" ? draft.name.trim().slice(0, 128) : "";
 		if (!name) throw new GatewayInputError("The provider needs a name.");
@@ -211,12 +219,15 @@ export class GatewayStore {
 		const previous = draft.id ? this.#providers.find((p) => p.id === draft.id) : undefined;
 		if (draft.id && !previous) throw new GatewayInputError("That provider is gone.");
 		if (!previous && !apiKey) throw new GatewayInputError("A new provider needs its API key.");
+		if (previous && !apiKey && new URL(previous.baseUrl).origin !== new URL(baseUrl).origin) {
+			throw new GatewayInputError("A provider moved to another address needs its API key again.");
+		}
 		if (!previous && this.#providers.length >= MAX_PROVIDERS) {
 			throw new GatewayInputError("Too many providers.");
 		}
 		const now = this.#now();
 		const saved: StoredProvider = {
-			id: previous?.id ?? providerIdFor(name, new Set(this.#providers.map((p) => p.id))),
+			id: previous?.id ?? providerIdFor(name, this.#providerIdsEverUsed()),
 			name,
 			kind: draft.kind,
 			baseUrl,
@@ -225,10 +236,11 @@ export class GatewayStore {
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
-		this.#providers = previous
-			? this.#providers.map((provider) => (provider.id === saved.id ? saved : provider))
-			: [...this.#providers, saved];
-		this.#write(PROVIDERS_FILE, { version: 1, providers: this.#providers });
+		this.#saveProviders(
+			previous
+				? this.#providers.map((provider) => (provider.id === saved.id ? saved : provider))
+				: [...this.#providers, saved],
+		);
 		const { apiKey: _key, ...shown } = saved;
 		return shown;
 	}
@@ -237,13 +249,20 @@ export class GatewayStore {
 		const next = this.#providers.filter((provider) => provider.id !== providerId);
 		if (next.length === this.#providers.length)
 			throw new GatewayInputError("That provider is gone.");
-		this.#providers = next;
-		this.#write(PROVIDERS_FILE, { version: 1, providers: next });
+		this.#saveProviders(next);
 	}
 
-	#saveTokens(): void {
+	#saveProviders(next: StoredProvider[]): void {
+		this.#write(PROVIDERS_FILE, { version: 1, providers: next });
+		this.#providers = next;
+	}
+
+	#saveToken(personId: string, entry: StoredToken | null): void {
+		const { [personId]: _previous, ...others } = this.#tokens;
+		const next = entry ? { ...others, [personId]: entry } : others;
+		this.#write(TOKENS_FILE, { version: 1, people: next });
+		this.#tokens = next;
 		this.#index();
-		this.#write(TOKENS_FILE, { version: 1, people: this.#tokens });
 	}
 
 	/** The person's model-proxy token, issued on first need; null while the admin keeps it revoked. */
@@ -251,8 +270,7 @@ export class GatewayStore {
 		const entry = this.#tokens[personId];
 		if (entry) return "token" in entry ? entry.token : null;
 		const token = `${TOKEN_PREFIX}${randomBytes(TOKEN_BYTES).toString("base64url")}`;
-		this.#tokens[personId] = { token, issuedAt: this.#now() };
-		this.#saveTokens();
+		this.#saveToken(personId, { token, issuedAt: this.#now() });
 		return token;
 	}
 
@@ -265,14 +283,10 @@ export class GatewayStore {
 	setModelAccess(personId: string, enabled: boolean): void {
 		const entry = this.#tokens[personId];
 		if (enabled) {
-			if (entry && "revokedAt" in entry) {
-				delete this.#tokens[personId];
-				this.#saveTokens();
-			}
+			if (entry && "revokedAt" in entry) this.#saveToken(personId, null);
 			return;
 		}
-		this.#tokens[personId] = { revokedAt: this.#now() };
-		this.#saveTokens();
+		this.#saveToken(personId, { revokedAt: this.#now() });
 	}
 
 	revokedPeople(): string[] {
@@ -282,10 +296,7 @@ export class GatewayStore {
 	}
 
 	#forgetToken(personId: string): void {
-		if (this.#tokens[personId]) {
-			delete this.#tokens[personId];
-			this.#saveTokens();
-		}
+		if (this.#tokens[personId]) this.#saveToken(personId, null);
 	}
 
 	#saveRemovals(): void {
