@@ -39,6 +39,18 @@ describe("compiler census identities", () => {
 		expect(entries(["", unnamed])).toEqual(["scripts/fixture.tsx <anonymous>"]);
 	});
 
+	it("records a function that opts out", () => {
+		expect(entries(['export function Row() { "use no memo"; return <p />; }'])).toEqual([
+			"scripts/fixture.tsx Row",
+		]);
+	});
+
+	it("finds a function after multi-byte text", () => {
+		expect(entries(['const label = "日本語 🎉";', `export const Row = ${memoRow(true)};`])).toEqual(
+			["scripts/fixture.tsx Row"],
+		);
+	});
+
 	it("refuses compiler units it cannot tell apart", () => {
 		expect(() => census([`export const rows = [${memoRow(true)}, ${memoRow(false)}];`])).toThrow(
 			"two compiler units named memo(…)",
