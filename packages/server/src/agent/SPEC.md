@@ -1788,7 +1788,7 @@ in the chat (empty: the sender may).
   dialog answered on a tool call — gets `{ …author, toolCallId }`. `getMessages` adds `author` to user
   messages (by timestamp, and by order among messages of one millisecond) and `answeredBy` to tool results (by call) from every entry of the chat
   (`chatAuthors`, `attributeMessages`); live `message_start` / `message_end` events carry the same fields
-  from memory.
+  from memory, and a late answer's `tool-response` message carries `answeredBy` for the result it answers.
 - **Who drives the work** (`guestPolicy.ts`). A chat's **guest drivers** are the people, among those
   whose messages or answers it accepted, who may not run commands there (`guests`). One is added when the
   host accepts their send or answer — a prompt, a steer, a follow-up queued for later, an answer — so a

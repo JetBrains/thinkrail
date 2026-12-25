@@ -428,6 +428,7 @@ export interface WireCustomMessage<T = unknown> {
 	content: string | (TextContent | WireImage)[];
 	display: boolean;
 	details?: T;
+	answeredBy?: MessageAuthor;
 	timestamp: number;
 }
 
