@@ -100,6 +100,7 @@ describe("attribution recording consent timing", () => {
 		page.setJourney(journeyId, true);
 		expect(page.values.has(attributionStorageKey)).toBeTrue();
 		expect(readStoredAttributionContext(page.dependencies.storage())).toMatchObject({
+			journey_id: journeyId,
 			first_touch: expect.objectContaining({ referrer_class: "direct" }),
 		});
 
@@ -176,6 +177,7 @@ describe("attribution recording per document", () => {
 		recordCurrentAttributionTouch(page.dependencies);
 
 		expect(readStoredAttributionContext(page.dependencies.storage())).toMatchObject({
+			journey_id: nextJourneyId,
 			first_touch: expect.objectContaining({ referrer_class: "direct" }),
 		});
 	});
