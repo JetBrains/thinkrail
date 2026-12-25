@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { AccessState, PendingJoin } from "@thinkrail/contracts";
 import { SettingsSection, selectWaitingJoins, useAppStore } from "../store";
-import { announceAccessRequests, peopleOnScreen } from "./accessRequests";
+import { announceAccessRequests, PENDING_LIST_ID, peopleOnScreen } from "./accessRequests";
 
 const join = (id: string, personName: string, expiresAt = 2_000): PendingJoin => ({
 	id,
@@ -30,6 +30,7 @@ test("a new request is announced once and Review opens People & devices", () => 
 	expect(useAppStore.getState()).toMatchObject({
 		settingsOpen: true,
 		settingsSection: SettingsSection.People,
+		settingsTarget: PENDING_LIST_ID,
 	});
 	useAppStore.setState({ toasts: [] });
 	expect(toastsAfter([sam])).toEqual([]);
@@ -41,6 +42,17 @@ test("a second request replaces the toast, and it leaves when nobody waits any m
 	const toasts = toastsAfter([olya, join("ivan", "Ivan")]);
 	expect(toasts.map((toast) => toast.title)).toEqual(["2 people ask for access"]);
 	expect(toastsAfter([])).toEqual([]);
+});
+
+test("the toast follows how many still wait, and stays away once dismissed", () => {
+	const ann = join("ann", "Ann");
+	const bob = join("bob", "Bob");
+	toastsAfter([ann, bob]);
+	const [shown, ...others] = toastsAfter([ann]);
+	expect([shown?.title, others]).toEqual(["Ann asks for access", []]);
+	expect(toastsAfter([{ ...ann }])).toEqual(shown ? [shown] : []);
+	useAppStore.setState({ toasts: [] });
+	expect(toastsAfter([ann])).toEqual([]);
 });
 
 test("the open People page needs no toast: one shown leaves, and a new request raises none", () => {
