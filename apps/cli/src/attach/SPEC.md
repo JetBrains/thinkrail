@@ -47,7 +47,8 @@ keeps no domain state of its own.
   runs from source and counts as `0.0.0-dev`, a source CLI's own version. Each welcome is checked before anything is sent or replayed: another
   release ends the client with which one to update and exit code 1, also when the host was replaced while
   the client was reconnecting.
-- **Paired** (`<host>`: a name, host id, origin or host name from `hosts.json`): `openHostLink` with the
+- **Paired** (`<host>`: a saved name from `hosts.json`, else a host id or origin, else a host name only one
+  saved host has; one that several share names none of them): `openHostLink` with the
   pins from pairing and the CLI's release, then one `wire` stream per connection, its head the `/ws`
   path and query. The link reconnects the channel; a stopped link (refused or revoked, other keys, other
   release) closes the wire for good, which ends the client with what to do and exit code 1.
