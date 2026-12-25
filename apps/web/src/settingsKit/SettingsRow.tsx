@@ -22,7 +22,6 @@ export interface SettingsRowProps {
 	control?: ReactNode;
 	sides?: ReactNode;
 	reset?: SettingsReset | undefined;
-	nested?: boolean;
 	layout?: "inline" | "stacked" | "card";
 	testId?: string;
 }
@@ -35,7 +34,6 @@ export function SettingsRow({
 	control,
 	sides,
 	reset,
-	nested = false,
 	layout = "inline",
 	testId,
 }: SettingsRowProps) {
@@ -115,7 +113,6 @@ export function SettingsRow({
 				!card && SETTINGS_ROW_INSET,
 				layout === "stacked" && "border-border-muted border-b py-settings-row-inset",
 				card && "rounded-md border border-border-default bg-clip-padding pt-8",
-				nested && "pl-24",
 			)}
 		>
 			{inline ? (

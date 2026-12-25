@@ -30,7 +30,7 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SETTINGS_LIST_ROW_PRIMARY`, `SETTINGS_LIST_STACK_ROW`, `SETTINGS_LIST_LINE_ROW`, `SETTINGS_LIST_LINE_PRIMARY`,
   `useSettingsDraft`, `SettingsDraft`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
-  `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
+  `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
   `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,

@@ -231,7 +231,7 @@ function emptyRootSections(input: SectionsInput): PaletteSection[] {
 export const START_ROW_ID = "start";
 
 export function startRow(t: Translator, input: StartInput): PaletteItem {
-	const { start, text } = input;
+	const { text } = input;
 	return {
 		id: START_ROW_ID,
 		kind: "start",
@@ -241,7 +241,6 @@ export function startRow(t: Translator, input: StartInput): PaletteItem {
 		scope: "all",
 		icon: RiSparkling2Line,
 		shortcut: { key: "↵", mod: true },
-		run: () => start.openDialog(text),
 	};
 }
 
@@ -296,7 +295,6 @@ export function askRow(t: Translator, input: AskInput): PaletteItem {
 		icon: RiChatAiLine,
 		shortcut: { key: "↵", alt: true },
 		...(disabledReason ? { disabledReason } : {}),
-		run: () => ask.ask(text),
 	};
 }
 

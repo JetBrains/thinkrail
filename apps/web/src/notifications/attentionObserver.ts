@@ -2,7 +2,6 @@ import { type AttentionCandidate, diffAttention, isLit } from "./detectAttention
 import type { AttentionEvent } from "./formatNotification";
 
 export interface AttentionObserverInput {
-	/** Whether the initial session-state snapshot has been installed yet. */
 	snapshotInstalled: boolean;
 	/** Advances on (re)connect; a change re-primes so a fresh snapshot never storms. */
 	connectionGeneration: number;

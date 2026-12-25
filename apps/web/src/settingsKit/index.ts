@@ -58,7 +58,7 @@ export {
 	walkAction,
 	walkKey,
 } from "./settingsKeys";
-export { SETTING_ATTR, SETTINGS_KEY_SCOPE } from "./settingsMarkup";
+export { SETTING_ATTR } from "./settingsMarkup";
 export {
 	SETTINGS_ROW_FOCUS,
 	SETTINGS_ROW_INSET,

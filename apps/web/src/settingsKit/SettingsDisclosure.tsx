@@ -11,7 +11,6 @@ import { SETTINGS_ROW_FOCUS, SETTINGS_ROW_INSET, useSettingsRowRoving } from "./
 export interface SettingsDisclosureProps {
 	rowId: string;
 	label: string;
-	summary?: string | undefined;
 	settingIds?: readonly string[];
 	defaultExpanded?: boolean;
 	testId?: string;
@@ -21,7 +20,6 @@ export interface SettingsDisclosureProps {
 export function SettingsDisclosure({
 	rowId,
 	label,
-	summary,
 	settingIds = [],
 	defaultExpanded = false,
 	testId,
@@ -54,11 +52,6 @@ export function SettingsDisclosure({
 				onClick={() => setExpanded((value) => !value)}
 			>
 				<span className="flex-1 tr-text-ui text-text-default">{label}</span>
-				{summary ? (
-					<span className="min-w-0 break-words text-right tr-text-metadata text-text-muted">
-						{summary}
-					</span>
-				) : null}
 				<Chevron className="size-16 shrink-0 text-text-muted" aria-hidden="true" />
 			</button>
 			{expanded ? (
