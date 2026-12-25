@@ -48,9 +48,13 @@ followed the saved route would reload the surface on the next state push after e
 ## Update action
 
 For `update: "host"` the desktop calls `requestHostUpdate` ([[submodule-channel-link]] § Host update): the
-host keeps a mismatched channel open for that one request, so the device never signs in over HTTP. The link is then
-reopened every 5 s, at most 24 times, until the host answers with this release or stops differently; a
-host still on the old release marks the attempt failed. For `update: "client"` it asks the desktop's own
+host keeps a mismatched channel open for that one request, so the device never signs in over HTTP. It answers
+when its install ended. When it restarts itself, or the channel closed before the answer, the link is reopened every
+5 s (a host that is down is left to the link's own retry), at most 24 times, until the host answers with this
+release or stops differently. Any other end is the host's `updateOutcome`, which the shell explains: `failed` (also a
+host still on the old release after that wait), `unavailable` (no release it can install, or this person may not
+ask), `restart` and `restart-port` (installed, but a person must start it there). Asking again then only
+reconnects to a host that was restarted. For `update: "client"` it asks the desktop's own
 update controller to check.
 
 ## Add server

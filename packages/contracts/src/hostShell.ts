@@ -20,6 +20,12 @@ export interface ShellHostMismatch {
 	update: "host" | "client";
 }
 
+/**
+ * `unavailable`: the host has no release to install by itself, or this person may not ask. `restart`: installed,
+ * and a person there must start it. `restart-port`: the same, and it needs its port below 1024 back first.
+ */
+export type ShellUpdateOutcome = "failed" | "unavailable" | "restart" | "restart-port";
+
 /** One host as the shell lists it: the local host first, then the saved ones. */
 export interface ShellHost {
 	hostId: string;
@@ -35,8 +41,8 @@ export interface ShellHost {
 	mismatch?: ShellHostMismatch;
 	/** The host update the update action started is running. */
 	updating?: boolean;
-	/** The last update attempt failed. */
-	updateFailed?: boolean;
+	/** Why the last update attempt did not end with a host of this release. */
+	updateOutcome?: ShellUpdateOutcome;
 }
 
 export type ShellAddStep = "connecting" | "installing" | "starting" | "pairing" | "pending";

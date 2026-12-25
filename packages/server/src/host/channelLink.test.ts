@@ -49,6 +49,9 @@ const cleanup: (() => void)[] = [];
 let server: RunningServer;
 let origin: string;
 let updateRuns = 0;
+let newerRelease: string | null = null;
+let installFails = false;
+let endedForRestart = 0;
 
 beforeAll(async () => {
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
@@ -65,13 +68,23 @@ beforeAll(async () => {
 		analytics: { mute: true },
 		hostUpdate: {
 			intervalMs: 60 * 60_000,
-			check: async () => ({
-				currentVersion: RELEASE.version,
-				availableVersion: "10.0.0",
-				channel: "stable",
-			}),
+			check: async () =>
+				newerRelease === null
+					? null
+					: {
+							currentVersion: RELEASE.version,
+							availableVersion: newerRelease,
+							channel: "stable",
+						},
 			run: async () => {
 				updateRuns += 1;
+				if (installFails) throw new Error("no space left");
+			},
+			restart: {
+				by: "self",
+				end: () => {
+					endedForRestart += 1;
+				},
 			},
 		},
 	});
@@ -364,7 +377,7 @@ test("a link of another release stops with both versions; an unknown device is r
 	});
 });
 
-test("a client of another release asks the host to update over the channel alone", async () => {
+test("a client of another release has the host look for it, install it and end for its restart, over the channel alone", async () => {
 	const state = peopleState();
 	const who = await (await fetch(`${origin}/access/whoami`)).json();
 	const dialed: string[] = [];
@@ -372,7 +385,7 @@ test("a client of another release asks the host to update over the channel alone
 		const { deviceKey, channelKeys } = await device();
 		const person = state.store.addPerson({ name: role, role });
 		state.store.addDevice(person.id, { name: "Desktop", publicKey: deviceKey.publicKey });
-		await requestHostUpdate({
+		return requestHostUpdate({
 			route: origin,
 			pins: { signingPublicKey: who.hostPublicKey, channelPublicKey: who.channelPublicKey },
 			deviceKeys: channelKeys,
@@ -384,10 +397,26 @@ test("a client of another release asks the host to update over the channel alone
 		});
 	};
 	const newer: ChannelRelease = { version: "10.0.0", protocolVersion: PROTOCOL_VERSION };
-	await expect(ask("viewer", newer)).rejects.toThrow();
-	await ask("owner", RELEASE);
+	const unavailable = { ok: false, error: "unavailable" } as const;
+	expect(await ask("owner", newer)).toEqual(unavailable);
+	newerRelease = newer.version;
+	expect(await ask("viewer", newer)).toEqual(unavailable);
+	expect(await ask("owner", RELEASE)).toBeNull();
 	expect(updateRuns).toBe(0);
-	await ask("owner", newer);
-	expect(updateRuns).toBe(1);
+
+	installFails = true;
+	expect(await ask("owner", newer)).toEqual({ ok: false, error: "failed" });
+	installFails = false;
+	await Bun.sleep(1_200);
+	expect({ updateRuns, endedForRestart }).toEqual({ updateRuns: 1, endedForRestart: 0 });
+
+	const restarts = { ok: true, restart: "self" } as const;
+	expect(await Promise.all([ask("owner", newer), ask("owner", newer)])).toEqual([
+		restarts,
+		restarts,
+	]);
+	expect(endedForRestart).toBe(0);
+	await Bun.sleep(1_200);
+	expect({ updateRuns, endedForRestart }).toEqual({ updateRuns: 2, endedForRestart: 1 });
 	expect(new Set(dialed)).toEqual(new Set([`ws://127.0.0.1:${server.port}/channel`]));
 });

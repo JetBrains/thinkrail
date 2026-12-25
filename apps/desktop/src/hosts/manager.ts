@@ -1,7 +1,6 @@
 import { userInfo } from "node:os";
 import {
 	type EntryPoint,
-	type HostDialOptions,
 	type HostLink,
 	type HostLinkOptions,
 	type HostLinkState,
@@ -33,6 +32,7 @@ import {
 	type ShellLinkInput,
 	type ShellSshOptions,
 	type ShellState,
+	type ShellUpdateOutcome,
 } from "@thinkrail/contracts";
 import { type DeviceIdentity, loadDeviceIdentity, newDeviceIdentity } from "./deviceKeys";
 import { olderRelease } from "./release";
@@ -79,7 +79,7 @@ export interface HostManagerOptions {
 	readonly fetch?: typeof fetch;
 	readonly openLink?: (options: HostLinkOptions) => HostLink;
 	readonly serveEntry?: (link: HostLink) => EntryPoint;
-	readonly requestUpdate?: (options: HostDialOptions) => Promise<void>;
+	readonly requestUpdate?: typeof requestHostUpdate;
 	readonly freePort?: () => number;
 	readonly sleep?: (ms: number) => Promise<void>;
 	readonly now?: () => number;
@@ -101,7 +101,7 @@ interface RunningHost {
 	status: ShellHostStatus;
 	mismatch?: ShellHostMismatch;
 	updating: boolean;
-	updateFailed: boolean;
+	updateOutcome?: ShellUpdateOutcome;
 	closed: boolean;
 }
 
@@ -237,7 +237,7 @@ export class HostManager {
 			...(entry && surfaceUrl ? { surfaceUrl, surfaceOrigin: entry.origin } : {}),
 			...(running.mismatch ? { mismatch: running.mismatch } : {}),
 			...(running.updating ? { updating: true } : {}),
-			...(running.updateFailed ? { updateFailed: true } : {}),
+			...(running.updateOutcome ? { updateOutcome: running.updateOutcome } : {}),
 		};
 	}
 
@@ -282,7 +282,6 @@ export class HostManager {
 			route: saved.route,
 			status: "connecting",
 			updating: false,
-			updateFailed: false,
 			closed: false,
 		};
 		this.#hosts.set(saved.hostId, running);
@@ -352,7 +351,7 @@ export class HostManager {
 					running.surfaceUrl ??= `${running.entry.url}${this.#options.routeFor?.(running.saved.hostId) ?? ""}`;
 				}
 				delete running.mismatch;
-				running.updateFailed = false;
+				delete running.updateOutcome;
 				break;
 			case "waiting":
 				running.status = "unreachable";
@@ -576,31 +575,45 @@ export class HostManager {
 			return;
 		}
 		running.updating = true;
-		running.updateFailed = false;
+		delete running.updateOutcome;
 		this.#emit();
 		try {
-			await (this.#options.requestUpdate ?? requestHostUpdate)({
+			const outcome = await this.#updateHost(running);
+			if (outcome) running.updateOutcome = outcome;
+		} finally {
+			running.updating = false;
+			this.#emit();
+		}
+	}
+
+	/** Has the host install and restart; why that did not end with a host of this release, or nothing to say. */
+	async #updateHost(running: RunningHost): Promise<ShellUpdateOutcome | undefined> {
+		try {
+			const answer = await (this.#options.requestUpdate ?? requestHostUpdate)({
 				route: running.route,
 				pins: running.saved.pins,
 				deviceKeys: running.identity.channelKeys,
 				release: this.#options.release,
 			});
-			for (let attempt = 0; attempt < UPDATE_RECHECKS && !running.closed; attempt += 1) {
-				await this.#sleep(UPDATE_RECHECK_MS);
-				if (running.closed) return;
-				this.#disconnect(running);
-				this.#connect(running);
-				const settled = await this.#settled(running);
-				if (settled !== "needs-update") break;
-			}
-			if (running.status === "needs-update") running.updateFailed = true;
+			if (answer?.ok === false) return answer.error;
+			if (answer?.restart === "manual") return "restart";
+			if (answer?.restart === "port") return "restart-port";
 		} catch (error) {
 			this.#options.onError?.("host_update", error);
-			running.updateFailed = true;
-		} finally {
-			running.updating = false;
-			this.#emit();
 		}
+		const needsHostUpdate = () =>
+			running.status === "needs-update" && running.mismatch?.update === "host";
+		for (let attempt = 0; attempt < UPDATE_RECHECKS; attempt += 1) {
+			await this.#sleep(UPDATE_RECHECK_MS);
+			if (running.closed) return undefined;
+			if (running.status !== "unreachable") {
+				this.#disconnect(running);
+				this.#connect(running);
+			}
+			await this.#settled(running);
+			if (running.status !== "unreachable" && !needsHostUpdate()) return undefined;
+		}
+		return needsHostUpdate() ? "failed" : undefined;
 	}
 
 	#settled(running: RunningHost): Promise<ShellHostStatus> {

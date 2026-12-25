@@ -3,6 +3,7 @@ import type {
 	NativeHostShellBridge,
 	ShellHost,
 	ShellHostStatus,
+	ShellUpdateOutcome,
 	SurfaceMessage,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
@@ -16,6 +17,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { QuietScrollArea } from "../components/QuietScrollArea";
 import { AddServerDialog } from "./AddServerDialog";
@@ -57,16 +59,44 @@ const CARD_KEY = {
 	{ title: MessageKey; description: MessageKey }
 >;
 
+const UPDATING_KEY = {
+	title: "hostShell.card.updatingTitle",
+	description: "hostShell.card.updatingDescription",
+} satisfies { title: MessageKey; description: MessageKey };
+
+const OUTCOME_KEY = {
+	failed: "hostShell.update.failed",
+	unavailable: "hostShell.update.unavailable",
+	restart: "hostShell.update.restart",
+	"restart-port": "hostShell.update.restartPort",
+} satisfies Record<ShellUpdateOutcome, MessageKey>;
+
+/** What a person runs on a host that installed the release but cannot start it by itself. */
+const RESTART_COMMAND: Partial<Record<ShellUpdateOutcome, string>> = {
+	restart: "thinkrail serve",
+	"restart-port":
+		'sudo setcap cap_net_bind_service=+ep "$(command -v thinkrail)" && systemctl --user restart thinkrail',
+};
+
 type MountedHost = ShellHost & { surfaceUrl: string; surfaceOrigin: string };
 
 const isMountable = (host: ShellHost): host is MountedHost =>
 	host.surfaceUrl !== undefined && host.surfaceOrigin !== undefined && !STOPPED.has(host.status);
 
-function StatusCard({ host, onUpdate }: { host: ShellHost; onUpdate: (host: ShellHost) => void }) {
+export function StatusCard({
+	host,
+	onUpdate,
+}: {
+	host: ShellHost;
+	onUpdate: (host: ShellHost) => void;
+}) {
 	const t = useT();
 	if (host.status === "connected") return null;
-	const copy = CARD_KEY[host.status];
+	const updating = host.updating === true;
+	const copy = updating ? UPDATING_KEY : CARD_KEY[host.status];
 	const mismatch = host.mismatch;
+	const outcome = host.updateOutcome;
+	const command = outcome ? RESTART_COMMAND[outcome] : undefined;
 	return (
 		<div
 			data-testid="host-status-card"
@@ -89,19 +119,41 @@ function StatusCard({ host, onUpdate }: { host: ShellHost; onUpdate: (host: Shel
 						})}
 					</p>
 				) : null}
-				{host.updateFailed ? (
-					<p role="alert" className="tr-text-ui text-feedback-error">
-						{t("hostShell.update.failed")}
+				{outcome ? (
+					<p
+						role="alert"
+						data-testid="host-update-outcome"
+						data-outcome={outcome}
+						className={cn("tr-text-ui", command ? "text-text-default" : "text-feedback-error")}
+					>
+						{t(OUTCOME_KEY[outcome], { version: mismatch?.client.version ?? "" })}
 					</p>
+				) : null}
+				{command ? (
+					<code
+						data-testid="host-restart-command"
+						className="select-text rounded-md border border-border-muted bg-container-content-bg px-12 py-8 tr-code-text break-words text-text-default"
+					>
+						{command}
+					</code>
+				) : null}
+				{mismatch?.update === "host" && !updating && !command ? (
+					<p className="tr-text-ui text-text-muted">{t("hostShell.update.interrupts")}</p>
 				) : null}
 				{mismatch ? (
 					<Button
 						data-testid="host-card-update"
 						className="self-start"
-						loading={host.updating === true}
+						loading={updating}
 						onClick={() => onUpdate(host)}
 					>
-						{t(mismatch.update === "host" ? "hostShell.update.host" : "hostShell.update.client")}
+						{t(
+							command
+								? "hostShell.update.recheck"
+								: mismatch.update === "host"
+									? "hostShell.update.host"
+									: "hostShell.update.client",
+						)}
 					</Button>
 				) : null}
 			</section>
@@ -222,7 +274,6 @@ export function HostShell({ bridge }: { bridge: NativeHostShellBridge }) {
 						views={views}
 						onSelect={select}
 						onOpen={open}
-						onUpdate={update}
 						onRemove={setRemoving}
 					/>
 				</QuietScrollArea>

@@ -85,8 +85,9 @@ latches until host restart so the still-running old process can neither rediscov
 The shared update surface offers **Run Update** for a compiled host and retains fixed `thinkrail update`
 guidance for older clients/hosts or a failed run. The action invokes this same installed binary's parameterless
 update subcommand asynchronously; the browser cannot select a command, path, channel, version, or URL. Bounded
-running/succeeded/failed state converges every client, and success requires the user to restart the unsupervised
-host manually rather than aborting active work. Discovery and execution remain absent from
+running/succeeded/failed state converges every client, and success requires the user to restart the
+host manually rather than aborting active work. A device of another release cannot use the host at all, so its
+update request does include the restart where one is possible (`restartAfterUpdate`, *Headless host*). Discovery and execution remain absent from
 `update`/`uninstall`/help/version exits and all source/dev launches.
 
 ## Headless host (`thinkrail serve`)
@@ -133,7 +134,12 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   `installService`): a systemd user unit (`~/.config/systemd/user/thinkrail.service`, words escaped
   for systemd's `%`, `$` and quoting; `daemon-reload`, `enable --now`) on Linux, a launchd agent
   (`~/Library/LaunchAgents/ai.thinkrail.serve.plist`, `KeepAlive`; `bootout` then `bootstrap`) on macOS,
-  nothing elsewhere. The relay flags are restated too, the one-time token included (the service's
+  nothing elsewhere. The service manager starts the host again whenever it ends (`Restart=always`, `KeepAlive`),
+  and `--service`, which only `--install` writes, tells the host so: after an update a device asked for it ends
+  itself with `SIGTERM`'s orderly shutdown. An argument, not an environment variable, because the host's own
+  terminals and agents would inherit that. Without the flag, or when the process binds a port below 1024 only by
+  the program's file capability (which the update dropped, so the new program could not start), it keeps running
+  and the device is told what a person must run. The relay flags are restated too, the one-time token included (the service's
 first start pairs with it; later starts send it and the relay ignores it). On Linux it prints `loginctl enable-linger` and, for a port below 1024,
   `setcap cap_net_bind_service=+ep <program>` — a user manager cannot grant the capability itself, and a
   `thinkrail update` that replaces the binary drops it.

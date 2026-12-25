@@ -207,6 +207,8 @@ export interface ServeOptions {
 	relayUrl: string | undefined;
 	relayToken: string | undefined;
 	install: boolean;
+	/** `--service`, which `--install` writes: a service manager starts this host again when it ends. */
+	service: boolean;
 	noAnalytics: boolean;
 	verbose: boolean;
 	help: boolean;
@@ -246,6 +248,8 @@ Options:
                      this file's key, on the unix socket only (needs --socket).
   --install          Install a user service (systemd on Linux, launchd on macOS)
                      that runs \`thinkrail serve\` with the same options.
+  --service          Set by --install: a service manager starts this host again when
+                     it ends, so an update may restart it.
   --no-analytics     Disable additional usage analytics this run.
   --verbose          Debug-level logging.
   -h, --help         Show this help.
@@ -344,6 +348,7 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 	let socket: string | undefined;
 	let gatewaySecretFile: string | undefined;
 	let install = false;
+	let service = false;
 	let noAnalytics = false;
 	let verbose = false;
 	let help = false;
@@ -376,6 +381,7 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 			if (relayToken.trim() === "") throw new Error("Invalid --relay-token: value is empty");
 		} else if (arg === "--behind-proxy") behindProxy = true;
 		else if (arg === "--install") install = true;
+		else if (arg === "--service") service = true;
 		else if (arg === "--no-analytics") noAnalytics = true;
 		else if (arg === "--verbose") verbose = true;
 		else if (arg === "-h" || arg === "--help") help = true;
@@ -436,6 +442,7 @@ export function parseServeArgs(argv: readonly string[]): ServeOptions {
 		relayUrl,
 		relayToken,
 		install,
+		service,
 		noAnalytics,
 		verbose,
 		help,
@@ -478,6 +485,7 @@ export function serveArgv(options: ServeOptions, socketPath: string | undefined)
 		...(options.relayUrl ? ["--relay-url", options.relayUrl] : []),
 		...(options.relayToken ? ["--relay-token", options.relayToken] : []),
 		...(options.gatewaySecretFile ? ["--gateway-secret-file", options.gatewaySecretFile] : []),
+		"--service",
 		...(options.noAnalytics ? ["--no-analytics"] : []),
 		...(options.verbose ? ["--verbose"] : []),
 	];
@@ -487,6 +495,7 @@ export const DEFAULT_GATEWAY_PORT = 24240;
 const SERVE_ONLY_FLAGS = [
 	"--socket",
 	"--install",
+	"--service",
 	"--no-analytics",
 	"--gateway-secret-file",
 	"--relay",

@@ -67,9 +67,9 @@ the open channel or waits for the next one, and rejects with `HostLinkStoppedErr
 
 `requestHostUpdate({ route, pins, deviceKeys, release })` dials the same pinned channel once (`dial.ts`,
 shared with the link), and when the host's admission refuses this release opens one `update` stream on it
-([[submodule-server-host]] § Channel). It resolves when the host started its update, rejects with the
-host's reason or after 20 s without an answer, and closes the channel. A host that already runs this
-release is left alone. Nothing travels outside the channel, so no session exists to leak.
+([[submodule-server-host]] § Channel). It resolves with the host's `HostUpdateAnswer` when the install ended,
+rejects when the channel closes first or after 10 minutes without an answer, and closes the channel. A host that
+already runs this release is left alone (`null`). Nothing travels outside the channel, so no session exists to leak.
 
 ## Entry point
 

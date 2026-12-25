@@ -81,8 +81,13 @@ export function decodeChannelAdmission(bytes: Uint8Array | undefined): ChannelAd
 		: { release };
 }
 
-/** The one message a host answers an `update` stream with; hosts and clients of different releases share it, so it never changes. */
-export type HostUpdateAnswer = { ok: true } | { ok: false; error: string };
+/** Who starts the installed release: the host itself, a person there, or a person who also gives it back its port below 1024. */
+export type HostUpdateRestart = "self" | "manual" | "port";
+
+/** The one message a host answers an `update` stream with, once its install ended; hosts and clients of different releases share it, so it never changes. */
+export type HostUpdateAnswer =
+	| { ok: true; restart: HostUpdateRestart }
+	| { ok: false; error: "unavailable" | "failed" };
 
 export function encodeHostUpdateAnswer(answer: HostUpdateAnswer): string {
 	return JSON.stringify(answer);
@@ -91,8 +96,9 @@ export function encodeHostUpdateAnswer(answer: HostUpdateAnswer): string {
 export function decodeHostUpdateAnswer(text: string): HostUpdateAnswer | null {
 	const value = parsed(new TextEncoder().encode(text));
 	if (!isRecord(value)) return null;
-	if (value.ok === true) return { ok: true };
-	return value.ok === false && typeof value.error === "string"
-		? { ok: false, error: value.error }
-		: null;
+	const { ok, restart, error } = value;
+	if (ok === true && (restart === "self" || restart === "manual" || restart === "port")) {
+		return { ok, restart };
+	}
+	return ok === false && (error === "unavailable" || error === "failed") ? { ok, error } : null;
 }

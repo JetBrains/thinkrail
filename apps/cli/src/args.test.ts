@@ -59,6 +59,7 @@ describe("parseServeArgs", () => {
 			relayUrl: undefined,
 			relayToken: undefined,
 			install: false,
+			service: false,
 			noAnalytics: false,
 			verbose: false,
 			help: false,
@@ -104,6 +105,7 @@ describe("parseServeArgs", () => {
 			url,
 			"--relay-token",
 			"t0k",
+			"--service",
 		]);
 		expect(
 			serveArgv(parseServeArgs(["--public", "--ip", "203.0.113.7", "--relay"]), undefined),
@@ -119,6 +121,7 @@ describe("parseServeArgs", () => {
 			"8443",
 			"--relay-host-ports",
 			"8444-8543",
+			"--service",
 		]);
 	});
 
@@ -206,12 +209,14 @@ describe("parseServeArgs", () => {
 			"443",
 			"--socket",
 			"/abs/t.sock",
+			"--service",
 			"--verbose",
 		]);
 		expect(serveArgv(parseServeArgs([]), undefined)).toEqual([
 			"serve",
 			"--port",
 			String(DEFAULT_PORT),
+			"--service",
 		]);
 	});
 });

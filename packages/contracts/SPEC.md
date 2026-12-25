@@ -463,9 +463,10 @@ surface ([[remote-access]] Decision 7, [[submodule-web-host-shell]], [[submodule
 host sees it, so it needs no protocol version.
 
 - **Host list** (`ShellState { hosts, activeHostId, adding? }`): `ShellHost { hostId, name, kind: "local" |
-  "link" | "ssh", status, address, surfaceUrl?, surfaceOrigin?, mismatch?, updating?, updateFailed? }` with
+  "link" | "ssh", status, address, surfaceUrl?, surfaceOrigin?, mismatch?, updating?, updateOutcome? }` with
   `ShellHostStatus` (`connecting`, `connected`, `unreachable`, `needs-update`, `revoked`,
-  `identity-changed`) and `ShellHostMismatch { host, client, update: "host" | "client" }`; Add server's
+  `identity-changed`), `ShellHostMismatch { host, client, update: "host" | "client" }` and `ShellUpdateOutcome`
+  (`failed`, `unavailable`, `restart`, `restart-port`: why an update did not end with a host of this release); Add server's
   `ShellLinkInput`, `ShellAdding { kind, step, code? }` and `ShellAddResult` with its closed `ShellAddError`.
   The shell page reaches them through `NativeHostShellBridge` (`__THINKRAIL_NATIVE_HOST_SHELL__`).
 - **Surface ↔ shell** (`HOST_SHELL_PROTOCOL`): a surface sends `SurfaceEnvelope { protocol, from, message }`
@@ -522,8 +523,10 @@ version, since a browser never opens it:
   relay) beside the channel's own `http`. A `wire` or `speech` stream's OPEN header is the `/ws` or
   `/speech` upgrade's request head (the `http` head encoding); its messages are the socket's messages.
 - **`UPDATE_STREAM_KIND`** (`update`): the only stream a host serves a device of another release. The device
-  sends nothing on it; the host answers one text message, **`HostUpdateAnswer`** `{ ok: true }` or
-  `{ ok: false, error }` (`encodeHostUpdateAnswer` / `decodeHostUpdateAnswer`). Two different releases
+  sends nothing on it; the host answers one text message once its install ended, **`HostUpdateAnswer`**
+  `{ ok: true, restart: "self" | "manual" | "port" }` (who starts the installed release: the host itself, a
+  person, or a person who also gives it back its port below 1024) or
+  `{ ok: false, error: "unavailable" | "failed" }` (`encodeHostUpdateAnswer` / `decodeHostUpdateAnswer`). Two different releases
   speak it, so the kind and the answer never change.
 - **Release check** ([[remote-access]] Decision 9): the device's handshake payload is a
   **`ChannelRelease`** `{ version, protocolVersion }` (`encodeChannelRelease` / `decodeChannelRelease`,

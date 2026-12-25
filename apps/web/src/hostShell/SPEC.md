@@ -25,8 +25,10 @@ beside the active host's surface. Each host section shows its status (`connectin
 `unreachable`, `needs update`, `access revoked`, `identity changed`), the projects its surface reported
 with their attention markers, and the active project's workspaces. Selecting a host shows its surface; a
 project or workspace also sends the surface `navigate` with that route. A host that cannot serve its
-surface shows a status card; `needs update` carries the update action (the host's `host.update`, or the
-desktop's own update check when the desktop is the older side). Removing a host asks first. For assistive technology the selected host, project and workspace carry
+surface shows a status card; `needs update` carries the update action (the host's own update, or the
+desktop's own update check when the desktop is the older side). The card is the only place to start it, because it
+says first that the host restarts and its agents stop. While the update runs the card says so; afterwards it says
+what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). Removing a host asks first. For assistive technology the selected host, project and workspace carry
 `aria-current`, the open project `aria-expanded`, and Add server's progress and pairing code sit in a
 `role="status"` region.
 

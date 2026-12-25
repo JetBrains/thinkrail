@@ -83,8 +83,8 @@ export interface ChannelServing {
 	/** Awaited before a wire client opens, as the `/ws` upgrade awaits it. */
 	prepareWire(): Promise<void>;
 	handle(request: Request, principal: Principal, address: string): Promise<Response>;
-	/** Starts this host's own update for `principal`; throws when it may not or there is none. */
-	update(principal: Principal): void;
+	/** Runs this host's own update for `principal` and answers how it ended. */
+	update(principal: Principal): Promise<HostUpdateAnswer>;
 }
 
 /** A wire client carried by a channel stream; its messages are length-prefixed frames. */
@@ -355,7 +355,7 @@ function serveUpdateOnly(
 	serving: ChannelServing,
 ): void {
 	const refuse = (): void => channel.close(CHANNEL_REFUSED_CODE, CHANNEL_VERSION_MISMATCH);
-	const timer = setTimeout(refuse, UPDATE_WINDOW_MS);
+	let timer = setTimeout(refuse, UPDATE_WINDOW_MS);
 	channel.onClose(() => clearTimeout(timer));
 	let asked = false;
 	channel.onStream((stream) => {
@@ -364,16 +364,15 @@ function serveUpdateOnly(
 			return;
 		}
 		asked = true;
-		let answer: HostUpdateAnswer = { ok: true };
-		try {
-			serving.update(principal);
-		} catch (error) {
-			answer = { ok: false, error: error instanceof Error ? error.message : String(error) };
-		}
-		writeStreamMessage(stream, encodeHostUpdateAnswer(answer)).then(
-			() => stream.end(),
-			() => {},
-		);
+		clearTimeout(timer);
+		void serving
+			.update(principal)
+			.then((answer) => writeStreamMessage(stream, encodeHostUpdateAnswer(answer)))
+			.then(() => {
+				stream.end();
+				timer = setTimeout(refuse, UPDATE_WINDOW_MS);
+			})
+			.catch(refuse);
 	});
 }
 
