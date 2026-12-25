@@ -25,6 +25,7 @@ import {
 	claimHost,
 	joinStatus,
 	openApp,
+	reopenPage,
 	requestGatewayJoin,
 	requestJoin,
 	signInAfterJoin,
@@ -164,8 +165,8 @@ export function LockedPage({ who }: { who: AccessWhoami }) {
 					if (stopped) return;
 					if (next.principal.kind !== "anonymous") {
 						stopped = true;
-						openApp();
-					} else if (next.tailnet?.status !== "pending") setTailnet(next.tailnet);
+						reopenPage();
+					} else setTailnet(next.tailnet);
 				})
 				.catch(() => {});
 		};

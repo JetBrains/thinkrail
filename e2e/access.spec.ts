@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { type AccessState, type AccessWhoami, PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	defaultWorkspaceRow,
@@ -302,7 +302,11 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 	page,
 }) => {
 	mkdirSync(SHOTS, { recursive: true });
-	await openAppFresh(page);
+	await openFixtureProject(page);
+	await defaultWorkspaceRow(page).click();
+	await expect(page.getByTestId("workspace-ready")).toBeVisible();
+	const { hash } = new URL(page.url());
+	expect(hash).toContain("/workspaces/");
 	const settings = await openSettingsSection(page, "people");
 	const panel = settings.getByTestId("access-tailscale-group");
 	await expect(panel.getByTestId("access-tailscale-status")).not.toContainText("Looking for");
@@ -325,7 +329,7 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 	const olyaContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE });
 	try {
 		const olya = await olyaContext.newPage();
-		await olya.goto(`${serve.origin}/`);
+		await olya.goto(`${serve.origin}/${hash}`);
 		await expect(olya.getByTestId("access-tailnet-pending")).toContainText("olya@example.com");
 		const pending = settings.getByTestId("access-pending");
 		await expect(pending).toContainText("olya@example.com");
@@ -333,12 +337,26 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 		await shot(olya, "tailscale-pending");
 		await pending.scrollIntoViewIfNeeded();
 		await shot(page, "tailscale-people-pending");
+		await olya.route("**/access/whoami", async (route) => {
+			const response = await route.fetch();
+			const who = (await response.json()) as AccessWhoami;
+			await route.fulfill({
+				response,
+				json: { ...who, tailnet: { loginName: "dana@example.com", status: "pending" } },
+			});
+		});
+		await expect(olya.getByTestId("access-tailnet-pending")).toContainText("dana@example.com", {
+			timeout: 10_000,
+		});
+		await olya.unroute("**/access/whoami");
 		await pending.getByTestId("access-approve").click();
 		await expect(olya.getByTestId("connection-status")).toHaveAttribute(
 			"data-status",
 			"connected",
 			{ timeout: 15_000 },
 		);
+		await expect(olya.getByTestId("workspace-ready")).toBeVisible();
+		expect(new URL(olya.url()).hash).toBe(hash);
 		const person = settings.getByTestId("access-person").filter({ hasText: "Olya" });
 		await expect(person).toContainText("olya@example.com");
 		expect(await pageRequest(olya, "access.state")).toEqual({
