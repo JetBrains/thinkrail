@@ -15,7 +15,7 @@ import { OWNER_TOKEN_ENV } from "../people";
 import { resetConfigCache } from "../settings";
 import type { CertificateManager, ServedCertificate } from "../tls";
 import { issueTestCertificate } from "../tls/testAcme";
-import { httpsRedirect, plainFailures } from "./listeners";
+import { certifiedServer, httpsRedirect, PortInUseError, plainFailures } from "./listeners";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
 
@@ -266,4 +266,27 @@ describe("the unix socket", () => {
 test("stopping the host stops the certificate manager", async () => {
 	await server.shutdown();
 	expect(injected.stopped()).toBe(true);
+});
+
+test("a taken port refuses the listener, whichever side holds loopback only", () => {
+	const listenOn = (hostname: string, port: number) =>
+		certifiedServer<undefined>({
+			port,
+			hostname,
+			certificates: null,
+			fetch: () => new Response("ok"),
+			websocket: { message: () => {} },
+		});
+	for (const [holder, second] of [
+		["127.0.0.1", "0.0.0.0"],
+		["0.0.0.0", "127.0.0.1"],
+		["127.0.0.1", "127.0.0.1"],
+	] as const) {
+		const held = listenOn(holder, 0);
+		try {
+			expect(() => listenOn(second, held.port ?? 0)).toThrow(PortInUseError);
+		} finally {
+			held.stop(true);
+		}
+	}
 });

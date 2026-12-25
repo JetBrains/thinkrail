@@ -54,12 +54,14 @@ const plain = (body: string, status: number): Response =>
 /**
  * `fetch` for a listener anyone can reach: a request whose URL cannot be read (a malformed `Host`) gets a plain 400
  * before any handler parses it, and a fault answers without Bun's development page, which shows folders and source.
+ * Outside development Bun lets other processes share the port unless `reusePort` is false.
  */
 export function plainFailures<A extends unknown[], R extends Response | undefined>(
 	fetch: (req: Request, ...rest: A) => Promise<R> | R,
 ) {
 	return {
 		development: false,
+		reusePort: false,
 		fetch: (req: Request, ...rest: A): Promise<R | Response> | R | Response =>
 			URL.canParse(req.url) ? fetch(req, ...rest) : plain("bad request", 400),
 		error(error: Error): Response {
@@ -69,16 +71,39 @@ export function plainFailures<A extends unknown[], R extends Response | undefine
 	};
 }
 
+/** A listener's port belongs to another program; `code` stays the system's. */
+export class PortInUseError extends Error {
+	readonly code = "EADDRINUSE";
+
+	constructor(port: number) {
+		super(
+			`Port ${port} is already in use. If another ThinkRail runs there, stop it first, or choose another port.`,
+		);
+		this.name = "PortInUseError";
+	}
+}
+
+function bind<S>(port: number, serve: () => S): S {
+	try {
+		return serve();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "EADDRINUSE") throw new PortInUseError(port);
+		throw error;
+	}
+}
+
 /** The plain-http port of a host with a certificate: ACME challenges, and a redirect to https for the rest. */
 export function challengeServer(
 	certificates: CertificateManager,
 	{ port, hostname, httpsPort }: { port: number; hostname: string; httpsPort: () => number },
 ): Server<undefined> {
-	return Bun.serve({
-		port,
-		hostname,
-		...plainFailures((req) => certificates.http01Handler(req) ?? httpsRedirect(req, httpsPort())),
-	});
+	return bind(port, () =>
+		Bun.serve({
+			port,
+			hostname,
+			...plainFailures((req) => certificates.http01Handler(req) ?? httpsRedirect(req, httpsPort())),
+		}),
+	);
 }
 
 function removeStaleSocket(path: string): void {
@@ -93,11 +118,14 @@ function removeStaleSocket(path: string): void {
 
 function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
 	removeStaleSocket(path);
+	const { reusePort: _tcpOnly, ...handlers } = plainFailures((req, srv: Server<D>) =>
+		options.fetch(req, srv, "socket"),
+	);
 	const umask = process.umask(0o177);
 	try {
 		const server = Bun.serve<D, never>({
 			unix: path,
-			...plainFailures((req, srv: Server<D>) => options.fetch(req, srv, "socket")),
+			...handlers,
 			websocket: options.websocket,
 		});
 		chmodSync(path, SOCKET_MODE);
@@ -123,13 +151,15 @@ export function certifiedServer<D>(options: CertifiedOptions<D>): Listeners {
 	if (certificates && !certificate) throw new Error("No certificate to serve.");
 	let port = options.port;
 	const serve = (served: ServedCertificate | null): Server<D> =>
-		Bun.serve<D, never>({
-			port,
-			hostname,
-			...(served ? { tls: { cert: served.cert, key: served.key } } : {}),
-			...plainFailures((req, srv: Server<D>) => options.fetch(req, srv, "tcp")),
-			websocket: options.websocket,
-		});
+		bind(port, () =>
+			Bun.serve<D, never>({
+				port,
+				hostname,
+				...(served ? { tls: { cert: served.cert, key: served.key } } : {}),
+				...plainFailures((req, srv: Server<D>) => options.fetch(req, srv, "tcp")),
+				websocket: options.websocket,
+			}),
+		);
 	let main = serve(certificate);
 	port = main.port ?? port;
 	const draining = new Set<Server<D>>();
