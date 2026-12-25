@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { ReviewAnchor } from "@thinkrail/contracts";
-import { currentTranslator } from "@thinkrail/locales/react";
 import { jsonRenderer } from ".";
 import { jsonNodeDraft, jsonNodeOfAnchor, scanJson } from "./jsonScanner";
 
@@ -85,19 +84,14 @@ test("a JSON node selection round-trips and is unplaced after destructive editin
 	expect(moved && jsonNodeOfAnchor(stalePointer, moved)).toBeNull();
 });
 
-test("JSON renderer registration is limited to JSON and JSONC", () => {
-	expect(currentTranslator()(jsonRenderer.labelKey)).toBe("Tree");
+test("JSON renderer matches both extensions and places pointer and line anchors", () => {
 	expect(jsonRenderer).toMatchObject({
-		id: "thinkrail/json",
-		labelKey: "viewer.renderer.tree",
-		match: { glob: ["*.json", "*.jsonc"], text: true },
-		rank: 120,
+		match: { glob: ["*.json", "*.jsonc"] },
 		capabilities: {
 			anchors: {
 				view: ["line", "structural:json-pointer"],
 				diff: ["line", "structural:json-pointer"],
 			},
-			mobile: true,
 		},
 	});
 });

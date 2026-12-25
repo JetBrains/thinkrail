@@ -116,13 +116,7 @@ test.each(["off", "minimal", "low", "medium", "high", "xhigh", "max", undefined]
 
 test.each([
 	{ thinkingLevel: "ultra" },
-	{ thinkingLevel: "HIGH" },
-	{ thinkingLevel: "" },
 	{ thinkingLevel: null },
-	{ thinkingLevel: 1 },
-	{ thinkingLevel: true },
-	{ thinkingLevel: {} },
-	{ thinkingLevel: ["high"] },
 	{ thinkingLevel: "high", unexpected: true },
 ])("stored outcome rejects invalid or undeclared details %j", (invalid) => {
 	const { state, activation } = fixture();

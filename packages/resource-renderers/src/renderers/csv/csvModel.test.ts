@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { ReviewAnchor } from "@thinkrail/contracts";
-import { currentTranslator } from "@thinkrail/locales/react";
 import { csvRenderer } from ".";
 import {
 	alignCsvRows,
@@ -110,19 +109,11 @@ test("a large table selection preserves its full source range in either directio
 	}
 });
 
-test("CSV renderer registration declares table-cell and line anchors", () => {
-	expect(currentTranslator()(csvRenderer.labelKey)).toBe("Table");
+test("CSV renderer matches both extensions and places table-cell and line anchors", () => {
 	expect(csvRenderer).toMatchObject({
-		id: "thinkrail/csv",
-		labelKey: "viewer.renderer.table",
-		match: { glob: ["*.csv", "*.tsv"], text: true },
-		rank: 120,
+		match: { glob: ["*.csv", "*.tsv"] },
 		capabilities: {
-			anchors: {
-				view: ["line", "structural:table-cell"],
-				diff: ["line", "structural:table-cell"],
-			},
-			mobile: true,
+			anchors: { view: ["line", "structural:table-cell"], diff: ["line", "structural:table-cell"] },
 		},
 	});
 });

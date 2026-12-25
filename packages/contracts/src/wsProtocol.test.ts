@@ -14,48 +14,15 @@ import {
 	SUBAGENT_MAX_CONCURRENT,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+import * as wire from "./wsProtocol";
 import {
-	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
-	ANALYTICS_CONSENT_PROTOCOL_VERSION,
-	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
-	ARTIFACT_ROLES_PROTOCOL_VERSION,
-	ARTIFACTS_PROTOCOL_VERSION,
-	ASK_DISCUSS_PROTOCOL_VERSION,
-	BRANCH_STATUS_PROTOCOL_VERSION,
-	BROWSER_VIEW_PROTOCOL_VERSION,
 	CACHE_WARMING_MODES,
-	CACHE_WARMING_SETTINGS_PROTOCOL_VERSION,
-	CHANGE_MUTATIONS_PROTOCOL_VERSION,
-	CHAT_ATTACHMENTS_PROTOCOL_VERSION,
-	CHAT_RESOURCES_PROTOCOL_VERSION,
-	CHATS_PROTOCOL_VERSION,
-	CLIENT_ERROR_REPORT_PROTOCOL_VERSION,
-	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
-	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
-	CONTINUATION_PROTOCOL_VERSION,
-	CUSTOM_ENDPOINT_API_PROTOCOL_VERSION,
 	CUSTOM_ENDPOINT_ID_PREFIX,
-	CUSTOM_ENDPOINTS_PROTOCOL_VERSION,
-	CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION,
 	CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS,
 	completionDelivery,
 	customMessageText,
 	DEFAULT_CACHE_WARMING_MODE,
-	DEFAULT_MODEL_PROTOCOL_VERSION,
-	EXTENSION_BROWSE_PROTOCOL_VERSION,
-	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION,
-	EXTENSION_QUERY_PROTOCOL_VERSION,
-	EXTENSION_SETTINGS_PROTOCOL_VERSION,
-	FEEDBACK_SURVEY_PROTOCOL_VERSION,
-	FONTS_PROTOCOL_VERSION,
-	FS_MUTATIONS_PROTOCOL_VERSION,
-	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
-	FS_REVEAL_PROTOCOL_VERSION,
-	GITHUB_STAR_PROTOCOL_VERSION,
-	HOST_ENVIRONMENT_PROTOCOL_VERSION,
-	HOST_UPDATE_RUN_PROTOCOL_VERSION,
-	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
 	isBackgroundCommandCompletionMessage,
 	isCacheWarmingMode,
 	isCustomEndpointId,
@@ -63,70 +30,20 @@ import {
 	isSharedModelContextTarget,
 	isTodoReviewFixMessage,
 	isToolResponsePending,
-	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
-	KEYBINDINGS_PROTOCOL_VERSION,
-	LOCALES_PROTOCOL_VERSION,
 	MAX_TERMINAL_PATH_CANDIDATES,
 	MAX_TERMINAL_PATH_LENGTH,
-	MCP_PROTOCOL_VERSION,
 	MCP_TOOL_GRANTS_PROTOCOL_VERSION,
-	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	MODEL_CONTEXT_WINDOW_LIMITS,
-	MODEL_PICKER_PROTOCOL_VERSION,
 	modelContextWindowLimits,
 	normalizeSessionTitle,
-	ONBOARDING_PROTOCOL_VERSION,
-	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
-	PI_PACKAGES_PROTOCOL_VERSION,
-	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
-	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
-	PR_COMPARE_BODY_PROTOCOL_VERSION,
-	PROJECT_ORDER_PROTOCOL_VERSION,
-	PROJECT_RENAME_PROTOCOL_VERSION,
-	PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION,
-	PROJECT_TRUST_PROTOCOL_VERSION,
-	PROJECTS_FOLDER_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
 	PROVIDER_WARNINGS_PROTOCOL_VERSION,
-	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
-	QUESTION_PANEL_PROTOCOL_VERSION,
-	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
-	REPEAT_HINT_PROTOCOL_VERSION,
-	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
-	RESOURCES_TOOL_PROTOCOL_VERSION,
-	REVIEW_ACTIONS_PROTOCOL_VERSION,
-	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
-	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
-	SEARCH_PROTOCOL_VERSION,
-	SERVER_FALLBACK_PROTOCOL_VERSION,
-	SESSION_RENAME_PROTOCOL_VERSION,
-	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
-	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
-	SPEECH_PROTOCOL_VERSION,
-	SUBAGENT_CATALOG_PROTOCOL_VERSION,
-	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
-	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
-	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
-	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
-	TERMINAL_LINKS_PROTOCOL_VERSION,
-	TEXT_SEARCH_PROTOCOL_VERSION,
-	THEME_SYSTEM_PROTOCOL_VERSION,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
 	TOOL_RESPONSE_CUSTOM_TYPE,
-	TOOL_RESPONSE_PROTOCOL_VERSION,
-	TURN_CHANGES_PROTOCOL_VERSION,
-	USER_THEMES_PROTOCOL_VERSION,
-	WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION,
-	WORKSPACE_CREATION_PROTOCOL_VERSION,
-	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
-	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
-	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
-	WORKSPACE_SETTLE_PROTOCOL_VERSION,
-	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
 	WS_METHODS,
 	type WsErrorCode,
@@ -135,64 +52,9 @@ import {
 	type WsResponse,
 } from "./wsProtocol";
 
-test("retired workspace activity keeps only its empty snapshot compatibility method", () => {
-	expect(WS_METHODS.sessionActivityList).toBe("session.activityList");
-	expect(Object.hasOwn(WS_CHANNELS, "sessionActivity")).toBe(false);
-});
-
-test("system theme settings advance the protocol", () => {
-	expect(THEME_SYSTEM_PROTOCOL_VERSION).toBe(58);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(THEME_SYSTEM_PROTOCOL_VERSION);
-});
-
-test("subagent settings advance the protocol and name the workspace override mutation", () => {
-	expect(SUBAGENT_SETTINGS_PROTOCOL_VERSION).toBe(57);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_SETTINGS_PROTOCOL_VERSION);
-	expect(WS_METHODS.workspaceSetSubagentsOverride).toBe("workspace.setSubagentsOverride");
-});
-
-test("JetBrains quota advances the protocol and names its read", () => {
-	expect(JBCENTRAL_QUOTA_PROTOCOL_VERSION).toBe(59);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(JBCENTRAL_QUOTA_PROTOCOL_VERSION);
-	expect(WS_METHODS.providerJbcentralQuota).toBe("provider.jbcentralQuota");
-});
-
-test("Windows shell settings advance the protocol", () => {
-	expect(WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION).toBe(62);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION);
-});
-
-test("project template previews advance the additive wire shape to v63", () => {
-	expect(PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION).toBe(63);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION);
-});
-
-test("host update execution advances the additive lifecycle protocol", () => {
-	expect(HOST_UPDATE_RUN_PROTOCOL_VERSION).toBe(70);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(HOST_UPDATE_RUN_PROTOCOL_VERSION);
-	expect(WS_CHANNELS.hostUpdateAvailable).toBe("host.updateAvailable");
-	expect(WS_METHODS.hostUpdate).toBe("host.update");
-});
-
-test("explicit analytics consent is available from protocol v65", () => {
-	expect(ANALYTICS_CONSENT_PROTOCOL_VERSION).toBe(65);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ANALYTICS_CONSENT_PROTOCOL_VERSION);
-});
-
 test("session rename is versioned and bounded", () => {
-	expect(SESSION_RENAME_PROTOCOL_VERSION).toBe(66);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SESSION_RENAME_PROTOCOL_VERSION);
 	expect(SESSION_TITLE_MAX_LENGTH).toBe(80);
 	expect(WS_METHODS.sessionRename).toBe("session.rename");
-});
-
-test("normalized session state advances the protocol and names one snapshot/push channel", () => {
-	expect(SESSION_STATE_PROTOCOL_VERSION).toBe(73);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SESSION_STATE_PROTOCOL_VERSION);
-	expect(WS_METHODS.sessionStateList).toBe("session.stateList");
-	expect(WS_METHODS.sessionAcknowledgeCompletion).toBe("session.acknowledgeCompletion");
-	expect(WS_METHODS.sessionNudge).toBe("session.nudge");
-	expect(WS_CHANNELS.sessionState).toBe("session.state");
 });
 
 test("session titles normalize to one bounded non-blank line", () => {
@@ -204,41 +66,12 @@ test("session titles normalize to one bounded non-blank line", () => {
 	expect(normalizeSessionTitle("x".repeat(81))).toBeNull();
 });
 
-test("the plan-review subagent reshapes the review wire and advances the protocol", () => {
-	expect(PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION).toBe(67);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION);
-	expect(WS_CHANNELS.reviewChanged).toBe("review.changed");
-	expect(WS_CHANNELS.reviewFailed).toBe("review.failed");
-});
-
-test("the agent-review setting advances the protocol to v68", () => {
-	expect(AGENT_REVIEW_SETTING_PROTOCOL_VERSION).toBe(68);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(AGENT_REVIEW_SETTING_PROTOCOL_VERSION);
-});
-
-test("auto plan-summary generation advances the protocol to v69", () => {
-	expect(PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION).toBe(69);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION);
-	expect(WS_METHODS.todoGenerateSummary).toBe("todo.generateSummary");
-});
-
 test("host-owned new-chat defaults are pinned to v72", () => {
-	expect(DEFAULT_MODEL_PROTOCOL_VERSION).toBe(72);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(DEFAULT_MODEL_PROTOCOL_VERSION);
 	expect(WS_METHODS.modelDefault).toBe("model.default");
 	expect(WS_METHODS).not.toHaveProperty("modelSetDefault");
 });
 
-test("per-turn change sets, the turn diff scope and the turn.changed push are pinned to v80", () => {
-	expect(TURN_CHANGES_PROTOCOL_VERSION).toBe(80);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(TURN_CHANGES_PROTOCOL_VERSION);
-	expect(WS_METHODS.workspaceTurns).toBe("workspace.turns");
-	expect(WS_CHANNELS.turnChanged).toBe("turn.changed");
-});
-
 test("the subagent concurrency limit is pinned to v79", () => {
-	expect(SUBAGENT_CONCURRENCY_PROTOCOL_VERSION).toBe(79);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CONCURRENCY_PROTOCOL_VERSION);
 	expect(WS_METHODS.workspaceSetSubagentMaxConcurrent).toBe("workspace.setSubagentMaxConcurrent");
 	expect(DEFAULT_CONFIG.subagentMaxConcurrent).toBe(SUBAGENT_MAX_CONCURRENT.default);
 	expect(SUBAGENT_MAX_CONCURRENT).toEqual({ min: 1, max: 16, default: 4 });
@@ -251,8 +84,6 @@ test("the subagent concurrency limit is pinned to v79", () => {
 });
 
 test("the settled workspace shelf is pinned to v78", () => {
-	expect(WORKSPACE_SETTLE_PROTOCOL_VERSION).toBe(78);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_SETTLE_PROTOCOL_VERSION);
 	expect(WS_METHODS.workspaceSettle).toBe("workspace.settle");
 	expect(WS_METHODS.workspaceUnsettle).toBe("workspace.unsettle");
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(SETTLE_IDLE_DAYS.default);
@@ -264,51 +95,17 @@ test("the settled workspace shelf is pinned to v78", () => {
 });
 
 test("picker metadata and host-kept favorites/recents are pinned to v77", () => {
-	expect(MODEL_PICKER_PROTOCOL_VERSION).toBe(77);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MODEL_PICKER_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.favoriteModels).toEqual([]);
 	expect(DEFAULT_CONFIG.recentModels).toEqual([]);
 	expect(RECENT_MODELS_LIMIT).toBe(5);
 });
 
 test("the extension catalog and its on/off setting are pinned to v82", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_CATALOG_PROTOCOL_VERSION);
-	expect(EXTENSION_CATALOG_PROTOCOL_VERSION).toBe(82);
 	expect(WS_METHODS.extensionList).toBe("extension.list");
 	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
 });
 
-test("the project trust summary and pi-level resource consent are pinned to v81", () => {
-	expect(PROJECT_TRUST_PROTOCOL_VERSION).toBe(81);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROJECT_TRUST_PROTOCOL_VERSION);
-	expect(WS_METHODS.projectTrustSummary).toBe("project.trustSummary");
-});
-
-test("workspace read state is pinned to v86", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_READ_STATE_PROTOCOL_VERSION);
-	expect(WORKSPACE_READ_STATE_PROTOCOL_VERSION).toBe(86);
-	expect(WS_METHODS.workspaceMarkUnread).toBe("workspace.markUnread");
-	expect(WS_METHODS.workspaceMarkRead).toBe("workspace.markRead");
-});
-
-test("local language files and the locale setting are pinned to v89", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(LOCALES_PROTOCOL_VERSION);
-	expect(LOCALES_PROTOCOL_VERSION).toBe(89);
-	expect(WS_METHODS.localesList).toBe("locales.list");
-	expect(WS_METHODS.localesReveal).toBe("locales.reveal");
-	expect(WS_CHANNELS.localesChanged).toBe("locales.changed");
-});
-
-test("tool responses replace the ask-only answer method at v93", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(TOOL_RESPONSE_PROTOCOL_VERSION);
-	expect(TOOL_RESPONSE_PROTOCOL_VERSION).toBe(93);
-	expect(WS_METHODS.sessionRespondToTool).toBe("session.respondToTool");
-	expect(WS_METHODS.sessionAnswerQuestion).toBe("session.answerQuestion");
-});
-
 test("the cache-warming setting names its two methods at v111", () => {
-	expect(CACHE_WARMING_SETTINGS_PROTOCOL_VERSION).toBe(111);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CACHE_WARMING_SETTINGS_PROTOCOL_VERSION);
 	expect(WS_METHODS.cacheWarmingGet).toBe("cacheWarming.get");
 	expect(WS_METHODS.cacheWarmingSet).toBe("cacheWarming.set");
 	expect(CACHE_WARMING_MODES).toEqual(["off", "streaming", "idle"]);
@@ -317,137 +114,21 @@ test("the cache-warming setting names its two methods at v111", () => {
 	expect(DEFAULT_CACHE_WARMING_MODE).toBe("streaming");
 });
 
-test("voice input is pinned to v107", () => {
-	expect(SPEECH_PROTOCOL_VERSION).toBe(107);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SPEECH_PROTOCOL_VERSION);
-	expect(WS_METHODS.speechInstall).toBe("speech.install");
-	expect(WS_METHODS.speechCancelInstall).toBe("speech.cancelInstall");
-	expect(WS_METHODS.speechRemove).toBe("speech.remove");
-	expect(WS_CHANNELS.speechChanged).toBe("speech.changed");
-});
-
-test("user-selectable fonts are pinned to v102", () => {
-	expect(FONTS_PROTOCOL_VERSION).toBe(102);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FONTS_PROTOCOL_VERSION);
-	expect(WS_METHODS.fontsList).toBe("fonts.list");
-	expect(WS_METHODS.fontsInstalled).toBe("fonts.installed");
-	expect(WS_METHODS.fontsReveal).toBe("fonts.reveal");
-	expect(WS_CHANNELS.fontsChanged).toBe("fonts.changed");
-});
-
-test("Files tree copy and delete are pinned to v118", () => {
-	expect(FS_MUTATIONS_PROTOCOL_VERSION).toBe(118);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_MUTATIONS_PROTOCOL_VERSION);
-	expect(WS_METHODS.fsCopy).toBe("fs.copy");
-	expect(WS_METHODS.fsDelete).toBe("fs.delete");
-});
-
 test("terminal path links are pinned to v142", () => {
-	expect(TERMINAL_LINKS_PROTOCOL_VERSION).toBe(142);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(142);
 	expect(WS_METHODS.terminalResolvePaths).toBe("terminal.resolvePaths");
 	expect(MAX_TERMINAL_PATH_CANDIDATES).toBe(64);
 	expect(MAX_TERMINAL_PATH_LENGTH).toBe(4096);
 });
 
-test("chat file attachments are pinned to v129", () => {
-	expect(CHAT_ATTACHMENTS_PROTOCOL_VERSION).toBe(129);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHAT_ATTACHMENTS_PROTOCOL_VERSION);
-	expect(WS_METHODS.attachmentsCopyLocal).toBe("attachments.copyLocal");
-});
-
-test("published artifact outputs are pinned to v128", () => {
-	expect(ARTIFACT_OUTPUTS_PROTOCOL_VERSION).toBe(128);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_OUTPUTS_PROTOCOL_VERSION);
-});
-
-test("artifact roles and round markers are pinned to v124", () => {
-	expect(ARTIFACT_ROLES_PROTOCOL_VERSION).toBe(124);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACT_ROLES_PROTOCOL_VERSION);
-});
-
-test("workspace artifacts, rename and move are pinned to v121", () => {
-	expect(ARTIFACTS_PROTOCOL_VERSION).toBe(121);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ARTIFACTS_PROTOCOL_VERSION);
-	expect(WS_METHODS.artifactsList).toBe("artifacts.list");
-	expect(WS_METHODS.artifactsRestore).toBe("artifacts.restore");
-	expect(WS_METHODS.artifactsDiscard).toBe("artifacts.discard");
-	expect(WS_METHODS.fsRename).toBe("fs.rename");
-	expect(WS_METHODS.fsMove).toBe("fs.move");
-	expect(WS_CHANNELS.workspaceArtifactsChanged).toBe("workspace.artifactsChanged");
-});
-
 test("the browser view route is pinned to v122", () => {
-	expect(BROWSER_VIEW_PROTOCOL_VERSION).toBe(122);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(BROWSER_VIEW_PROTOCOL_VERSION);
 	expect(WORKSPACE_VIEW_ROUTE).toBe("/view/");
 });
 
-test("the compare hand-off carries an omitted body from v139", () => {
-	expect(PR_COMPARE_BODY_PROTOCOL_VERSION).toBe(139);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PR_COMPARE_BODY_PROTOCOL_VERSION);
-});
-
 test("the terminal's own font size is pinned to v143", () => {
-	expect(TERMINAL_FONT_SIZE_PROTOCOL_VERSION).toBe(143);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(143);
 	expect(DEFAULT_CONFIG.terminalFontSize).toBeNull();
 });
 
-test("background workspace creation is pinned to v104", () => {
-	expect(WORKSPACE_CREATION_PROTOCOL_VERSION).toBe(104);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_CREATION_PROTOCOL_VERSION);
-	expect(WS_METHODS.workspaceStartCreate).toBe("workspace.startCreate");
-	expect(WS_METHODS.workspaceListCreations).toBe("workspace.listCreations");
-	expect(WS_METHODS.workspaceRetryCreation).toBe("workspace.retryCreation");
-	expect(WS_METHODS.workspaceDismissCreation).toBe("workspace.dismissCreation");
-	expect(WS_CHANNELS.workspaceCreationChanged).toBe("workspace.creationChanged");
-	expect(WS_CHANNELS.workspaceCreationRemoved).toBe("workspace.creationRemoved");
-});
-
-test("user theme files are pinned to v92", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(USER_THEMES_PROTOCOL_VERSION);
-	expect(USER_THEMES_PROTOCOL_VERSION).toBe(92);
-	expect(WS_METHODS.themesList).toBe("themes.list");
-	expect(WS_METHODS.themesReveal).toBe("themes.reveal");
-	expect(WS_CHANNELS.themesChanged).toBe("themes.changed");
-});
-
-test("the stored host environment is pinned to v91", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(HOST_ENVIRONMENT_PROTOCOL_VERSION);
-	expect(HOST_ENVIRONMENT_PROTOCOL_VERSION).toBe(91);
-	expect(WS_METHODS.environmentGet).toBe("environment.get");
-	expect(WS_METHODS.environmentUpdate).toBe("environment.update");
-});
-
-test("client error reports are pinned to v90", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CLIENT_ERROR_REPORT_PROTOCOL_VERSION);
-	expect(CLIENT_ERROR_REPORT_PROTOCOL_VERSION).toBe(90);
-	expect(WS_METHODS.clientReportError).toBe("client.reportError");
-});
-
-test("host search and its previews are pinned to v106", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SEARCH_PROTOCOL_VERSION);
-	expect(SEARCH_PROTOCOL_VERSION).toBe(106);
-	expect(WS_METHODS.searchQuery).toBe("search.query");
-	expect(WS_METHODS.searchPreview).toBe("search.preview");
-});
-
-test("revealing a worktree entry in the OS file manager is pinned to v134", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_REVEAL_PROTOCOL_VERSION);
-	expect(FS_REVEAL_PROTOCOL_VERSION).toBe(134);
-	expect(FS_REVEAL_PROTOCOL_VERSION).toBeGreaterThan(PULL_REQUEST_REVIEW_PROTOCOL_VERSION);
-	expect(WS_METHODS.fsReveal).toBe("fs.reveal");
-});
-
-test("base-branch skill and template previews are pinned to v135", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION);
-	expect(REF_RESOURCE_PREVIEW_PROTOCOL_VERSION).toBe(135);
-});
-
 test("the projects folder and open_project are pinned to v136", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROJECTS_FOLDER_PROTOCOL_VERSION);
-	expect(PROJECTS_FOLDER_PROTOCOL_VERSION).toBe(136);
 	expect(DEFAULT_CONFIG.projectsFolder).toBe(DEFAULT_PROJECTS_FOLDER);
 	expect(DEFAULT_CONFIG.projectsFolderNoticeShown).toBe(false);
 	for (const rooted of [
@@ -470,20 +151,7 @@ test("the projects folder and open_project are pinned to v136", () => {
 	expect(isProjectsFolder(42)).toBe(false);
 });
 
-test("the automatic review fix-rounds setting is pinned to v137", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(137);
-	expect(REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION).toBe(137);
-});
-
-test("opening a worktree file in its default application is pinned to v140", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION);
-	expect(FS_OPEN_EXTERNALLY_PROTOCOL_VERSION).toBe(140);
-	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
-});
-
 test("settled workspace removal is pinned to v144", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(144);
-	expect(SETTLED_REMOVAL_PROTOCOL_VERSION).toBe(144);
 	expect(WS_METHODS.workspaceRemovalCheck).toBe("workspace.removalCheck");
 	expect(WS_METHODS.workspaceRemoveSettled).toBe("workspace.removeSettled");
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
@@ -494,19 +162,7 @@ test("settled workspace removal is pinned to v144", () => {
 	expect(isSettledRemovalDays(1.5)).toBe(false);
 });
 
-test("the repeat hint is pinned to v141", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(141);
-	expect(REPEAT_HINT_PROTOCOL_VERSION).toBe(141);
-	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
-	expect(WS_METHODS.skillCreate).toBe("skill.create");
-	expect(WS_METHODS.ruleAppend).toBe("rule.append");
-	expect(WS_METHODS.authoringTargets).toBe("authoring.targets");
-	expect(WS_METHODS.repeatHintReport).toBe("repeatHint.report");
-});
-
 test("the worktree directory setting is pinned to v145", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(145);
-	expect(WORKTREE_DIRECTORY_PROTOCOL_VERSION).toBe(145);
 	expect(DEFAULT_CONFIG.worktreeDirectory).toBeUndefined();
 	for (const absolute of [
 		"/srv/worktrees",
@@ -523,49 +179,13 @@ test("the worktree directory setting is pinned to v145", () => {
 	expect(isWorktreeDirectory(`/${"x".repeat(4096)}`)).toBe(false);
 });
 
-test("the community catalog is pinned to v132", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(132);
-	expect(EXTENSION_BROWSE_PROTOCOL_VERSION).toBe(132);
-	expect(WS_METHODS.extensionsBrowse).toBe("extensions.browse");
-});
-
-test("installed extensions are pinned to v131", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(INSTALLED_EXTENSIONS_PROTOCOL_VERSION);
-	expect(INSTALLED_EXTENSIONS_PROTOCOL_VERSION).toBe(131);
-	expect(WS_METHODS.extensionsRemove).toBe("extensions.remove");
-	expect(WS_METHODS.extensionsUpdate).toBe("extensions.update");
-	expect(WS_METHODS.extensionsCheckUpdates).toBe("extensions.checkUpdates");
-	expect(WS_CHANNELS.extensionsChanged).toBe("extensions.changed");
-});
-
 test("spec sections in search are pinned to v113", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SPEC_SECTIONS_PROTOCOL_VERSION);
 	expect(SPEC_SECTIONS_PROTOCOL_VERSION).toBe(113);
 	expect(SEARCH_KINDS).toContain("section");
 });
 
-test("find in files is pinned to v112", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(TEXT_SEARCH_PROTOCOL_VERSION);
-	expect(TEXT_SEARCH_PROTOCOL_VERSION).toBe(112);
-	expect(WS_METHODS.searchText).toBe("search.text");
-	expect(WS_CHANNELS.searchTextResults).toBe("search.textResults");
-});
-
-test("project order is pinned to v117", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROJECT_ORDER_PROTOCOL_VERSION);
-	expect(PROJECT_ORDER_PROTOCOL_VERSION).toBe(117);
-	expect(WS_METHODS.projectMove).toBe("project.move");
-});
-
-test("workspace path resolution is pinned to v119", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION);
-	expect(WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION).toBe(119);
-	expect(WS_METHODS.workspaceResolvePath).toBe("workspace.resolvePath");
-});
-
 test("the question panel height setting is pinned to v114", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(QUESTION_PANEL_PROTOCOL_VERSION);
-	expect(QUESTION_PANEL_PROTOCOL_VERSION).toBe(114);
 	expect(DEFAULT_CONFIG.questionPanelHeight).toBe(70);
 });
 
@@ -574,65 +194,7 @@ test("extension editor text is pinned to v115", () => {
 	expect(EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION).toBe(115);
 });
 
-test("pull request review methods are pinned to v133", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PULL_REQUEST_REVIEW_PROTOCOL_VERSION);
-	expect(PULL_REQUEST_REVIEW_PROTOCOL_VERSION).toBe(133);
-	expect(PULL_REQUEST_REVIEW_PROTOCOL_VERSION).toBeGreaterThan(EXTENSION_BROWSE_PROTOCOL_VERSION);
-	expect(WS_METHODS.prList).toBe("pr.list");
-	expect(WS_METHODS.prGet).toBe("pr.get");
-	expect(WS_METHODS.prSizes).toBe("pr.sizes");
-	expect(WS_METHODS.prAuthors).toBe("pr.authors");
-});
-
-test("turning off server-side fallback is pinned to v126", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SERVER_FALLBACK_PROTOCOL_VERSION);
-	expect(SERVER_FALLBACK_PROTOCOL_VERSION).toBe(126);
-	expect(WS_METHODS.sessionDisableServerFallback).toBe("session.disableServerFallback");
-});
-
-test("continue in workspace is pinned to v110", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTINUATION_PROTOCOL_VERSION);
-	expect(CONTINUATION_PROTOCOL_VERSION).toBe(110);
-	expect(WS_METHODS.chatContinue).toBe("chat.continue");
-	expect(WS_METHODS.chatContinuationStatus).toBe("chat.continuationStatus");
-	expect(WS_CHANNELS.chatContinuation).toBe("chat.continuation");
-});
-
-test("chats without a project are pinned to v109", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHATS_PROTOCOL_VERSION);
-	expect(CHATS_PROTOCOL_VERSION).toBe(109);
-	expect(WS_METHODS.chatCreate).toBe("chat.create");
-	expect(WS_METHODS.chatDelete).toBe("chat.delete");
-	expect(WS_METHODS.chatInspect).toBe("chat.inspect");
-});
-
-test("project rename is pinned to v85", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROJECT_RENAME_PROTOCOL_VERSION);
-	expect(PROJECT_RENAME_PROTOCOL_VERSION).toBe(85);
-	expect(WS_METHODS.projectRename).toBe("project.rename");
-});
-
-test("branch status, review-free push, and PR description sources are pinned to v87", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(BRANCH_STATUS_PROTOCOL_VERSION);
-	expect(BRANCH_STATUS_PROTOCOL_VERSION).toBe(87);
-	expect(WS_METHODS.workspaceBranchStatus).toBe("workspace.branchStatus");
-	expect(WS_METHODS.workspacePush).toBe("workspace.push");
-	expect(WS_METHODS.prGenerate).toBe("pr.generate");
-	expect(WS_METHODS.workspaceOpenReview).toBe("workspace.openReview");
-});
-
-test("review details and the GitHub review actions are pinned to v88", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REVIEW_ACTIONS_PROTOCOL_VERSION);
-	expect(REVIEW_ACTIONS_PROTOCOL_VERSION).toBe(88);
-	expect(WS_METHODS.prReady).toBe("pr.ready");
-	expect(WS_METHODS.prMerge).toBe("pr.merge");
-	expect(WS_METHODS.prReopen).toBe("pr.reopen");
-	expect(WS_METHODS.workspaceDeleteRemoteBranch).toBe("workspace.deleteRemoteBranch");
-});
-
 test("pi package management and the package switch are pinned to v100", () => {
-	expect(PI_PACKAGES_PROTOCOL_VERSION).toBe(100);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PI_PACKAGES_PROTOCOL_VERSION);
 	expect(WS_METHODS.packagesList).toBe("packages.list");
 	expect(WS_METHODS.packagesInstall).toBe("packages.install");
 	expect(WS_METHODS.packagesRemove).toBe("packages.remove");
@@ -640,35 +202,17 @@ test("pi package management and the package switch are pinned to v100", () => {
 	expect(WS_METHODS.packagesCheckUpdates).toBe("packages.checkUpdates");
 	expect(WS_METHODS.packagesSetResourceEnabled).toBe("packages.setResourceEnabled");
 	expect(WS_METHODS.packagesReveal).toBe("packages.reveal");
-	expect(WS_CHANNELS.packagesChanged).toBe("packages.changed");
 	expect(DEFAULT_CONFIG.disabledPackages).toEqual([]);
 });
 
 test("project create and the onboarding dismissal are pinned to v94", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ONBOARDING_PROTOCOL_VERSION);
-	expect(ONBOARDING_PROTOCOL_VERSION).toBe(94);
 	expect(WS_METHODS.projectCreate).toBe("project.create");
 	expect(WS_METHODS.providerDetect).toBe("provider.detect");
 	expect(DEFAULT_CONFIG.onboardingDismissed).toBe(false);
 });
 
-test("the GitHub star ask is pinned to v103", () => {
-	expect(GITHUB_STAR_PROTOCOL_VERSION).toBe(103);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(GITHUB_STAR_PROTOCOL_VERSION);
-	expect(WS_CHANNELS.feedbackGithubStar).toBe("feedback.githubStar");
-});
-
 test("the other agents' skills opt-in is pinned to v108", () => {
-	expect(OTHER_AGENT_SKILLS_PROTOCOL_VERSION).toBe(108);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(OTHER_AGENT_SKILLS_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.otherAgentSkills).toBe(false);
-});
-
-test("in-app surveys are pinned to v97", () => {
-	expect(FEEDBACK_SURVEY_PROTOCOL_VERSION).toBe(97);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(FEEDBACK_SURVEY_PROTOCOL_VERSION);
-	expect(WS_METHODS.feedbackSurvey).toBe("feedback.survey");
-	expect(WS_METHODS.feedbackSurveySubmit).toBe("feedback.survey.submit");
 });
 
 test("repository cloning and cancellation are registered", () => {
@@ -678,14 +222,11 @@ test("repository cloning and cancellation are registered", () => {
 });
 
 test("MCP server management, status and chat resources are pinned to v83", () => {
-	expect(MCP_PROTOCOL_VERSION).toBe(83);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MCP_PROTOCOL_VERSION);
 	expect(WS_METHODS.mcpList).toBe("mcp.list");
 	expect(WS_METHODS.mcpSetSessionOverride).toBe("mcp.setSessionOverride");
 	expect(WS_METHODS.mcpLogin).toBe("mcp.login");
 	expect(WS_METHODS.mcpReadOutput).toBe("mcp.readOutput");
 	expect(WS_METHODS.mcpReadLog).toBe("mcp.readLog");
-	expect(WS_CHANNELS.mcpStatus).toBe("mcp.status");
 	expect(WS_METHODS).not.toHaveProperty("mcpStop");
 });
 
@@ -695,36 +236,7 @@ test("always-allowed MCP tools and their revoke are pinned to v84", () => {
 	expect(WS_METHODS.mcpRevokeToolGrant).toBe("mcp.revokeToolGrant");
 });
 
-test("user-level MCP servers managed without a workspace are pinned to v125", () => {
-	expect(MCP_USER_SERVERS_PROTOCOL_VERSION).toBe(125);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MCP_USER_SERVERS_PROTOCOL_VERSION);
-	expect(WS_METHODS.mcpSetUserServer).toBe("mcp.setUserServer");
-});
-
-test("rich review anchors advance the additive selector union to v74", () => {
-	expect(REVIEW_RICH_ANCHORS_PROTOCOL_VERSION).toBe(74);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(REVIEW_RICH_ANCHORS_PROTOCOL_VERSION);
-	expect(WS_METHODS.reviewCommentAdd).toBe("review.commentAdd");
-});
-
-test("change mutations name their two methods at v75", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(75);
-	expect(CHANGE_MUTATIONS_PROTOCOL_VERSION).toBe(75);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHANGE_MUTATIONS_PROTOCOL_VERSION);
-	expect(WS_METHODS.changeRevert).toBe("change.revert");
-	expect(WS_METHODS.changeUndo).toBe("change.undo");
-});
-
-test("model context settings name their two methods at v76", () => {
-	expect(WS_METHODS.modelContextSettings).toBe("model.contextSettings");
-	expect(WS_METHODS.modelSetContextWindow).toBe("model.setContextWindow");
-	expect(CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION).toBe(76);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION);
-});
-
 test("custom server models take a targeted context window from v116, outside the GPT preset", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION);
-	expect(CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION).toBe(116);
 	const custom = `${CUSTOM_ENDPOINT_ID_PREFIX}gateway`;
 	expect(modelContextWindowLimits(custom)).toBe(CUSTOM_MODEL_CONTEXT_WINDOW_LIMITS);
 	expect(modelContextWindowLimits("openai")).toBe(MODEL_CONTEXT_WINDOW_LIMITS);
@@ -736,16 +248,6 @@ test("custom server models take a targeted context window from v116, outside the
 	expect(isSharedModelContextTarget({ provider: "openai", override: 1_050_000 })).toBe(false);
 	expect(isSharedModelContextTarget({ provider: custom, override: null })).toBe(false);
 	expect(isSharedModelContextTarget({ provider: custom, override: 300_000 })).toBe(false);
-});
-
-test("custom server API selection is gated independently from the original endpoint editor", () => {
-	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBe(138);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(138);
-	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(
-		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
-	);
-	expect(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION).toBeGreaterThan(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINT_API_PROTOCOL_VERSION);
 });
 
 test("resource metadata rides the two content reads from v75", () => {
@@ -852,21 +354,12 @@ test("command completion guards accept displayed terminal notices, not malformed
 });
 
 test("chat resources introduce scoped reads and cancellation, never browser command execution", () => {
-	expect(CHAT_RESOURCES_PROTOCOL_VERSION).toBe(71);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CHAT_RESOURCES_PROTOCOL_VERSION);
-	expect(WS_CHANNELS.sessionResourcesChanged).toBe("session.resourcesChanged");
 	expect(WS_METHODS.sessionResources).toBe("session.resources");
 	expect(WS_METHODS.backgroundCommandOutput).toBe("backgroundCommand.output");
 	expect(WS_METHODS.backgroundCommandStop).toBe("backgroundCommand.stop");
 	expect(WS_METHODS.subagentStop).toBe("subagent.stop");
 	expect(WS_METHODS.subagentStopAll).toBe("subagent.stopAll");
 	expect(Object.values(WS_METHODS)).not.toContain("backgroundCommand.start");
-});
-
-test("resource history pages a chat's finished records from v96", () => {
-	expect(RESOURCE_HISTORY_PROTOCOL_VERSION).toBe(96);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(RESOURCE_HISTORY_PROTOCOL_VERSION);
-	expect(WS_METHODS.sessionResourceHistory).toBe("session.resourceHistory");
 });
 
 describe("completionDelivery", () => {
@@ -924,11 +417,6 @@ describe("tool response guards", () => {
 	});
 });
 
-test("survey translations and separate Other text are pinned to v98", () => {
-	expect(SURVEY_TRANSLATIONS_PROTOCOL_VERSION).toBe(98);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SURVEY_TRANSLATIONS_PROTOCOL_VERSION);
-});
-
 test("provider warnings are pinned to v99", () => {
 	expect(PROVIDER_WARNINGS_PROTOCOL_VERSION).toBe(99);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROVIDER_WARNINGS_PROTOCOL_VERSION);
@@ -936,44 +424,26 @@ test("provider warnings are pinned to v99", () => {
 });
 
 test("custom endpoints are pinned to v101 and own only custom-* providers", () => {
-	expect(CUSTOM_ENDPOINTS_PROTOCOL_VERSION).toBe(101);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(CUSTOM_ENDPOINTS_PROTOCOL_VERSION);
 	expect(WS_METHODS.customEndpointsProbe).toBe("customEndpoints.probe");
 	expect(isCustomEndpointId(`${CUSTOM_ENDPOINT_ID_PREFIX}gateway`)).toBe(true);
 	expect(isCustomEndpointId("ollama")).toBe(false);
 });
 
-test("keybinding overrides are pinned to v123 and default to none", () => {
-	expect(KEYBINDINGS_PROTOCOL_VERSION).toBe(123);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(KEYBINDINGS_PROTOCOL_VERSION);
+test("keybinding overrides default to none", () => {
 	expect(DEFAULT_CONFIG.keybindings).toEqual({});
 });
 
 test("extension settings are pinned to v105", () => {
-	expect(EXTENSION_SETTINGS_PROTOCOL_VERSION).toBe(105);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_SETTINGS_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.extensionSettings).toEqual({});
 });
 
 test("extension queries are pinned to v130 with their two refusal codes", () => {
-	expect(EXTENSION_QUERY_PROTOCOL_VERSION).toBe(130);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_QUERY_PROTOCOL_VERSION);
 	expect(WS_METHODS.extensionQuery).toBe("extension.query");
-	const refusals: WsErrorCode[] = ["EXTENSION_DISABLED", "UNKNOWN_EXTENSION_QUERY"];
-	expect(refusals).toHaveLength(2);
-});
-
-test("ask_user_question discuss answers are pinned to v105, after background workspace creation", () => {
-	expect(ASK_DISCUSS_PROTOCOL_VERSION).toBe(105);
-	expect(ASK_DISCUSS_PROTOCOL_VERSION).toBeGreaterThan(WORKSPACE_CREATION_PROTOCOL_VERSION);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(ASK_DISCUSS_PROTOCOL_VERSION);
 });
 
 test("subagent catalog and per-name preference start at protocol 127", () => {
 	expect(WS_METHODS.subagentList).toBe("subagent.list");
 	expect(WS_METHODS.subagentSetEnabled).toBe("subagent.setEnabled");
-	expect(SUBAGENT_CATALOG_PROTOCOL_VERSION).toBe(127);
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(SUBAGENT_CATALOG_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
 });
 
@@ -994,18 +464,208 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 	expect(reply.errorDetail).toEqual({ reason: "not-repository", params: { path: "/repo" } });
 });
 
-test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(146);
-	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
+test("shipped capability versions never change or outrun the protocol", () => {
+	expect({ ...wire }).toMatchObject({
+		AGENT_REVIEW_SETTING_PROTOCOL_VERSION: 68,
+		ANALYTICS_CONSENT_PROTOCOL_VERSION: 65,
+		ARTIFACTS_PROTOCOL_VERSION: 121,
+		ARTIFACT_OUTPUTS_PROTOCOL_VERSION: 128,
+		ARTIFACT_ROLES_PROTOCOL_VERSION: 124,
+		ASK_DISCUSS_PROTOCOL_VERSION: 105,
+		BRANCH_STATUS_PROTOCOL_VERSION: 87,
+		BROWSER_VIEW_PROTOCOL_VERSION: 122,
+		CACHE_WARMING_SETTINGS_PROTOCOL_VERSION: 111,
+		CHANGE_MUTATIONS_PROTOCOL_VERSION: 75,
+		CHATS_PROTOCOL_VERSION: 109,
+		CHAT_ATTACHMENTS_PROTOCOL_VERSION: 129,
+		CHAT_RESOURCES_PROTOCOL_VERSION: 71,
+		CLIENT_ERROR_REPORT_PROTOCOL_VERSION: 90,
+		CONTEXT_BREAKDOWN_PROTOCOL_VERSION: 146,
+		CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION: 76,
+		CONTINUATION_PROTOCOL_VERSION: 110,
+		CUSTOM_ENDPOINTS_PROTOCOL_VERSION: 101,
+		CUSTOM_ENDPOINT_API_PROTOCOL_VERSION: 138,
+		CUSTOM_MODEL_CONTEXT_PROTOCOL_VERSION: 116,
+		DEFAULT_MODEL_PROTOCOL_VERSION: 72,
+		EXTENSION_BROWSE_PROTOCOL_VERSION: 132,
+		EXTENSION_CATALOG_PROTOCOL_VERSION: 82,
+		EXTENSION_QUERY_PROTOCOL_VERSION: 130,
+		EXTENSION_SETTINGS_PROTOCOL_VERSION: 105,
+		FEEDBACK_SURVEY_PROTOCOL_VERSION: 97,
+		FONTS_PROTOCOL_VERSION: 102,
+		FS_MUTATIONS_PROTOCOL_VERSION: 118,
+		FS_OPEN_EXTERNALLY_PROTOCOL_VERSION: 140,
+		FS_REVEAL_PROTOCOL_VERSION: 134,
+		GITHUB_STAR_PROTOCOL_VERSION: 103,
+		HOST_ENVIRONMENT_PROTOCOL_VERSION: 91,
+		HOST_UPDATE_RUN_PROTOCOL_VERSION: 70,
+		INSTALLED_EXTENSIONS_PROTOCOL_VERSION: 131,
+		JBCENTRAL_QUOTA_PROTOCOL_VERSION: 59,
+		KEYBINDINGS_PROTOCOL_VERSION: 123,
+		LOCALES_PROTOCOL_VERSION: 89,
+		MCP_PROTOCOL_VERSION: 83,
+		MCP_USER_SERVERS_PROTOCOL_VERSION: 125,
+		MODEL_PICKER_PROTOCOL_VERSION: 77,
+		ONBOARDING_PROTOCOL_VERSION: 94,
+		OTHER_AGENT_SKILLS_PROTOCOL_VERSION: 108,
+		PI_PACKAGES_PROTOCOL_VERSION: 100,
+		PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION: 67,
+		PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION: 69,
+		PROJECTS_FOLDER_PROTOCOL_VERSION: 136,
+		PROJECT_ORDER_PROTOCOL_VERSION: 117,
+		PROJECT_RENAME_PROTOCOL_VERSION: 85,
+		PROJECT_TEMPLATE_PREVIEW_PROTOCOL_VERSION: 63,
+		PROJECT_TRUST_PROTOCOL_VERSION: 81,
+		PR_COMPARE_BODY_PROTOCOL_VERSION: 139,
+		PULL_REQUEST_REVIEW_PROTOCOL_VERSION: 133,
+		QUESTION_PANEL_PROTOCOL_VERSION: 114,
+		REF_RESOURCE_PREVIEW_PROTOCOL_VERSION: 135,
+		REPEAT_HINT_PROTOCOL_VERSION: 141,
+		RESOURCES_TOOL_PROTOCOL_VERSION: 147,
+		RESOURCE_HISTORY_PROTOCOL_VERSION: 96,
+		REVIEW_ACTIONS_PROTOCOL_VERSION: 88,
+		REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION: 137,
+		REVIEW_RICH_ANCHORS_PROTOCOL_VERSION: 74,
+		SEARCH_PROTOCOL_VERSION: 106,
+		SERVER_FALLBACK_PROTOCOL_VERSION: 126,
+		SESSION_RENAME_PROTOCOL_VERSION: 66,
+		SESSION_STATE_PROTOCOL_VERSION: 73,
+		SETTLED_REMOVAL_PROTOCOL_VERSION: 144,
+		SPEECH_PROTOCOL_VERSION: 107,
+		SUBAGENT_CATALOG_PROTOCOL_VERSION: 127,
+		SUBAGENT_CONCURRENCY_PROTOCOL_VERSION: 79,
+		SUBAGENT_SETTINGS_PROTOCOL_VERSION: 57,
+		SURVEY_TRANSLATIONS_PROTOCOL_VERSION: 98,
+		TERMINAL_FONT_SIZE_PROTOCOL_VERSION: 143,
+		TERMINAL_LINKS_PROTOCOL_VERSION: 142,
+		TEXT_SEARCH_PROTOCOL_VERSION: 112,
+		THEME_SYSTEM_PROTOCOL_VERSION: 58,
+		TOOL_RESPONSE_PROTOCOL_VERSION: 93,
+		TURN_CHANGES_PROTOCOL_VERSION: 80,
+		USER_THEMES_PROTOCOL_VERSION: 92,
+		WINDOWS_SHELL_SETTINGS_PROTOCOL_VERSION: 62,
+		WORKSPACE_CREATION_PROTOCOL_VERSION: 104,
+		WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION: 119,
+		WORKSPACE_READ_STATE_PROTOCOL_VERSION: 86,
+		WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION: 148,
+		WORKSPACE_SETTLE_PROTOCOL_VERSION: 78,
+		WORKTREE_DIRECTORY_PROTOCOL_VERSION: 145,
+	});
+	for (const [name, version] of Object.entries(wire)) {
+		if (name.endsWith("_PROTOCOL_VERSION")) {
+			expect(version as number, name).toBeLessThanOrEqual(wire.PROTOCOL_VERSION);
+		}
+	}
+});
+
+test("wire method names never change", () => {
+	expect(WS_METHODS.sessionActivityList).toBe("session.activityList");
+	expect(WS_METHODS.workspaceSetSubagentsOverride).toBe("workspace.setSubagentsOverride");
+	expect(WS_METHODS.providerJbcentralQuota).toBe("provider.jbcentralQuota");
+	expect(WS_METHODS.hostUpdate).toBe("host.update");
+	expect(WS_METHODS.sessionStateList).toBe("session.stateList");
+	expect(WS_METHODS.sessionAcknowledgeCompletion).toBe("session.acknowledgeCompletion");
+	expect(WS_METHODS.sessionNudge).toBe("session.nudge");
+	expect(WS_METHODS.todoGenerateSummary).toBe("todo.generateSummary");
+	expect(WS_METHODS.workspaceTurns).toBe("workspace.turns");
+	expect(WS_METHODS.projectTrustSummary).toBe("project.trustSummary");
+	expect(WS_METHODS.workspaceMarkUnread).toBe("workspace.markUnread");
+	expect(WS_METHODS.workspaceMarkRead).toBe("workspace.markRead");
+	expect(WS_METHODS.localesList).toBe("locales.list");
+	expect(WS_METHODS.localesReveal).toBe("locales.reveal");
+	expect(WS_METHODS.sessionRespondToTool).toBe("session.respondToTool");
+	expect(WS_METHODS.sessionAnswerQuestion).toBe("session.answerQuestion");
+	expect(WS_METHODS.speechInstall).toBe("speech.install");
+	expect(WS_METHODS.speechCancelInstall).toBe("speech.cancelInstall");
+	expect(WS_METHODS.speechRemove).toBe("speech.remove");
+	expect(WS_METHODS.fontsList).toBe("fonts.list");
+	expect(WS_METHODS.fontsInstalled).toBe("fonts.installed");
+	expect(WS_METHODS.fontsReveal).toBe("fonts.reveal");
+	expect(WS_METHODS.fsCopy).toBe("fs.copy");
+	expect(WS_METHODS.fsDelete).toBe("fs.delete");
+	expect(WS_METHODS.attachmentsCopyLocal).toBe("attachments.copyLocal");
+	expect(WS_METHODS.artifactsList).toBe("artifacts.list");
+	expect(WS_METHODS.artifactsRestore).toBe("artifacts.restore");
+	expect(WS_METHODS.artifactsDiscard).toBe("artifacts.discard");
+	expect(WS_METHODS.fsRename).toBe("fs.rename");
+	expect(WS_METHODS.fsMove).toBe("fs.move");
+	expect(WS_METHODS.workspaceStartCreate).toBe("workspace.startCreate");
+	expect(WS_METHODS.workspaceListCreations).toBe("workspace.listCreations");
+	expect(WS_METHODS.workspaceRetryCreation).toBe("workspace.retryCreation");
+	expect(WS_METHODS.workspaceDismissCreation).toBe("workspace.dismissCreation");
+	expect(WS_METHODS.themesList).toBe("themes.list");
+	expect(WS_METHODS.themesReveal).toBe("themes.reveal");
+	expect(WS_METHODS.environmentGet).toBe("environment.get");
+	expect(WS_METHODS.environmentUpdate).toBe("environment.update");
+	expect(WS_METHODS.clientReportError).toBe("client.reportError");
+	expect(WS_METHODS.searchQuery).toBe("search.query");
+	expect(WS_METHODS.searchPreview).toBe("search.preview");
+	expect(WS_METHODS.fsReveal).toBe("fs.reveal");
+	expect(WS_METHODS.fsOpenExternally).toBe("fs.openExternally");
+	expect(WS_METHODS.historyRepeat).toBe("history.repeat");
+	expect(WS_METHODS.skillCreate).toBe("skill.create");
+	expect(WS_METHODS.ruleAppend).toBe("rule.append");
+	expect(WS_METHODS.authoringTargets).toBe("authoring.targets");
+	expect(WS_METHODS.repeatHintReport).toBe("repeatHint.report");
+	expect(WS_METHODS.extensionsBrowse).toBe("extensions.browse");
+	expect(WS_METHODS.extensionsRemove).toBe("extensions.remove");
+	expect(WS_METHODS.extensionsUpdate).toBe("extensions.update");
+	expect(WS_METHODS.extensionsCheckUpdates).toBe("extensions.checkUpdates");
+	expect(WS_METHODS.searchText).toBe("search.text");
+	expect(WS_METHODS.projectMove).toBe("project.move");
+	expect(WS_METHODS.workspaceResolvePath).toBe("workspace.resolvePath");
+	expect(WS_METHODS.prList).toBe("pr.list");
+	expect(WS_METHODS.prGet).toBe("pr.get");
+	expect(WS_METHODS.prSizes).toBe("pr.sizes");
+	expect(WS_METHODS.prAuthors).toBe("pr.authors");
+	expect(WS_METHODS.sessionDisableServerFallback).toBe("session.disableServerFallback");
+	expect(WS_METHODS.chatContinue).toBe("chat.continue");
+	expect(WS_METHODS.chatContinuationStatus).toBe("chat.continuationStatus");
+	expect(WS_METHODS.chatCreate).toBe("chat.create");
+	expect(WS_METHODS.chatDelete).toBe("chat.delete");
+	expect(WS_METHODS.chatInspect).toBe("chat.inspect");
+	expect(WS_METHODS.projectRename).toBe("project.rename");
+	expect(WS_METHODS.workspaceBranchStatus).toBe("workspace.branchStatus");
+	expect(WS_METHODS.workspacePush).toBe("workspace.push");
+	expect(WS_METHODS.prGenerate).toBe("pr.generate");
+	expect(WS_METHODS.workspaceOpenReview).toBe("workspace.openReview");
+	expect(WS_METHODS.prReady).toBe("pr.ready");
+	expect(WS_METHODS.prMerge).toBe("pr.merge");
+	expect(WS_METHODS.prReopen).toBe("pr.reopen");
+	expect(WS_METHODS.workspaceDeleteRemoteBranch).toBe("workspace.deleteRemoteBranch");
+	expect(WS_METHODS.feedbackSurvey).toBe("feedback.survey");
+	expect(WS_METHODS.feedbackSurveySubmit).toBe("feedback.survey.submit");
+	expect(WS_METHODS.mcpSetUserServer).toBe("mcp.setUserServer");
+	expect(WS_METHODS.reviewCommentAdd).toBe("review.commentAdd");
+	expect(WS_METHODS.changeRevert).toBe("change.revert");
+	expect(WS_METHODS.changeUndo).toBe("change.undo");
+	expect(WS_METHODS.modelContextSettings).toBe("model.contextSettings");
+	expect(WS_METHODS.modelSetContextWindow).toBe("model.setContextWindow");
+	expect(WS_METHODS.sessionResourceHistory).toBe("session.resourceHistory");
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
 });
 
-test("the Resources layout tool is pinned to v147", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
-	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
-});
-
-test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
-	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
-	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+test("push channel names never change and retired session activity stays gone", () => {
+	expect(WS_CHANNELS).toMatchObject({
+		hostUpdateAvailable: "host.updateAvailable",
+		sessionState: "session.state",
+		reviewChanged: "review.changed",
+		reviewFailed: "review.failed",
+		turnChanged: "turn.changed",
+		localesChanged: "locales.changed",
+		speechChanged: "speech.changed",
+		fontsChanged: "fonts.changed",
+		workspaceArtifactsChanged: "workspace.artifactsChanged",
+		workspaceCreationChanged: "workspace.creationChanged",
+		workspaceCreationRemoved: "workspace.creationRemoved",
+		themesChanged: "themes.changed",
+		extensionsChanged: "extensions.changed",
+		searchTextResults: "search.textResults",
+		chatContinuation: "chat.continuation",
+		packagesChanged: "packages.changed",
+		feedbackGithubStar: "feedback.githubStar",
+		mcpStatus: "mcp.status",
+		sessionResourcesChanged: "session.resourcesChanged",
+	});
+	expect(WS_CHANNELS).not.toHaveProperty("sessionActivity");
 });

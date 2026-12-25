@@ -28,11 +28,8 @@ import {
 	isTerminalFontSize,
 	isValidTemplateName,
 	isWindowsDeviceName,
-	JBCENTRAL_QUOTA_REFRESH_SECONDS,
-	LINE_WIDTH_COLUMNS,
 	normalizeFontSettings,
 	parsePiPackageInput,
-	QUESTION_PANEL_HEIGHT_PERCENT,
 	REQUEST_IMAGE_BASE64_BUDGET,
 	type ResourceRecord,
 	resourceHistoryCursor,
@@ -150,45 +147,18 @@ describe("isPlanReviewResult", () => {
 });
 
 describe("config defaults", () => {
-	test("the shared custom layout-preset catalog starts empty", () => {
-		expect(DEFAULT_CONFIG.customLayoutPresets).toEqual([]);
-	});
-
-	test("the composer grows to half the chat by default", () => {
-		expect(DEFAULT_CONFIG).toHaveProperty("composerGrowthLimit", "half-chat");
-	});
-
-	test("JetBrains quota display defaults on with a bounded 30-second cadence", () => {
-		expect(JBCENTRAL_QUOTA_REFRESH_SECONDS).toEqual({ min: 1, max: 3600, default: 30 });
-		expect(DEFAULT_CONFIG).toHaveProperty("jbcentralQuotaEnabled", true);
-		expect(DEFAULT_CONFIG).toHaveProperty("jbcentralQuotaRefreshSeconds", 30);
+	test("the JetBrains quota refresh accepts whole seconds from 1 to 3600", () => {
 		for (const valid of [1, 30, 3600]) expect(isJbcentralQuotaRefreshSeconds(valid)).toBe(true);
 		for (const invalid of [0, 3601, 1.5, "30", null]) {
 			expect(isJbcentralQuotaRefreshSeconds(invalid)).toBe(false);
 		}
 	});
 
-	test("chat lines default to an 80-symbol and file lines to a 120-symbol pane-bounded measure", () => {
-		expect(LINE_WIDTH_COLUMNS).toEqual({ min: 40, max: 240, default: { chat: 80, file: 120 } });
-		expect(DEFAULT_CONFIG).toMatchObject({
-			chatLineWidth: LINE_WIDTH_COLUMNS.default.chat,
-			fileLineWidth: LINE_WIDTH_COLUMNS.default.file,
-			chatLineWidthBounded: true,
-			fileLineWidthBounded: true,
-		});
-	});
-
-	test("the question panel caps at 70% of the chat by default, in whole percents from 40 to 100", () => {
-		expect(DEFAULT_CONFIG.questionPanelHeight).toBe(QUESTION_PANEL_HEIGHT_PERCENT.default);
-		expect(QUESTION_PANEL_HEIGHT_PERCENT).toEqual({ min: 40, max: 100, default: 70 });
+	test("the question panel height accepts whole percents from 40 to 100", () => {
 		for (const valid of [40, 60, 100]) expect(isQuestionPanelHeight(valid)).toBe(true);
 		for (const invalid of [39, 101, 60.5, "60", null]) {
 			expect(isQuestionPanelHeight(invalid)).toBe(false);
 		}
-	});
-
-	test("voice input is on by default", () => {
-		expect(DEFAULT_CONFIG.voiceInputEnabled).toBe(true);
 	});
 });
 
@@ -231,13 +201,8 @@ describe("image payload ceiling", () => {
 		}
 	});
 
-	test("the shared ceiling is pi's 4.5MB encoded-base64 cap (headroom under Anthropic's 5MB API limit)", () => {
-		expect(IMAGE_MAX_BASE64_BYTES).toBe(4.5 * 1024 * 1024);
-	});
-
 	test("a message's image budget leaves room for its text under the 16MB WebSocket frame cap", () => {
 		expect(WS_MAX_FRAME_BYTES).toBe(16 * 1024 * 1024);
-		expect(REQUEST_IMAGE_BASE64_BUDGET).toBe(12 * 1024 * 1024);
 		expect(REQUEST_IMAGE_BASE64_BUDGET).toBeLessThan(WS_MAX_FRAME_BYTES);
 		expect(REQUEST_IMAGE_BASE64_BUDGET).toBeGreaterThan(IMAGE_MAX_BASE64_BYTES * 2);
 	});

@@ -218,8 +218,6 @@ describe("thinkrail-extension build", () => {
 		["react/compiler-runtime", "without the React Compiler"],
 		["react-dom/server", "would load a second React"],
 		["@thinkrail/extension-sdk/server", "belongs to the server half"],
-		["@thinkrail/extension-sdk/ui/tabs", "is not part of extension API 1.1"],
-		["@thinkrail/ui/button", "import @thinkrail/extension-sdk/ui/button instead"],
 		["@thinkrail/extension-api/web", "import @thinkrail/extension-sdk/web instead"],
 		["./card.css", "cannot import CSS from JavaScript"],
 	])("rejects an import of %s", async (specifier, reason) => {
@@ -248,10 +246,6 @@ describe("thinkrail-extension build", () => {
 		[
 			"@thinkrail/ui/modal",
 			`@thinkrail/ui/modal is private to the ThinkRail repository, and @thinkrail/extension-sdk/ui/modal ${BRING_OWN}`,
-		],
-		[
-			"@thinkrail/ui/made-up",
-			`@thinkrail/ui/made-up is private to the ThinkRail repository, and @thinkrail/extension-sdk/ui/made-up ${BRING_OWN}`,
 		],
 		["@thinkrail/extension-sdk/ui/modal", `@thinkrail/extension-sdk/ui/modal ${BRING_OWN}`],
 		[

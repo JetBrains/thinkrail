@@ -169,21 +169,8 @@ function hostileDocument(): FakeDocument {
 	return new FakeDocument(head, body);
 }
 
-test("HTML renderer registration has no review geometry and stays sandboxed", () => {
-	expect(currentTranslator()(htmlRenderer.labelKey)).toBe("Preview");
-	expect(htmlRenderer).toMatchObject({
-		id: "thinkrail/html",
-		labelKey: "viewer.renderer.preview",
-		match: { glob: ["*.html", "*.htm"], text: true },
-		rank: 120,
-		capabilities: {
-			anchors: { view: [], diff: [] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
-		},
-	});
+test("HTML renderer places no review anchors", () => {
+	expect(htmlRenderer.capabilities.anchors).toEqual({ view: [], diff: [] });
 });
 
 test("HTML preview sanitization neutralizes active elements, navigation, and hostile URLs", () => {

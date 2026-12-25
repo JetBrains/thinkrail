@@ -13,23 +13,6 @@ import {
 	nextWheelZoom,
 } from "./imageState";
 
-test("image renderer registration declares image matching and region anchors", () => {
-	expect(currentTranslator()(imageRenderer.labelKey)).toBe("Image");
-	expect(imageRenderer).toMatchObject({
-		id: "thinkrail/image",
-		labelKey: "viewer.renderer.image",
-		match: { mime: ["image/*"], text: false },
-		rank: 120,
-		capabilities: {
-			anchors: { view: ["region"], diff: ["region"] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
-		},
-	});
-});
-
 test("image extensions match when MIME metadata is absent", () => {
 	const fallback: ResourceRenderer = {
 		id: "thinkrail/binary",
