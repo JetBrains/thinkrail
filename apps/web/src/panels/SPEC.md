@@ -896,7 +896,8 @@ a project picker, the prompt hero, and the reused
   swipe down on the handle closes it, `handleOnly` so a scrolling section never drags it) that starts on
   the section **list** (`SettingsTabs list`: one tall row per section, grouped, with a chevron) under the
   search field; a tap opens that section with a Back button in the header, and a search result does the same
-  (Back returns to the results). An open that names a section or setting (`settingsSectionOpen` in the store, e.g.
+  (Back and Escape return to the results). An open section always hides the results: they belong to the list. With a
+  keyboard the list's arrows only move the focus, and Enter opens the focused section. An open that names a section or setting (`settingsSectionOpen` in the store, e.g.
   the Resources card's MCP link or People & devices from Share, or **Review** on an access request while the
   list is open) shows that section instead. The store owns whether a section is open: Back and Escape clear
   it (Escape on the list closes the sheet), and `useAccessRequestNotice(true)` counts People as on screen

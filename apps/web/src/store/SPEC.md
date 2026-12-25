@@ -671,10 +671,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   **`settingsSection`** (a const-object enum: `Providers`/`Models`/`Subagents`/`Mcp`/`Github`/`Appearance`/`Text`/`Chat`/`Layout`/`Keyboard`/`Updates`/`Terminal`/`Workspaces`/`Templates`/`Notifications`/`Privacy`/`Feedback`/`Extensions`/`Skills`/`Environment`/`Voice`/`Language`;
   the retired `Artifacts`, `LineWidth` and `Review` keys stay so old deep links still type-check, and
   **`RETIRED_SETTINGS_SECTIONS`** names where each moved — Layout, Text and Models — for `panels/settingsNav`
-  to resolve) with **`openSettings(section?, settingId?)`** / **`closeSettings()`** / **`setSettingsSection()`**
+  to resolve) with **`openSettings(section?, settingId?)`** / **`closeSettings()`** / **`setSettingsSection()`** / **`closeSettingsSection()`**
   — lives here so the top-bar gear, Welcome provider warning, and update-ready shell affordance can deep-link
   without prop-drilling. Without a section, `openSettings` reopens the remembered one: `closeSettings` keeps
-  `settingsSection`, in memory only, so the first open of a page load is Providers. A `settingId` (a
+  `settingsSection`, in memory only, so the first open of a page load is Providers. **`settingsSectionOpen`** says whether the phone's sheet shows
+  that section or the list over it: an open that names a section or setting and `setSettingsSection` set it with the
+  section in one update, a plain open and `closeSettingsSection` (Back) clear it and keep the section remembered; the
+  desktop dialog ignores it. A `settingId` (a
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from

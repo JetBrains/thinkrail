@@ -4632,8 +4632,21 @@ test("an open names its section or setting, or not", () => {
 	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
 	s.openSettings(undefined, "double-shift");
 	expect(useAppStore.getState().settingsSectionOpen).toBe(true);
-	s.setSettingsSectionOpen(false);
+	s.closeSettingsSection();
 	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
+});
+
+test("picking a section after closing another opens it in one update", () => {
+	const s = useAppStore.getState();
+	s.openSettings("people");
+	s.closeSettingsSection();
+	const seen: [string, boolean][] = [];
+	const unsubscribe = useAppStore.subscribe((state) =>
+		seen.push([state.settingsSection, state.settingsSectionOpen]),
+	);
+	s.setSettingsSection("keyboard");
+	unsubscribe();
+	expect(seen).toEqual([["keyboard", true]]);
 });
 
 test("a setting target is set with its section and consumed once", () => {
