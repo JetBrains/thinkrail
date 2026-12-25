@@ -11,7 +11,7 @@ import {
 	joinTranscript,
 	sessionTranscript,
 } from "@thinkrail/contracts";
-import { LOCAL_OWNER } from "../access";
+import { LOCAL_OWNER, type Principal } from "../access";
 import { CHALLENGE_TTL_MS } from "./challenges";
 import {
 	AccessFlowError,
@@ -339,6 +339,44 @@ describe("share invites", () => {
 		expect(state.store.generation(person.id)).toBeGreaterThan(before);
 		expect(joined.revoked).toEqual({ personId: person.id });
 	});
+});
+
+test("a request that is already somebody's opens a share as them, on a new device; a host invite does not", () => {
+	const person = state.store.addPerson({ name: "Ivan", role: "viewer", identities: ["tailnet:i"] });
+	const principal: Principal = { id: person.id, kind: "person", grants: [], personId: person.id };
+	const share = state.invites.create({ role: "prompter", scope: { kind: "session", id: "s2" } });
+	const device = newDevice();
+	const joined = join(state, joinBody(device, share.token, "Someone else"), principal);
+	if (joined.result.status !== "pending") throw new Error("expected a pending join");
+	expect(state.joins.pending()).toMatchObject([{ personName: "Ivan", forPersonId: person.id }]);
+	approveJoin(state, joined.result.joinId);
+	expect(state.store.people()).toHaveLength(1);
+	expect(state.store.findDeviceByKey(device.publicKey)?.person.grants).toEqual([
+		{ role: "viewer", on: "host" },
+		{ role: "prompter", on: { kind: "session", id: "s2" } },
+	]);
+
+	const invite = state.invites.create({ role: "full", requireApproval: false });
+	join(state, joinBody(newDevice(), invite.token, "Petra"), principal);
+	expect(state.store.person(person.id)?.grants[0]).toEqual({ role: "viewer", on: "host" });
+	expect(state.store.people().map(({ name }) => name)).toEqual(["Ivan", "Petra"]);
+});
+
+test("a share for no more than someone's role on the host adds nothing, waits for nobody and stays open", () => {
+	const guest = newDevice();
+	const invite = state.invites.create({ role: "prompter", requireApproval: false });
+	join(state, joinBody(guest, invite.token, "Petra"));
+	const scope = { kind: "session", id: "s2" } as const;
+	const share = state.invites.create({ role: "prompter", scope });
+	expect(join(state, joinBody(guest, share.token)).result).toMatchObject({
+		status: "joined",
+		principal: { name: "Petra", role: "prompter" },
+	});
+	expect(state.store.people()).toMatchObject([{ grants: [{ role: "prompter", on: "host" }] }]);
+	expect(join(state, joinBody(newDevice(), share.token, "Sam")).result.status).toBe("pending");
+
+	const more = state.invites.create({ role: "full", scope });
+	expect(join(state, joinBody(guest, more.token)).result.status).toBe("pending");
 });
 
 describe("principalFor", () => {

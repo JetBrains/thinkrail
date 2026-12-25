@@ -34,6 +34,7 @@
 	"access.join.title": "Join this ThinkRail host",
 	"access.locked.description": "Open the invite link you were sent.",
 	"access.locked.title": "This ThinkRail host is private",
+	"access.openApp": "Open ThinkRail",
 	"access.tailnet.deniedDescription": "The owner declined {{login}}. Ask them to let you in if that was a mistake.",
 	"access.tailnet.deniedTitle": "Request declined",
 	"access.tailnet.pendingDescription": "The owner has been asked to let {{login}} in. This page opens ThinkRail once they approve.",

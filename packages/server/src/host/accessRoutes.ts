@@ -167,7 +167,7 @@ export function createAccessRoutes({
 				return reply({ principal: summaryOf(state, claimed) });
 			}
 			case "join": {
-				const joined = join(state, body);
+				const joined = join(state, body, principal);
 				onChanged();
 				if (joined.revoked) onRevoked(joined.revoked);
 				return reply(joined.result);

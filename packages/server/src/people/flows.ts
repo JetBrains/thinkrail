@@ -25,11 +25,13 @@ import {
 import {
 	ANONYMOUS,
 	type Grant,
+	hasHostAccess,
 	hasLapsed,
 	hostRoleOf,
 	LOCAL_OWNER,
 	liveGrants,
 	type Principal,
+	ROLE_ACCESS,
 } from "../access";
 import { Challenges } from "./challenges";
 import { HostChannelKey } from "./channelKey";
@@ -271,7 +273,7 @@ export function summaryOf(state: PeopleState, principal: Principal): AccessPrinc
 	};
 }
 
-/** What whoami adds for an anonymous request: its tailnet login's wait, or that a gateway signed it. */
+/** What whoami adds: an anonymous request's tailnet login's wait, or that the gateway signed it for another of its people. */
 export interface WhoamiExtras {
 	readonly tailnet?: AccessTailnetWait;
 	readonly gatewayGuest?: boolean;
@@ -296,7 +298,7 @@ export async function whoami(
 		publicUrls: [...publicUrls],
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
-		...(gatewayGuest && principal.kind === "anonymous" ? { gatewayGuest: true as const } : {}),
+		...(gatewayGuest ? { gatewayGuest: true as const } : {}),
 	};
 }
 
@@ -500,8 +502,14 @@ export interface Joined {
 	readonly revoked?: Revoked;
 }
 
-/** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. */
-export function join(state: PeopleState, input: unknown): Joined {
+/** Whether the host role someone already holds covers all a share would give them. */
+const coversShare = (state: PeopleState, principal: Principal, invite: Invite): boolean =>
+	invite.scope !== undefined &&
+	invite.forPersonId === undefined &&
+	hasHostAccess(principal, ROLE_ACCESS[invite.role], state.now());
+
+/** `POST /access/join`: a device opened an invite (a known device, a share); it waits for approval unless none is needed. A new device whose request is already somebody's (`principal`) opens a share as them. */
+export function join(state: PeopleState, input: unknown, principal: Principal = ANONYMOUS): Joined {
 	const { body, proof } = proofOf(input);
 	const inviteId = keyField(body, "inviteId");
 	const mac = field(body, "mac");
@@ -513,10 +521,16 @@ export function join(state: PeopleState, input: unknown): Joined {
 	}
 	const registered = invite.scope ? state.store.findDeviceByKey(proof.devicePublicKey) : undefined;
 	if (!registered) refuseRegistered(state, proof.devicePublicKey);
+	const current = registered
+		? personPrincipal(state, registered.person, registered.device.id)
+		: principal;
+	if (coversShare(state, current, invite)) {
+		return { result: { status: "joined", principal: summaryOf(state, current) } };
+	}
+	const forPersonId = invite.forPersonId ?? (invite.scope ? principal.personId : undefined);
 	const person =
-		registered?.person ??
-		(invite.forPersonId === undefined ? undefined : state.store.person(invite.forPersonId));
-	if (!registered && invite.forPersonId !== undefined && !person) {
+		registered?.person ?? (forPersonId === undefined ? undefined : state.store.person(forPersonId));
+	if (!registered && forPersonId !== undefined && !person) {
 		throw new AccessFlowError("unknown-token");
 	}
 	const personName =
@@ -527,7 +541,7 @@ export function join(state: PeopleState, input: unknown): Joined {
 		personName,
 		deviceName: registered?.device.name ?? deviceName,
 		devicePublicKey: proof.devicePublicKey,
-		...(!registered && invite.forPersonId ? { forPersonId: invite.forPersonId } : {}),
+		...(!registered && forPersonId ? { forPersonId } : {}),
 		...(registered ? { existingDeviceId: registered.device.id } : {}),
 		role: invite.role,
 		...(invite.scope ? { scope: invite.scope } : {}),
@@ -535,9 +549,9 @@ export function join(state: PeopleState, input: unknown): Joined {
 	};
 	if (!invite.requireApproval) {
 		const admitted = admit(state, request);
-		const principal = personPrincipal(state, admitted.person, admitted.device.id);
+		const joined = personPrincipal(state, admitted.person, admitted.device.id);
 		return {
-			result: { status: "joined", principal: summaryOf(state, principal) },
+			result: { status: "joined", principal: summaryOf(state, joined) },
 			...(admitted.revoked ? { revoked: admitted.revoked } : {}),
 		};
 	}
@@ -585,6 +599,10 @@ export function gatewayJoin(state: PeopleState, personId: string, input: unknown
 		throw new AccessFlowError("unknown-token");
 	}
 	const key = gatewayKey(personId);
+	const current = gatewayKeyPrincipal(state, key);
+	if (coversShare(state, current, invite)) {
+		return { result: { status: "joined", principal: summaryOf(state, current) } };
+	}
 	const existing = state.store.findByIdentity(key);
 	if (existing && !invite.scope) throw new AccessFlowError("device-registered");
 	const personName =

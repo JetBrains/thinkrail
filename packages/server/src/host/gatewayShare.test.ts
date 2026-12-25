@@ -280,7 +280,7 @@ describe("another gateway person joins a chat shared with them", () => {
 		await ada.request("access.approveJoin", { joinId: result.joinId });
 
 		const guest = await whoamiOf(DANA);
-		expect(guest.gatewayGuest).toBeUndefined();
+		expect(guest.gatewayGuest).toBe(true);
 		expect(guest.principal).toMatchObject({
 			kind: "person",
 			name: "Dana",
