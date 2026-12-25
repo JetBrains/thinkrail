@@ -44,6 +44,8 @@ export interface AdminApiOptions {
 	readonly publicUrls: readonly string[];
 	/** A person was removed or a device revoked: the proxied connections it carried end now. */
 	readonly onRevoked: (revoked: Revoked) => void;
+	/** A person's host is closed for good: whoever is connected to it, their guests too, is disconnected now. */
+	readonly onHostClosed: (personId: string) => void;
 	/** The Spawner setting new hosts start under, and switching it; null when the backend is fixed. */
 	readonly spawner: {
 		setting(): GatewaySpawnerSetting | undefined;
@@ -89,6 +91,7 @@ const PARSERS: { readonly [R in GatewayApiRoute]: (body: Body) => GatewayApiPara
 		admin: body.admin === true,
 		...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim() } : {}),
 		...(body.forPersonId === undefined ? {} : { forPersonId: id(body.forPersonId) }),
+		...(typeof body.ttlMinutes === "number" ? { ttlMinutes: body.ttlMinutes } : {}),
 	}),
 	"cancel-invite": (body) => ({ inviteId: id(body.inviteId) }),
 	approve: (body) => ({ joinId: id(body.joinId) }),
@@ -156,7 +159,7 @@ function codeOf(error: unknown): GatewayErrorCode | null {
 
 /** `/gateway/api/*`: the admin surface's state and actions, from the gateway origin, for a principal holding the gateway's admin. */
 export function createAdminApi(options: AdminApiOptions) {
-	const { people, store, hosts, publicUrls, onRevoked, spawner } = options;
+	const { people, store, hosts, publicUrls, onRevoked, onHostClosed, spawner } = options;
 
 	const state = async (): Promise<GatewayState> => {
 		const access = accessState(people(), publicUrls);
@@ -179,12 +182,13 @@ export function createAdminApi(options: AdminApiOptions) {
 	const handlers: {
 		readonly [R in GatewayApiRoute]: (params: GatewayApiParams[R]) => Promise<GatewayApiResult<R>>;
 	} = {
-		invite: async ({ admin, name, forPersonId }) => {
+		invite: async ({ admin, name, forPersonId, ttlMinutes }) => {
 			const invite = createInvite(people(), {
 				role: admin ? "owner" : "full",
 				requireApproval: true,
 				...(name ? { name } : {}),
 				...(forPersonId ? { forPersonId } : {}),
+				...(ttlMinutes ? { ttlMinutes } : {}),
 			});
 			return { state: await state(), invite };
 		},
@@ -202,10 +206,11 @@ export function createAdminApi(options: AdminApiOptions) {
 		},
 		"remove-person": async ({ personId }) => {
 			onRevoked(signOutPerson(people(), personId));
-			store.forgetPerson(personId);
+			store.beginRemoval(personId);
+			onHostClosed(personId);
 			await hosts.retire(personId);
 			removePerson(people(), personId);
-			store.forgetPerson(personId);
+			store.endRemoval(personId);
 			return state();
 		},
 		"revoke-device": async ({ deviceId }) => {

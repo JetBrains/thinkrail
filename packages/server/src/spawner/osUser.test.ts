@@ -6,6 +6,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	unlinkSync,
 	writeFileSync,
@@ -54,6 +55,8 @@ interface WorldOptions {
 	/** How many rounds of KILL the person's processes take. */
 	kills?: number;
 	usermodFails?: boolean;
+	/** Runs the command that closes a person's folders for real, below a directory of the test's own. */
+	closeFolders?: (args: string[]) => Promise<CommandResult>;
 	/** Runs `install` for real, below a directory of the test's own. */
 	install?: (args: string[]) => Promise<CommandResult>;
 }
@@ -102,6 +105,9 @@ function world(options: WorldOptions = {}) {
 		if (command === "pkill") {
 			kills -= 1;
 			return { exitCode: kills >= 0 ? 0 : 1, stdout: "", stderr: "" };
+		}
+		if (command === "setpriv" && args.includes("install")) {
+			return options.closeFolders?.(args.slice(args.indexOf("install") + 1)) ?? ok();
 		}
 		if (["usermod", "loginctl", "crontab", "setpriv"].includes(command ?? "")) return ok();
 		if (command === "systemctl") {
@@ -200,6 +206,20 @@ const startArgv = (env: string[] = []) => [
 	`/run/thinkrail/${USER}.gateway/gateway-secret`,
 ];
 
+const closeFolders = [
+	"setpriv",
+	`--reuid=${USER}`,
+	`--regid=${USER}`,
+	"--clear-groups",
+	"install",
+	"-d",
+	"-m",
+	"0700",
+	"--",
+	`/home/${USER}`,
+	`/home/${USER}/.thinkrail`,
+];
+
 const installLink = [
 	["install", "-d", "-m", "0755", `/run/thinkrail/${USER}.gateway`],
 	[
@@ -239,6 +259,7 @@ describe("createOsUserSpawner", () => {
 			["getent", "passwd", USER],
 			["useradd", "--create-home", "--shell", "/usr/sbin/nologin", "--user-group", USER],
 			["getent", "passwd", USER],
+			closeFolders,
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
 			...installLink,
@@ -256,6 +277,7 @@ describe("createOsUserSpawner", () => {
 		expect(await spawner.ensure(spec())).toEqual({ socketPath: HELD });
 		expect(calls).toEqual([
 			["getent", "passwd", USER],
+			closeFolders,
 			["install", "-d", "-m", "0755", "/run/thinkrail"],
 			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
 			...installLink,
@@ -396,6 +418,16 @@ describe("createOsUserSpawner", () => {
 		);
 	});
 
+	test("a home that stays open to others is said as such, and its host is not started", async () => {
+		const refused = { exitCode: 1, stdout: "", stderr: "install: cannot change permissions" };
+		const { spawner, calls } = world({ closeFolders: async () => refused });
+
+		const failure = spawner.ensure(spec());
+		expect(await codeOf(failure)).toBe("SPAWNER_HOME_OPEN");
+		await expect(failure).rejects.toThrow("cannot change permissions");
+		expect(calls.at(-1)).toEqual(closeFolders);
+	});
+
 	test("status tells missing, stopped and running apart; stop only stops a running host", async () => {
 		const { spawner, calls } = world();
 		expect(await spawner.status(PERSON)).toBe("missing");
@@ -480,6 +512,30 @@ describe("createOsUserSpawner", () => {
 				platform: "linux",
 			}),
 		).toThrow();
+	});
+});
+
+describe.skipIf(process.platform !== "linux")("a person's folders", () => {
+	test("a home that was open to everybody is closed at the next start, its data folder too", async () => {
+		const root = mkdtempSync(join(tmpdir(), "trsp-"));
+		try {
+			const home = join(root, "home", USER);
+			const chats = join(home, ".thinkrail", "chats");
+			mkdirSync(chats, { recursive: true });
+			for (const dir of [home, join(home, ".thinkrail"), chats]) chmodSync(dir, 0o755);
+			const { spawner } = world({
+				uids: { [USER]: 1001 },
+				closeFolders: (args) =>
+					installed(args.map((arg) => (arg.startsWith("/") ? join(root, arg) : arg))),
+			});
+			await spawner.ensure(spec());
+
+			const mode = (dir: string) => statSync(dir).mode & 0o777;
+			expect(mode(home)).toBe(0o700);
+			expect(mode(join(home, ".thinkrail"))).toBe(0o700);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 

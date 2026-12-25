@@ -35,6 +35,7 @@ import { inputClass } from "@thinkrail/ui/input";
 import { Switch } from "@thinkrail/ui/switch";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { DEFAULT_INVITE_MINUTES, InviteExpiry } from "@/access";
 import { PersonDevices } from "./PersonDevices";
 import { ConfirmAction, CopyLink, formatTime, ROW, Tag } from "./parts";
 
@@ -63,6 +64,7 @@ const HOST_ERROR: { readonly [E in GatewayHostError]: MessageKey } = {
 	SPAWNER_INVALID_SPEC: "gateway.hostError.invalidSpec",
 	SPAWNER_COMMAND_FAILED: "gateway.hostError.commandFailed",
 	SPAWNER_START_TIMEOUT: "gateway.hostError.startTimeout",
+	SPAWNER_HOME_OPEN: "gateway.hostError.homeOpen",
 	GATEWAY_HOST_UNREACHABLE: "gateway.hostError.unreachable",
 };
 
@@ -85,6 +87,7 @@ export type GatewayAct = <R extends GatewayActionRoute>(
 ) => void;
 
 export interface CreatedInvite {
+	readonly inviteId: string;
 	readonly link: string;
 	/** The person it adds a device to; absent, it invites a new one. */
 	readonly forPersonId?: string;
@@ -92,7 +95,7 @@ export interface CreatedInvite {
 
 export interface GatewayAdminViewProps {
 	readonly state: GatewayState;
-	/** The invite link just created, shown once. */
+	/** The invite link just created, shown until it is used or no longer works. */
 	readonly inviteLink: CreatedInvite | null;
 	readonly error: MessageKey | null;
 	readonly act: GatewayAct;
@@ -228,7 +231,7 @@ function PersonRow({
 					size="m"
 					iconLeft={RiDeviceLine}
 					data-testid="gateway-device-add"
-					onClick={() => invite({ forPersonId: person.id })}
+					onClick={() => invite({ forPersonId: person.id, ttlMinutes: DEFAULT_INVITE_MINUTES })}
 				>
 					{t("gateway.devices.add")}
 				</Button>
@@ -381,6 +384,7 @@ function InvitesSection({
 }) {
 	const t = useT();
 	const [admin, setAdmin] = useState(false);
+	const [ttlMinutes, setTtlMinutes] = useState(DEFAULT_INVITE_MINUTES);
 	const [confirming, setConfirming] = useState(false);
 	return (
 		<Section
@@ -388,12 +392,13 @@ function InvitesSection({
 			title={t("gateway.invites.title")}
 			description={t("gateway.invites.description")}
 		>
+			<InviteExpiry minutes={ttlMinutes} onChange={setTtlMinutes} />
 			<div className="flex flex-wrap items-center gap-12">
 				<Button
 					size="l"
 					iconLeft={RiAddLine}
 					data-testid="gateway-invite-create"
-					onClick={() => (admin ? setConfirming(true) : invite({ admin }))}
+					onClick={() => (admin ? setConfirming(true) : invite({ admin, ttlMinutes }))}
 				>
 					{t("gateway.invites.create")}
 				</Button>
@@ -410,7 +415,7 @@ function InvitesSection({
 					confirmLabel={t("gateway.invites.adminConfirm")}
 					onCancel={() => setConfirming(false)}
 					onConfirm={() => {
-						invite({ admin: true });
+						invite({ admin: true, ttlMinutes });
 						setConfirming(false);
 						setAdmin(false);
 					}}
@@ -879,6 +884,8 @@ export function GatewayAdminView({
 	openWorkspace,
 }: GatewayAdminViewProps) {
 	const t = useT();
+	const live = state.access.invites.some((open) => open.id === inviteLink?.inviteId);
+	const link = live ? inviteLink : null;
 	return (
 		<main
 			data-testid="gateway-admin"
@@ -913,11 +920,11 @@ export function GatewayAdminView({
 					</p>
 				) : null}
 				<JoinsSection pending={state.access.pending} act={act} />
-				<PeopleSection state={state} inviteLink={inviteLink} act={act} invite={invite} />
+				<PeopleSection state={state} inviteLink={link} act={act} invite={invite} />
 				<InvitesSection
 					invites={state.access.invites}
 					people={state.access.people}
-					inviteLink={inviteLink && !inviteLink.forPersonId ? inviteLink.link : null}
+					inviteLink={link && !link.forPersonId ? link.link : null}
 					act={act}
 					invite={invite}
 				/>

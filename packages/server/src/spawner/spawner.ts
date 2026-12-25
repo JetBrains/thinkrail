@@ -20,7 +20,7 @@ export interface HostSpawner {
 	 */
 	ensure(spec: PersonHostSpec): Promise<{ socketPath: string }>;
 	stop(personId: string): Promise<void>;
-	/** Stops a removed person's host for good and closes what else lets them run anything here, keeping their files; absent, `stop` is enough. */
+	/** Stops a removed person's host for good, after any `ensure` under way, and closes what else lets them run anything here, keeping their files; absent, `stop` is enough. */
 	retire?(personId: string): Promise<void>;
 	status(personId: string): Promise<PersonHostStatus>;
 	/** The address on this machine its hosts reach it at when that is not loopback (a container network's host side); absent for hosts that share loopback. */

@@ -69,6 +69,8 @@ gateway), written 0600 through a temporary file and a rename:
 - `model-tokens.json` — one model-proxy token per person, `trg_` + 32 random bytes, issued on first need;
   an admin revocation replaces it with `{ revokedAt }`, and restoring issues a new token, so a leaked old
   one stays dead. Lookup is by SHA-256 of the token.
+- `removals.json` — people whose removal has begun and not finished (§ People and hosts), so a failed or
+  interrupted one still refuses their host after a gateway restart.
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
 - `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
@@ -115,7 +117,9 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   it, so signing out on the gateway, a removed person, a revoked device and a gateway restart end it too;
   the first three also close the sockets it relays at once (`SocketRelay.closeFor`), and a request or socket
   that waited for the host to start is refused when the session ended meanwhile.
-  Redeeming again for the same session and port replaces the previous alias (one browser, one cookie jar).
+  Redeeming again for the same session and port answers the same alias (one browser, one cookie jar), with the
+  newer invite if it brings one: several tabs return at once after a gateway restart, and replacing the alias
+  would refuse the page code the others are still loading.
 - **A person's port** routes only to that person's host, for that person's own session or a guest's
   (§ Guests): it reads only its own cookie, and an alias of another port is nobody. Without a session a
   navigation goes to the gateway origin's `/gateway/?port=<port>&next=<path>` (which hands the person off
@@ -163,7 +167,8 @@ on the gateway would drift.
   page asks `POST /gateway/handoff { port, inviteId }`, `inviteId` being the link token's SHA-256 (never the
   token). The gateway asks A's host over its socket, as A, `GET /gateway/guest?person=<B>&invite=<id>`
   (`PersonHosts.guestOf`, starting A's host if it is stopped): a live grant for `gateway:<B>` or a live
-  invite there hands B off (`forbidden` otherwise, `not-found` for a port nobody holds), and the alias
+  invite there hands B off (`forbidden` otherwise and for a removed person's port, `not-found` for one
+  nobody ever held), and the alias
   remembers the invite.
 - **Routing.** On A's port the visitor is B and the gateway signs B's id, never A's, for every request and
   relayed socket; A's host sees B as the person holding `gateway:<B>`, or nobody
@@ -177,9 +182,18 @@ on the gateway would drift.
   A approves B's code the next request finds the grant.
 - **Revocation** on A's host cuts B off at once: A's host closes B's connections, so the relayed sockets
   close, and the next request finds no grant. Removing B from the gateway ends B's sessions and closes
-  B's relayed sockets everywhere, A's port included (`SocketRelay` keys them by visitor).
+  B's relayed sockets everywhere, A's port included (`SocketRelay` keys them by visitor). Removing A also
+  closes every guest's socket on A's host (`SocketRelay.closeHost`).
 
 ## People and hosts
+
+**Decision: from the moment an admin removes a person, their host can only be closed.** `remove-person` first
+records the removal (`GatewayStore.beginRemoval`), and `PersonHosts.allowed` is false from then on: `reach`
+refuses, so no guest, reconnect, waiting request or admin Start brings the host back, and a start already
+under way is refused when it resolves. Its spawner queues the close behind that start, on the backend the
+start began under; a close that failed is tried again there, also after the Spawner setting changed. Their port then answers as if nobody were signed in, so a guest's page goes back to
+`/gateway/`, whose handoff is `forbidden`. *Why:* the person stays listed until their account is closed, and a
+guest's page asks again the moment its connection drops.
 
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for

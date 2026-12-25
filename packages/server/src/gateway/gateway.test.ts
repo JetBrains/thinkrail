@@ -62,6 +62,7 @@ function fakeSpawner(kind = "os-user") {
 	let next = 0;
 	let closing = true;
 	let started = Promise.resolve();
+	let stopped = Promise.resolve();
 	const spawner: HostSpawner = {
 		kind,
 		async ensure(spec) {
@@ -121,6 +122,7 @@ function fakeSpawner(kind = "os-user") {
 		},
 		async stop(personId) {
 			if (!closing) throw new CodedError("SPAWNER_COMMAND_FAILED", "the account is locked");
+			await stopped;
 			hosts.get(personId)?.server.stop(true);
 			hosts.delete(personId);
 		},
@@ -152,6 +154,12 @@ function fakeSpawner(kind = "os-user") {
 		holdStarts: () => {
 			const { promise, resolve } = Promise.withResolvers<void>();
 			started = promise;
+			return resolve;
+		},
+		/** Every stop waits until the answered function is called. */
+		holdStops: () => {
+			const { promise, resolve } = Promise.withResolvers<void>();
+			stopped = promise;
 			return resolve;
 		},
 		stopAll: () => {
@@ -437,6 +445,13 @@ describe("people on the gateway", () => {
 		).toBe(403);
 	});
 
+	test("an invite lives as long as the admin chose", async () => {
+		const before = Date.now();
+		const { body } = await adminApi<GatewayInviteResult>("invite", { ttlMinutes: 24 * 60 });
+		expect(body.invite.expiresAt).toBeGreaterThanOrEqual(before + 24 * 60 * 60_000);
+		await adminApi("cancel-invite", { inviteId: body.invite.inviteId });
+	});
+
 	test("the gateway origin serves only the gateway: its page, access routes, admin API and handoff", async () => {
 		const page = await fetch(`${origin}/`, {
 			redirect: "manual",
@@ -484,7 +499,7 @@ describe("each person's host origin", () => {
 		dana.hostCookie = (first.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 		expect((await signInAt(hostOrigin, once.token)).status).toBe(403);
 		expect((await asPerson(dana, "/x")).status).toBe(200);
-		expect((await fetch(`${hostOrigin}/x`, { headers: { Cookie: previous } })).status).toBe(401);
+		expect((await fetch(`${hostOrigin}/x`, { headers: { Cookie: previous } })).status).toBe(200);
 		expect((await accessPost(GATEWAY_HANDOFF_ROUTE, {}, dana.cookie)).status).toBe(200);
 		const simple = await fetch(`${origin}${GATEWAY_HANDOFF_ROUTE}`, {
 			method: "POST",
@@ -969,6 +984,60 @@ describe("removing a person", () => {
 				})
 			).status,
 		).toBe(401);
+	});
+});
+
+describe("removing a person whose host a guest has open", () => {
+	const owner = new Device();
+	let ownerId = "";
+	let guestCookie = "";
+	const asGuest = (path: string, headers: Record<string, string> = {}) =>
+		fetch(`${owner.hostOrigin}${path}`, {
+			redirect: "manual",
+			headers: { Cookie: guestCookie, ...headers },
+		});
+
+	test("the guest is disconnected at once, and nothing they do starts the host again", async () => {
+		await joinWith(owner, "Phone", "Dana", {});
+		ownerId = (await state()).access.people.find((person) => person.name === "Dana")?.id ?? "";
+		await openHost(owner);
+		await asPerson(owner, "/x");
+		spawned.grant(ownerId, adminId, true);
+		const port = portOf(owner.hostOrigin);
+		const { token } = await handoff(admin, { port });
+		const signedIn = await signInAt(owner.hostOrigin, token);
+		guestCookie = (signedIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${port}/ws`, {
+			headers: { Cookie: guestCookie },
+		});
+		await new Promise<void>((resolve) => {
+			socket.onopen = () => resolve();
+		});
+		const closed = new Promise<number>((resolve) => {
+			socket.onclose = (event) => resolve(event.code);
+		});
+		const starts = spawned.specs.length;
+		const guestTries = async () => {
+			const who = (await (await asGuest("/access/whoami")).json()) as AccessWhoami;
+			expect(who.principal.kind).toBe("anonymous");
+			expect((await asGuest("/files/x")).status).toBe(401);
+			const page = await asGuest("/", { Accept: "text/html" });
+			expect(page.headers.get("location")).toBe(`${origin}/gateway/?port=${port}&next=%2F`);
+			const again = await accessPost(GATEWAY_HANDOFF_ROUTE, { port }, admin.cookie);
+			expect(again.status).toBe(403);
+		};
+
+		const stop = spawned.holdStops();
+		const removal = adminApi("remove-person", { personId: ownerId });
+		expect(await closed).toBe(1001);
+		await guestTries();
+		const start = await adminApi("host", { personId: ownerId, action: "start" });
+		expect(start.status).toBe(502);
+		stop();
+		expect((await removal).status).toBe(200);
+		await guestTries();
+		expect(spawned.running(ownerId)).toBe(false);
+		expect(spawned.specs.length).toBe(starts);
 	});
 });
 

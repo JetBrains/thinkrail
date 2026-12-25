@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { GatewayState } from "@thinkrail/contracts";
+import type { AccessInviteSummary, GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatewayRequestError, hostDestination } from "./api";
 import {
@@ -113,11 +113,27 @@ test("a waiting join shows its code; usage shows each person's counts; a shared 
 	);
 });
 
-test("the invite link just created is shown once, read-only", () => {
-	const markup = render(STATE, { link: "https://team.example/gateway/join#k=abc" });
+const LIVE_INVITE: AccessInviteSummary = {
+	id: "i1",
+	role: "full",
+	requireApproval: true,
+	createdAt: 1,
+	expiresAt: 2,
+};
+const WITH_INVITE: GatewayState = {
+	...STATE,
+	access: { ...STATE.access, invites: [LIVE_INVITE] },
+};
+
+test("the invite link just created is shown read-only until it is used, and works for a day unless the admin says otherwise", () => {
+	const created = { inviteId: "i1", link: "https://team.example/gateway/join#k=abc" };
+	const markup = render(WITH_INVITE, created);
 	expect(markup).toContain('data-testid="gateway-invite-link"');
 	expect(markup).toContain("https://team.example/gateway/join#k=abc");
-	expect(render(STATE)).not.toContain("gateway-invite-link");
+	expect(render(STATE, created)).not.toContain("gateway-invite-link");
+	expect(markup).toMatch(
+		/aria-pressed="true"[^>]*data-testid="invite-expiry-1440"|data-testid="invite-expiry-1440"[^>]*aria-pressed="true"/,
+	);
 });
 
 test("model ids are split on commas and spaces; refused actions get their own words", () => {
@@ -174,9 +190,9 @@ test("each person's devices are listed; one can be added or revoked, but not the
 	if (!ada || !dana || !join) throw new Error("the fixture has both people and a join");
 	const markup = render(
 		{
-			...STATE,
+			...WITH_INVITE,
 			access: {
-				...STATE.access,
+				...WITH_INVITE.access,
 				people: [
 					{ ...ada, devices: [device("d1", "Ada's Mac")] },
 					{ ...dana, devices: [device("d2", "Phone"), device("d3", "Laptop")] },
@@ -184,7 +200,7 @@ test("each person's devices are listed; one can be added or revoked, but not the
 				pending: [{ ...join, personName: "Dana", deviceName: "Tablet", forPersonId: "p_dana" }],
 			},
 		},
-		{ link: "https://team.example/gateway/join#k=abc", forPersonId: "p_dana" },
+		{ inviteId: "i1", link: "https://team.example/gateway/join#k=abc", forPersonId: "p_dana" },
 	);
 	expect(markup).toContain("New device: Tablet");
 	const [adaRow = "", danaRow = ""] = markup.split('data-testid="gateway-person"').slice(1);

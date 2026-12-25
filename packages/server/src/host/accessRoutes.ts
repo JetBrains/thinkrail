@@ -34,6 +34,7 @@ import { RateWindow } from "./rateLimit";
 
 const MINUTE_MS = 60_000;
 const REQUESTS_PER_MINUTE = 30;
+const CHALLENGES_PER_MINUTE = 300;
 const FAILED_PROOFS_PER_MINUTE = 10;
 const JOIN_POLLS_PER_MINUTE = 40;
 export const MAX_ACCESS_BODY_BYTES = 16 * 1024;
@@ -138,6 +139,7 @@ export function createAccessRoutes({
 	state: stateOf = peopleState,
 }: AccessRoutesOptions): AccessRoutes {
 	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
+	const challenges = new RateWindow(CHALLENGES_PER_MINUTE, MINUTE_MS, now);
 	const guesses = new RateWindow(FAILED_PROOFS_PER_MINUTE, MINUTE_MS, now);
 	const polls = new RateWindow(JOIN_POLLS_PER_MINUTE, MINUTE_MS, now);
 
@@ -220,10 +222,15 @@ export function createAccessRoutes({
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const anonymous = principal.kind === "anonymous";
 			const polling = anonymous && req.method === "POST" && route === "join-status";
-			if (anonymous && !polling && !requests.hit(address)) return refuse("rate-limited");
+			const signingIn = anonymous && req.method === "POST" && route === "session";
+			const reading = req.method === "GET" || req.method === "HEAD";
+			const asking = reading && (route === "whoami" || route === "challenge");
+			if (anonymous && !polling && !signingIn && !asking && !requests.hit(address)) {
+				return refuse("rate-limited");
+			}
 			const unlessOverBudget = (code: AccessErrorCode): Response =>
-				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
-			if (req.method === "GET" || req.method === "HEAD") {
+				refuse((polling || signingIn) && !requests.hit(address) ? "rate-limited" : code);
+			if (reading) {
 				if (route === "whoami") {
 					return reply(
 						await whoami(stateOf(), principal, PROTOCOL_VERSION, publicUrls(), {
@@ -232,7 +239,10 @@ export function createAccessRoutes({
 						}),
 					);
 				}
-				if (route === "challenge") return reply(issueChallenge(stateOf()));
+				if (route === "challenge") {
+					if (anonymous && !challenges.hit(address)) return refuse("rate-limited");
+					return reply(issueChallenge(stateOf()));
+				}
 				return refuse("invalid-request");
 			}
 			if (req.method !== "POST") {
@@ -245,7 +255,8 @@ export function createAccessRoutes({
 				return unlessOverBudget("missing-header");
 			}
 			const guessing = () => PROOF_ROUTES.has(route) && guesses.exhausted(address);
-			if (!polling && guessing()) return refuse("rate-limited");
+			const blocked = () => guessing() || (signingIn && requests.exhausted(address));
+			if (!polling && blocked()) return refuse("rate-limited");
 			let body: unknown;
 			try {
 				body = await readBody(req);
@@ -259,11 +270,13 @@ export function createAccessRoutes({
 					return refuse("rate-limited");
 				}
 			}
+			if (signingIn && blocked()) return refuse("rate-limited");
 			try {
 				return await post(req, url, route, request, body);
 			} catch (error) {
 				if (!(error instanceof AccessFlowError)) throw error;
 				if (GUESSES.has(error.code)) guesses.hit(address);
+				if (signingIn) requests.hit(address);
 				return refuse(error.code);
 			}
 		},

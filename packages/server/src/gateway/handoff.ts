@@ -66,15 +66,20 @@ export class HostSessions {
 		return { token, expiresAt };
 	}
 
-	/** Uses the token up, whatever the outcome; the alias for `port`'s cookie, or null for an unknown, expired or other port's token. */
+	/** Uses the token up, whatever the outcome; the alias for `port`'s cookie, the one this session already has there if any, or null for an unknown, expired or other port's token. */
 	redeem(token: string, port: number): string | null {
 		const handoff = this.#handoffs.get(token);
 		this.#handoffs.delete(token);
 		if (!handoff || handoff.port !== port || handoff.expiresAt <= this.#now()) return null;
 		const { personId } = principalFor(this.#people(), { session: handoff.session });
 		if (personId === undefined) return null;
-		for (const [value, alias] of this.#aliases) {
-			if (alias.session === handoff.session && alias.port === port) this.#aliases.delete(value);
+		const held = [...this.#aliases].find(
+			([, alias]) => alias.session === handoff.session && alias.port === port,
+		);
+		if (held) {
+			const [value, alias] = held;
+			if (handoff.inviteId) this.#aliases.set(value, { ...alias, inviteId: handoff.inviteId });
+			return value;
 		}
 		while (this.#aliases.size >= MAX_ALIASES) {
 			const oldest = this.#aliases.keys().next().value;

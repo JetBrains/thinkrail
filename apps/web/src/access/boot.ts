@@ -130,19 +130,26 @@ async function openShare(link: AccessLink, who: AccessWhoami): Promise<AccessBoo
 	}
 }
 
-/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. */
-export async function bootAccess(): Promise<AccessBoot> {
+async function identify(ownerToken: string | undefined): Promise<AccessWhoami | null> {
+	try {
+		const who = await fetchWhoami(ownerToken);
+		const returned = who.principal.kind === "anonymous" && (await signInWithStoredKey(who));
+		return returned ? await fetchWhoami() : who;
+	} catch {
+		return null;
+	}
+}
+
+/** Before the app connects: who this page is, signed in by its device key if it can be; see the SPEC. Without an answer it asks again after `retry`, or leaves the app to connect. */
+export async function bootAccess(retry?: () => Promise<void>): Promise<AccessBoot> {
 	const link = takeAccessLink(location);
 	if (link) history.replaceState(history.state, "", location.pathname);
 	const ownerToken = takeOwnerToken();
-	let who: AccessWhoami;
-	try {
-		who = await fetchWhoami(ownerToken);
-		if (who.principal.kind === "anonymous" && (await signInWithStoredKey(who))) {
-			who = await fetchWhoami();
-		}
-	} catch {
-		return { kind: "app" };
+	let who = await identify(ownerToken);
+	while (!who) {
+		if (!retry) return { kind: "app" };
+		await retry();
+		who = await identify(ownerToken);
 	}
 	if (who.principal.kind !== "anonymous") {
 		announceSignedIn();
