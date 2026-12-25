@@ -16,13 +16,16 @@ import {
 	wsErrorCode,
 } from "../transport";
 import { startProjectlessChat } from "./chatActions";
+import { showRefusedSend } from "./refusedSend";
 
 function sendPrompt(sessionId: string, text: string): void {
 	const store = useAppStore.getState();
-	if (!selectPromptMayQueue(store, sessionId)) store.appendUserMessage(sessionId, text);
+	const sentTurnId = selectPromptMayQueue(store, sessionId)
+		? undefined
+		: store.appendUserMessage(sessionId, text);
 	void getTransport()
 		.request("session.prompt", { sessionId, text })
-		.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
+		.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
 }
 
 /** One chat = one folder: a second conversation in a chat without a project is a new chat, not a tab. */

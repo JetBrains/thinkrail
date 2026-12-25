@@ -388,13 +388,15 @@ export function useCreationChatHandoff(): void {
 		void openChatInTab(workspaceId, sessionId).then(() => {
 			if (!kickoffError) return;
 			const store = useAppStore.getState();
-			if (sentPrompt && (sentPrompt.text || sentPrompt.attachments.length > 0))
-				store.appendUserMessage(
-					sessionId,
-					sentPrompt.text,
-					sentPrompt.attachments.length > 0 ? sentPrompt.attachments : undefined,
-				);
-			store.appendErrorTurn(sessionId, kickoffError);
+			const sentTurnId =
+				sentPrompt && (sentPrompt.text || sentPrompt.attachments.length > 0)
+					? store.appendUserMessage(
+							sessionId,
+							sentPrompt.text,
+							sentPrompt.attachments.length > 0 ? sentPrompt.attachments : undefined,
+						)
+					: undefined;
+			store.appendErrorTurn(sessionId, kickoffError, sentTurnId);
 		});
 	}, [pending]);
 }

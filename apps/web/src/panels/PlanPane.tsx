@@ -86,6 +86,7 @@ import { openChatInTab } from "./openChat";
 import { openDiffInTab, openFileInTab } from "./openTabs";
 import { PlanCommitsMenu } from "./PlanCommitsMenu";
 import { FileRow } from "./planFileRow";
+import { showRefusedSend } from "./refusedSend";
 import {
 	isOpenBranchReview,
 	openReviewLabel,
@@ -1153,10 +1154,10 @@ export default function PlanPane({
 			} else if (selectPromptMayQueue(store, sessionId)) {
 				await getTransport().request("session.prompt", { sessionId, text });
 			} else {
-				store.appendUserMessage(sessionId, text);
+				const sentTurnId = store.appendUserMessage(sessionId, text);
 				void getTransport()
 					.request("session.prompt", { sessionId, text })
-					.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
+					.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
 			}
 		};
 		await send().catch((err: unknown) => {

@@ -15,6 +15,7 @@ import {
 	useAppStore,
 } from "../store";
 import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
+import { showRefusedSend } from "./refusedSend";
 import { loadProjectWorkspaces } from "./workspaceActions";
 
 export interface ProjectlessChatStart {
@@ -74,7 +75,7 @@ async function runProjectlessChatStart(start: ProjectlessChatStart): Promise<Wor
 	const text = start.text?.trim() ?? "";
 	const attachments = start.images ?? [];
 	if (text || attachments.length > 0) {
-		next.appendUserMessage(
+		const sentTurnId = next.appendUserMessage(
 			created.sessionId,
 			text,
 			attachments.length > 0 ? [...attachments] : undefined,
@@ -85,7 +86,7 @@ async function runProjectlessChatStart(start: ProjectlessChatStart): Promise<Wor
 				text,
 				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
 			})
-			.catch((err) => useAppStore.getState().appendErrorTurn(created.sessionId, errorText(err)));
+			.catch((err) => showRefusedSend(created.sessionId, err, sentTurnId, text, attachments));
 	}
 	return workspace;
 }

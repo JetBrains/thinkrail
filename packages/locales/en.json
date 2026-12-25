@@ -666,6 +666,7 @@
 	"chat.view.deleteFailed": "Couldn't delete the chat",
 	"chat.view.effortChangeFailed": "Couldn't change the effort level",
 	"chat.view.modelSwitchFailed": "Couldn't switch to {{model}}",
+	"chat.view.sendUnconfirmed": "The host stopped before it could confirm this message, and did not run it a second time. Check the chat: send it again only if it is missing or its answer was cut.",
 	"chat.view.stopAllConfirm_one": "Stop {{count}} subagent",
 	"chat.view.stopAllConfirm_other": "Stop {{count}} subagents",
 	"chat.view.stopAllDescription_one": "Stop {{count}} active subagent in this chat? The main chat and future delegation are unaffected.",

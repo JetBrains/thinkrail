@@ -111,6 +111,7 @@ import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
 import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
 import { enterDefaultWorkspace } from "./defaultWorkspace";
+import { showRefusedSend } from "./refusedSend";
 
 type WorkspaceTarget = "worktree" | "default" | "chat";
 
@@ -618,7 +619,7 @@ export function NewWorkspaceDialog({
 				syncedTick,
 			);
 			if (!text && attachments.length === 0) return;
-			store.appendUserMessage(
+			const sentTurnId = store.appendUserMessage(
 				session.sessionId,
 				text,
 				attachments.length > 0 ? attachments : undefined,
@@ -629,7 +630,7 @@ export function NewWorkspaceDialog({
 					text,
 					...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
 				})
-				.catch((err) => store.appendErrorTurn(session.sessionId, errorText(err)));
+				.catch((err) => showRefusedSend(session.sessionId, err, sentTurnId, text, attachments));
 		};
 		await startChat()
 			.catch((err: unknown) =>
