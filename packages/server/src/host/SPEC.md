@@ -466,6 +466,9 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   who may not answer it `needsInput: null` and `awaitingOther: true` instead (`stateFor`; the record is
   serialized at most twice per publish). `admin` is host admin — the guest tool approval goes to owner
   clients only — and `execute` reaches the chat at execute (MCP confirmations).
+- **A guest changes no file the host loads code from.** `fs.copy`, `fs.delete`, `fs.rename` and `fs.move` are
+  checked before dispatch too (`authorizeFileChange`): without `execute` in the workspace, every path the
+  change touches must pass `isHostLoadedPath` ([[submodule-server-agent]] § Shared chats).
 - **Settled questions name only readable chats.** `workspace.list` and the workspace pushes drop a
   `settledQuestions` entry whose chat the principal does not read (`workspaceFor`).
 - **Senders.** Every write method that can start a turn hands the agent a `TurnSender` (`senderOf`): the
