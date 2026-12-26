@@ -21,12 +21,13 @@ unix socket only ([[submodule-server-host]] § Gateway).
 ## Boundary
 
 - **Public surface (barrel):** `createGateway`, `GatewayOptions`, `RunningGateway`, `bootGateway`,
-  `BootGatewayOptions`, `gatewayClaimUrl`.
+  `BootGatewayOptions`, `gatewayLinkUrl`, `requestGatewayAdminLink`, `GatewayAdminLink`.
 - `createGateway` is the role itself (tests pass a fake spawner, and a `spawnerChoice` to switch it);
   `bootGateway` is the launcher's: logging, the Spawner setting's backend over `runCommand` (§ State,
-  `spawnerSetting.ts`), a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
+  `spawnerSetting.ts`), a stop on SIGINT / SIGTERM; `gatewayLinkUrl` is
   `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
-  page checks the key that answers, as on a host).
+  page checks the key that answers, as on a host), or `/gateway/join#…&device=1` for one more device of the admin;
+  `requestGatewayAdminLink` is `claim-link`'s side of § The way back in.
 - **Allowed deps:** `host` (its HTTP layer only: `cleanStart`, `listen` with https and renewal swaps, `certifiedServer`
   for each person's port on the same certificate, the request guard, `forwardedRequest`,
   `createAccessRoutes` over the gateway's own people state, `cookieValue`, `viewTokenOf`), `people` (the flows, the store,
@@ -86,7 +87,9 @@ empty guess would bring back a removed person's host, a revoked token or a secon
     stopped is not launched over; the next request tries again.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
-  host; a browser signs in again with its device key.
+  host; a browser signs in again with its device key. The owner token serves only § The way back in.
+- `local/gateway.sock` — the 0600 socket for commands of the gateway's own user, in a 0700 folder made at
+  boot (§ The way back in).
 - `providers.json` — the shared providers `{ id, name, kind, baseUrl, models, apiKey, createdAt,
   updatedAt }`. The key is write-only: no answer of the admin API, no push and no log carries it; an edit
   without a key keeps the stored one only while the base URL stays at the same origin, else it is refused, so
@@ -260,6 +263,21 @@ removal is done.
   `remove-provider`, `model-access`, `spawner` (§ State; `invalid-request` on a gateway whose backend is
   fixed). `GET state` asks `spawner.status` for every person; a spawner
   failure is the host's `error` code. Refusals are `{ error: GatewayErrorCode }`.
+
+### The way back in
+
+An admin who lost their only browser has nobody to invite them, so `thinkrail claim-link`
+([[module-cli]] § Claim link), run as the gateway's user, prints a one-time link: `POST /admin-link` on
+`local/gateway.sock` with the owner token mints it with `mintOwnerLink` ([[submodule-server-people]]), the
+link `thinkrail serve` gives, with its expiry and single use: a claim while there is no admin, else a join
+that adds a device to the admin. The gateway logs that one was made, never the link.
+
+- **Opening the directory is the credential.** Its user can already rewrite the people store, so this adds
+  no power. Members, guests, their hosts and their agents run as other users or in containers, where the
+  directory is closed to them.
+- **A socket, not the TCP port,** so the owner token opens nothing over the network, and the command never
+  sends it to another program that took the port while the gateway was down.
+- A data directory path too long for a socket (over 103 bytes) starts the gateway without this, with a warning.
 
 ## Model proxy
 

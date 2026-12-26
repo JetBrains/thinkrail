@@ -191,11 +191,15 @@ docker|podman` (docker) and `--container-network <name>`, which need it) replace
 for this and every later start, once its backend builds (a refused one exits 1); without it the stored one
 counts. It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
 mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs, host-port
-range and spawner, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+range and spawner, and, while nobody administers it (after that, `claim-link` prints one), the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
 with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
 only.
 
 ## Claim link (`thinkrail claim-link`)
+
+Without `--url` it first asks the team server running on this data dir (`requestGatewayAdminLink`,
+[[submodule-server-gateway]] § The way back in, over the gateway's own socket) and prints that link; only the user
+the gateway runs as can. When none answers, it asks the host:
 
 `src/claimLink.ts` asks the running host for a link for its owner: `POST /access/owner-link` with the data
 dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
@@ -507,7 +511,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
   `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
-  `gatewayClaimUrl`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
+  `gatewayLinkUrl`, `requestGatewayAdminLink`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
   routes, addresses and relay status `args.ts`, `claimLink.ts` and `relayReport.ts` read);
   `@earendil-works/pi-tui` (the terminal UI of `src/attach/`, and `replaceControlCharacters` in
   `relayReport.ts`); for `src/attach/` only, `@thinkrail/channel` and its `./link` (pairing and the link to a
