@@ -233,7 +233,6 @@ test("MCP server management, status and chat resources name their methods", () =
 test("always-allowed MCP tools and their revoke are pinned to v84", () => {
 	expect(MCP_TOOL_GRANTS_PROTOCOL_VERSION).toBe(84);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(MCP_TOOL_GRANTS_PROTOCOL_VERSION);
-	expect(WS_METHODS.mcpRevokeToolGrant).toBe("mcp.revokeToolGrant");
 });
 
 test("custom server models take a targeted context window, outside the GPT preset", () => {
@@ -253,8 +252,6 @@ test("custom server models take a targeted context window, outside the GPT prese
 test("resource metadata rides the two content reads from v75", () => {
 	expect(RESOURCE_META_PROTOCOL_VERSION).toBe(75);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(RESOURCE_META_PROTOCOL_VERSION);
-	expect(WS_METHODS.fsReadFile).toBe("fs.readFile");
-	expect(WS_METHODS.gitDiffFile).toBe("git.diffFile");
 });
 
 describe("isTodoReviewFixMessage", () => {
@@ -420,7 +417,6 @@ describe("tool response guards", () => {
 test("provider warnings are pinned to v99", () => {
 	expect(PROVIDER_WARNINGS_PROTOCOL_VERSION).toBe(99);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(PROVIDER_WARNINGS_PROTOCOL_VERSION);
-	expect(WS_METHODS.providerDisableWarning).toBe("provider.disableWarning");
 });
 
 test("custom endpoints own only custom-* providers", () => {
@@ -559,6 +555,10 @@ test("shipped capability versions never change or outrun the protocol", () => {
 });
 
 test("wire method names never change", () => {
+	expect(WS_METHODS.mcpRevokeToolGrant).toBe("mcp.revokeToolGrant");
+	expect(WS_METHODS.fsReadFile).toBe("fs.readFile");
+	expect(WS_METHODS.gitDiffFile).toBe("git.diffFile");
+	expect(WS_METHODS.providerDisableWarning).toBe("provider.disableWarning");
 	expect(WS_METHODS.sessionActivityList).toBe("session.activityList");
 	expect(WS_METHODS.workspaceSetSubagentsOverride).toBe("workspace.setSubagentsOverride");
 	expect(WS_METHODS.providerJbcentralQuota).toBe("provider.jbcentralQuota");
