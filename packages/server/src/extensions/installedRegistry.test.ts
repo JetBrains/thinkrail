@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { fakeHostServices } from "./hostServices.fixture";
 import {
 	artifactTools,
 	builtinServerExtensions,
@@ -79,11 +80,16 @@ afterEach(() => {
 	root = undefined;
 });
 
-async function installed(): Promise<{ folder: string; failed: string; dataDir: string }> {
+function freshDataDir(): string {
 	root = tempDir();
 	const dataDir = join(root, "data");
 	mkdirSync(dataDir);
-	const folder = writeExtension(join(root, "session-ext"), {
+	return dataDir;
+}
+
+async function installed(): Promise<{ folder: string; failed: string; dataDir: string }> {
+	const dataDir = freshDataDir();
+	const folder = writeExtension(join(dataDir, "session-ext"), {
 		name: "session-ext",
 		web: "dist/web.js",
 		manifest: { title: "Session extension" },
@@ -95,11 +101,11 @@ async function installed(): Promise<{ folder: string; failed: string; dataDir: s
 		join(skills, "package.json"),
 		JSON.stringify({ name: "session-skills", pi: { skills: ["./skills"] } }),
 	);
-	const failed = writeExtension(join(root, "broken"), {
+	const failed = writeExtension(join(dataDir, "broken"), {
 		name: "broken-ext",
 		files: { "server/index.ts": 'throw new Error("boom");\n' },
 	});
-	const reserved = writeExtension(join(root, "reserved"), { name: "visualize" });
+	const reserved = writeExtension(join(dataDir, "reserved"), { name: "visualize" });
 	writeFileSync(
 		join(dataDir, "extensions.json"),
 		JSON.stringify({ extensions: [folder, failed, reserved] }),
@@ -134,9 +140,7 @@ describe("the runtime registry", () => {
 	});
 
 	it("gates batch artifact checks by the manifest version in the real factory probe", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
+		const dataDir = freshDataDir();
 		const folders = ["1.0", "1.1"].map((api) =>
 			writeExtension(join(dataDir, api), {
 				name: `batch-${api}`,
@@ -157,9 +161,7 @@ describe("the runtime registry", () => {
 	});
 
 	it("runs a 1.0 descriptor that is a class instance, with its inherited members and its own this", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
+		const dataDir = freshDataDir();
 		const folder = writeExtension(join(dataDir, "class"), {
 			name: "class-ext",
 			api: "1.0",
@@ -187,9 +189,7 @@ describe("the runtime registry", () => {
 	});
 
 	it("follows a manifest raised from 1.0 to 1.1 over the very same descriptor object", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
+		const dataDir = freshDataDir();
 		const shared = globalThis as { sharedDescriptor?: unknown };
 		const install = (api: string) =>
 			writeExtension(join(dataDir, "shared"), {
@@ -218,9 +218,7 @@ describe("the runtime registry", () => {
 	});
 
 	it("exposes installed query versions and retires only replaced or removed tables", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
+		const dataDir = freshDataDir();
 		const write = (version: number, history: boolean) =>
 			writeExtension(join(dataDir, "queries"), {
 				name: "insights-test",
@@ -331,17 +329,7 @@ describe("the runtime registry", () => {
 
 	it("composes an installed extension like a built-in: inline name, switch, settings, interactive tools", async () => {
 		await installed();
-		const host = {
-			expectToolResponse: () => {},
-			awaitToolResponse: () => Promise.resolve({ kind: "deferred" as const }),
-			workspaceFiles: {
-				check: async () => {},
-				checkArtifacts: async (paths: readonly string[]) => paths.map((path) => ({ path })),
-				ensureArtifactsDir: async () => {},
-				scratchDir: "",
-				artifactsDir: "",
-			},
-		};
+		const host = fakeHostServices();
 		const tools: string[] = [];
 		const pi = {
 			registerTool: (tool: { name: string }) => tools.push(tool.name),
@@ -379,10 +367,8 @@ describe("the runtime registry", () => {
 	});
 
 	it("lists only the tools an installed extension owns, and the host-owned ones as shadowed", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
-		const folder = writeExtension(join(root, "shadow-ext"), {
+		const dataDir = freshDataDir();
+		const folder = writeExtension(join(dataDir, "shadow-ext"), {
 			name: "shadow-ext",
 			api: "1.1",
 			web: "dist/web.js",
@@ -422,10 +408,8 @@ describe("the runtime registry", () => {
 	});
 
 	it("refuses a package named after one of the host's own inline extensions", async () => {
-		root = tempDir();
-		const dataDir = join(root, "data");
-		mkdirSync(dataDir);
-		const mcp = writeExtension(join(root, "mcp"), { name: "mcp" });
+		const dataDir = freshDataDir();
+		const mcp = writeExtension(join(dataDir, "mcp"), { name: "mcp" });
 		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [mcp] }));
 		stop = startInstalledExtensions({ dataDir, onChange: () => {}, hostExtensionNames: ["mcp"] });
 		await installedExtensions()?.reconcile();

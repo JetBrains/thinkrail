@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -18,25 +18,26 @@ import {
 	type InstalledExtensionsOptions,
 	SWEEP_MIN_AGE_MS,
 } from "./runtime";
-import { stubInstaller, tempDir, toolDescriptor, writeExtension } from "./testFixtures";
+import {
+	baseOptions,
+	stubInstaller,
+	toolDescriptor,
+	useTempDirs,
+	writeExtension,
+} from "./testFixtures";
 
-const roots: string[] = [];
+const trackedTempDir = useTempDirs();
 
-afterEach(() => {
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const statusOf = (dataDir: string): ExtensionsStatus =>
+	JSON.parse(readFileSync(join(dataDir, "extensions", "status.json"), "utf8"));
 
 function setup(overrides: Partial<InstalledExtensionsOptions> = {}) {
-	const root = tempDir();
-	roots.push(root);
+	const root = trackedTempDir();
 	const dataDir = join(root, "data");
 	mkdirSync(dataDir, { recursive: true });
 	let changes = 0;
 	const runtime = new InstalledExtensions({
-		dataDir,
-		reservedNames: () => ["visualize"],
-		skillRoots: () => [],
-		offline: () => false,
+		...baseOptions(dataDir),
 		onChange: () => {
 			changes += 1;
 		},
@@ -445,9 +446,6 @@ describe("reconcile", () => {
 });
 
 describe("a bad source never aborts a pass", () => {
-	const statusOf = (dataDir: string): ExtensionsStatus =>
-		JSON.parse(readFileSync(join(dataDir, "extensions", "status.json"), "utf8"));
-
 	const badSources: [string, (root: string) => string, string][] = [
 		...(["null", "[]", '"x"', "5"] as const).map(
 			(json): [string, (root: string) => string, string] => [
@@ -579,13 +577,12 @@ describe("a bad source never aborts a pass", () => {
 
 describe("a server half that never settles", () => {
 	const HUNG = "await new Promise(() => {});\nexport default { name: 'hung', extensions: [] };\n";
+	const writeHung = (root: string) =>
+		writeExtension(join(root, "hung"), { name: "hung", files: { "server/index.ts": HUNG } });
 
 	it("becomes a failed row after the load timeout, and the rest still loads", async () => {
 		const { root, runtime, declare } = setup({ loadTimeoutMs: 100 });
-		const hung = writeExtension(join(root, "hung"), {
-			name: "hung",
-			files: { "server/index.ts": HUNG },
-		});
+		const hung = writeHung(root);
 		const fine = writeExtension(join(root, "fine"), { name: "fine" });
 		declare(hung, fine);
 		await runtime.reconcile();
@@ -598,10 +595,7 @@ describe("a server half that never settles", () => {
 
 	it("is a foreign code root before its entry runs, and stays one after the load fails", async () => {
 		const { root, runtime, declare } = setup({ loadTimeoutMs: 150 });
-		const hung = writeExtension(join(root, "hung"), {
-			name: "hung",
-			files: { "server/index.ts": HUNG },
-		});
+		const hung = writeHung(root);
 		declare(hung);
 		const pass = runtime.reconcile();
 		await Bun.sleep(20);
@@ -615,10 +609,7 @@ describe("a server half that never settles", () => {
 
 	it("can be removed while its load is still running", async () => {
 		const { root, runtime, declare } = setup({ loadTimeoutMs: 150 });
-		const hung = writeExtension(join(root, "hung"), {
-			name: "hung",
-			files: { "server/index.ts": HUNG },
-		});
+		const hung = writeHung(root);
 		declare(hung);
 		const pass = runtime.reconcile();
 		await Bun.sleep(20);
@@ -844,15 +835,6 @@ describe("install, update and checkUpdates", () => {
 	});
 });
 
-function baseOptions(dataDir: string): InstalledExtensionsOptions {
-	return {
-		dataDir,
-		reservedNames: () => ["visualize"],
-		skillRoots: () => [],
-		offline: () => false,
-	};
-}
-
 describe("watch", () => {
 	it("reconciles after extensions.json changes on disk", async () => {
 		const { root, runtime, declare } = setup();
@@ -872,9 +854,6 @@ describe("watch", () => {
 });
 
 describe("status file", () => {
-	const statusOf = (dataDir: string): ExtensionsStatus =>
-		JSON.parse(readFileSync(join(dataDir, "extensions", "status.json"), "utf8"));
-
 	it("lists every declared source with its state, error and tools after a reconcile", async () => {
 		const { root, dataDir, declare } = setup();
 		const runtime = new InstalledExtensions({

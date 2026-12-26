@@ -1,11 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { describe, expect, it } from "bun:test";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { EXTENSION_API_VERSION, parseExtensionManifest } from "@thinkrail/extension-api/installed";
 import type { ExtensionSessionServices } from "@thinkrail/extension-api/server";
 import { InstalledExtensions } from "./runtime";
-import { tempDir } from "./testFixtures";
+import { baseOptions, useTempDirs } from "./testFixtures";
 
 const SKILL_DIR = join(import.meta.dir, "../../../skills/making-thinkrail-extensions");
 const SCRIPT = join(SKILL_DIR, "scripts/extensions.mjs");
@@ -26,15 +26,10 @@ const BUILT_WEB_HALF = {
 	"dist/web.css": "",
 };
 
-const roots: string[] = [];
-
-afterEach(() => {
-	for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
-});
+const trackedTempDir = useTempDirs();
 
 function writeExample(): { root: string; folder: string; dataDir: string } {
-	const root = tempDir("thinkrail-skill-");
-	roots.push(root);
+	const root = trackedTempDir("thinkrail-skill-");
 	const folder = join(root, "thinkrail-extensions", "word-count");
 	for (const [file, body] of Object.entries({ ...exampleFiles(), ...BUILT_WEB_HALF })) {
 		mkdirSync(dirname(join(folder, file)), { recursive: true });
@@ -46,12 +41,7 @@ function writeExample(): { root: string; folder: string; dataDir: string } {
 }
 
 function runtimeFor(dataDir: string): InstalledExtensions {
-	return new InstalledExtensions({
-		dataDir,
-		reservedNames: () => ["visualize"],
-		skillRoots: () => [],
-		offline: () => false,
-	});
+	return new InstalledExtensions(baseOptions(dataDir));
 }
 
 async function script(dataDir: string, ...args: string[]) {
