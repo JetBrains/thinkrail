@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { act, type ReactNode, StrictMode, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { headlessContainer } from "../settingsKit/settingsFakeDom.test";
 import { type PendingExtUi, useArrivalReveal } from "./ExtUiPrompt";
 import { usePendingExtUi } from "./pendingExtUi";
 import type { ExtUiDialogRequest } from "./types";
@@ -55,20 +56,6 @@ const actions = {
 	},
 };
 const CARD = { tagName: "SECTION" } as unknown as HTMLElement;
-
-function headlessContainer() {
-	const noop = () => {};
-	return {
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element;
-}
 
 async function mount(node: ReactNode) {
 	const root = createRoot(headlessContainer());

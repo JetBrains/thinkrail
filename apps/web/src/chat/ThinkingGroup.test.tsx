@@ -13,24 +13,33 @@ const tool = (id: string, toolName: string) => ({
 	streaming: false,
 });
 
+type Tool = ReturnType<typeof tool>;
+
+function renderThought(
+	text: string,
+	{
+		tools = [],
+		live = false,
+		parentId,
+	}: { tools?: Tool[]; live?: boolean; parentId?: string } = {},
+): string {
+	return renderToStaticMarkup(
+		<ThinkingGroup
+			id="a1:thinking:0"
+			{...(parentId === undefined ? {} : { parentId })}
+			thought={{ kind: "thinking", id: "a1:thinking:0", text, streaming: live, tools }}
+			tools={tools}
+			live={live}
+		/>,
+	);
+}
+
 describe("ThinkingGroup", () => {
 	test("renders a collapsed Thinking disclosure that counts its child tools", () => {
-		const tools = [tool("t1", "read"), tool("t2", "bash")];
-		const markup = renderToStaticMarkup(
-			<ThinkingGroup
-				id="a1:thinking:0"
-				parentId="activity:a1"
-				thought={{
-					kind: "thinking",
-					id: "a1:thinking:0",
-					text: "I should inspect the files first.",
-					streaming: false,
-					tools,
-				}}
-				tools={tools}
-				live={false}
-			/>,
-		);
+		const markup = renderThought("I should inspect the files first.", {
+			tools: [tool("t1", "read"), tool("t2", "bash")],
+			parentId: "activity:a1",
+		});
 
 		expect(markup).toContain('data-testid="thinking-group"');
 		expect(markup).toContain('data-activity-node-id="a1:thinking:0"');
@@ -46,20 +55,9 @@ describe("ThinkingGroup", () => {
 	});
 
 	test("surfaces a standalone bold first line as a normal-weight collapsed summary", () => {
-		const tools = [tool("t1", "read")];
-		const markup = renderToStaticMarkup(
-			<ThinkingGroup
-				id="a1:thinking:1"
-				thought={{
-					kind: "thinking",
-					id: "a1:thinking:1",
-					text: "**Evaluating formatting process**\n\nI should inspect the formatted file.",
-					streaming: false,
-					tools,
-				}}
-				tools={tools}
-				live={false}
-			/>,
+		const markup = renderThought(
+			"**Evaluating formatting process**\n\nI should inspect the formatted file.",
+			{ tools: [tool("t1", "read")] },
 		);
 
 		expect(markup).toContain("Evaluating formatting process");
@@ -72,19 +70,8 @@ describe("ThinkingGroup", () => {
 	});
 
 	test("recognizes an underscore-delimited heading after leading blank lines", () => {
-		const markup = renderToStaticMarkup(
-			<ThinkingGroup
-				id="a1:thinking:2"
-				thought={{
-					kind: "thinking",
-					id: "a1:thinking:2",
-					text: "\n \r\n__Reviewing formatter output__\r\n\r\nThe output looks consistent.",
-					streaming: false,
-					tools: [],
-				}}
-				tools={[]}
-				live={false}
-			/>,
+		const markup = renderThought(
+			"\n \r\n__Reviewing formatter output__\r\n\r\nThe output looks consistent.",
 		);
 
 		expect(markup).toContain("Reviewing formatter output");
@@ -93,19 +80,11 @@ describe("ThinkingGroup", () => {
 	});
 
 	test("does not treat mixed prose and bold runs as a standalone heading", () => {
-		const markup = renderToStaticMarkup(
-			<ThinkingGroup
-				id="a1:thinking:3"
-				thought={{
-					kind: "thinking",
-					id: "a1:thinking:3",
-					text: "**Planning** then reconsidering **\n\nThe plan is still changing.",
-					streaming: true,
-					tools: [],
-				}}
-				tools={[]}
-				live={true}
-			/>,
+		const markup = renderThought(
+			"**Planning** then reconsidering **\n\nThe plan is still changing.",
+			{
+				live: true,
+			},
 		);
 
 		expect(markup).not.toContain("Planning** then reconsidering");
@@ -113,44 +92,15 @@ describe("ThinkingGroup", () => {
 	});
 
 	test("requires non-whitespace content directly inside the strong delimiters", () => {
-		const markup = renderToStaticMarkup(
-			<ThinkingGroup
-				id="a1:thinking:4"
-				thought={{
-					kind: "thinking",
-					id: "a1:thinking:4",
-					text: "** Not actually strong **\n\nThis is ordinary reasoning.",
-					streaming: false,
-					tools: [],
-				}}
-				tools={[]}
-				live={false}
-			/>,
-		);
+		const markup = renderThought("** Not actually strong **\n\nThis is ordinary reasoning.");
 
 		expect(markup).not.toContain("Not actually strong");
 		expect(markup).not.toContain("This is ordinary reasoning.");
 	});
 
 	test("rejects triple-emphasis runs instead of exposing leftover Markdown", () => {
-		for (const [id, text] of [
-			["stars", "***Evaluating formatter output***"],
-			["underscores", "___Evaluating formatter output___"],
-		] as const) {
-			const markup = renderToStaticMarkup(
-				<ThinkingGroup
-					id={`a1:thinking:${id}`}
-					thought={{
-						kind: "thinking",
-						id: `a1:thinking:${id}`,
-						text: `${text}\n\nThis uses bold italic emphasis.`,
-						streaming: false,
-						tools: [],
-					}}
-					tools={[]}
-					live={false}
-				/>,
-			);
+		for (const text of ["***Evaluating formatter output***", "___Evaluating formatter output___"]) {
+			const markup = renderThought(`${text}\n\nThis uses bold italic emphasis.`);
 
 			expect(markup).not.toContain("Evaluating formatter output");
 			expect(markup).not.toContain("This uses bold italic emphasis.");

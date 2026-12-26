@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { headlessContainer, stubGlobals } from "../settingsKit/settingsFakeDom.test";
 import type { DiffTabView } from "../store";
 import { resolveAutomaticView, useResponsiveDiffView } from "./useResponsiveDiffView";
 
@@ -10,14 +11,7 @@ const fontChanges: Observation[] = [];
 const font = { size: 11, family: "monospace", advance: 6.6, delayed: false };
 const fontLoads: (() => void)[] = [];
 const probes = new Set<unknown>();
-const saved = [
-	"window",
-	"document",
-	"getComputedStyle",
-	"ResizeObserver",
-	"MutationObserver",
-	"IS_REACT_ACT_ENVIRONMENT",
-].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+let restoreGlobals = () => {};
 
 function observerFor(observations: Observation[]) {
 	return class {
@@ -69,30 +63,10 @@ beforeAll(() => {
 		MutationObserver: observerFor(fontChanges),
 		IS_REACT_ACT_ENVIRONMENT: true,
 	};
-	for (const [key, value] of Object.entries(values))
-		Object.defineProperty(globalThis, key, { configurable: true, value });
+	restoreGlobals = stubGlobals(values);
 });
 
-afterAll(() => {
-	for (const [key, descriptor] of saved) {
-		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-		else Reflect.deleteProperty(globalThis, key);
-	}
-});
-
-function headlessContainer(): Element {
-	const noop = () => {};
-	return {
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element;
-}
+afterAll(() => restoreGlobals());
 
 async function mount(explicit?: DiffTabView, mobile = false) {
 	let current: ReturnType<typeof useResponsiveDiffView> | undefined;

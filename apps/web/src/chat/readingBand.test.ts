@@ -1452,12 +1452,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		harness.controller.releaseRunway();
 		const writesAfterRelease = [...harness.writes];
-		const geometry = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (geometry.edgeBottom ?? 0) + 100,
-			maxScrollTop: geometry.maxScrollTop + 100,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 100);
 		expect(harness.writes).toEqual(writesAfterRelease);
 		expect(harness.controller.getSnapshot()).toMatchObject({ following: true, runway: false });
 
@@ -1502,11 +1497,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const previousEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(previousEdgeDoc - 60, 8);
 	});
@@ -1533,11 +1524,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		harness.controller.rebaseFollowCap();
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const expectedPin = before.scrollTop + (before.edgeBottom ?? 0) + 1_500 - before.viewportHeight;
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(expectedPin, 8);
@@ -1549,21 +1536,13 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const oldEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const capped = harness.readGeometry();
 		expect(capped.scrollTop).toBeCloseTo(oldEdgeDoc - 60, 8);
 
 		harness.controller.rebaseFollowCap();
-		harness.setGeometry({
-			edgeBottom: (capped.edgeBottom ?? 0) + 100,
-			maxScrollTop: capped.maxScrollTop + 100,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 100);
 		advanceUntilIdle(harness);
 		const after = harness.readGeometry();
 		const pinned = after.scrollTop + (after.edgeBottom ?? 0) - after.viewportHeight;
@@ -1597,11 +1576,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const previousEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const cappedDestination = harness.readGeometry().scrollTop;
 		expect(cappedDestination).toBeCloseTo(previousEdgeDoc - 60, 8);
@@ -1639,11 +1614,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const oldEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(oldEdgeDoc - 60, 8);
 
@@ -1671,11 +1642,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const previousEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(previousEdgeDoc - 60, 8);
 
@@ -1692,12 +1659,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		const harness = createHarness({ latestEdge: "top" });
 		harness.setReferenceRow({ id: "r1", top: 100 });
 		startPinned(harness);
-		const before = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const after = harness.readGeometry();
 		expect((after.edgeBottom ?? 0) / after.viewportHeight).toBeCloseTo(1, 2);
@@ -1731,12 +1693,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		const harness = createHarness();
 		harness.setReferenceRow({ id: "r1", top: 100 });
 		startPinned(harness);
-		const before = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const capped = harness.readGeometry();
 		const scrollTop = capped.scrollTop + 300;
@@ -1764,20 +1721,11 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		startPinned(harness);
 		const before = harness.readGeometry();
 		const oldEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(oldEdgeDoc - 60, 8);
 
-		const capped = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (capped.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: capped.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(oldEdgeDoc - 60, 8);
 	});
@@ -1788,11 +1736,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		harness.controller.contentChanged();
 		const before = harness.readGeometry();
 		const oldEdgeDoc = before.scrollTop + (before.edgeBottom ?? 0);
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		expect(harness.readGeometry().scrollTop).toBeCloseTo(oldEdgeDoc - 60, 8);
 	});
@@ -1801,12 +1745,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		const harness = createHarness();
 		harness.setReferenceRow({ id: "r1", top: 100 });
 		startPinned(harness);
-		const before = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		const capped = harness.readGeometry();
 		harness.setGeometry({ maxScrollTop: capped.scrollTop });
@@ -1822,12 +1761,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		const capped = createHarness();
 		capped.setReferenceRow({ id: "r1", top: 100 });
 		startPinned(capped);
-		const before = capped.readGeometry();
-		capped.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		capped.controller.contentChanged();
+		grow(capped, 1_500);
 		advanceUntilIdle(capped);
 		const scrollBeforeSettle = capped.readGeometry().scrollTop;
 		capped.controller.settle();
@@ -1847,12 +1781,7 @@ describe("reading-band reveal resumption and tall arrivals", () => {
 		const harness = createHarness();
 		harness.setReferenceRow({ id: "r1", top: 100 });
 		startPinned(harness);
-		const before = harness.readGeometry();
-		harness.setGeometry({
-			edgeBottom: (before.edgeBottom ?? 0) + 1_500,
-			maxScrollTop: before.maxScrollTop + 1_500,
-		});
-		harness.controller.contentChanged();
+		grow(harness, 1_500);
 		advanceUntilIdle(harness);
 		harness.controller.returnToEdge();
 		advanceUntilIdle(harness);

@@ -62,9 +62,13 @@ function renderWith(row: ChatRow, request: ExtUiDialogRequest | null): string {
 	);
 }
 
+function renderPrompt(request: ExtUiDialogRequest, draft?: string): string {
+	return renderToStaticMarkup(<ExtUiPrompt request={request} draft={draft} onReply={() => {}} />);
+}
+
 describe("ExtUiPrompt", () => {
 	it("renders a select as one button per option, in order, with no extra Cancel", () => {
-		const markup = renderToStaticMarkup(<ExtUiPrompt request={approval} onReply={() => {}} />);
+		const markup = renderPrompt(approval);
 		expect(markup).toContain('data-testid="ext-ui-prompt"');
 		expect(markup).toContain("Allow linear/create_issue? It may change data.");
 		const labels = [...markup.matchAll(/data-testid="ext-ui-option"[^>]*>([^<]+)</g)].map(
@@ -77,17 +81,12 @@ describe("ExtUiPrompt", () => {
 	});
 
 	it("shows a title's later lines as supporting text and names its fields by the first line", () => {
-		const markup = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{
-					id: "i",
-					sessionId: "s",
-					kind: "input",
-					title: "Paste the code\nIt is shown once the browser sign-in completes.",
-				}}
-				onReply={() => {}}
-			/>,
-		);
+		const markup = renderPrompt({
+			id: "i",
+			sessionId: "s",
+			kind: "input",
+			title: "Paste the code\nIt is shown once the browser sign-in completes.",
+		});
 		const title = markup.match(/id="([^"]+)" data-testid="ext-ui-title"[^>]*>Paste the code</);
 		expect(title?.[1]).toBeTruthy();
 		expect(markup).toContain(`aria-labelledby="${title?.[1]}"`);
@@ -97,42 +96,30 @@ describe("ExtUiPrompt", () => {
 	});
 
 	it("renders confirm, input and editor with Cancel and their submit action", () => {
-		const confirm = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{
-					id: "c",
-					sessionId: "s",
-					kind: "confirm",
-					title: "Run rm?",
-					message: "It deletes.",
-				}}
-				onReply={() => {}}
-			/>,
-		);
+		const confirm = renderPrompt({
+			id: "c",
+			sessionId: "s",
+			kind: "confirm",
+			title: "Run rm?",
+			message: "It deletes.",
+		});
 		expect(confirm).toContain("It deletes.");
 		expect(confirm).toContain(">Cancel<");
 		expect(confirm).toContain(">OK<");
-		const input = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{ id: "i", sessionId: "s", kind: "input", title: "Paste the code" }}
-				onReply={() => {}}
-			/>,
-		);
+		const input = renderPrompt({ id: "i", sessionId: "s", kind: "input", title: "Paste the code" });
 		expect(input).toContain('data-testid="ext-ui-input"');
 		expect(input).toContain(">Submit<");
-		const editor = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{ id: "e", sessionId: "s", kind: "editor", title: "Edit", prefill: "draft" }}
-				onReply={() => {}}
-			/>,
-		);
+		const editor = renderPrompt({
+			id: "e",
+			sessionId: "s",
+			kind: "editor",
+			title: "Edit",
+			prefill: "draft",
+		});
 		expect(editor).toContain(">draft</textarea>");
-		const remembered = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{ id: "e", sessionId: "s", kind: "editor", title: "Edit", prefill: "draft" }}
-				draft="user changed draft"
-				onReply={() => {}}
-			/>,
+		const remembered = renderPrompt(
+			{ id: "e", sessionId: "s", kind: "editor", title: "Edit", prefill: "draft" },
+			"user changed draft",
 		);
 		expect(remembered).toContain(">user changed draft</textarea>");
 	});
@@ -194,15 +181,14 @@ describe("a dialog about a tool call renders on that tool", () => {
 	});
 
 	it("lists the input on a docked prompt too, and nothing when the request carries none", () => {
-		const docked = renderToStaticMarkup(
-			<ExtUiPrompt
-				request={{ ...approval, toolCallId: "call/1", toolInput: { path: "/etc/hosts" } }}
-				onReply={() => {}}
-			/>,
-		);
+		const docked = renderPrompt({
+			...approval,
+			toolCallId: "call/1",
+			toolInput: { path: "/etc/hosts" },
+		});
 		expect(docked).toContain('data-testid="ext-ui-tool-input"');
 		expect(docked).toContain(">/etc/hosts</dd>");
-		const bare = renderToStaticMarkup(<ExtUiPrompt request={approval} onReply={() => {}} />);
+		const bare = renderPrompt(approval);
 		expect(bare).not.toContain("ext-ui-tool-input");
 	});
 

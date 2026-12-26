@@ -8,6 +8,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { turnTimeLabel } from "@/lib";
 import { EMPTY_RUNTIME, useAppStore } from "@/store";
+import { linkedomForSuite } from "../settingsKit/settingsFakeDom.test";
 import { McpServerDetail, McpServerDetailView } from "./McpServerDetail";
 import { mcpServerCalls } from "./mcpServerCalls";
 import "./tools/mcp/register";
@@ -151,18 +152,7 @@ test("a server this chat never called says so, still names the source and omits 
 });
 
 describe("the mounted detail", () => {
-	type ReactGlobals = {
-		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
-		window?: unknown;
-		document?: unknown;
-	};
-	const globals = globalThis as ReactGlobals;
-	const saved = {
-		act: globals.IS_REACT_ACT_ENVIRONMENT,
-		window: globals.window,
-		document: globals.document,
-	};
-	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	const dom = linkedomForSuite();
 	const initial = useAppStore.getState();
 	const workspace = { id: "w-mcp", projectId: "p-mcp", name: "mcp" } as Workspace;
 
@@ -170,9 +160,6 @@ describe("the mounted detail", () => {
 	let actualTransport: Record<string, unknown> = {};
 
 	beforeAll(async () => {
-		globals.IS_REACT_ACT_ENVIRONMENT = true;
-		globals.window = dom.window;
-		globals.document = dom.document;
 		actualTransport = { ...(await import("../transport")) };
 		mock.module("../transport", () => ({
 			...actualTransport,
@@ -186,12 +173,29 @@ describe("the mounted detail", () => {
 		}));
 	});
 	afterAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-		globals.window = saved.window;
-		globals.document = saved.document;
 		useAppStore.setState(initial, true);
 		mock.module("../transport", () => actualTransport);
 	});
+
+	async function mountDetail(sessionId: string) {
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<McpServerDetail
+						workspaceId={workspace.id}
+						sessionId={sessionId}
+						server="github"
+						servers={SERVERS}
+						toolCount={12}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		return { container, root };
+	}
 
 	const click = (target: Element | null | undefined) =>
 		act(async () => {
@@ -215,22 +219,7 @@ describe("the mounted detail", () => {
 				},
 			},
 		});
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
-		await act(async () =>
-			root.render(
-				<TooltipProvider>
-					<McpServerDetail
-						workspaceId={workspace.id}
-						sessionId="s-mcp"
-						server="github"
-						servers={SERVERS}
-						toolCount={12}
-					/>
-				</TooltipProvider>,
-			),
-		);
+		const { container, root } = await mountDetail("s-mcp");
 		const row = (id: string) => container.querySelector(`[data-tool-call-id="${id}"]`);
 
 		await click(row("c3")?.querySelector('[data-testid="resource-mcp-call-toggle"]'));
@@ -297,22 +286,7 @@ describe("the mounted detail", () => {
 				},
 			},
 		});
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
-		await act(async () =>
-			root.render(
-				<TooltipProvider>
-					<McpServerDetail
-						workspaceId={workspace.id}
-						sessionId="s-media"
-						server="github"
-						servers={SERVERS}
-						toolCount={12}
-					/>
-				</TooltipProvider>,
-			),
-		);
+		const { container, root } = await mountDetail("s-media");
 		const call = container.querySelector('[data-tool-call-id="shot"]');
 		await click(call?.querySelector('[data-testid="resource-mcp-call-toggle"]'));
 

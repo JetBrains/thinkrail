@@ -9,6 +9,7 @@ import { parseHTML } from "linkedom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { stubGlobals } from "../../settingsKit/settingsFakeDom.test";
 import type { ResourceDetailSubject } from "./ResourceDetailHeader";
 import { ResourcesRoster } from "./ResourcesRoster";
 import type { ResourceOpenTarget } from "./resourceRow";
@@ -168,28 +169,21 @@ test("an MCP preview lists the chat's last three calls in grey, explains an atte
 	).toContain("No calls");
 });
 
-let restore: (() => void) | null = null;
+let restore = () => {};
 beforeAll(() => {
 	const { window } = parseHTML("<!doctype html><html><body></body></html>");
-	const globals = globalThis as unknown as Record<string, unknown>;
-	const saved = new Map<string, unknown>();
-	for (const key of [
-		"window",
-		"document",
-		"navigator",
-		"HTMLElement",
-		"Node",
-		"getComputedStyle",
-	]) {
-		saved.set(key, globals[key]);
-		globals[key] = (window as unknown as Record<string, unknown>)[key];
-	}
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
-	restore = () => {
-		for (const [key, value] of saved) globals[key] = value;
-	};
+	const page = window as unknown as Record<string, unknown>;
+	restore = stubGlobals({
+		...Object.fromEntries(
+			["window", "document", "navigator", "HTMLElement", "Node", "getComputedStyle"].map((key) => [
+				key,
+				page[key],
+			]),
+		),
+		IS_REACT_ACT_ENVIRONMENT: true,
+	});
 });
-afterAll(() => restore?.());
+afterAll(() => restore());
 
 test("a roster row reports its preview target only while the preview is open, so the parent reads nothing for closed rows", async () => {
 	const opened: Array<[ResourceOpenTarget, boolean]> = [];

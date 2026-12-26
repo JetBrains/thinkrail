@@ -106,6 +106,23 @@ function messageRow(id: string, kind: "user" | "markdown"): ChatRow {
 		: { kind, id, text: id };
 }
 
+const runDetails = {
+	childSessionId: "child-1",
+	roleName: "reviewer",
+	task: "review",
+	status: "completed",
+	usage: {
+		input: 1,
+		output: 1,
+		cacheRead: 0,
+		cacheWrite: 0,
+		cost: 0,
+		turns: 1,
+		contextTokens: 2,
+	},
+	durationMs: 1000,
+} as const;
+
 describe("projectRows message order", () => {
 	test("newest-first reverses both request groups and their rows while keeping a prelude separate", () => {
 		const rows: ChatRow[] = [
@@ -247,26 +264,16 @@ describe("deriveRows grouping", () => {
 	});
 
 	test("a subagentCompletion turn closes the run's round and maps 1:1 to its own row", () => {
-		const details = {
-			childSessionId: "child-1",
-			roleName: "scout",
-			task: "map",
-			status: "completed",
-			usage: {
-				input: 1,
-				output: 1,
-				cacheRead: 0,
-				cacheWrite: 0,
-				cost: 0,
-				turns: 1,
-				contextTokens: 2,
-			},
-			durationMs: 1000,
-		} as const;
 		const turns: ChatTurn[] = [
 			user("u1"),
 			assistant("a1", [tc("t1")]),
-			{ kind: "subagentCompletion", id: "sc1", details, text: "the report", timestamp: 0 },
+			{
+				kind: "subagentCompletion",
+				id: "sc1",
+				details: runDetails,
+				text: "the report",
+				timestamp: 0,
+			},
 			assistant("a2", [tc("t2")]),
 		];
 		const rows = deriveRows(turns, {}, true);
@@ -994,23 +1001,6 @@ test("receipt paths the spec matcher claims land on the specs side", () => {
 });
 
 describe("background results follow how they reached the agent", () => {
-	const runDetails = {
-		childSessionId: "child-1",
-		roleName: "reviewer",
-		task: "review",
-		status: "completed",
-		usage: {
-			input: 1,
-			output: 1,
-			cacheRead: 0,
-			cacheWrite: 0,
-			cost: 0,
-			turns: 1,
-			contextTokens: 2,
-		},
-		durationMs: 1000,
-	} as const;
-
 	function pushed(delivery?: "wake" | "run" | "appended"): ChatTurn {
 		return {
 			kind: "subagentCompletion",

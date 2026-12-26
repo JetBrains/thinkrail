@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { RepeatHintAction, RepeatMatch } from "@thinkrail/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { headlessReact } from "../settingsKit/settingsFakeDom.test";
 import {
 	REPEAT_CHECK_DELAY_MS,
 	REPEAT_INDEXING_RETRY_MS,
@@ -11,36 +12,7 @@ import {
 	useRepeatHint,
 } from "./useRepeatHint";
 
-type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
-const globals = globalThis as ReactGlobals;
-const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
-
-beforeAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
-	globals.window = {
-		event: undefined,
-		HTMLIFrameElement: class {},
-		document: { activeElement: null },
-	};
-});
-afterAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-	globals.window = saved.window;
-});
-
-function headlessRoot() {
-	const noop = () => {};
-	return createRoot({
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element);
-}
+const { container } = headlessReact();
 
 const TEXT =
 	"We need to review carefully PR. Check it, name workspace/chat related to the PR title. https://x.dev/pull/1";
@@ -78,14 +50,14 @@ const wait = (ms: number) => act(() => new Promise<void>((resolve) => setTimeout
 
 function mount(sessionId: string, wire: RepeatHintWire) {
 	let state: RepeatHintState | null = null;
-	function Probe({ draft, lastSent }: { draft: string; lastSent: SentPrompt | null }) {
-		state = useRepeatHint({ enabled: true, draft, location: { sessionId }, lastSent, wire });
+	function Probe(props: { draft: string; lastSent: SentPrompt | null; enabled: boolean }) {
+		state = useRepeatHint({ ...props, location: { sessionId }, wire });
 		return null;
 	}
-	const root = headlessRoot();
+	const root = createRoot(container());
 	return {
-		render: (draft: string, lastSent: SentPrompt | null = null) =>
-			act(async () => root.render(<Probe draft={draft} lastSent={lastSent} />)),
+		render: (draft: string, lastSent: SentPrompt | null = null, enabled = true) =>
+			act(async () => root.render(<Probe draft={draft} lastSent={lastSent} enabled={enabled} />)),
 		get: () => state as RepeatHintState | null,
 		unmount: () => act(async () => root.unmount()),
 	};
@@ -169,59 +141,36 @@ test("short drafts, URLs and slash commands never reach the host", async () => {
 
 test("turning the setting off hides even a sent hint, and turning it on does not re-check an old send", async () => {
 	const { wire, checks } = fakeWire();
-	let state: RepeatHintState | null = null;
-	function Probe({ enabled, lastSent }: { enabled: boolean; lastSent: SentPrompt | null }) {
-		state = useRepeatHint({
-			enabled,
-			draft: "",
-			location: { sessionId: "chat-g" },
-			lastSent,
-			wire,
-		});
-		return null;
-	}
-	const root = headlessRoot();
+	const hook = mount("chat-g", wire);
 	const sent = { text: TEXT, seq: 1 };
-	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await hook.render("", sent);
 	await wait(20);
-	expect((state as RepeatHintState | null)?.view).toEqual({
+	expect(hook.get()?.view).toEqual({
 		kind: "match",
 		match: MATCH,
 		sent: true,
 	});
-	await act(async () => root.render(<Probe enabled={false} lastSent={sent} />));
-	expect((state as RepeatHintState | null)?.view).toBeNull();
+	await hook.render("", sent, false);
+	expect(hook.get()?.view).toBeNull();
 	const before = checks.length;
-	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await hook.render("", sent);
 	await wait(20);
 	expect(checks.length).toBe(before);
-	expect((state as RepeatHintState | null)?.view).toBeNull();
-	await act(async () => root.unmount());
+	expect(hook.get()?.view).toBeNull();
+	await hook.unmount();
 });
 
 test("switching the setting off also drops a saved confirmation", async () => {
 	const { wire } = fakeWire();
-	let state: RepeatHintState | null = null;
-	function Probe({ enabled }: { enabled: boolean }) {
-		state = useRepeatHint({
-			enabled,
-			draft: TEXT,
-			location: { sessionId: "chat-h" },
-			lastSent: null,
-			wire,
-		});
-		return null;
-	}
-	const read = () => state as RepeatHintState | null;
-	const root = headlessRoot();
-	await act(async () => root.render(<Probe enabled />));
+	const hook = mount("chat-h", wire);
+	await hook.render(TEXT);
 	await wait(REPEAT_CHECK_DELAY_MS + 50);
-	await act(async () => read()?.saved("template", "Saved."));
-	expect(read()?.view).toEqual({ kind: "saved", message: "Saved." });
-	await act(async () => root.render(<Probe enabled={false} />));
-	await act(async () => root.render(<Probe enabled />));
-	expect(read()?.view).toBeNull();
-	await act(async () => root.unmount());
+	await act(async () => hook.get()?.saved("template", "Saved."));
+	expect(hook.get()?.view).toEqual({ kind: "saved", message: "Saved." });
+	await hook.render(TEXT, null, false);
+	await hook.render(TEXT);
+	expect(hook.get()?.view).toBeNull();
+	await hook.unmount();
 });
 
 test("a sent-text check that answers after the switch-off never brings the hint back", async () => {
@@ -233,29 +182,17 @@ test("a sent-text check that answers after the switch-off never brings the hint 
 			}),
 		report: () => {},
 	};
-	let state: RepeatHintState | null = null;
-	function Probe({ enabled, lastSent }: { enabled: boolean; lastSent: SentPrompt | null }) {
-		state = useRepeatHint({
-			enabled,
-			draft: "",
-			location: { sessionId: "chat-i" },
-			lastSent,
-			wire,
-		});
-		return null;
-	}
-	const read = () => state as RepeatHintState | null;
-	const root = headlessRoot();
+	const hook = mount("chat-i", wire);
 	const sent = { text: TEXT, seq: 1 };
-	await act(async () => root.render(<Probe enabled lastSent={sent} />));
-	await act(async () => root.render(<Probe enabled={false} lastSent={sent} />));
+	await hook.render("", sent);
+	await hook.render("", sent, false);
 	await act(async () =>
 		(answer as ((value: { match: RepeatMatch | null }) => void) | null)?.({ match: MATCH }),
 	);
-	await act(async () => root.render(<Probe enabled lastSent={sent} />));
+	await hook.render("", sent);
 	await wait(20);
-	expect(read()?.view).toBeNull();
-	await act(async () => root.unmount());
+	expect(hook.get()?.view).toBeNull();
+	await hook.unmount();
 });
 
 test("a check answered while the history index is still building is retried until it answers", async () => {
