@@ -430,6 +430,8 @@ export interface FindRepeatInput {
 	text: string;
 	sessionId?: string;
 	sessions: readonly HistorySession[];
+	/** Asked only for a session that repeats the text: an answer can cost a lookup. */
+	mayRead?: (sessionId: string) => boolean;
 	muted: readonly MutedRepeat[];
 	covered: readonly string[];
 }
@@ -462,6 +464,7 @@ export function findRepeat(input: FindRepeatInput): RepeatMatch | null {
 			const ratio = Math.min(other.size, own.size) / Math.max(other.size, own.size);
 			if (ratio < REPEAT_SIMILARITY) continue;
 			if (jaccard(own, other) < REPEAT_SIMILARITY) continue;
+			if (!sessions.has(session.sessionId) && input.mayRead?.(session.sessionId) === false) break;
 			sessions.add(session.sessionId);
 			days.add(localDay(entry.timestamp));
 			since = Math.min(since, entry.timestamp);
