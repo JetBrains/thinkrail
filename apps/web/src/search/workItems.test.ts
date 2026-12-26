@@ -215,10 +215,11 @@ describe("buildWorkItems", () => {
 			workspaceId: "w2",
 			projectId: "p2",
 		};
-		const result = buildWorkItems({
-			t: currentTranslator(),
-			state: {
-				...state([unread("u1"), unread("u2"), unread("u3")]),
+		const result = items(
+			[],
+			{},
+			{},
+			{
 				projects: [project, second],
 				workspaces: {
 					p1: [workspace],
@@ -233,12 +234,7 @@ describe("buildWorkItems", () => {
 					},
 				},
 			},
-			contextProjectId: null,
-			firstPrompts: {},
-			transcriptPreviews: false,
-			navigateToProject: () => {},
-			navigateToWorkspace: () => {},
-		});
+		);
 		expect(waitingItems(result).map((item) => item.id)).toEqual([
 			"chat:s-waiting",
 			"chat:u1",
@@ -267,10 +263,11 @@ describe("buildWorkItems", () => {
 				projectId,
 			},
 		});
-		const result = buildWorkItems({
-			t: currentTranslator(),
-			state: {
-				...state([]),
+		const result = items(
+			[],
+			{},
+			{},
+			{
 				projects: [project, chats, second],
 				workspaces: {
 					p1: [row("w-def", "p1", 100, { kind: "default" }), row("w1", "p1", 300)],
@@ -291,12 +288,7 @@ describe("buildWorkItems", () => {
 					"c-new": unreadIn("u-c-new", "c-new", "chats"),
 				},
 			},
-			contextProjectId: null,
-			firstPrompts: {},
-			transcriptPreviews: false,
-			navigateToProject: () => {},
-			navigateToWorkspace: () => {},
-		});
+		);
 		expect(waitingItems(result).map((item) => item.id)).toEqual([
 			"chat:s-waiting",
 			"chat:u-c-new",

@@ -70,7 +70,7 @@ describe("selection stability across host replies", () => {
 			workspaceId: "w1",
 		})),
 	});
-	const rowsOf = (groups: readonly SearchGroup[], arrivals: Arrivals) => {
+	const rowsOf = (groups: readonly SearchGroup[], arrivals: Arrivals, below?: PaletteItem) => {
 		const items = hostItems(
 			{
 				t,
@@ -86,73 +86,49 @@ describe("selection stability across host replies", () => {
 			buildSections({
 				t,
 				parsed: parseSearchQuery("refresh"),
-				rootItems: [local, ...items],
+				rootItems: [below ?? local, ...items],
 				waiting: [],
 				actions: [],
 				expanded: new Set(),
 				learning: EMPTY_LEARNING,
 				nowMs: 0,
+				...(below ? { keep: below.id } : {}),
 			}),
 		).map((row) => row.item.id);
 	};
-
-	test("a better page that lands after the user selected a file keeps that file and every row above it in place", () => {
+	const lander = () => {
 		let shown: SearchGroup[] | null = null;
 		let arrivals = NO_ARRIVALS;
 		let onScreen = new Set<string>(rowsOf([], arrivals));
-		const land = (reply: SearchGroup[], holdingSelection: boolean) => {
+		return (reply: SearchGroup[]) => {
 			shown = mergeHostGroups(shown, reply);
 			arrivals = noteArrivals(
 				arrivals,
 				shown.flatMap((group) => group.hits.map((hit) => hit.id)),
 				onScreen,
-				holdingSelection,
+				true,
 			);
 			const rows = rowsOf(shown, arrivals);
 			onScreen = new Set(rows);
 			return rows;
 		};
+	};
 
+	test("a better page that lands after the user selected a file keeps that file and every row above it in place", () => {
+		const land = lander();
 		const stale = ["a-refresh.ts", "b-refresh.ts", "c-refresh.ts", "d-refresh.ts"];
-		const first = land([files("indexing", MATCH_TIER.substring, stale)], true);
+		const first = land([files("indexing", MATCH_TIER.substring, stale)]);
 		const selected = "file:p1:w1:b-refresh.ts";
 		const above = first.slice(0, first.indexOf(selected) + 1);
 
 		const better = ["refresh-1.ts", "refresh-2.ts", "refresh-3.ts", "refresh-4.ts"];
-		const second = land([files("ready", MATCH_TIER.prefix, better)], true);
+		const second = land([files("ready", MATCH_TIER.prefix, better)]);
 		expect(second.slice(0, above.length)).toEqual(above);
 		expect(second).toContain(selected);
 	});
 
 	test("a poll that brings nothing new moves no row, a group's hidden hits and its more row included", () => {
 		const below: PaletteItem = { ...local, id: "chat:below", title: "Notes on xrefreshx" };
-		const rows = (groups: readonly SearchGroup[], arrivals: Arrivals) =>
-			flattenRows(
-				buildSections({
-					t,
-					parsed: parseSearchQuery("refresh"),
-					rootItems: [
-						below,
-						...hostItems(
-							{
-								t,
-								openHit: () => {},
-								projectName: () => "One",
-								workspaceName: () => undefined,
-								late: arrivals.late,
-								staleTerms: null,
-							},
-							groups,
-						),
-					],
-					waiting: [],
-					actions: [],
-					expanded: new Set(),
-					learning: EMPTY_LEARNING,
-					nowMs: 0,
-					keep: below.id,
-				}),
-			).map((row) => row.item.id);
 		const page = [
 			files("indexing", MATCH_TIER.prefix, [
 				"refresh-1.ts",
@@ -169,7 +145,7 @@ describe("selection stability across host replies", () => {
 			new Set(),
 			false,
 		);
-		const first = rows(page, arrivals);
+		const first = rowsOf(page, arrivals, below);
 		expect(first).toContain("more:files");
 		expect(first.at(-1)).toBe(below.id);
 		arrivals = noteArrivals(
@@ -179,7 +155,7 @@ describe("selection stability across host replies", () => {
 			true,
 		);
 		expect(arrivals.late.size).toBe(0);
-		expect(rows(page, arrivals)).toEqual(first);
+		expect(rowsOf(page, arrivals, below)).toEqual(first);
 	});
 
 	test("newcomers to a group shown above the selected row continue below every row on screen, a later cohort below an earlier one", () => {
@@ -200,21 +176,7 @@ describe("selection stability across host replies", () => {
 				anchorText: title,
 			})),
 		});
-		let shown: SearchGroup[] | null = null;
-		let arrivals = NO_ARRIVALS;
-		let onScreen = new Set<string>(rowsOf([], arrivals));
-		const land = (reply: SearchGroup[]) => {
-			shown = mergeHostGroups(shown, reply);
-			arrivals = noteArrivals(
-				arrivals,
-				shown.flatMap((group) => group.hits.map((hit) => hit.id)),
-				onScreen,
-				true,
-			);
-			const rows = rowsOf(shown, arrivals);
-			onScreen = new Set(rows);
-			return rows;
-		};
+		const land = lander();
 		const names = ["a-refresh.ts", "b-refresh.ts"];
 		const first = land([files("ready", MATCH_TIER.substring, names), messages(["Refresh early"])]);
 		const selected = "file:p1:w1:b-refresh.ts";

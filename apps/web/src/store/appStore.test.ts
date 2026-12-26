@@ -4,6 +4,8 @@ import {
 	DEFAULT_CONFIG,
 	type ExtUiRequest,
 	type HostUpdateNotice,
+	type LoginFrame,
+	type LoginPush,
 	type PiEvent,
 	type Project,
 	type SessionEventPayload,
@@ -120,6 +122,11 @@ const userStart = (text: string) =>
 		message: { role: "user", content: [{ type: "text", text }], timestamp: 1 },
 	}) as unknown as PiEvent;
 const sessionTitleChanged = (name?: string): PiEvent => ({ type: "session_info_changed", name });
+const custom = (customType: string, details: unknown, content = "x", timestamp = 5) =>
+	({
+		type: "message_end",
+		message: { role: "custom", customType, content, display: true, details, timestamp },
+	}) as unknown as PiEvent;
 const assistantText = (text: string) =>
 	({
 		type: "message_update",
@@ -128,11 +135,72 @@ const assistantText = (text: string) =>
 			partial: { role: "assistant", content: [{ type: "text", text }] },
 		},
 	}) as unknown as PiEvent;
+const assistantEnd = (text: string, stopReason: string, errorMessage?: string) =>
+	({
+		type: "message_end",
+		message: {
+			role: "assistant",
+			content: [{ type: "text", text }],
+			stopReason,
+			...(errorMessage === undefined ? {} : { errorMessage }),
+		},
+	}) as unknown as PiEvent;
+const dialogRecord = (
+	request: Extract<ExtUiRequest, { kind: "confirm" }>,
+	pending: boolean,
+): SessionStateRecord => ({
+	sessionId: request.sessionId,
+	workspaceId: "ws1",
+	projectId: "p1",
+	state: {
+		execution: "running",
+		runId: "run-dialog",
+		needsInput: pending ? { interactionId: `dialog:${request.id}`, kind: "dialog", request } : null,
+		completion: null,
+		completionUnread: false,
+		queuedCount: 0,
+		backgroundWork: false,
+	},
+});
+const attention = (selected: string) => ({
+	selectedByGroup: { center: selected },
+	lastFocusedCenterGroupId: "center",
+	lastFocusedSideGroupId: {},
+	navigationClockByGroup: { center: 0 },
+});
+const idleRecord = (
+	workspace: Pick<Workspace, "id" | "projectId">,
+	sessionId: string,
+	completionId: string,
+	completionUnread = false,
+): SessionStateRecord => ({
+	sessionId,
+	workspaceId: workspace.id,
+	projectId: workspace.projectId,
+	state: {
+		execution: "idle",
+		runId: "run",
+		needsInput: null,
+		completion: { completionId, outcome: "succeeded" },
+		completionUnread,
+		queuedCount: 0,
+		backgroundWork: false,
+	},
+});
+const s = () => useAppStore.getState();
 const emptyBottomRegion = (): WorkspaceLayoutDocument["bottom"] => ({
 	visible: false,
 	height: 0.3,
 	alignment: "center",
 	groups: [],
+});
+const layoutWithCenter = (center: WorkspaceLayoutDocument["center"]): WorkspaceLayoutDocument => ({
+	version: 2,
+	center,
+	left: { visible: false, width: 0.2, groups: [] },
+	right: { visible: false, width: 0.2, groups: [] },
+	bottom: emptyBottomRegion(),
+	toolRestoreTargets: {},
 });
 
 function hostNotice(
@@ -148,63 +216,7 @@ function hostNotice(
 }
 
 beforeEach(() => {
-	useAppStore.setState({
-		status: "connecting",
-		connectionGeneration: 0,
-		welcomeGeneration: 0,
-		protocolVersion: null,
-		hostUpdate: null,
-		routeChatTarget: null,
-		routeChatTargetGeneration: 0,
-		sessions: {},
-		sessionStateByWorkspace: {},
-		sessionStateClock: 0,
-		sessionStateSnapshotInstalled: false,
-		renderedCompletionBySession: {},
-		obscuredChatSessions: {},
-		extUiOrphans: [],
-		workbenchFrame: null,
-		workspaceViewsByWorkspace: {},
-		layoutStateReady: false,
-		layoutDocumentsByWorkspace: {},
-		layoutAttentionByWorkspace: {},
-		layoutProjectionEpoch: 0,
-		layoutIntents: [],
-		tabsByWorkspace: {},
-		terminalsByWorkspace: {},
-		activeTerminalByWorkspace: {},
-		activeTabByWorkspace: {},
-		previewTabByWorkspace: {},
-		navTickByWorkspace: {},
-		closedChatsByWorkspace: {},
-		deletedSessionsByWorkspace: {},
-		fsChangesByWorkspace: {},
-		skillChangeTickByWorkspace: {},
-		skillsSyncedTickBySession: {},
-		projects: [],
-		recentProjects: [],
-		workspaces: {},
-		removedWorkspaceIds: {},
-		expandedProjectIds: {},
-		collapsedPanelSections: {},
-		selectedProjectId: null,
-		activeWorkspaceId: null,
-		workspaceSelectionHistory: [],
-		activeLogin: null,
-		settingsOpen: false,
-		settingsSection: "providers",
-		settingsTarget: null,
-		surveyInvitationOpen: false,
-		surveyWindowOpen: false,
-		inAppSurvey: null,
-		chatLineWidth: DEFAULT_CONFIG.chatLineWidth,
-		fileLineWidth: DEFAULT_CONFIG.fileLineWidth,
-		chatLineWidthBounded: DEFAULT_CONFIG.chatLineWidthBounded,
-		fileLineWidthBounded: DEFAULT_CONFIG.fileLineWidthBounded,
-		voiceInputEnabled: DEFAULT_CONFIG.voiceInputEnabled,
-		chatMessageOrder: "oldest-first",
-		toasts: [],
-	});
+	useAppStore.setState(useAppStore.getInitialState(), true);
 });
 
 test("layout projection epoch advances only when projection invalidation is requested", () => {
@@ -323,17 +335,7 @@ test("a run remembers when it started across retries and forgets it once it sett
 
 test("the idle turn count marks where the next run's turns begin, for live, hydrated and reconciled chats", () => {
 	const store = useAppStore.getState();
-	const summary: SessionSummary = {
-		sessionId: "idle",
-		workspaceId: "ws1",
-		title: "Chat",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 2,
-		updatedAt: 0,
-		live: true,
-	};
+	const summary: SessionSummary = summaryFor("idle", true);
 	const hydrated = (count: number): HydratedRuntime => ({
 		...emptyHydration(),
 		turns: Array.from({ length: count }, (_, index) => ({
@@ -627,15 +629,8 @@ test("hydrateSession seeds the queue from the summary snapshot", () => {
 	const store = useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	const summary: SessionSummary = {
-		sessionId: "q1",
-		workspaceId: "ws1",
-		title: "Chat",
-		model: null,
-		thinkingLevel: "medium",
+		...summaryFor("q1", true),
 		isStreaming: true,
-		messageCount: 1,
-		updatedAt: 0,
-		live: true,
 		queue: { steering: [], followUp: ["waiting in line"] },
 	};
 	store.hydrateSession(summary, emptyHydration());
@@ -754,16 +749,11 @@ test("a tool-response custom message_end indexes into toolResponses (never the t
 
 	const response = { answers: [{ questionIndex: 0, question: "Q?", kind: "text", answer: "A" }] };
 	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "tool-response",
-				content: "User has answered your questions: …",
-				display: true,
-				details: { toolCallId: "ask1", response },
-			},
-		} as unknown as PiEvent,
+		custom(
+			"tool-response",
+			{ toolCallId: "ask1", response },
+			"User has answered your questions: …",
+		),
 		"a",
 	);
 	expect(rt("a").toolResponses.ask1).toEqual(response);
@@ -771,16 +761,7 @@ test("a tool-response custom message_end indexes into toolResponses (never the t
 
 	// The response value is opaque to the store — whatever the tool's extension chose rides through.
 	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "tool-response",
-				content: "free text",
-				display: true,
-				details: { toolCallId: "ask2", response: "free text" },
-			},
-		} as unknown as PiEvent,
+		custom("tool-response", { toolCallId: "ask2", response: "free text" }, "free text"),
 		"a",
 	);
 	expect(rt("a").toolResponses).toEqual({ ask1: response, ask2: "free text" });
@@ -808,16 +789,11 @@ test("a legacy ask-user-answers custom message_end (details.result) indexes into
 		cancelled: false,
 	};
 	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "ask-user-answers",
-				content: "User has answered your questions: …",
-				display: true,
-				details: { toolCallId: "ask1", result },
-			},
-		} as unknown as PiEvent,
+		custom(
+			"ask-user-answers",
+			{ toolCallId: "ask1", result },
+			"User has answered your questions: …",
+		),
 		"a",
 	);
 	expect(rt("a").toolResponses.ask1).toEqual(result);
@@ -845,17 +821,12 @@ test("a subagent-completion custom message_end appends a subagentCompletion turn
 		durationMs: 4200,
 	};
 	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "subagent-completion",
-				content: 'Subagent "scout" (child-1) completed:\n\nthe report',
-				display: true,
-				details,
-				timestamp: 4_200,
-			},
-		} as unknown as PiEvent,
+		custom(
+			"subagent-completion",
+			details,
+			'Subagent "scout" (child-1) completed:\n\nthe report',
+			4_200,
+		),
 		"a",
 	);
 	const turn = rt("a").turns.at(-1);
@@ -865,19 +836,7 @@ test("a subagent-completion custom message_end appends a subagentCompletion turn
 	expect(turn?.kind === "subagentCompletion" && turn.timestamp).toBe(4_200);
 
 	const before = rt("a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "subagent-completion",
-				content: "x",
-				display: true,
-				details: { nope: true },
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(custom("subagent-completion", { nope: true }), "a");
 	const ignored = rt("a");
 	expect(ignored.turns).toBe(before.turns);
 	expect(ignored.eventRevision).toBe(before.eventRevision + 1);
@@ -895,16 +854,7 @@ test("a todo-review-fix custom message_end appends a reviewFix turn", () => {
 		comments: [{ id: "c_1", kind: "inline", body: "off-by-one", path: "src/a.ts", startLine: 4 }],
 	};
 	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "todo-review-fix",
-				content: "Address each review comment above.",
-				display: true,
-				details,
-			},
-		} as unknown as PiEvent,
+		custom("todo-review-fix", details, "Address each review comment above."),
 		"a",
 	);
 	const turn = rt("a").turns.at(-1);
@@ -914,19 +864,7 @@ test("a todo-review-fix custom message_end appends a reviewFix turn", () => {
 	expect(turn?.kind === "reviewFix" && turn.text).toContain("Address each review comment");
 
 	const reviewBefore = rt("a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "custom",
-				customType: "todo-review-fix",
-				content: "x",
-				display: true,
-				details: { itemId: "t_1" },
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(custom("todo-review-fix", { itemId: "t_1" }), "a");
 	const reviewIgnored = rt("a");
 	expect(reviewIgnored.turns).toBe(reviewBefore.turns);
 	expect(reviewIgnored.eventRevision).toBe(reviewBefore.eventRevision + 1);
@@ -935,11 +873,6 @@ test("a todo-review-fix custom message_end appends a reviewFix turn", () => {
 test("a continuation request and a handoff message_end append their cards", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "a", null, "medium");
-	const custom = (customType: string, details: unknown) =>
-		({
-			type: "message_end",
-			message: { role: "custom", customType, content: "x", display: true, details, timestamp: 5 },
-		}) as unknown as PiEvent;
 	store.handlePiEvent(
 		custom("continue-in-workspace-request", {
 			operationId: "op1",
@@ -1058,18 +991,7 @@ test("auto-retry drops the failed attempt's turn — the retried message must no
 	store.handlePiEvent(agentStart, "a");
 	store.handlePiEvent(assistantStart, "a");
 	store.handlePiEvent(assistantText("The answer is"), "a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "assistant",
-				content: [{ type: "text", text: "The answer is" }],
-				stopReason: "error",
-				errorMessage: "fetch failed",
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(assistantEnd("The answer is", "error", "fetch failed"), "a");
 	store.handlePiEvent(
 		{ type: "agent_end", willRetry: true, messages: [] } as unknown as PiEvent,
 		"a",
@@ -1080,17 +1002,7 @@ test("auto-retry drops the failed attempt's turn — the retried message must no
 	store.handlePiEvent(agentStart, "a");
 	store.handlePiEvent(assistantStart, "a");
 	store.handlePiEvent(assistantText("The answer is 4"), "a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "assistant",
-				content: [{ type: "text", text: "The answer is 4" }],
-				stopReason: "stop",
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(assistantEnd("The answer is 4", "stop"), "a");
 	store.handlePiEvent(agentEnd, "a");
 	store.handlePiEvent(agentSettled(), "a");
 
@@ -1237,17 +1149,7 @@ test("a successful overflow compaction removes the superseded assistant attempt"
 	store.handlePiEvent(agentStart, "a");
 	store.handlePiEvent(assistantStart, "a");
 	store.handlePiEvent(assistantText("incomplete"), "a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "assistant",
-				content: [{ type: "text", text: "incomplete" }],
-				stopReason: "length",
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(assistantEnd("incomplete", "length"), "a");
 	store.handlePiEvent(agentEnd, "a");
 	expect(rt("a").turns.filter((turn) => turn.kind === "assistant")).toHaveLength(1);
 
@@ -1263,18 +1165,7 @@ test("overflow recovery never removes an older failure when this attempt was not
 	store.handlePiEvent(agentStart, "a");
 	store.handlePiEvent(assistantStart, "a");
 	store.handlePiEvent(assistantText("old failed answer"), "a");
-	store.handlePiEvent(
-		{
-			type: "message_end",
-			message: {
-				role: "assistant",
-				content: [{ type: "text", text: "old failed answer" }],
-				stopReason: "error",
-				errorMessage: "old failure",
-			},
-		} as unknown as PiEvent,
-		"a",
-	);
+	store.handlePiEvent(assistantEnd("old failed answer", "error", "old failure"), "a");
 	store.handlePiEvent(agentEndError("old failure"), "a");
 	store.handlePiEvent(agentSettled({ stopReason: "error", errorMessage: "old failure" }), "a");
 	expect(rt("a").turns.filter((turn) => turn.kind === "assistant")).toHaveLength(1);
@@ -1564,28 +1455,21 @@ test("a durable title refreshes a placed plan document's name without requesting
 		},
 		layoutIntents: [],
 		layoutDocumentsByWorkspace: {
-			ws1: {
-				version: 2,
-				center: {
-					kind: "group",
-					id: "center",
-					tabs: [
-						{ kind: "chat", id: "chat-placement", name: "", sessionId: "placed-plan" },
-						{
-							kind: "document",
-							id: "plan-placement",
-							name: "",
-							documentKind: "todo-plan",
-							sourceId: "placed-plan",
-							docPath: "TODO.md",
-						},
-					],
-				},
-				left: { visible: false, width: 0.2, groups: [] },
-				right: { visible: false, width: 0.2, groups: [] },
-				bottom: emptyBottomRegion(),
-				toolRestoreTargets: {},
-			},
+			ws1: layoutWithCenter({
+				kind: "group",
+				id: "center",
+				tabs: [
+					{ kind: "chat", id: "chat-placement", name: "", sessionId: "placed-plan" },
+					{
+						kind: "document",
+						id: "plan-placement",
+						name: "",
+						documentKind: "todo-plan",
+						sourceId: "placed-plan",
+						docPath: "TODO.md",
+					},
+				],
+			}),
 		},
 	}));
 
@@ -1897,46 +1781,14 @@ test("an exact host-authored pending dialog replays when its session hydrates", 
 		title: "Proceed?",
 		message: "Apply?",
 	};
-	store.installSessionStateSnapshot([
-		{
-			sessionId: request.sessionId,
-			workspaceId: "ws1",
-			projectId: "p1",
-			state: {
-				execution: "running",
-				runId: "run-dialog",
-				needsInput: {
-					interactionId: `dialog:${request.id}`,
-					kind: "dialog",
-					request,
-				},
-				completion: null,
-				completionUnread: false,
-				queuedCount: 0,
-				backgroundWork: false,
-			},
-		},
-	]);
+	store.installSessionStateSnapshot([dialogRecord(request, true)]);
 	store.applyExtUi(request);
 	expect(useAppStore.getState().extUiOrphans).toEqual([request]);
 
 	store.openChatSession("ws1", request.sessionId, null, "medium");
 	expect(rt(request.sessionId).pendingExtUi).toEqual(request);
 	expect(useAppStore.getState().extUiOrphans).toEqual([]);
-	store.applySessionState({
-		sessionId: request.sessionId,
-		workspaceId: "ws1",
-		projectId: "p1",
-		state: {
-			execution: "running",
-			runId: "run-dialog",
-			needsInput: null,
-			completion: null,
-			completionUnread: false,
-			queuedCount: 0,
-			backgroundWork: false,
-		},
-	});
+	store.applySessionState(dialogRecord(request, false));
 	expect(rt(request.sessionId).pendingExtUi).toBeNull();
 });
 
@@ -1949,41 +1801,10 @@ test("a peer-cleared host dialog cannot replay from the orphan buffer", () => {
 		title: "Proceed?",
 		message: "Apply?",
 	};
-	const base = {
-		sessionId: request.sessionId,
-		workspaceId: "ws1",
-		projectId: "p1",
-	};
-	store.applySessionState({
-		...base,
-		state: {
-			execution: "running",
-			runId: "run-dialog",
-			needsInput: {
-				interactionId: `dialog:${request.id}`,
-				kind: "dialog",
-				request,
-			},
-			completion: null,
-			completionUnread: false,
-			queuedCount: 0,
-			backgroundWork: false,
-		},
-	});
+	store.applySessionState(dialogRecord(request, true));
 	store.applyExtUi(request);
 	expect(useAppStore.getState().extUiOrphans).toEqual([request]);
-	store.applySessionState({
-		...base,
-		state: {
-			execution: "running",
-			runId: "run-dialog",
-			needsInput: null,
-			completion: null,
-			completionUnread: false,
-			queuedCount: 0,
-			backgroundWork: false,
-		},
-	});
+	store.applySessionState(dialogRecord(request, false));
 	expect(useAppStore.getState().extUiOrphans).toEqual([]);
 	store.openChatSession("ws1", request.sessionId, null, "medium");
 	expect(rt(request.sessionId).pendingExtUi).toBeNull();
@@ -2055,17 +1876,7 @@ test("a frame that beats a reopened chat's transcript is replayed by hydrateSess
 	});
 	expect(useAppStore.getState().extUiOrphans).toMatchObject([{ id: "s1" }]);
 
-	const summary: SessionSummary = {
-		sessionId: "reopened",
-		workspaceId: "ws1",
-		title: "Chat",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 0,
-		updatedAt: 0,
-		live: true,
-	};
+	const summary: SessionSummary = summaryFor("reopened", true);
 	store.hydrateSession(summary, emptyHydration());
 
 	expect(rt("reopened").extUiStatus).toEqual({ test: "Theme works" });
@@ -2080,18 +1891,11 @@ test("setTitle refreshes shared chat metadata without requesting activation", ()
 	useAppStore.setState({
 		layoutIntents: [],
 		layoutDocumentsByWorkspace: {
-			ws1: {
-				version: 2,
-				center: {
-					kind: "group",
-					id: "center",
-					tabs: [{ kind: "chat", id: placementId, name: "Chat", sessionId: "a" }],
-				},
-				left: { visible: false, width: 0.2, groups: [] },
-				right: { visible: false, width: 0.2, groups: [] },
-				bottom: emptyBottomRegion(),
-				toolRestoreTargets: {},
-			},
+			ws1: layoutWithCenter({
+				kind: "group",
+				id: "center",
+				tabs: [{ kind: "chat", id: placementId, name: "Chat", sessionId: "a" }],
+			}),
 		},
 	});
 
@@ -2165,14 +1969,7 @@ test("setTitle cannot restore a cache whose structural close is already accepted
 	useAppStore.setState({
 		layoutIntents: [],
 		layoutDocumentsByWorkspace: {
-			ws1: {
-				version: 2,
-				center: { kind: "group", id: "center", tabs: [] },
-				left: { visible: false, width: 0.2, groups: [] },
-				right: { visible: false, width: 0.2, groups: [] },
-				bottom: emptyBottomRegion(),
-				toolRestoreTargets: {},
-			},
+			ws1: layoutWithCenter({ kind: "group", id: "center", tabs: [] }),
 		},
 	});
 	store.applyExtUi({ id: "title-2", sessionId: "a", kind: "setTitle", title: "Closed title" });
@@ -2427,17 +2224,7 @@ test("a deletion that beats getMessages prevents its late hydrate from restoring
 
 test("a page-lifetime deletion tombstone survives workspace cleanup until late hydration settles", () => {
 	const store = useAppStore.getState();
-	const summary: SessionSummary = {
-		sessionId: "late",
-		workspaceId: "ws1",
-		title: "Deleted chat",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 1,
-		updatedAt: 1,
-		live: true,
-	};
+	const summary: SessionSummary = { ...summaryFor("late", true), title: "Deleted chat" };
 
 	store.deleteChat("ws1", "late");
 	store.clearWorkspaceTabs("ws1");
@@ -2458,17 +2245,7 @@ test("a deletion that beats session.list prevents its late history row from retu
 test("hydrateSession rebuilds a runtime + tab on connect, and never clobbers a live one", () => {
 	const store = useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
-	const summary: SessionSummary = {
-		sessionId: "h1",
-		workspaceId: "ws1",
-		title: "Chat",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 1,
-		updatedAt: 0,
-		live: true,
-	};
+	const summary: SessionSummary = summaryFor("h1", true);
 	store.hydrateSession(summary, {
 		turns: [{ kind: "user", id: "u1", message: { role: "user", content: "hi", timestamp: 0 } }],
 		toolResults: {},
@@ -2508,15 +2285,9 @@ test("reconcileSession replaces stale host state while preserving browser-local 
 	const liveCompaction = before.turns.findLast((turn) => turn.kind === "compaction");
 	if (liveCompaction?.kind !== "compaction") throw new Error("live compaction missing");
 	const summary: SessionSummary = {
-		sessionId: "sync",
-		workspaceId: "ws1",
-		title: "Chat",
-		model: null,
+		...summaryFor("sync", true),
 		thinkingLevel: "high",
 		isStreaming: true,
-		messageCount: 2,
-		updatedAt: 2,
-		live: true,
 		queue: { steering: [], followUp: ["continue afterward"] },
 	};
 	const applied = store.reconcileSession(
@@ -2587,17 +2358,7 @@ test("reconcileSession rejects a transcript read crossed by even a UI-ignored Pi
 	expect(crossed.eventRevision).toBe(expectedRevision + 1);
 
 	const applied = store.reconcileSession(
-		{
-			sessionId: "sync-race",
-			workspaceId: "ws1",
-			title: "Chat",
-			model: null,
-			thinkingLevel: "medium",
-			isStreaming: false,
-			messageCount: 0,
-			updatedAt: 2,
-			live: true,
-		},
+		summaryFor("sync-race", true),
 		emptyHydration(),
 		expectedRevision,
 		3,
@@ -2654,14 +2415,7 @@ test("noteClosedChats surfaces disk-only sessions in history, skipping live/open
 
 test("opening a chat never steals another resource's canonical cache id", () => {
 	const collidingId = chatTabId("ws1", "collision-session");
-	const file: FileTab = {
-		kind: "file",
-		id: collidingId,
-		workspaceId: "ws1",
-		name: "collision.ts",
-		path: "collision.ts",
-		content: "kept",
-	};
+	const file: FileTab = { ...fileTab("ws1", "collision.ts"), id: collidingId, content: "kept" };
 	useAppStore.setState({ tabsByWorkspace: { ws1: [file] }, layoutIntents: [] });
 	useAppStore.getState().openChatSession("ws1", "collision-session", null, "medium");
 	const tabs = useAppStore.getState().tabsByWorkspace.ws1 ?? [];
@@ -2691,17 +2445,7 @@ test("restoring a stable chat placement never steals another resource's cache id
 
 test("hydrateSession preserves the stable id of an already-restored shared placement", () => {
 	const store = useAppStore.getState();
-	const summary: SessionSummary = {
-		sessionId: "legacy-session",
-		workspaceId: "ws1",
-		title: "Restored",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 0,
-		updatedAt: 1,
-		live: true,
-	};
+	const summary: SessionSummary = { ...summaryFor("legacy-session", true), title: "Restored" };
 	store.restorePlacedChatCache("ws1", "legacy-placement-id", summary.sessionId, summary.title);
 	store.hydrateSession(summary, emptyHydration(), false);
 	const chats = useAppStore.getState().tabsByWorkspace.ws1?.filter((tab) => tab.kind === "chat");
@@ -2715,17 +2459,7 @@ test("hydrateSession(activate) reopens a disk-only chat: builds it, focuses it, 
 	store.openChatSession("ws1", "other", null, "medium");
 	store.noteClosedChats("ws1", [{ sessionId: "disk1", title: "Old", closedAt: 1 }]);
 
-	const summary: SessionSummary = {
-		sessionId: "disk1",
-		workspaceId: "ws1",
-		title: "Old",
-		model: null,
-		thinkingLevel: "medium",
-		isStreaming: false,
-		messageCount: 2,
-		updatedAt: 1,
-		live: true,
-	};
+	const summary: SessionSummary = { ...summaryFor("disk1", true), title: "Old" };
 	store.hydrateSession(summary, emptyHydration(), true);
 
 	const st = useAppStore.getState();
@@ -2829,7 +2563,7 @@ test("installProjectSnapshot sorts both projections and repairs navigation after
 	});
 	const workspace = pushedWorkspace({ id: "w2", projectId: "p2" });
 	const tabs = {
-		w2: [{ kind: "file", id: "w2:a", workspaceId: "w2", name: "a", path: "a", content: "" }],
+		w2: [fileTab("w2", "a")],
 	} satisfies Record<string, FileTab[]>;
 	useAppStore.setState({
 		projects: [p2],
@@ -2946,7 +2680,7 @@ test("applyProjectUpdated closes the current project to the next Home and preser
 	});
 	const workspace = pushedWorkspace();
 	const tabs = {
-		w1: [{ kind: "file", id: "w1:a", workspaceId: "w1", name: "a", path: "a", content: "" }],
+		w1: [fileTab("w1", "a")],
 	} satisfies Record<string, FileTab[]>;
 	useAppStore.setState({
 		projects: [p1, p2],
@@ -3033,18 +2767,11 @@ function pushedWorkspace(over: Partial<Workspace> = {}): Workspace {
 }
 
 function selectedChatLayout(sessionId: string): WorkspaceLayoutDocument {
-	return {
-		version: 2,
-		center: {
-			kind: "group",
-			id: "center",
-			tabs: [{ kind: "chat", id: `chat:${sessionId}`, name: "Chat", sessionId }],
-		},
-		left: { visible: false, width: 0.2, groups: [] },
-		right: { visible: false, width: 0.2, groups: [] },
-		bottom: emptyBottomRegion(),
-		toolRestoreTargets: {},
-	};
+	return layoutWithCenter({
+		kind: "group",
+		id: "center",
+		tabs: [{ kind: "chat", id: `chat:${sessionId}`, name: "Chat", sessionId }],
+	});
 }
 
 test("project and workspace navigation update both scope ids atomically", () => {
@@ -3074,12 +2801,7 @@ test("the selected chat of an entered workspace is attended once layout attentio
 	const store = useAppStore.getState();
 	store.activateWorkspace(workspace);
 	expect(attended()).toBe(false);
-	store.setLayoutAttention(workspace.id, {
-		selectedByGroup: { center: `chat:${sessionId}` },
-		lastFocusedCenterGroupId: "center",
-		lastFocusedSideGroupId: {},
-		navigationClockByGroup: { center: 0 },
-	});
+	store.setLayoutAttention(workspace.id, attention(`chat:${sessionId}`));
 	expect(attended()).toBe(true);
 	store.setChatObscured(sessionId, true);
 	expect(attended()).toBe(false);
@@ -3098,27 +2820,10 @@ test("a result marked unread in the attended chat stays held until the chat is l
 	const store = useAppStore.getState();
 	store.setStatus("connected");
 	store.activateWorkspace(workspace);
-	store.setLayoutAttention(workspace.id, {
-		selectedByGroup: { center: `chat:${sessionId}` },
-		lastFocusedCenterGroupId: "center",
-		lastFocusedSideGroupId: {},
-		navigationClockByGroup: { center: 0 },
-	});
+	store.setLayoutAttention(workspace.id, attention(`chat:${sessionId}`));
 	store.openChatSession(workspace.id, sessionId, null, "medium");
-	const record = (completionUnread: boolean): SessionStateRecord => ({
-		sessionId,
-		workspaceId: workspace.id,
-		projectId: workspace.projectId,
-		state: {
-			execution: "idle",
-			runId: "run",
-			needsInput: null,
-			completion: { completionId, outcome: "succeeded" },
-			completionUnread,
-			queuedCount: 0,
-			backgroundWork: false,
-		},
-	});
+	const record = (completionUnread: boolean) =>
+		idleRecord(workspace, sessionId, completionId, completionUnread);
 	store.installSessionStateSnapshot([record(false)]);
 	store.noteRenderedCompletion(sessionId, completionId);
 	const ready = () => selectReadyCompletionAck(useAppStore.getState(), workspace.id, sessionId);
@@ -3165,26 +2870,8 @@ test("a mark started away from a chat never holds it, even if the chat is entere
 	const store = useAppStore.getState();
 	store.setStatus("connected");
 	store.activateWorkspace(workspace);
-	store.setLayoutAttention(workspace.id, {
-		selectedByGroup: { center: `chat:${sessionId}` },
-		lastFocusedCenterGroupId: "center",
-		lastFocusedSideGroupId: {},
-		navigationClockByGroup: { center: 0 },
-	});
-	const record: SessionStateRecord = {
-		sessionId,
-		workspaceId: workspace.id,
-		projectId: workspace.projectId,
-		state: {
-			execution: "idle",
-			runId: "run",
-			needsInput: null,
-			completion: { completionId, outcome: "succeeded" },
-			completionUnread: false,
-			queuedCount: 0,
-			backgroundWork: false,
-		},
-	};
+	store.setLayoutAttention(workspace.id, attention(`chat:${sessionId}`));
+	const record = idleRecord(workspace, sessionId, completionId);
 	store.installSessionStateSnapshot([record]);
 	store.setChatObscured(sessionId, true);
 	store.beginMarkWorkspaceUnread(workspace.id);
@@ -3396,12 +3083,7 @@ test("a composer focus request targets the attended chat until navigation overta
 		workspaces: { p1: [workspace] },
 		layoutDocumentsByWorkspace: { w1: selectedChatLayout("s1") },
 		layoutAttentionByWorkspace: {
-			w1: {
-				selectedByGroup: { center: "chat:s1" },
-				lastFocusedCenterGroupId: "center",
-				lastFocusedSideGroupId: {},
-				navigationClockByGroup: { center: 0 },
-			},
+			w1: attention("chat:s1"),
 		},
 	});
 	const requested = (sessionId = "s1") =>
@@ -3433,12 +3115,6 @@ test("a composer focus request goes stale once the destination settles on anythi
 	const document = selectedChatLayout("s1");
 	if (document.center.kind !== "group") throw new Error("expected one center group");
 	document.center.tabs.push({ kind: "file", id: "file:a.ts", name: "a.ts", path: "a.ts" });
-	const attention = (selected: string) => ({
-		selectedByGroup: { center: selected },
-		lastFocusedCenterGroupId: "center",
-		lastFocusedSideGroupId: {},
-		navigationClockByGroup: { center: 0 },
-	});
 	const stale = () => selectComposerFocusRequestStale(useAppStore.getState(), "w1");
 	useAppStore.setState({ workspaces: { p1: [workspace] } });
 	const store = useAppStore.getState();
@@ -3495,18 +3171,8 @@ test("the question a composer focus request won over outlives a remount's transc
 	store.openChatSession("w1", "s1", null, "medium");
 	store.serveComposerFocusRequest("s1", "ask-1");
 	const applied = store.reconcileSession(
-		{
-			sessionId: "s1",
-			workspaceId: "w1",
-			title: "Chat",
-			model: null,
-			thinkingLevel: "medium",
-			isStreaming: false,
-			messageCount: 0,
-			updatedAt: 1,
-			live: true,
-		},
-		{ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] },
+		{ ...summaryFor("s1", true), workspaceId: "w1" },
+		emptyHydration(),
 		rt("s1").eventRevision,
 		0,
 	);
@@ -3677,30 +3343,17 @@ test("applyWorkspaceRemoved restores the most-recent workspace across projects",
 		workspaceSelectionHistory: ["w1", "w2"],
 		sessionStateByWorkspace: {
 			w2: {
-				[previousSessionId]: {
-					workspaceId: "w2",
-					projectId: "p2",
-					sessionId: previousSessionId,
-					state: {
-						execution: "idle",
-						runId: "run",
-						needsInput: null,
-						completion: { completionId: "completion:fallback", outcome: "succeeded" },
-						completionUnread: true,
-						queuedCount: 0,
-						backgroundWork: false,
-					},
-				},
+				[previousSessionId]: idleRecord(
+					{ id: "w2", projectId: "p2" },
+					previousSessionId,
+					"completion:fallback",
+					true,
+				),
 			},
 		},
 		layoutDocumentsByWorkspace: { w2: selectedChatLayout(previousSessionId) },
 		layoutAttentionByWorkspace: {
-			w2: {
-				selectedByGroup: { center: `chat:${previousSessionId}` },
-				lastFocusedCenterGroupId: "center",
-				lastFocusedSideGroupId: {},
-				navigationClockByGroup: { center: 0 },
-			},
+			w2: attention(`chat:${previousSessionId}`),
 		},
 		toasts: [],
 	});
@@ -3740,7 +3393,7 @@ test("applyWorkspaceRemoved drops the row, clears its tabs, and returns the acti
 		selectedProjectId: "stale-project",
 		activeWorkspaceId: "w1",
 		tabsByWorkspace: {
-			w1: [{ kind: "file", id: "w1:a", workspaceId: "w1", name: "a", path: "a", content: "" }],
+			w1: [fileTab("w1", "a")],
 		},
 		activeTabByWorkspace: { w1: "w1:a" },
 		terminalsByWorkspace: {
@@ -3799,23 +3452,8 @@ test("applyWorkspaceRemoved drops the row, clears its tabs, and returns the acti
 	expect(s.historyOpenRequest).toBeNull();
 	expect(s.reviewFocusRequest).toBeNull();
 
-	s.setLayoutAttention("w1", {
-		selectedByGroup: {},
-		lastFocusedCenterGroupId: "center",
-		lastFocusedSideGroupId: {},
-		navigationClockByGroup: { center: 0 },
-	});
-	s.openTab(
-		{
-			kind: "file",
-			id: "late-file",
-			workspaceId: "w1",
-			name: "late",
-			path: "late",
-			content: "",
-		},
-		"keep",
-	);
+	s.setLayoutAttention("w1", attention("late-file"));
+	s.openTab({ ...fileTab("w1", "late"), id: "late-file" }, "keep");
 	s.setWorkspaceTerminals("w1", [{ tabKey: "late-terminal", title: "Late terminal" }]);
 	s.closeTerminalTab("w1", "late-terminal");
 	s.setWorkspaceSpecs("w1", []);
@@ -3976,14 +3614,7 @@ test("a pending folder reveal is dropped once another workspace becomes active",
 });
 
 test("selectActiveFilePath follows the active file tab and ignores other tabs", () => {
-	const file: FileTab = {
-		kind: "file",
-		id: "f",
-		workspaceId: "w1",
-		name: "a",
-		path: "./src/a.ts",
-		content: "",
-	};
+	const file: FileTab = { ...fileTab("w1", "a"), id: "f", path: "./src/a.ts" };
 	const tabsByWorkspace = { w1: [file] };
 	expect(selectActiveFilePath({ tabsByWorkspace, activeTabByWorkspace: { w1: "f" } }, "w1")).toBe(
 		"src/a.ts",
@@ -4097,7 +3728,6 @@ test("clearSpecRequest consumes the spec intent once — it opens a tab, so it m
 
 test("the Changes deep link stamps the nav count at the click, so a later navigation still wins", () => {
 	useAppStore.setState({ activeWorkspaceId: "ws1", changesRequest: null, layoutIntents: [] });
-	const s = () => useAppStore.getState();
 
 	s().openTab(fileTab("ws1", "a.ts"), "keep");
 	s().setActiveTab("ws1:a.ts");
@@ -4296,6 +3926,12 @@ test("setWorkspaceSpecs keeps the previous array identity when the re-read found
 	expect(useAppStore.getState().specsByWorkspace.w1).toEqual([]);
 });
 
+const loginFrame = (frame: LoginFrame): LoginPush => ({
+	loginId: "l1",
+	providerId: "anthropic",
+	frame,
+});
+
 test("beginLogin opens a fresh active login; frames accumulate (url + paste prompt coexist)", () => {
 	const s = useAppStore.getState();
 	s.beginLogin("l1", "anthropic");
@@ -4305,16 +3941,8 @@ test("beginLogin opens a fresh active login; frames accumulate (url + paste prom
 		status: "active",
 	});
 
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "authUrl", url: "https://x/auth" },
-	});
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "prompt", message: "Paste the code", placeholder: "code" },
-	});
+	s.applyLoginFrame(loginFrame({ kind: "authUrl", url: "https://x/auth" }));
+	s.applyLoginFrame(loginFrame({ kind: "prompt", message: "Paste the code", placeholder: "code" }));
 	expect(useAppStore.getState().activeLogin).toMatchObject({
 		url: "https://x/auth",
 		input: { kind: "prompt", message: "Paste the code", placeholder: "code" },
@@ -4371,17 +3999,15 @@ test("frames for a different still-active login are ignored (modal — one at a 
 test("clearLoginInput drops the live input; success is terminal; clearLogin dismisses", () => {
 	const s = useAppStore.getState();
 	s.beginLogin("l1", "anthropic");
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "select", message: "Pick", options: [{ id: "max", label: "Max" }] },
-	});
+	s.applyLoginFrame(
+		loginFrame({ kind: "select", message: "Pick", options: [{ id: "max", label: "Max" }] }),
+	);
 	expect(useAppStore.getState().activeLogin?.input).toBeDefined();
 
 	s.clearLoginInput();
 	expect(useAppStore.getState().activeLogin?.input).toBeUndefined();
 
-	s.applyLoginFrame({ loginId: "l1", providerId: "anthropic", frame: { kind: "success" } });
+	s.applyLoginFrame(loginFrame({ kind: "success" }));
 	expect(useAppStore.getState().activeLogin?.status).toBe("success");
 
 	s.clearLogin();
@@ -4477,21 +4103,9 @@ test("opening the survey window closes the invitation and Settings in one update
 test("an error frame is terminal: sets status/error and clears the live input + progress", () => {
 	const s = useAppStore.getState();
 	s.beginLogin("l1", "anthropic");
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "progress", message: "…" },
-	});
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "prompt", message: "code" },
-	});
-	s.applyLoginFrame({
-		loginId: "l1",
-		providerId: "anthropic",
-		frame: { kind: "error", message: "Scope revoked by provider" },
-	});
+	s.applyLoginFrame(loginFrame({ kind: "progress", message: "…" }));
+	s.applyLoginFrame(loginFrame({ kind: "prompt", message: "code" }));
+	s.applyLoginFrame(loginFrame({ kind: "error", message: "Scope revoked by provider" }));
 	const login = useAppStore.getState().activeLogin;
 	expect(login).toMatchObject({ status: "error", error: "Scope revoked by provider" });
 	expect(login?.input).toBeUndefined();
@@ -4807,24 +4421,25 @@ test("chat presentation preferences are client-local and cannot be overwritten b
 	expect(useAppStore.getState().chatMessageOrder).toBe("newest-first");
 });
 
+const changesTab = {
+	kind: "changes" as const,
+	id: "ws1:changes:branch",
+	workspaceId: "ws1",
+	name: "Changes",
+	scope: { kind: "branch" } as const,
+	viewed: [],
+	activePath: null,
+	collapsed: {},
+	reveal: null,
+	sections: {},
+	kept: {},
+};
+
 test("changes tabs: one per scope, preview-eligible, and review progress survives a re-open", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	expect(s().changesView).toBe("tree");
 	expect(s().changesLayout).toBe("stacked");
-	const tab = {
-		kind: "changes" as const,
-		id: "ws1:changes:branch",
-		workspaceId: "ws1",
-		name: "Changes",
-		scope: { kind: "branch" } as const,
-		viewed: [],
-		activePath: null,
-		collapsed: {},
-		reveal: null,
-		sections: {},
-		kept: {},
-	};
+	const tab = changesTab;
 	s().openTab(tab, "preview");
 	expect(s().previewTabByWorkspace.ws1).toBe(tab.id);
 	expect(s().activeTabByWorkspace.ws1).toBe(tab.id);
@@ -4896,21 +4511,8 @@ test("changes tabs: one per scope, preview-eligible, and review progress survive
 });
 
 test("consuming a changes-tab reveal lands active path, expansion and focus in one write", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
-	const tab = {
-		kind: "changes" as const,
-		id: "ws1:changes:branch",
-		workspaceId: "ws1",
-		name: "Changes",
-		scope: { kind: "branch" } as const,
-		viewed: [],
-		activePath: null,
-		collapsed: { "src/a.ts": true },
-		reveal: null,
-		sections: {},
-		kept: {},
-	};
+	const tab = { ...changesTab, collapsed: { "src/a.ts": true } };
 	s().openTab(tab, "keep");
 	s().requestChangesTabReveal("ws1", tab.id, "src/a.ts", "c1");
 	let writes = 0;
@@ -4947,7 +4549,6 @@ test("consuming a changes-tab reveal lands active path, expansion and focus in o
 });
 
 test("diff tabs: openTab dedupes by id + activates; renderer, view state, and contents update in place", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	const tab = {
 		kind: "diff" as const,
@@ -5011,26 +4612,8 @@ test("diff tabs: openTab dedupes by id + activates; renderer, view state, and co
 test("live content updates are scoped when two workspaces reuse an opaque cache id", () => {
 	useAppStore.setState({
 		tabsByWorkspace: {
-			ws1: [
-				{
-					kind: "file",
-					id: "legacy-placement",
-					workspaceId: "ws1",
-					name: "one",
-					path: "one",
-					content: "one",
-				},
-			],
-			ws2: [
-				{
-					kind: "file",
-					id: "legacy-placement",
-					workspaceId: "ws2",
-					name: "two",
-					path: "two",
-					content: "two",
-				},
-			],
+			ws1: [{ ...fileTab("ws1", "one"), id: "legacy-placement", content: "one" }],
+			ws2: [{ ...fileTab("ws2", "two"), id: "legacy-placement", content: "two" }],
 		},
 	});
 	useAppStore.getState().updateFileTabContent("ws2", "legacy-placement", "fresh", undefined, 4);
@@ -5046,19 +4629,16 @@ test("live content updates are scoped when two workspaces reuse an opaque cache 
 });
 
 test("resource renderer state persists to its owning workspace after the active workspace switches", () => {
-	const fileTab = (workspaceId: string, content: string): FileTab => ({
-		kind: "file",
+	const sharedTab = (workspaceId: string, content: string): FileTab => ({
+		...fileTab(workspaceId, `${workspaceId}.txt`),
 		id: "shared-placement",
-		workspaceId,
-		name: `${workspaceId}.txt`,
-		path: `${workspaceId}.txt`,
 		content,
 	});
 	useAppStore.setState({
 		activeWorkspaceId: "ws1",
 		tabsByWorkspace: {
-			ws1: [fileTab("ws1", "one")],
-			ws2: [fileTab("ws2", "two")],
+			ws1: [sharedTab("ws1", "one")],
+			ws2: [sharedTab("ws2", "two")],
 		},
 	});
 	const { setTabRenderer, setTabViewState } = useAppStore.getState();
@@ -5076,19 +4656,9 @@ test("resource renderer state persists to its owning workspace after the active 
 });
 
 test("the diff scope is per workspace, defaults to the branch, and is dropped with the workspace", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({
 		workspaces: {
-			p1: [
-				{
-					id: "ws1",
-					projectId: "p1",
-					name: "ws1",
-					branch: "b",
-					worktreePath: "/wt",
-					baseBranch: "main",
-				},
-			],
+			p1: [pushedWorkspace({ id: "ws1", name: "ws1", branch: "b" })],
 		},
 		activeWorkspaceId: "ws1",
 		selectedProjectId: "p1",
@@ -5114,7 +4684,6 @@ const isStale = (workspaceId: string, sessionId: string) =>
 	selectSkillsStale(useAppStore.getState(), workspaceId, sessionId);
 
 test("skills badge: a skill-dir change flags the loaded session; reload clears it for good", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 	expect(isStale("ws1", "a")).toBe(false);
 
@@ -5132,7 +4701,6 @@ test("skills badge: a skill-dir change flags the loaded session; reload clears i
 });
 
 test("skills badge: the skill-change tick is accumulated, so a later non-skill batch can't lose it", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
@@ -5141,7 +4709,6 @@ test("skills badge: the skill-change tick is accumulated, so a later non-skill b
 });
 
 test("skills badge: a pathless skill-neutral repo-metadata nudge refreshes without staling", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 	s().noteFsChanged(skillFs("ws1", [], "none"));
 	expect(selectWorkspaceTick(s(), "ws1")).toBe(1);
@@ -5149,7 +4716,6 @@ test("skills badge: a pathless skill-neutral repo-metadata nudge refreshes witho
 });
 
 test("skills badge: generic path overflow is neutral, but detected and unknown skill impact flags", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 
 	s().noteFsChanged(skillFs("ws1", ["dist/chunk.js"], "none", true));
@@ -5165,7 +4731,6 @@ test("skills badge: generic path overflow is neutral, but detected and unknown s
 });
 
 test("skills badge: non-skill overflow during session creation does not open the new chat stale", () => {
-	const s = () => useAppStore.getState();
 	s().noteFsChanged(skillFs("ws1", [], "unknown", true));
 	const baseline = selectWorkspaceTick(s(), "ws1");
 	s().noteFsChanged(skillFs("ws1", ["dist/chunk.js"], "none", true));
@@ -5174,7 +4739,6 @@ test("skills badge: non-skill overflow during session creation does not open the
 });
 
 test("skills badge: per session — a chat opened after the change isn't flagged; reload clears only its own", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
@@ -5201,7 +4765,6 @@ test("skills badge: a skill change mid-reload stays flagged (baseline is capture
 });
 
 test("skills badge: closing a chat runtime drops its sync baseline (no leak)", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));
@@ -5212,7 +4775,6 @@ test("skills badge: closing a chat runtime drops its sync baseline (no leak)", (
 });
 
 test("skills badge: markSkillsSynced is monotonic and ignores a disposed session", () => {
-	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 
 	s().markSkillsSynced("a", 5);
@@ -5237,7 +4799,6 @@ const summaryFor = (sessionId: string, live: boolean): SessionSummary => ({
 });
 
 test("skills badge: a LIVE restore stays conservatively stale; a disk attach anchors to its load tick", () => {
-	const s = () => useAppStore.getState();
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 
 	s().hydrateSession(summaryFor("live1", true), emptyHydration());
@@ -5280,14 +4841,11 @@ test("a preview open replaces the previous preview tab at its index (the strip n
 });
 
 test("hydrated per-group previews never evict one another from the render cache", () => {
-	const document: WorkspaceLayoutDocument = {
-		version: 2,
-		center: { kind: "group", id: "center-a", tabs: [] },
-		left: { visible: false, width: 0.18, groups: [] },
-		right: { visible: false, width: 0.28, groups: [] },
-		bottom: emptyBottomRegion(),
-		toolRestoreTargets: {},
-	};
+	const document: WorkspaceLayoutDocument = layoutWithCenter({
+		kind: "group",
+		id: "center-a",
+		tabs: [],
+	});
 	useAppStore.setState({ layoutDocumentsByWorkspace: { ws1: document } });
 	const store = useAppStore.getState();
 	store.openTab(fileTab("ws1", "a.ts"), "preview");
@@ -5449,7 +5007,6 @@ test("every center navigation bumps the workspace's nav tick, and none of them b
 		if (tick() <= before) missed.push(label);
 	};
 
-	const s = () => useAppStore.getState();
 	const beforeOpen = tick();
 	s().openTab(fileTab("ws1", "a.ts"), "preview");
 	s().openTab(fileTab("ws1", "a.ts"), "keep");
@@ -5481,17 +5038,7 @@ test("every center navigation bumps the workspace's nav tick, and none of them b
 
 	useAppStore.setState({ activeTabByWorkspace: { ws1: "ws1:sess" } });
 	const before = tick();
-	s().hydrateSession(
-		{
-			sessionId: "bg",
-			workspaceId: "ws1",
-			title: "bg",
-			createdAt: 0,
-			updatedAt: 0,
-			live: true,
-		} as unknown as SessionSummary,
-		emptyHydration(),
-	);
+	s().hydrateSession(summaryFor("bg", true), emptyHydration());
 	expect(tick()).toBe(before);
 
 	expect(useAppStore.getState().navTickByWorkspace.ws2).toBeUndefined();
@@ -5509,25 +5056,18 @@ test("history selection resolves a cache alias to its stable shared placement id
 	useAppStore.setState({
 		layoutIntents: [],
 		layoutDocumentsByWorkspace: {
-			ws1: {
-				version: 2,
-				center: {
-					kind: "group",
-					id: "history-group",
-					tabs: [
-						{
-							kind: "chat",
-							id: "legacy-history-placement",
-							name: "History",
-							sessionId: "history-alias",
-						},
-					],
-				},
-				left: { visible: false, width: 0.2, groups: [] },
-				right: { visible: false, width: 0.2, groups: [] },
-				bottom: emptyBottomRegion(),
-				toolRestoreTargets: {},
-			},
+			ws1: layoutWithCenter({
+				kind: "group",
+				id: "history-group",
+				tabs: [
+					{
+						kind: "chat",
+						id: "legacy-history-placement",
+						name: "History",
+						sessionId: "history-alias",
+					},
+				],
+			}),
 		},
 		layoutAttentionByWorkspace: {
 			ws1: {
@@ -5565,27 +5105,20 @@ test("history selection never uses a colliding cache id as shared placement iden
 		layoutIntents: [],
 		tabsByWorkspace: { ws1: [{ ...chat, id: collidingId }] },
 		layoutDocumentsByWorkspace: {
-			ws1: {
-				version: 2,
-				center: {
-					kind: "split",
-					id: "history-split",
-					direction: "horizontal",
-					weights: [0.5, 0.5],
-					children: [
-						{ kind: "group", id: "history-origin", tabs: [] },
-						{
-							kind: "group",
-							id: "history-collision-group",
-							tabs: [{ kind: "file", id: collidingId, name: "other.ts", path: "other.ts" }],
-						},
-					],
-				},
-				left: { visible: false, width: 0.2, groups: [] },
-				right: { visible: false, width: 0.2, groups: [] },
-				bottom: emptyBottomRegion(),
-				toolRestoreTargets: {},
-			},
+			ws1: layoutWithCenter({
+				kind: "split",
+				id: "history-split",
+				direction: "horizontal",
+				weights: [0.5, 0.5],
+				children: [
+					{ kind: "group", id: "history-origin", tabs: [] },
+					{
+						kind: "group",
+						id: "history-collision-group",
+						tabs: [{ kind: "file", id: collidingId, name: "other.ts", path: "other.ts" }],
+					},
+				],
+			}),
 		},
 		layoutAttentionByWorkspace: {
 			ws1: {
@@ -5625,7 +5158,6 @@ test("an accepted background close removes the cache from its captured workspace
 
 test("a close that moves no focus is not a navigation — it can't discard a browse in flight", () => {
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
-	const s = () => useAppStore.getState();
 	const tick = () => s().navTickByWorkspace.ws1 ?? 0;
 
 	s().openTab(fileTab("ws1", "a.ts"), "keep");
@@ -5739,7 +5271,6 @@ test("hidden terminal seeding stays non-activating, idempotent, and atomically r
 });
 
 test("catalog authority falls with the list it describes — only an awaited refresh sets it", () => {
-	const s = () => useAppStore.getState();
 	const listed = [{ id: "opus-5", name: "opus-5", provider: "anthropic" }] as WireModel[];
 	const refreshed = [{ id: "opus-6", name: "opus-6", provider: "anthropic" }] as WireModel[];
 
@@ -5764,7 +5295,6 @@ test("catalog authority falls with the list it describes — only an awaited ref
 });
 
 test("a provider invalidation rejects every stale model reply", () => {
-	const s = () => useAppStore.getState();
 	const listed = [
 		{ id: "central-model", name: "central-model", provider: "central" },
 	] as WireModel[];
@@ -5784,7 +5314,6 @@ test("a provider invalidation rejects every stale model reply", () => {
 });
 
 test("a refresh whose wait was capped installs its list but claims no authority", () => {
-	const s = () => useAppStore.getState();
 	const listed = [{ id: "opus-5", name: "opus-5", provider: "anthropic" }] as WireModel[];
 	const unsettled = [{ id: "opus-6", name: "opus-6", provider: "anthropic" }] as WireModel[];
 	const settledVersion = s().beginModelsRefresh();
@@ -5799,7 +5328,6 @@ test("a refresh whose wait was capped installs its list but claims no authority"
 });
 
 test("authority can be given up without replacing the list (a consumer activating)", () => {
-	const s = () => useAppStore.getState();
 	const refreshed = [{ id: "opus-6", name: "opus-6", provider: "anthropic" }] as WireModel[];
 	const providerVersion = s().beginModelsRefresh();
 	s().finishModelsRefresh(providerVersion, { models: refreshed, complete: true });
@@ -5822,7 +5350,6 @@ test("openSearch starts a fresh palette session even when the palette is already
 });
 
 test("revealFileTab stamps a reveal on the file tab, repeats through tick, and switches the renderer when asked", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	s().openTab({ ...fileTab("ws1", "src/a.ts"), rendererId: "thinkrail/markdown" }, "keep");
 	s().setTabViewState("ws1", "ws1:src/a.ts", { scrollTop: 7 });
@@ -5849,7 +5376,6 @@ test("revealFileTab stamps a reveal on the file tab, repeats through tick, and s
 });
 
 test("a reveal the view handled is cleared, and only for its own tick, so a remount keeps the reading position", () => {
-	const s = () => useAppStore.getState();
 	useAppStore.setState({ activeWorkspaceId: "ws1" });
 	s().openTab(fileTab("ws1", "src/a.ts"), "keep");
 	s().revealFileTab("ws1", "src/a.ts", { line: 4 });
