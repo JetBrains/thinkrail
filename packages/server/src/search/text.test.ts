@@ -8,7 +8,7 @@ import { classifyBytes } from "../fs";
 import { runGit } from "../git/gitFixtures";
 import { observeLoggedErrors } from "../log";
 import type { SearchRoot } from "./providers";
-import { createSearchService } from "./service";
+import { createSearchService, type SearchReaders } from "./service";
 import {
 	caseVariantsPattern,
 	cutLine,
@@ -17,6 +17,43 @@ import {
 	searchText,
 	type TextQuery,
 } from "./text";
+
+function textService(
+	readers: Pick<SearchReaders, "projects" | "workspaces"> & Partial<SearchReaders>,
+) {
+	return createSearchService({
+		sessions: async () => ({ sessions: [], state: "ready" }),
+		specs: () => ({ entries: [], built: true, rebuilding: null }),
+		sections: () => ({ built: true, rebuilding: null, search: () => ({ hits: [], total: 0 }) }),
+		plans: () => [],
+		invalidateSpecs: () => {},
+		ensureDefault: async () => [],
+		watchRoot: () => {},
+		stat: () => 1,
+		isText,
+		...readers,
+	});
+}
+
+function runText(
+	service: ReturnType<typeof textService>,
+	client: string,
+	seq: number,
+	query: string,
+	context: Parameters<ReturnType<typeof textService>["text"]>[1]["context"],
+): Promise<TextSearchBatch[]> {
+	return new Promise((resolve) => {
+		const batches: TextSearchBatch[] = [];
+		service.text(
+			client,
+			{ seq, query, context, caseSensitive: false, wholeWord: false },
+			(batch) => {
+				batches.push(batch);
+				if (batch.done) resolve(batches);
+			},
+		);
+	});
+}
 
 async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
 	for (const part of parts) yield new TextEncoder().encode(part);
@@ -349,37 +386,11 @@ describe("SearchService.text", () => {
 				worktreePath: folder,
 				baseBranch: "",
 			};
-			const service = createSearchService({
-				projects: () => [container],
-				workspaces: () => [chat],
-				sessions: async () => ({ sessions: [], state: "ready" }),
-				specs: () => ({ entries: [], built: true, rebuilding: null }),
-				sections: () => ({ built: true, rebuilding: null, search: () => ({ hits: [], total: 0 }) }),
-				plans: () => [],
-				invalidateSpecs: () => {},
-				ensureDefault: async () => [],
-				watchRoot: () => {},
-				stat: () => 1,
-				isText,
-			});
-			const search = (seq: number) =>
-				new Promise<string[]>((resolve) => {
-					const paths: string[] = [];
-					service.text(
-						"c1",
-						{
-							seq,
-							query: "needle",
-							context: { workspaceId: "c" },
-							caseSensitive: false,
-							wholeWord: false,
-						},
-						(batch) => {
-							paths.push(...batch.files.map((file) => file.path));
-							if (batch.done) resolve(paths.sort());
-						},
-					);
-				});
+			const service = textService({ projects: () => [container], workspaces: () => [chat] });
+			const search = async (seq: number) =>
+				(await runText(service, "c1", seq, "needle", { workspaceId: "c" }))
+					.flatMap((batch) => batch.files.map((file) => file.path))
+					.sort();
 			expect(await search(1)).toEqual(["a.txt"]);
 			writeFileSync(join(folder, "b.txt"), "a needle too\n");
 			expect(await search(2)).toEqual(["a.txt", "b.txt"]);
@@ -407,41 +418,17 @@ describe("SearchService.text", () => {
 			let listed = false;
 			let provisionFails = false;
 			const watched: string[] = [];
-			const service = createSearchService({
+			const service = textService({
 				projects: () => [project],
 				workspaces: () => (listed ? [defaultRecord] : []),
-				sessions: async () => ({ sessions: [], state: "ready" }),
-				specs: () => ({ entries: [], built: true, rebuilding: null }),
-				sections: () => ({ built: true, rebuilding: null, search: () => ({ hits: [], total: 0 }) }),
-				plans: () => [],
-				invalidateSpecs: () => {},
 				ensureDefault: async () => {
 					if (provisionFails) throw new Error("not a repository");
 					listed = true;
 					return [];
 				},
 				watchRoot: (workspaceId) => watched.push(workspaceId),
-				stat: () => 1,
-				isText,
 			});
-			const run = (client: string) =>
-				new Promise<TextSearchBatch[]>((resolve) => {
-					const batches: TextSearchBatch[] = [];
-					service.text(
-						client,
-						{
-							seq: 1,
-							query: "needle",
-							context: { projectId: "p" },
-							caseSensitive: false,
-							wholeWord: false,
-						},
-						(batch) => {
-							batches.push(batch);
-							if (batch.done) resolve(batches);
-						},
-					);
-				});
+			const run = (client: string) => runText(service, client, 1, "needle", { projectId: "p" });
 			const found = await run("c1");
 			expect(found.flatMap((batch) => batch.files.map((file) => file.path))).toEqual(["a.txt"]);
 			expect(found.at(-1)?.done?.reason).toBe("complete");
@@ -474,19 +461,7 @@ describe("SearchService.text", () => {
 				worktreePath: dir,
 				baseBranch: "main",
 			};
-			const service = createSearchService({
-				projects: () => [project],
-				workspaces: () => [workspace],
-				sessions: async () => ({ sessions: [], state: "ready" }),
-				specs: () => ({ entries: [], built: true, rebuilding: null }),
-				sections: () => ({ built: true, rebuilding: null, search: () => ({ hits: [], total: 0 }) }),
-				plans: () => [],
-				invalidateSpecs: () => {},
-				ensureDefault: async () => [],
-				watchRoot: () => {},
-				stat: () => 1,
-				isText,
-			});
+			const service = textService({ projects: () => [project], workspaces: () => [workspace] });
 			const seen: TextSearchBatch[] = [];
 			const done = new Promise<void>((resolve) => {
 				const params = {
@@ -519,17 +494,7 @@ describe("SearchService.text", () => {
 			expect(seen.every((batch) => batch.root?.workspaceId === "w")).toBe(true);
 			expect(seen.flatMap((batch) => batch.files.map((file) => file.path))).toEqual(["a.txt"]);
 
-			const empty = await new Promise<TextSearchBatch[]>((resolve) => {
-				const batches: TextSearchBatch[] = [];
-				service.text(
-					"c2",
-					{ seq: 1, query: "needle", context: {}, caseSensitive: false, wholeWord: false },
-					(batch) => {
-						batches.push(batch);
-						if (batch.done) resolve(batches);
-					},
-				);
-			});
+			const empty = await runText(service, "c2", 1, "needle", {});
 			expect(empty).toEqual([
 				{ seq: 1, files: [], done: { reason: "complete", files: 0, lines: 0 } },
 			]);

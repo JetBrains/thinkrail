@@ -45,12 +45,15 @@ function feedback(overrides: Partial<StoredFeedback> = {}): StoredFeedback {
 	};
 }
 
-async function launch(...surveys: Array<{ id: string; iteration: number }>): Promise<void> {
+async function launch(
+	...surveys: Array<{ id: string; iteration: number; conditions?: object }>
+): Promise<void> {
 	const list = surveys.map((survey) => ({
 		id: survey.id,
 		name: "in-app-feedback",
 		start_date: "2026-10-28T00:00:00.000Z",
 		current_iteration: survey.iteration,
+		conditions: survey.conditions,
 		questions: [{ id: "q1", type: "open", question: "How is it going?" }],
 	}));
 	configureSurveySource({
@@ -58,6 +61,15 @@ async function launch(...surveys: Array<{ id: string; iteration: number }>): Pro
 		fetchImpl: (async () => new Response(JSON.stringify(list))) as unknown as typeof fetch,
 	});
 	await refreshInAppSurvey();
+}
+
+function collectInvitations(): string[] {
+	const delivered: string[] = [];
+	setFeedbackPublisher((clientKey) => {
+		delivered.push(clientKey);
+		return true;
+	});
+	return delivered;
 }
 
 let directory: string;
@@ -113,11 +125,7 @@ test("a failed atomic replacement preserves durable state and cleans its tempora
 });
 
 test("accepted messages persist synchronously and one client holds the eligible claim", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 
 	for (let count = 0; count < 19; count += 1) recordAcceptedMessage("client-a");
 	expect(delivered).toEqual([]);
@@ -138,11 +146,7 @@ test("accepted messages persist synchronously and one client holds the eligible 
 });
 
 test("postpone schedules ten additional accepted messages and clears the claim", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 
 	respondToInvitation("postpone");
@@ -166,26 +170,18 @@ test("never records dismissal without stopping later counting", () => {
 });
 
 test("a legacy dismissal from the interview invitation keeps the survey invitation silent", () => {
-	const delivered: string[] = [];
 	writeFileSync(
 		join(directory, "feedback.json"),
 		JSON.stringify({ acceptedMessages: 30, nextInvitationAt: 10, dismissed: true }),
 	);
 	resetFeedbackForTests();
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	recordAcceptedMessage("client-a");
 	expect(delivered).toEqual([]);
 });
 
 test("don't ask again keeps counting but does not offer the usage prompt again", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 	expect(delivered).toEqual(["client-a"]);
 	respondToInvitation("never");
@@ -228,21 +224,13 @@ test("a throwing publisher releases the claim without losing the accepted count"
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 	expect(stored().acceptedMessages).toBe(20);
 
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	recordAcceptedMessage("client-b");
 	expect(delivered).toEqual(["client-b"]);
 });
 
 test("count persistence failure preserves an existing claim and cannot reject a product send", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 
 	const blockedDataDir = join(directory, "not-a-directory");
@@ -257,11 +245,7 @@ test("count persistence failure preserves an existing claim and cannot reject a 
 });
 
 test("a failed threshold write is retained and offered after persistence recovers", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 19; count += 1) recordAcceptedMessage("client-a");
 
 	const blockedDataDir = join(directory, "not-a-directory");
@@ -302,11 +286,7 @@ test("reconnect redelivers only to the claimed client and releases a failed rede
 });
 
 test("invalid responses do not mutate state or release the claim", () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 
 	expect(() => respondToInvitation("later" as "postpone")).toThrow("Invalid invitation response");
@@ -328,11 +308,7 @@ test("an old feedback file without survey completion still counts", () => {
 });
 
 test("a launched, unfinished survey is required before the invitation, per id and iteration", async () => {
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	await launch();
 	for (let count = 0; count < 20; count += 1) recordAcceptedMessage("client-a");
 	expect(delivered).toEqual([]);
@@ -398,11 +374,7 @@ test("an idle host does not invite from a copy it can no longer refresh", async 
 				: new Response("down", { status })) as unknown as typeof fetch,
 	});
 	await refreshInAppSurvey();
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	const delivered = collectInvitations();
 	for (let count = 0; count < 19; count += 1) recordAcceptedMessage("client-a");
 
 	status = 503;
@@ -424,27 +396,8 @@ test("an idle host does not invite from a copy it can no longer refresh", async 
 test("PostHog's wait period keeps a postponed invitation away for that many days", async () => {
 	let at = 1_000_000;
 	setSurveyClockForTests(() => at);
-	configureSurveySource({
-		apiKey: "phc_test",
-		fetchImpl: (async () =>
-			new Response(
-				JSON.stringify([
-					{
-						id: "survey-1",
-						name: "in-app-feedback",
-						start_date: "2026-10-28T00:00:00.000Z",
-						conditions: { seenSurveyWaitPeriodInDays: 7 },
-						questions: [{ id: "q1", type: "open", question: "How is it going?" }],
-					},
-				]),
-			)) as unknown as typeof fetch,
-	});
-	await refreshInAppSurvey();
-	const delivered: string[] = [];
-	setFeedbackPublisher((clientKey) => {
-		delivered.push(clientKey);
-		return true;
-	});
+	await launch({ id: "survey-1", iteration: 1, conditions: { seenSurveyWaitPeriodInDays: 7 } });
+	const delivered = collectInvitations();
 	const send = async (count: number) => {
 		for (let index = 0; index < count; index += 1) recordAcceptedMessage("client-a");
 		await refreshInAppSurvey();

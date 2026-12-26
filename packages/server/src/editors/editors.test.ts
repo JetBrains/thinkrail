@@ -14,9 +14,9 @@ import {
 	type WhichFn,
 } from "./editors";
 
-const spawnCalls: string[][] = [];
-const recordingSpawn: SpawnFn = (cmd) => {
-	spawnCalls.push(cmd);
+const calls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
+const recordingSpawn: SpawnFn = (cmd, options) => {
+	calls.push({ cmd, options });
 };
 
 function whichOnly(...installed: string[]): WhichFn {
@@ -65,9 +65,9 @@ describe("openEditor", () => {
 	});
 
 	test("resolves jetbrains to whichever product is actually installed, not a fixed binary, and launches it at the worktree path", async () => {
-		spawnCalls.length = 0;
+		calls.length = 0;
 		await openEditor("jetbrains", "/tmp/wt", whichOnly("clion"), recordingSpawn);
-		expect(spawnCalls).toEqual([["/usr/bin/clion", "/tmp/wt"]]);
+		expect(calls.map((call) => call.cmd)).toEqual([["/usr/bin/clion", "/tmp/wt"]]);
 	});
 });
 
@@ -169,43 +169,39 @@ describe("pathWhich", () => {
 
 describe("revealInFileManager", () => {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-reveal-"));
-	const revealCalls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
-	const recordingReveal: SpawnFn = (cmd, options) => {
-		revealCalls.push({ cmd, options });
-	};
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	test("macOS: open", () => {
-		revealCalls.length = 0;
-		revealInFileManager(dir, recordingReveal, "darwin");
-		expect(revealCalls.map((call) => call.cmd)).toEqual([["open", dir]]);
+		calls.length = 0;
+		revealInFileManager(dir, recordingSpawn, "darwin");
+		expect(calls.map((call) => call.cmd)).toEqual([["open", dir]]);
 	});
 
 	test("Windows: explorer gets a quoted backslash path verbatim, so a comma stays in it", () => {
 		const comma = join(dir, "client,2026");
 		mkdirSync(comma);
-		revealCalls.length = 0;
-		revealInFileManager(comma.replaceAll("\\", "/"), recordingReveal, "win32");
-		expect(revealCalls).toEqual([
+		calls.length = 0;
+		revealInFileManager(comma.replaceAll("\\", "/"), recordingSpawn, "win32");
+		expect(calls).toEqual([
 			{
 				cmd: ["explorer", `"${win32.normalize(comma)}"`],
 				options: { windowsHide: false, windowsVerbatimArguments: true },
 			},
 		]);
-		expect(revealCalls[0]?.cmd[1]).not.toContain("/");
+		expect(calls[0]?.cmd[1]).not.toContain("/");
 	});
 
 	test("Linux (and every other platform): xdg-open, the desktop's default handler", () => {
-		revealCalls.length = 0;
-		revealInFileManager(dir, recordingReveal, "linux");
-		expect(revealCalls.map((call) => call.cmd)).toEqual([["xdg-open", dir]]);
+		calls.length = 0;
+		revealInFileManager(dir, recordingSpawn, "linux");
+		expect(calls.map((call) => call.cmd)).toEqual([["xdg-open", dir]]);
 	});
 
 	test("launches the file manager with a visible window on every platform", () => {
 		for (const platform of ["darwin", "win32", "linux"] as const) {
-			revealCalls.length = 0;
-			revealInFileManager(dir, recordingReveal, platform);
-			expect(revealCalls[0]?.options).toEqual({
+			calls.length = 0;
+			revealInFileManager(dir, recordingSpawn, platform);
+			expect(calls[0]?.options).toEqual({
 				windowsHide: false,
 				...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
 			});
@@ -213,12 +209,10 @@ describe("revealInFileManager", () => {
 	});
 
 	test("rejects a missing folder before launching anything", () => {
-		revealCalls.length = 0;
+		calls.length = 0;
 		const missing = join(dir, "gone");
-		expect(() => revealInFileManager(missing, recordingReveal, "win32")).toThrow(
-			/Folder not found/,
-		);
-		expect(revealCalls).toEqual([]);
+		expect(() => revealInFileManager(missing, recordingSpawn, "win32")).toThrow(/Folder not found/);
+		expect(calls).toEqual([]);
 	});
 
 	test("names the platform when no file manager launcher is available", () => {
@@ -239,22 +233,18 @@ describe("revealItemInFileManager", () => {
 	writeFileSync(commaFile, "report");
 	writeFileSync(unicodeFile, "report");
 	mkdirSync(folder);
-	const calls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
-	const recording: SpawnFn = (cmd, options) => {
-		calls.push({ cmd, options });
-	};
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	test("macOS: open -R selects the entry in Finder", () => {
 		calls.length = 0;
-		revealItemInFileManager(file, recording, "darwin");
+		revealItemInFileManager(file, recordingSpawn, "darwin");
 		expect(calls.map((call) => call.cmd)).toEqual([["open", "-R", file]]);
 	});
 
 	test("Windows: Explorer receives quoted selection paths verbatim, including commas and Unicode", () => {
 		calls.length = 0;
 		for (const path of [file, commaFile, unicodeFile, folder]) {
-			revealItemInFileManager(path.replaceAll("\\", "/"), recording, "win32");
+			revealItemInFileManager(path.replaceAll("\\", "/"), recordingSpawn, "win32");
 		}
 		expect(calls).toEqual(
 			[file, commaFile, unicodeFile, folder].map((path) => ({
@@ -270,14 +260,14 @@ describe("revealItemInFileManager", () => {
 			const link = join(dir, "dangling-link");
 			symlinkSync(join(dir, "gone-target"), link);
 			calls.length = 0;
-			revealItemInFileManager(link, recording, "darwin");
+			revealItemInFileManager(link, recordingSpawn, "darwin");
 			expect(calls.map((call) => call.cmd)).toEqual([["open", "-R", link]]);
 		},
 	);
 
 	test("Linux: asks the FileManager1 service to select it, falling back to opening the parent", () => {
 		calls.length = 0;
-		revealItemInFileManager(file, recording, "linux");
+		revealItemInFileManager(file, recordingSpawn, "linux");
 		const [sh, flag, script, name, uri, parent] = calls[0]?.cmd ?? [];
 		expect([sh, flag, name]).toEqual(["sh", "-c", "sh"]);
 		expect(script).toContain("org.freedesktop.FileManager1.ShowItems");
@@ -290,14 +280,14 @@ describe("revealItemInFileManager", () => {
 	test("launches with a visible window and rejects a missing entry before launching", () => {
 		for (const platform of ["darwin", "win32", "linux"] as const) {
 			calls.length = 0;
-			revealItemInFileManager(dir, recording, platform);
+			revealItemInFileManager(dir, recordingSpawn, platform);
 			expect(calls[0]?.options).toEqual({
 				windowsHide: false,
 				...(platform === "win32" ? { windowsVerbatimArguments: true } : {}),
 			});
 		}
 		calls.length = 0;
-		expect(() => revealItemInFileManager(join(dir, "gone.md"), recording, "darwin")).toThrow(
+		expect(() => revealItemInFileManager(join(dir, "gone.md"), recordingSpawn, "darwin")).toThrow(
 			/Not found/,
 		);
 		expect(calls).toEqual([]);
@@ -308,21 +298,17 @@ describe("openWithDefaultApp", () => {
 	const dir = mkdtempSync(join(tmpdir(), "thinkrail-open-"));
 	const file = join(dir, "sheet.xlsx");
 	writeFileSync(file, "x");
-	const calls: { cmd: string[]; options: Parameters<SpawnFn>[1] }[] = [];
-	const recording: SpawnFn = (cmd, options) => {
-		calls.push({ cmd, options });
-	};
 	afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 	test("macOS: open hands the file to its default application", () => {
 		calls.length = 0;
-		openWithDefaultApp(file, recording, "darwin");
+		openWithDefaultApp(file, recordingSpawn, "darwin");
 		expect(calls).toEqual([{ cmd: ["open", file], options: { windowsHide: false } }]);
 	});
 
 	test("Windows: explorer opens the file with its association, quoted verbatim", () => {
 		calls.length = 0;
-		openWithDefaultApp(file.replaceAll("\\", "/"), recording, "win32");
+		openWithDefaultApp(file.replaceAll("\\", "/"), recordingSpawn, "win32");
 		expect(calls).toEqual([
 			{
 				cmd: ["explorer", `"${win32.normalize(file)}"`],
@@ -333,13 +319,13 @@ describe("openWithDefaultApp", () => {
 
 	test("Linux: xdg-open honors the desktop default", () => {
 		calls.length = 0;
-		openWithDefaultApp(file, recording, "linux");
+		openWithDefaultApp(file, recordingSpawn, "linux");
 		expect(calls.map((call) => call.cmd)).toEqual([["xdg-open", file]]);
 	});
 
 	test("rejects a missing file before launching, and names the platform when nothing can launch", () => {
 		calls.length = 0;
-		expect(() => openWithDefaultApp(join(dir, "missing.bin"), recording, "darwin")).toThrow(
+		expect(() => openWithDefaultApp(join(dir, "missing.bin"), recordingSpawn, "darwin")).toThrow(
 			/Not found/,
 		);
 		expect(calls).toEqual([]);

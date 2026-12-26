@@ -3,9 +3,9 @@ export async function until(
 	what: string,
 	timeoutMs = 15_000,
 ): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
+	const deadline = performance.now() + timeoutMs;
 	while (!condition()) {
-		if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+		if (performance.now() > deadline) throw new Error(`timed out waiting for ${what}`);
 		await Bun.sleep(10);
 	}
 }

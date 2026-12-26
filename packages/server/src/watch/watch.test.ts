@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload, WorkspaceSkillChange } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { waitFor } from "../../test/waitFor";
 import { runGit as git } from "../git/gitFixtures";
 import { createCoalescer } from "./coalesce";
 import {
@@ -19,14 +20,6 @@ import {
 } from "./watch";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (!check()) {
-		if (Date.now() > deadline) throw new Error("waitFor timed out");
-		await sleep(25);
-	}
-}
 
 type CoalescedBatch = {
 	paths: string[];
@@ -156,23 +149,27 @@ let dataDir: string;
 let worktree: string;
 let payloads: WorkspaceFsChangedPayload[];
 
+function saveWorkspaces(roots: Record<string, string>): void {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify(
+			Object.entries(roots).map(([id, worktreePath]) => ({
+				id,
+				projectId: "p1",
+				name: id,
+				branch: id,
+				worktreePath,
+				baseBranch: "main",
+			})),
+		),
+	);
+}
+
 beforeEach(() => {
 	dataDir = openDataDir("trpi-watch-test-");
 	worktree = join(dataDir, "worktree");
 	mkdirSync(worktree);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "ws1",
-				projectId: "p1",
-				name: "ws",
-				branch: "b",
-				worktreePath: worktree,
-				baseBranch: "main",
-			},
-		]),
-	);
+	saveWorkspaces({ ws1: worktree });
 	payloads = [];
 	setWatchPublisher((p) => payloads.push(p));
 	setSkillPathClassifier((path) => path.startsWith(".claude/skills/"));
@@ -611,22 +608,7 @@ test.if(process.platform === "linux")(
 	async () => {
 		const inner = join(worktree, "p", "in");
 		mkdirSync(inner, { recursive: true });
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify(
-				[
-					{ id: "ws1", path: worktree },
-					{ id: "ws2", path: inner },
-				].map(({ id, path }) => ({
-					id,
-					projectId: "p1",
-					name: id,
-					branch: id,
-					worktreePath: path,
-					baseBranch: "main",
-				})),
-			),
-		);
+		saveWorkspaces({ ws1: worktree, ws2: inner });
 		await ensureWatch("ws1");
 		payloads.length = 0;
 		writeFileSync(join(inner, "before.ts"), "x\n");
@@ -642,22 +624,7 @@ test.if(process.platform === "linux")(
 	async () => {
 		const inner = join(worktree, "p", "in");
 		mkdirSync(join(inner, ".claude", "skills", "s"), { recursive: true });
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify(
-				[
-					{ id: "ws1", path: worktree },
-					{ id: "ws2", path: inner },
-				].map(({ id, path }) => ({
-					id,
-					projectId: "p1",
-					name: id,
-					branch: id,
-					worktreePath: path,
-					baseBranch: "main",
-				})),
-			),
-		);
+		saveWorkspaces({ ws1: worktree, ws2: inner });
 		await ensureWatch("ws2");
 		payloads.length = 0;
 		void ensureWatch("ws1");
@@ -755,19 +722,7 @@ function seedWorkspaces(ids: string[]): Map<string, string> {
 		mkdirSync(root, { recursive: true });
 		roots.set(id, root);
 	}
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify(
-			ids.map((id) => ({
-				id,
-				projectId: "p1",
-				name: id,
-				branch: id,
-				worktreePath: roots.get(id),
-				baseBranch: "main",
-			})),
-		),
-	);
+	saveWorkspaces(Object.fromEntries(ids.map((id) => [id, roots.get(id) as string])));
 	return roots;
 }
 
@@ -827,19 +782,7 @@ test("a watcher whose workspace record is gone is reaped on the next ensureWatch
 	await sleep(100);
 	const worktree2 = join(dataDir, "worktree2");
 	mkdirSync(worktree2);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "ws2",
-				projectId: "p1",
-				name: "ws2",
-				branch: "b2",
-				worktreePath: worktree2,
-				baseBranch: "main",
-			},
-		]),
-	);
+	saveWorkspaces({ ws2: worktree2 });
 	void ensureWatch("ws2");
 	await sleep(100);
 	payloads.length = 0;

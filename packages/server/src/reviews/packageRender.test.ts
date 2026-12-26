@@ -36,15 +36,27 @@ function comment(over: Partial<ReviewComment>): ReviewComment {
 	};
 }
 
-test("renders structured items with stable ids, fragment, bounded context, instructions", () => {
-	const text = renderPackage({
+function render(
+	comments: ReviewComment[],
+	readFile: Parameters<typeof renderPackage>[0]["readFile"] = () => null,
+	readBase: Parameters<typeof renderPackage>[0]["readBase"] = () => null,
+): string {
+	return renderPackage({
 		review,
 		branch: "feat",
 		baseBranch: "main",
-		comments: [comment({})],
-		readFile: () => CONTENT,
-		readBase: () => BASE_CONTENT,
+		comments,
+		readFile,
+		readBase,
 	});
+}
+
+test("renders structured items with stable ids, fragment, bounded context, instructions", () => {
+	const text = render(
+		[comment({})],
+		() => CONTENT,
+		() => BASE_CONTENT,
+	);
 	expect(text).toContain('<review id="rev_1" branch="feat" base="main@abc123" comments="1">');
 	expect(text).toContain(
 		'<comment id="rc_1" kind="inline" path="src/x.ts" side="worktree" lines="20-21" anchor="anchored" anchor-kind="line">',
@@ -56,25 +68,15 @@ test("renders structured items with stable ids, fragment, bounded context, instr
 });
 
 test("an outdated comment keeps its fragment but inlines no context", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [comment({ anchorState: "outdated" })],
-		readFile: () => null,
-		readBase: () => null,
-	});
+	const text = render([comment({ anchorState: "outdated" })]);
 	expect(text).toContain('anchor="outdated"');
 	expect(text).toContain("<fragment>");
 	expect(text).not.toContain("<context");
 });
 
 test("a base-side comment quotes and contextualizes the BASE blob, never the worktree", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [
+	const text = render(
+		[
 			comment({
 				kind: "diff",
 				anchor: {
@@ -90,9 +92,9 @@ test("a base-side comment quotes and contextualizes the BASE blob, never the wor
 				body: "Why was this dropped?",
 			}),
 		],
-		readFile: () => CONTENT,
-		readBase: (ref, path) => (ref === "deadbee" && path === "src/x.ts" ? BASE_CONTENT : null),
-	});
+		() => CONTENT,
+		(ref, path) => (ref === "deadbee" && path === "src/x.ts" ? BASE_CONTENT : null),
+	);
 	expect(text).toContain('side="base" base-ref="deadbee" lines="20-21"');
 	expect(text).toContain("<fragment>\nold 20\nold 21\n</fragment>");
 	expect(text).toContain('<context lines="10-31" side="base">');
@@ -100,24 +102,16 @@ test("a base-side comment quotes and contextualizes the BASE blob, never the wor
 });
 
 test("review-level comments render without anchor attributes", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [comment({ id: "rc_2", kind: "review", anchor: null, body: "No tests at all." })],
-		readFile: () => null,
-		readBase: () => null,
-	});
+	const text = render([
+		comment({ id: "rc_2", kind: "review", anchor: null, body: "No tests at all." }),
+	]);
 	expect(text).toContain('<comment id="rc_2" kind="review" anchor="anchored" anchor-kind="file">');
 	expect(text).toContain("No tests at all.");
 });
 
 test("a byte-only region anchor renders a locator line instead of a fragment or context", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [
+	const text = render(
+		[
 			comment({
 				id: "rc_img",
 				kind: "inline",
@@ -130,9 +124,9 @@ test("a byte-only region anchor renders a locator line instead of a fragment or 
 				body: "This arrow points the wrong way.",
 			}),
 		],
-		readFile: () => CONTENT,
-		readBase: () => BASE_CONTENT,
-	});
+		() => CONTENT,
+		() => BASE_CONTENT,
+	);
 	expect(text).toContain(
 		'<comment id="rc_img" kind="inline" path="docs/arch.png" side="worktree" anchor="anchored" anchor-kind="region">',
 	);
@@ -147,22 +141,15 @@ test("a byte-only region anchor renders a locator line instead of a fragment or 
 });
 
 test("a region anchor with no captured hash says so instead of implying one", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [
-			comment({
-				anchor: {
-					path: "docs/arch.png",
-					side: "worktree",
-					selectors: [{ kind: "region", x: 0, y: 0, width: 1, height: 1 }],
-				},
-			}),
-		],
-		readFile: () => null,
-		readBase: () => null,
-	});
+	const text = render([
+		comment({
+			anchor: {
+				path: "docs/arch.png",
+				side: "worktree",
+				selectors: [{ kind: "region", x: 0, y: 0, width: 1, height: 1 }],
+			},
+		}),
+	]);
 	expect(text).toContain(
 		"<locator>image region x=0 y=0 w=1 h=1 of docs/arch.png (sha256 unknown)</locator>",
 	);
@@ -170,11 +157,8 @@ test("a region anchor with no captured hash says so instead of implying one", ()
 
 test("a structural anchor locates its node; with a line range it keeps fragment + context too", () => {
 	const cell = { kind: "structural" as const, scheme: "ipynb-cell", ref: "a1b2" };
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [
+	const text = render(
+		[
 			comment({
 				id: "rc_cell",
 				anchor: {
@@ -198,9 +182,8 @@ test("a structural anchor locates its node; with a line range it keeps fragment 
 				},
 			}),
 		],
-		readFile: () => CONTENT,
-		readBase: () => null,
-	});
+		() => CONTENT,
+	);
 	expect(text).toContain(
 		'<comment id="rc_cell" kind="inline" path="analysis.ipynb" side="worktree" anchor="anchored" anchor-kind="structural">',
 	);
@@ -314,14 +297,11 @@ test("buildReviewFixDetails drops absent note/reviewId and accepts an empty comm
 });
 
 test("the header and item lines keep the exact shape the web summary parser pins (chat/reviewPackage.ts)", () => {
-	const text = renderPackage({
-		review,
-		branch: "feat",
-		baseBranch: "main",
-		comments: [comment({})],
-		readFile: () => CONTENT,
-		readBase: () => BASE_CONTENT,
-	});
+	const text = render(
+		[comment({})],
+		() => CONTENT,
+		() => BASE_CONTENT,
+	);
 	expect(text).toMatch(/^<review id="[^"]+" branch="[^"]*" base="[^"]*" comments="\d+">$/m);
 	expect(text).toMatch(/^<comment id="[^"]+" kind="[^"]+"[^\n]*>$/m);
 });

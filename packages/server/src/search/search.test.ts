@@ -216,17 +216,27 @@ describe("walkFileList", () => {
 	});
 });
 
+function budget(checks: number) {
+	let used = 0;
+	return {
+		expired: () => {
+			used += 1;
+			return used > checks;
+		},
+	};
+}
+
+function input(query: string, checks = Number.POSITIVE_INFINITY) {
+	return {
+		text: query,
+		terms: [{ text: query, literal: false }],
+		limit: 20,
+		deadline: budget(checks),
+	};
+}
+
 describe("chat providers", () => {
 	const label = () => ({ projectId: "p1", workspaceId: "w1" });
-	const budget = (checks: number) => {
-		let used = 0;
-		return {
-			expired: () => {
-				used += 1;
-				return used > checks;
-			},
-		};
-	};
 	const session = (id: string, title: string, at: number, texts: string[]): HistorySession => ({
 		sessionId: id,
 		cwd: "/repos/one",
@@ -238,12 +248,6 @@ describe("chat providers", () => {
 			messageIndex: index,
 			entryId: `${id}-${index}`,
 		})),
-	});
-	const input = (query: string, checks: number) => ({
-		text: query,
-		terms: [{ text: query, literal: false }],
-		limit: 20,
-		deadline: budget(checks),
 	});
 	const old = session("old", "Token refresh, the long one", 1_000, Array(500).fill("refresh"));
 	const recent = session("recent", "Quantum banana", 9_000, ["refresh the cache"]);
@@ -382,12 +386,7 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			{
-				text: "ts",
-				terms: [{ text: "ts", literal: false }],
-				limit: 2,
-				deadline: { expired: () => false },
-			},
+			{ ...input("ts"), limit: 2 },
 			(_root, path) => (path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3),
 		);
 		expect(group.hits.map((hit) => [pathOf(hit), sizeOf(hit)])).toEqual([
@@ -407,12 +406,7 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			{
-				text: "gone",
-				terms: [{ text: "gone", literal: false }],
-				limit: 20,
-				deadline: { expired: () => checks >= 5 },
-			},
+			{ ...input("gone"), deadline: { expired: () => checks >= 5 } },
 			() => {
 				checks += 1;
 				return "missing";
@@ -431,12 +425,7 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			{
-				text: "keep",
-				terms: [{ text: "keep", literal: false }],
-				limit: 20,
-				deadline: { expired: () => true },
-			},
+			input("keep", 0),
 			() => 1,
 		);
 		expect(group).toMatchObject({ state: "ready", cut: { time: true } });
@@ -453,12 +442,7 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			{
-				text: "log",
-				terms: [{ text: "log", literal: false }],
-				limit: 20,
-				deadline: { expired: () => false },
-			},
+			input("log"),
 			(root, path) => {
 				asked.push(`${root}|${path}`);
 				return path === "big.log" ? 4096 : "missing";
@@ -479,19 +463,14 @@ describe("FileListCache", () => {
 			},
 			() => now,
 		);
-		const input = {
-			text: "notes",
-			terms: [{ text: "notes", literal: false }],
-			limit: 20,
-			deadline: { expired: () => false },
-		};
+		const notes = input("notes");
 		const chat = { root: "/chat", projectId: "c", workspaceId: "w-chat", git: false };
 		const repo = { root: "/r", projectId: "p1", workspaceId: "w1", git: true };
-		searchFiles(chat, files, input, () => 1);
-		searchFiles(repo, files, input, () => 1);
+		searchFiles(chat, files, notes, () => 1);
+		searchFiles(repo, files, notes, () => 1);
 		await Bun.sleep(0);
 		now += FILE_LIST_LIMITS.ttlMs + 1;
-		expect(searchFiles(chat, files, input, () => 1).hits.map(pathOf)).toEqual(["notes.md"]);
+		expect(searchFiles(chat, files, notes, () => 1).hits.map(pathOf)).toEqual(["notes.md"]);
 		await Bun.sleep(0);
 		expect(modes).toEqual(["/chat:walk", "/r:git", "/chat:walk"]);
 	});
@@ -509,12 +488,6 @@ describe("FileListCache", () => {
 			() => clock,
 		);
 		const root = { root: "/r", projectId: "p1", workspaceId: "w1", git: true };
-		const input = (query: string) => ({
-			text: query,
-			terms: [{ text: query, literal: false }],
-			limit: 20,
-			deadline: { expired: () => false },
-		});
 		const present = () => 1;
 		await files.load("/r", true);
 		fail = false;
@@ -1371,7 +1344,7 @@ describe("chats without a project", () => {
 			groups: [],
 		}),
 	};
-	const withChats = () =>
+	const withChats = (overrides: Partial<SearchReaders> = {}) =>
 		createSearchService(
 			readers({
 				projects: () => [project, other, chatsProject],
@@ -1379,6 +1352,7 @@ describe("chats without a project", () => {
 				sessions: async () => ({ sessions: [...sessions, chatSession], state: "ready" }),
 				plans: (root) => (root === chatRecord.worktreePath ? [chatPlan] : (plans[root] ?? [])),
 				files: new FileListCache(async () => ({ paths: ["garden-refresh.md"], truncated: false })),
+				...overrides,
 			}),
 		);
 	const chatContext = { projectId: "c", workspaceId: "w-chat" };
@@ -1412,15 +1386,10 @@ describe("chats without a project", () => {
 	});
 
 	test("a chat whose deletion did not finish is in no corpus for any audience and has no preview", async () => {
-		const service = createSearchService(
-			readers({
-				projects: () => [project, other, chatsProject],
-				workspaces: () => [defaultOne, feature, { ...chatRecord, deletionPending: true }],
-				sessions: async () => ({ sessions: [...sessions, chatSession], state: "ready" }),
-				plans: (root) => (root === chatRecord.worktreePath ? [chatPlan] : (plans[root] ?? [])),
-				files: new FileListCache(async () => ({ paths: ["refresh.md"], truncated: false })),
-			}),
-		);
+		const service = withChats({
+			workspaces: () => [defaultOne, feature, { ...chatRecord, deletionPending: true }],
+			files: new FileListCache(async () => ({ paths: ["refresh.md"], truncated: false })),
+		});
 		const result = await service.query({ query: "refresh", context: chatContext }, { chats: true });
 		expect(result.groups.flatMap((group) => group.hits).filter(aboutTheChat)).toEqual([]);
 		expect(result.groups.find((group) => group.kind === "file")).toMatchObject({
@@ -1434,16 +1403,12 @@ describe("chats without a project", () => {
 
 	test("the Chats container is never provisioned as a root: a query in its context answers no files, not a failure", async () => {
 		const provisioned: string[] = [];
-		const service = createSearchService(
-			readers({
-				projects: () => [project, other, chatsProject],
-				workspaces: () => [defaultOne, feature, chatRecord],
-				ensureDefault: async (projectId) => {
-					provisioned.push(projectId);
-					throw new Error("not a repository");
-				},
-			}),
-		);
+		const service = withChats({
+			ensureDefault: async (projectId) => {
+				provisioned.push(projectId);
+				throw new Error("not a repository");
+			},
+		});
 		const result = await service.query({
 			query: "notes",
 			kinds: ["file", "spec"],
@@ -1461,21 +1426,17 @@ describe("chats without a project", () => {
 			return { paths: ["chat-notes.md"], truncated: false };
 		});
 		const specRoots: string[] = [];
-		const service = createSearchService(
-			readers({
-				projects: () => [project, other, chatsProject],
-				workspaces: () => [defaultOne, feature, chatRecord],
-				specs: (root) => {
-					specRoots.push(root);
-					return {
-						entries: [{ path: "SPEC.md", id: "chat", title: "Chat notes", type: "x", content: "" }],
-						built: true,
-						rebuilding: null,
-					};
-				},
-				files,
-			}),
-		);
+		const service = withChats({
+			specs: (root) => {
+				specRoots.push(root);
+				return {
+					entries: [{ path: "SPEC.md", id: "chat", title: "Chat notes", type: "x", content: "" }],
+					built: true,
+					rebuilding: null,
+				};
+			},
+			files,
+		});
 		const result = await service.query({
 			query: "chat",
 			kinds: ["file", "spec"],

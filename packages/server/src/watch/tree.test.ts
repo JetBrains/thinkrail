@@ -3,17 +3,18 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { waitFor } from "../../test/waitFor";
 import { type TreeWatcher, watchTree } from "./tree";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const quietOptions = {
+	onEvent: () => {},
+	onMissed: () => {},
+	onError: () => {},
+	skipDir: () => false,
+	ignoredDirs: async () => new Set<string>(),
+};
 
-async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (!check()) {
-		if (Date.now() > deadline) throw new Error("waitFor timed out");
-		await sleep(25);
-	}
-}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 let root: string;
 let events: (string | null)[];
@@ -354,15 +355,7 @@ test("a watch refused with ENOSPC closes watchers still waiting to close and ret
 	for (let turn = 0; turn < 10; turn++) await new Promise((resolve) => setImmediate(resolve));
 	const restoreLast = refuseNextWatch();
 	try {
-		expect(() =>
-			watchTree(join(root, "last"), {
-				onEvent: () => {},
-				onMissed: () => {},
-				onError: () => {},
-				skipDir: () => false,
-				ignoredDirs: async () => new Set(),
-			}),
-		).toThrow("no space left");
+		expect(() => watchTree(join(root, "last"), quietOptions)).toThrow("no space left");
 	} finally {
 		restoreLast();
 	}
@@ -385,15 +378,7 @@ test.if(process.platform === "linux")(
 			throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
 		});
 		try {
-			expect(() =>
-				watchTree(join(root, "new"), {
-					onEvent: () => {},
-					onMissed: () => {},
-					onError: () => {},
-					skipDir: () => false,
-					ignoredDirs: async () => new Set(),
-				}),
-			).toThrow("no space left");
+			expect(() => watchTree(join(root, "new"), quietOptions)).toThrow("no space left");
 			expect(close.mock.calls.length - 1).toBeLessThanOrEqual(4 * 256);
 		} finally {
 			refuse.mockRestore();
@@ -410,13 +395,7 @@ test.if(process.platform === "linux")(
 		await start();
 		events.length = 0;
 		put("p/in/before.ts");
-		const other = watchTree(join(root, "p", "in"), {
-			onEvent: () => {},
-			onMissed: () => {},
-			onError: () => {},
-			skipDir: () => false,
-			ignoredDirs: async () => new Set(),
-		});
+		const other = watchTree(join(root, "p", "in"), quietOptions);
 		try {
 			await waitFor(() => seen("p/in/before.ts") || missed.includes("p/in"));
 		} finally {
@@ -431,13 +410,7 @@ test.if(process.platform === "linux")(
 		mkdirSync(join(root, "p", "in"), { recursive: true });
 		await start();
 		mkdirSync(join(root, "p", "in", "new"));
-		const other = watchTree(join(root, "p", "in"), {
-			onEvent: () => {},
-			onMissed: () => {},
-			onError: () => {},
-			skipDir: () => false,
-			ignoredDirs: async () => new Set(),
-		});
+		const other = watchTree(join(root, "p", "in"), quietOptions);
 		try {
 			await other.ready;
 			await waitFor(() => missed.includes("p/in"));
@@ -455,13 +428,7 @@ test.if(process.platform === "linux")(
 	async () => {
 		mkdirSync(join(root, "p", "in", "x"), { recursive: true });
 		await start();
-		const other = watchTree(join(root, "p", "in"), {
-			onEvent: () => {},
-			onMissed: () => {},
-			onError: () => {},
-			skipDir: () => false,
-			ignoredDirs: async () => new Set(),
-		});
+		const other = watchTree(join(root, "p", "in"), quietOptions);
 		try {
 			await other.ready;
 			renameSync(join(root, "p"), join(root, "p.old"));
@@ -557,13 +524,5 @@ test("a symlinked root is followed", async () => {
 });
 
 test("an unwatchable root throws", () => {
-	expect(() =>
-		watchTree(join(root, "missing"), {
-			onEvent: () => {},
-			onMissed: () => {},
-			onError: () => {},
-			skipDir: () => false,
-			ignoredDirs: async () => new Set(),
-		}),
-	).toThrow();
+	expect(() => watchTree(join(root, "missing"), quietOptions)).toThrow();
 });

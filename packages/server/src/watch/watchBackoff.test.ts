@@ -4,6 +4,7 @@ import { type FSWatcher, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload } from "@thinkrail/contracts";
+import { waitFor } from "../../test/waitFor";
 import { ensureWatch, setWatchPublisher, stopAllWatches, stopWatch } from "./watch";
 
 let dataDir: string;
@@ -45,14 +46,6 @@ function interceptWatch(before: (path: string) => void): { path: string; watcher
 	}) as typeof fs.watch);
 	restores.push(() => spy.mockRestore());
 	return opened;
-}
-
-async function waitFor(check: () => boolean): Promise<void> {
-	const deadline = performance.now() + 3_000;
-	while (!check()) {
-		if (performance.now() > deadline) throw new Error("watch event did not arrive");
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
 }
 
 beforeEach(() => {

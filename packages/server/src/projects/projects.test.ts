@@ -8,12 +8,19 @@ import {
 	writeFileSync,
 } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { Project } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { until } from "../../test/until";
+import { withEnv } from "../../test/withEnv";
 import { setSyncGitTimeoutForTests } from "../git";
-import { runGit as git, initCommittedRepo } from "../git/gitFixtures";
+import {
+	runGit as git,
+	initCommittedRepo,
+	installFakeGit,
+	realGit,
+	restorePath,
+} from "../git/gitFixtures";
 import {
 	approveProjectMcpServer,
 	closeProject,
@@ -54,18 +61,7 @@ function makeRepo(path: string): void {
 }
 
 async function withoutUserGitConfig<T>(run: () => T | Promise<T>): Promise<Awaited<T>> {
-	const savedGlobal = process.env.GIT_CONFIG_GLOBAL;
-	const savedSystem = process.env.GIT_CONFIG_SYSTEM;
-	process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-	process.env.GIT_CONFIG_SYSTEM = "/dev/null";
-	try {
-		return await run();
-	} finally {
-		if (savedGlobal === undefined) delete process.env.GIT_CONFIG_GLOBAL;
-		else process.env.GIT_CONFIG_GLOBAL = savedGlobal;
-		if (savedSystem === undefined) delete process.env.GIT_CONFIG_SYSTEM;
-		else process.env.GIT_CONFIG_SYSTEM = savedSystem;
-	}
+	return withEnv({ GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" }, run);
 }
 
 let dataDir: string;
@@ -177,11 +173,7 @@ test("host-home paths resolve consistently across inspect, open, and init", asyn
 	const plain = join(home, "plain");
 	makeRepo(repo);
 	mkdirSync(plain);
-	const savedHome = process.env.HOME;
-	const savedUserProfile = process.env.USERPROFILE;
-	process.env.HOME = home;
-	process.env.USERPROFILE = home;
-	try {
+	await withEnv({ HOME: home, USERPROFILE: home }, async () => {
 		expect(inspectProjectPath("~")).toEqual({ kind: "initable" });
 		expect(inspectProjectPath("~/repo")).toEqual({ kind: "repo" });
 		expect(openProject("~/repo").path).toBe(realpathSync(repo));
@@ -189,12 +181,7 @@ test("host-home paths resolve consistently across inspect, open, and init", asyn
 		expect((await withoutUserGitConfig(() => initProject("~/plain"))).path).toBe(
 			realpathSync(plain),
 		);
-	} finally {
-		if (savedHome === undefined) delete process.env.HOME;
-		else process.env.HOME = savedHome;
-		if (savedUserProfile === undefined) delete process.env.USERPROFILE;
-		else process.env.USERPROFILE = savedUserProfile;
-	}
+	});
 });
 
 test.skipIf(process.platform !== "win32")(
@@ -203,18 +190,13 @@ test.skipIf(process.platform !== "win32")(
 		const home = join(dataDir, "host-home");
 		const repo = join(home, "repo");
 		makeRepo(repo);
-		const savedUserProfile = process.env.USERPROFILE;
-		process.env.USERPROFILE = home;
-		try {
+		return withEnv({ USERPROFILE: home }, () => {
 			expect(inspectProjectPath("~\\repo")).toEqual({ kind: "repo" });
 			expect(openProject("~\\repo").path).toBe(realpathSync(repo));
 			expect(() => openProject("relative\\project")).toThrow(
 				"must be absolute or start with ~/ or ~\\",
 			);
-		} finally {
-			if (savedUserProfile === undefined) delete process.env.USERPROFILE;
-			else process.env.USERPROFILE = savedUserProfile;
-		}
+		});
 	},
 );
 
@@ -310,20 +292,10 @@ async function withFailingCommitHook<T>(
 	writeFileSync(join(hooks, "pre-commit"), `#!/bin/sh\n${hookBody}\nexit 1\n`, { mode: 0o755 });
 	const config = join(dataDir, "gitconfig");
 	writeFileSync(config, `[core]\n\thooksPath = "${hooks.replaceAll("\\", "/")}"\n`);
-	const keys = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"] as const;
-	const saved = keys.map((key) => process.env[key]);
-	process.env.GIT_CONFIG_GLOBAL = config;
-	delete process.env.GIT_CONFIG_COUNT;
-	delete process.env.GIT_CONFIG_PARAMETERS;
-	try {
-		return await run();
-	} finally {
-		keys.forEach((key, index) => {
-			const value = saved[index];
-			if (value === undefined) delete process.env[key];
-			else process.env[key] = value;
-		});
-	}
+	return withEnv(
+		{ GIT_CONFIG_GLOBAL: config, GIT_CONFIG_COUNT: undefined, GIT_CONFIG_PARAMETERS: undefined },
+		run,
+	);
 }
 
 test("createProject: a failed bootstrap removes the folder it made, but nothing written into it meanwhile", async () => {
@@ -375,22 +347,11 @@ test("initProject: an existing repo is opened, not re-initialised (dedupe, histo
 const posix = test.skipIf(process.platform === "win32");
 
 async function withGitWrapper<T>(caseBody: string, run: () => T | Promise<T>): Promise<Awaited<T>> {
-	const executable = Bun.which("git");
-	if (!executable) throw new Error("git not found");
-	const bin = join(dataDir, "bin");
-	mkdirSync(bin, { recursive: true });
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\ncase " $* " in ${caseBody} esac\nexec ${JSON.stringify(executable)} "$@"\n`,
-	);
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dataDir, "bin"), `case " $* " in ${caseBody} esac\nexec ${realGit} "$@"`);
 	try {
 		return await run();
 	} finally {
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
+		restorePath();
 	}
 }
 
@@ -591,10 +552,7 @@ posix("the initial commit cannot start git's automatic maintenance", async () =>
 test("legacy project records default to open in both projections", () => {
 	const repo = join(dataDir, "repo");
 	makeRepo(repo);
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "legacy", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	seedProjects({ id: "legacy", path: repo, lastOpened: 1 });
 
 	expect(listProjects().map((project) => project.id)).toEqual(["legacy"]);
 	expect(listRecentProjects().map((project) => project.id)).toEqual(["legacy"]);
@@ -800,10 +758,6 @@ test("setProjectTrust: pi-level resource trust needs its own explicit grant, and
 	]);
 });
 
-function writeProjects(records: object[]): void {
-	writeFileSync(join(dataDir, "projects.json"), JSON.stringify(records));
-}
-
 function storedProjects(): Array<
 	Pick<Project, "mcpToolGrants"> & { id: string; piResourceTrust?: string; trusted?: boolean }
 > {
@@ -814,7 +768,7 @@ test("a record that predates pi-level trust is not grandfathered: it stays as st
 	const repo = join(dataDir, "legacy");
 	makeRepo(repo);
 	const root = realpathSync(repo);
-	writeProjects([{ id: "legacy", name: "legacy", path: root, slug: "legacy", lastOpened: 1 }]);
+	seedProjects({ id: "legacy", path: root, lastOpened: 1 });
 	const asked: string[] = [];
 	setPiTrustSeed((path) => {
 		asked.push(path);
@@ -904,21 +858,16 @@ test("recent projects omit closed records whose folders are definitively gone", 
 	writeFileSync(blocker, "not a folder");
 	const closed = (id: string, path: string, lastOpened: number) => ({
 		id,
-		name: id,
 		path,
-		slug: id,
 		lastOpened,
-		closed: true,
+		closed: true as const,
 	});
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			closed("missing", join(dataDir, "missing"), 5),
-			closed("file", blocker, 4),
-			closed("nested", join(blocker, "child"), 3),
-			closed("kept", repo, 2),
-			{ id: "open-gone", name: "o", path: join(dataDir, "unplugged"), slug: "o", lastOpened: 1 },
-		]),
+	seedProjects(
+		closed("missing", join(dataDir, "missing"), 5),
+		closed("file", blocker, 4),
+		closed("nested", join(blocker, "child"), 3),
+		closed("kept", repo, 2),
+		{ id: "open-gone", path: join(dataDir, "unplugged"), lastOpened: 1 },
 	);
 
 	await refreshRecentProjectFolders(1_000);
@@ -929,12 +878,7 @@ test("recent projects omit closed records whose folders are definitively gone", 
 
 test("recent projects follow the last completed folder check of a closed record", async () => {
 	const folder = join(dataDir, "moved");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "moved", name: "moved", path: folder, slug: "moved", lastOpened: 1, closed: true },
-		]),
-	);
+	seedProjects({ id: "moved", path: folder, lastOpened: 1, closed: true });
 	expect(listRecentProjects().map((project) => project.id)).toEqual(["moved"]);
 
 	await refreshRecentProjectFolders(1_000);
@@ -948,12 +892,7 @@ test("recent projects follow the last completed folder check of a closed record"
 test("a folder check that outlasts the budget neither blocks the refresh nor repeats", async () => {
 	const hung = join(dataDir, "hung");
 	hungStatPaths.add(hung);
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "hung", name: "hung", path: hung, slug: "hung", lastOpened: 1, closed: true },
-		]),
-	);
+	seedProjects({ id: "hung", path: hung, lastOpened: 1, closed: true });
 	const calls = hungStatCalls;
 
 	await refreshRecentProjectFolders(10);
@@ -969,12 +908,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 		const locked = join(dataDir, "locked");
 		const folder = join(locked, "repo");
 		mkdirSync(folder, { recursive: true });
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([
-				{ id: "locked", name: "locked", path: folder, slug: "locked", lastOpened: 1, closed: true },
-			]),
-		);
+		seedProjects({ id: "locked", path: folder, lastOpened: 1, closed: true });
 		chmodSync(locked, 0o000);
 		try {
 			await refreshRecentProjectFolders(1_000);

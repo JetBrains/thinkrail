@@ -42,6 +42,11 @@ function preset(id = "custom"): LayoutPreset {
 	};
 }
 
+function storeConfig(config: unknown): void {
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify(config));
+	resetConfigCache();
+}
+
 beforeEach(() => {
 	dataDir = openDataDir("trpi-settings-test-");
 	resetConfigCache();
@@ -76,11 +81,7 @@ test.each([true, false])(
 
 test("new and malformed analytics config defaults off and unconfirmed", () => {
 	expect(getConfig()).toMatchObject({ analyticsEnabled: false, analyticsConsentConfirmed: false });
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ analyticsEnabled: "yes", analyticsConsentConfirmed: "true" }),
-	);
-	resetConfigCache();
+	storeConfig({ analyticsEnabled: "yes", analyticsConsentConfirmed: "true" });
 	expect(getConfig()).toMatchObject({ analyticsEnabled: false, analyticsConsentConfirmed: false });
 });
 
@@ -158,8 +159,7 @@ test("updateConfig merges, persists an opaque theme id, and returns the merged c
 });
 
 test("legacy theme config defaults to fixed mode without a system pair", () => {
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "light" }));
-	resetConfigCache();
+	storeConfig({ theme: "light" });
 	const config = getConfig();
 	expect(config.theme).toBe("light");
 	expect(config.themeMode).toBe("fixed");
@@ -168,27 +168,15 @@ test("legacy theme config defaults to fixed mode without a system pair", () => {
 
 test("stored theme mode and pair normalize without interpreting opaque ids", () => {
 	const pair = { light: "acme.light", dark: "acme.dark" };
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, themeMode: "system", systemThemePair: pair }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, themeMode: "system", systemThemePair: pair });
 	expect(getConfig()).toMatchObject({ themeMode: "system", systemThemePair: pair });
 
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, themeMode: "system", systemThemePair: { light: 1 } }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, themeMode: "system", systemThemePair: { light: 1 } });
 	const malformed = getConfig();
 	expect(malformed.themeMode).toBe("fixed");
 	expect(malformed.systemThemePair).toBeUndefined();
 
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, themeMode: "future", systemThemePair: pair }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, themeMode: "future", systemThemePair: pair });
 	const dormant = getConfig();
 	expect(dormant.themeMode).toBe("fixed");
 	expect(dormant.systemThemePair).toEqual(pair);
@@ -255,19 +243,14 @@ test("loadConfig degrades a partial/corrupt file over DEFAULT_CONFIG", () => {
 });
 
 test("an older host preserves unknown top-level config extensions when updating a known field", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, futureSetting: { mode: "new" } }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, futureSetting: { mode: "new" } });
 	updateConfig({ theme: "acme.changed" });
 	const onDisk = JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
 	expect(onDisk.futureSetting).toEqual({ mode: "new" });
 });
 
 test("an unknown update key rejects the whole update before persistence or broadcast", () => {
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify(DEFAULT_CONFIG));
-	resetConfigCache();
+	storeConfig(DEFAULT_CONFIG);
 	const before = getConfig();
 	const published: AppConfig[] = [];
 	setSettingsPublisher((config) => published.push(config));
@@ -331,20 +314,12 @@ test("empty and multi-key valid updates persist and publish", () => {
 });
 
 test("loadConfig replaces an invalid composer growth preset with the default", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, composerGrowthLimit: "enormous" }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, composerGrowthLimit: "enormous" });
 	expect(getConfig()).toHaveProperty("composerGrowthLimit", "half-chat");
 });
 
 test("retired chat message order is stripped from disk and stale updates", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, chatMessageOrder: "newest-first" }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, chatMessageOrder: "newest-first" });
 	expect(getConfig()).not.toHaveProperty("chatMessageOrder");
 
 	const published: AppConfig[] = [];
@@ -360,8 +335,7 @@ test("retired chat message order is stripped from disk and stale updates", () =>
 
 test("reviewAutoFix defaults off; an old config without it loads the default; toggling on round-trips", () => {
 	expect(DEFAULT_CONFIG.reviewAutoFix).toBe(false);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig().reviewAutoFix).toBe(false);
 	const next = updateConfig({ reviewAutoFix: true });
 	expect(next.reviewAutoFix).toBe(true);
@@ -371,11 +345,7 @@ test("reviewAutoFix defaults off; an old config without it loads the default; to
 
 test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the default; out-of-range updates reject", () => {
 	expect(DEFAULT_CONFIG.reviewAutoFixRounds).toBe(3);
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ theme: "dark", reviewAutoFixRounds: 99 }),
-	);
-	resetConfigCache();
+	storeConfig({ theme: "dark", reviewAutoFixRounds: 99 });
 	expect(getConfig().reviewAutoFixRounds).toBe(3);
 	expect(updateConfig({ reviewAutoFixRounds: 5 }).reviewAutoFixRounds).toBe(5);
 	resetConfigCache();
@@ -390,8 +360,7 @@ test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the def
 
 test("agentReviewEnabled defaults off; an old config loads the default; toggling on round-trips; non-boolean rejected", () => {
 	expect(DEFAULT_CONFIG.agentReviewEnabled).toBe(false);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig().agentReviewEnabled).toBe(false);
 	const next = updateConfig({ agentReviewEnabled: true });
 	expect(next.agentReviewEnabled).toBe(true);
@@ -411,8 +380,7 @@ test("otherAgentSkills is off for a new install, and every config it writes keep
 });
 
 test("otherAgentSkills stays on for a config that predates it; opting out round-trips; non-boolean rejected", () => {
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig().otherAgentSkills).toBe(true);
 	expect(updateConfig({ otherAgentSkills: false }).otherAgentSkills).toBe(false);
 	resetConfigCache();
@@ -422,8 +390,7 @@ test("otherAgentSkills stays on for a config that predates it; opting out round-
 });
 
 test("onboardingDismissed defaults off; an old config loads the default; dismissing round-trips; non-boolean rejected", () => {
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig().onboardingDismissed).toBe(false);
 	expect(updateConfig({ onboardingDismissed: true }).onboardingDismissed).toBe(true);
 	resetConfigCache();
@@ -434,8 +401,7 @@ test("onboardingDismissed defaults off; an old config loads the default; dismiss
 
 test("subagents default on; an old config inherits that default; toggling off round-trips", () => {
 	expect(DEFAULT_CONFIG.subagentsEnabled).toBe(true);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig().subagentsEnabled).toBe(true);
 	const next = updateConfig({ subagentsEnabled: false });
 	expect(next.subagentsEnabled).toBe(false);
@@ -445,87 +411,54 @@ test("subagents default on; an old config inherits that default; toggling off ro
 
 test("the subagent limit defaults to 4, round-trips, and a malformed stored value falls back", () => {
 	expect(DEFAULT_CONFIG.subagentMaxConcurrent).toBe(4);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ subagentMaxConcurrent: 40 }));
-	resetConfigCache();
+	storeConfig({ subagentMaxConcurrent: 40 });
 	expect(getConfig().subagentMaxConcurrent).toBe(4);
 	expect(updateConfig({ subagentMaxConcurrent: 8 }).subagentMaxConcurrent).toBe(8);
 	resetConfigCache();
 	expect(getConfig().subagentMaxConcurrent).toBe(8);
 });
 
-test("disabled extensions default empty, round-trip deduped, and keep unknown names", () => {
-	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
-	const published: AppConfigUpdate[] = [];
-	setSettingsPublisher((_config, applied) => published.push(applied));
-	expect(getConfig().disabledExtensions).toEqual([]);
-	const next = updateConfig({ disabledExtensions: ["visualize", "retired", "visualize"] });
-	expect(next.disabledExtensions).toEqual(["visualize", "retired"]);
-	expect(published.at(-1)?.disabledExtensions).toEqual(["visualize", "retired", "visualize"]);
-	resetConfigCache();
-	expect(getConfig().disabledExtensions).toEqual(["visualize", "retired"]);
-	expect(updateConfig({ disabledExtensions: [] }).disabledExtensions).toEqual([]);
-});
+const DISABLED_LISTS = [
+	["extensions", "disabledExtensions", "visualize", "extension names"],
+	["subagents", "disabledSubagents", "scout", "agent names"],
+] as const;
 
-test("a malformed disabled-extensions update is rejected; a malformed stored list keeps valid names", () => {
-	const published: AppConfig[] = [];
-	setSettingsPublisher((config) => published.push(config));
-	const before = getConfig();
-	for (const value of ["visualize", [""], ["  "], [1], null]) {
-		const invalid = { disabledExtensions: value } as unknown as AppConfigUpdate;
-		expect(() => updateConfig(invalid)).toThrow(
-			"disabledExtensions must be a list of extension names",
-		);
-	}
-	expect(getConfig()).toEqual(before);
-	expect(published).toEqual([]);
-	expect(existsSync(join(dataDir, "config.json"))).toBe(false);
+test.each(DISABLED_LISTS)(
+	"disabled %s default empty, round-trip deduped, and keep unknown names",
+	(_label, key, name) => {
+		expect(DEFAULT_CONFIG[key]).toEqual([]);
+		const published: AppConfigUpdate[] = [];
+		setSettingsPublisher((_config, applied) => published.push(applied));
+		expect(getConfig()[key]).toEqual([]);
+		const next = updateConfig({ [key]: [name, "retired", name] });
+		expect(next[key]).toEqual([name, "retired"]);
+		expect(published.at(-1)?.[key]).toEqual([name, "retired", name]);
+		resetConfigCache();
+		expect(getConfig()[key]).toEqual([name, "retired"]);
+		expect(updateConfig({ [key]: [] })[key]).toEqual([]);
+	},
+);
 
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ disabledExtensions: ["visualize", 3, "", "visualize"] }),
-	);
-	resetConfigCache();
-	expect(getConfig().disabledExtensions).toEqual(["visualize"]);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ disabledExtensions: "visualize" }));
-	resetConfigCache();
-	expect(getConfig().disabledExtensions).toEqual([]);
-});
+test.each(DISABLED_LISTS)(
+	"a malformed disabled-%s update is rejected; a malformed stored list keeps valid names",
+	(_label, key, name, noun) => {
+		const published: AppConfig[] = [];
+		setSettingsPublisher((config) => published.push(config));
+		const before = getConfig();
+		for (const value of [name, [""], ["  "], [1], null]) {
+			const invalid = { [key]: value } as unknown as AppConfigUpdate;
+			expect(() => updateConfig(invalid)).toThrow(`${key} must be a list of ${noun}`);
+		}
+		expect(getConfig()).toEqual(before);
+		expect(published).toEqual([]);
+		expect(existsSync(join(dataDir, "config.json"))).toBe(false);
 
-test("disabled subagents default empty, round-trip deduped, and keep unknown names", () => {
-	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
-	const published: AppConfigUpdate[] = [];
-	setSettingsPublisher((_config, applied) => published.push(applied));
-	expect(getConfig().disabledSubagents).toEqual([]);
-	const next = updateConfig({ disabledSubagents: ["scout", "retired", "scout"] });
-	expect(next.disabledSubagents).toEqual(["scout", "retired"]);
-	expect(published.at(-1)?.disabledSubagents).toEqual(["scout", "retired", "scout"]);
-	resetConfigCache();
-	expect(getConfig().disabledSubagents).toEqual(["scout", "retired"]);
-	expect(updateConfig({ disabledSubagents: [] }).disabledSubagents).toEqual([]);
-});
-
-test("a malformed disabled-subagents update is rejected; a malformed stored list keeps valid names", () => {
-	const published: AppConfig[] = [];
-	setSettingsPublisher((config) => published.push(config));
-	const before = getConfig();
-	for (const value of ["scout", [""], ["  "], [1], null]) {
-		const invalid = { disabledSubagents: value } as unknown as AppConfigUpdate;
-		expect(() => updateConfig(invalid)).toThrow("disabledSubagents must be a list of agent names");
-	}
-	expect(getConfig()).toEqual(before);
-	expect(published).toEqual([]);
-	expect(existsSync(join(dataDir, "config.json"))).toBe(false);
-
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ disabledSubagents: ["scout", 3, "", "scout"] }),
-	);
-	resetConfigCache();
-	expect(getConfig().disabledSubagents).toEqual(["scout"]);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ disabledSubagents: "scout" }));
-	resetConfigCache();
-	expect(getConfig().disabledSubagents).toEqual([]);
-});
+		storeConfig({ [key]: [name, 3, "", name] });
+		expect(getConfig()[key]).toEqual([name]);
+		storeConfig({ [key]: name });
+		expect(getConfig()[key]).toEqual([]);
+	},
+);
 
 test("keybindings replace the whole map, keep unknown command ids and empty unbinds, and dedupe chords", () => {
 	expect(DEFAULT_CONFIG.keybindings).toEqual({});
@@ -585,28 +518,23 @@ test("a malformed keybindings update is rejected whole with a code; nothing pers
 });
 
 test("stored keybindings drop malformed chords and entries but keep unknown ids and explicit unbinds", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			keybindings: {
-				"search.open": ["Mod+KeyK", "mod+k", "Mod+KeyK", 7],
-				"retired.command": ["Mod+Shift+KeyR"],
-				"tab.close": [],
-				"view.files": ["Shift+Mod+KeyE"],
-				"view.changes": "Mod+Shift+KeyG",
-				" ": ["F6"],
-			},
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		keybindings: {
+			"search.open": ["Mod+KeyK", "mod+k", "Mod+KeyK", 7],
+			"retired.command": ["Mod+Shift+KeyR"],
+			"tab.close": [],
+			"view.files": ["Shift+Mod+KeyE"],
+			"view.changes": "Mod+Shift+KeyG",
+			" ": ["F6"],
+		},
+	});
 	expect(getConfig().keybindings).toEqual({
 		"search.open": ["Mod+KeyK"],
 		"retired.command": ["Mod+Shift+KeyR"],
 		"tab.close": [],
 	});
 	for (const stored of [null, ["Mod+KeyK"], "Mod+KeyK"]) {
-		writeFileSync(join(dataDir, "config.json"), JSON.stringify({ keybindings: stored }));
-		resetConfigCache();
+		storeConfig({ keybindings: stored });
 		expect(getConfig().keybindings).toEqual({});
 	}
 });
@@ -641,11 +569,7 @@ test("extension settings merge per extension and key, persist, and drop non-bool
 		);
 	}
 
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ extensionSettings: { a: { on: true, bad: "x" }, b: "nope", c: { bad: 1 } } }),
-	);
-	resetConfigCache();
+	storeConfig({ extensionSettings: { a: { on: true, bad: "x" }, b: "nope", c: { bad: 1 } } });
 	expect(getConfig().extensionSettings).toEqual({ a: { on: true } });
 });
 
@@ -664,11 +588,7 @@ test("disabled packages default empty, round-trip deduped, and reject a malforme
 			"disabledPackages must be a list of package identities",
 		);
 	}
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ disabledPackages: ["npm:x", 3, ""] }),
-	);
-	resetConfigCache();
+	storeConfig({ disabledPackages: ["npm:x", 3, ""] });
 	expect(getConfig().disabledPackages).toEqual(["npm:x"]);
 });
 
@@ -701,13 +621,9 @@ test("pull-request filters merge per project, forget with null, persist, and dro
 			"pullRequestFilters must map project ids to pull-request filters or null",
 		);
 	}
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			pullRequestFilters: { a: { scope: "all", drafts: true }, b: { scope: "x" }, c: 1 },
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		pullRequestFilters: { a: { scope: "all", drafts: true }, b: { scope: "x" }, c: 1 },
+	});
 	expect(getConfig().pullRequestFilters).toEqual({ a: { scope: "all", drafts: true } });
 });
 
@@ -777,8 +693,7 @@ test("replay budget and composer growth updates reject malformed values before p
 test("JetBrains quota preferences default, persist, and survive an old partial config", () => {
 	expect(DEFAULT_CONFIG.jbcentralQuotaEnabled).toBe(true);
 	expect(DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds).toBe(30);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
-	resetConfigCache();
+	storeConfig({ theme: "dark" });
 	expect(getConfig()).toMatchObject({
 		jbcentralQuotaEnabled: true,
 		jbcentralQuotaRefreshSeconds: 30,
@@ -800,15 +715,11 @@ test("JetBrains quota preferences default, persist, and survive an old partial c
 });
 
 test("stored invalid JetBrains quota preferences fall back fieldwise", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			...DEFAULT_CONFIG,
-			jbcentralQuotaEnabled: "yes",
-			jbcentralQuotaRefreshSeconds: 0,
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		...DEFAULT_CONFIG,
+		jbcentralQuotaEnabled: "yes",
+		jbcentralQuotaRefreshSeconds: 0,
+	});
 	expect(getConfig()).toMatchObject({
 		jbcentralQuotaEnabled: true,
 		jbcentralQuotaRefreshSeconds: 30,
@@ -834,18 +745,14 @@ test("invalid JetBrains quota updates are rejected before persistence or broadca
 });
 
 test("line-width fields default independently when an older or malformed config is loaded", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			...DEFAULT_CONFIG,
-			chatLineWidth: 39,
-			fileLineWidth: 180,
-			chatLineWidthBounded: "yes",
-			fileLineWidthBounded: false,
-			voiceInputEnabled: "no",
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		...DEFAULT_CONFIG,
+		chatLineWidth: 39,
+		fileLineWidth: 180,
+		chatLineWidthBounded: "yes",
+		fileLineWidthBounded: false,
+		voiceInputEnabled: "no",
+	});
 
 	expect(getConfig()).toMatchObject({
 		chatLineWidth: 80,
@@ -893,24 +800,18 @@ test("the question panel height persists a whole percent from 40 to 100 and reje
 });
 
 test("an older or malformed config loads the default question panel height", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, questionPanelHeight: 150 }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, questionPanelHeight: 150 });
 	expect(getConfig().questionPanelHeight).toBe(70);
 
 	const { questionPanelHeight: _omitted, ...older } = DEFAULT_CONFIG;
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify(older));
-	resetConfigCache();
+	storeConfig(older);
 	expect(getConfig().questionPanelHeight).toBe(70);
 	expect(getConfig()).toEqual(DEFAULT_CONFIG);
 });
 
 test("the old default question panel height 60 becomes 70 once; any other stored height is kept", () => {
 	const stored = (config: Record<string, unknown>) => {
-		writeFileSync(join(dataDir, "config.json"), JSON.stringify(config));
-		resetConfigCache();
+		storeConfig(config);
 		return getConfig();
 	};
 	const onDisk = () => JSON.parse(readFileSync(join(dataDir, "config.json"), "utf8"));
@@ -959,14 +860,7 @@ test("a failed config write leaves the live cache and publisher unchanged", () =
 });
 
 test("defaultModel/defaultEffort persist through the top-level partial merge", () => {
-	const model = {
-		id: "m",
-		name: "M",
-		provider: "p",
-		contextWindow: 1,
-		reasoning: false,
-		thinkingLevels: [],
-	};
+	const model = wireModel("m");
 	updateConfig({ defaultModel: model, defaultEffort: "high" });
 	resetConfigCache();
 	expect(getConfig().defaultModel).toEqual(model);
@@ -974,14 +868,7 @@ test("defaultModel/defaultEffort persist through the top-level partial merge", (
 });
 
 test("null defaultModel/defaultEffort clear the overrides and persist them as unset", () => {
-	const model = {
-		id: "m",
-		name: "M",
-		provider: "p",
-		contextWindow: 1,
-		reasoning: false,
-		thinkingLevels: [],
-	};
+	const model = wireModel("m");
 	updateConfig({ defaultModel: model, defaultEffort: "high" });
 	const next = updateConfig({ defaultModel: null, defaultEffort: null });
 	expect(next.defaultModel).toBeUndefined();
@@ -995,14 +882,7 @@ test("null defaultModel/defaultEffort clear the overrides and persist them as un
 });
 
 test("reviewModel/reviewEffort persist through the top-level partial merge", () => {
-	const model = {
-		id: "m",
-		name: "M",
-		provider: "p",
-		contextWindow: 1,
-		reasoning: false,
-		thinkingLevels: [],
-	};
+	const model = wireModel("m");
 	updateConfig({ reviewModel: model, reviewEffort: "high" });
 	resetConfigCache();
 	expect(getConfig().reviewModel).toEqual(model);
@@ -1010,14 +890,7 @@ test("reviewModel/reviewEffort persist through the top-level partial merge", () 
 });
 
 test("a null reviewModel/reviewEffort clears the override back to unset, and it stays cleared on disk", () => {
-	const model = {
-		id: "m",
-		name: "M",
-		provider: "p",
-		contextWindow: 1,
-		reasoning: false,
-		thinkingLevels: [],
-	};
+	const model = wireModel("m");
 	updateConfig({ reviewModel: model, reviewEffort: "high" });
 	const next = updateConfig({ reviewModel: null, reviewEffort: null });
 	expect("reviewModel" in next).toBe(false);
@@ -1045,19 +918,15 @@ test("a malformed defaultModel or reviewModel rejects the whole update before pe
 });
 
 test("loadConfig ignores the old layout settings object", () => {
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			theme: "acme.persisted",
-			layout: {
-				defaultPresetId: "review",
-				customPresets: [preset()],
-				maxSideGroups: 12,
-				maxBottomGroups: 9,
-			},
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		theme: "acme.persisted",
+		layout: {
+			defaultPresetId: "review",
+			customPresets: [preset()],
+			maxSideGroups: 12,
+			maxBottomGroups: 9,
+		},
+	});
 	expect(getConfig()).toEqual({
 		...DEFAULT_CONFIG,
 		theme: "acme.persisted",
@@ -1122,14 +991,10 @@ test("a custom preset may place every layout tool, the TODO List included", () =
 
 test("stored custom presets keep only complete current-schema entries", () => {
 	const { bottom: _bottom, ...bottomless } = preset("bottomless");
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			...DEFAULT_CONFIG,
-			customLayoutPresets: [preset("valid"), bottomless, { id: "broken" }],
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		...DEFAULT_CONFIG,
+		customLayoutPresets: [preset("valid"), bottomless, { id: "broken" }],
+	});
 	expect(getConfig().customLayoutPresets).toEqual([preset("valid")]);
 });
 
@@ -1181,28 +1046,19 @@ test("stored favorites and recents survive reload while malformed ones fall back
 	resetConfigCache();
 	expect(getConfig().favoriteModels.map((m) => m.id)).toEqual(["a"]);
 	expect(getConfig().recentModels.map((m) => m.id)).toEqual(["b"]);
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({ ...DEFAULT_CONFIG, favoriteModels: "x", recentModels: 3 }),
-	);
-	resetConfigCache();
+	storeConfig({ ...DEFAULT_CONFIG, favoriteModels: "x", recentModels: 3 });
 	expect(getConfig().favoriteModels).toEqual([]);
 	expect(getConfig().recentModels).toEqual([]);
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			...DEFAULT_CONFIG,
-			favoriteModels: [wireModel("ok"), { id: 7 }, null, "junk", { provider: "p" }],
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		...DEFAULT_CONFIG,
+		favoriteModels: [wireModel("ok"), { id: 7 }, null, "junk", { provider: "p" }],
+	});
 	expect(getConfig().favoriteModels.map((m) => m.id)).toEqual(["ok"]);
 });
 
 test("the worktree directory is unset by default, takes a trimmed absolute folder, and clears with null", () => {
 	for (const stored of ["", "  ", "relative/worktrees", "~/worktrees", 7]) {
-		writeFileSync(join(dataDir, "config.json"), JSON.stringify({ worktreeDirectory: stored }));
-		resetConfigCache();
+		storeConfig({ worktreeDirectory: stored });
 		expect(getConfig().worktreeDirectory).toBeUndefined();
 	}
 
@@ -1230,8 +1086,7 @@ test("the worktree directory is unset by default, takes a trimmed absolute folde
 
 test("the settle idle window defaults to 7 days, accepts null for never, and rejects fractions", () => {
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(7);
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settleIdleDays: "soon" }));
-	resetConfigCache();
+	storeConfig({ settleIdleDays: "soon" });
 	expect(getConfig().settleIdleDays).toBe(7);
 
 	const before = getConfig();
@@ -1249,8 +1104,7 @@ test("the settle idle window defaults to 7 days, accepts null for never, and rej
 
 test("settled-removal suggestions are off by default and accept 1 to 365 days", () => {
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settledRemovalDays: "later" }));
-	resetConfigCache();
+	storeConfig({ settledRemovalDays: "later" });
 	expect(getConfig().settledRemovalDays).toBeNull();
 
 	expect(() => updateConfig({ settledRemovalDays: 0 })).toThrow(
@@ -1264,8 +1118,7 @@ test("settled-removal suggestions are off by default and accept 1 to 365 days", 
 });
 
 test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank or relative paths", () => {
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ projectsFolder: "  " }));
-	resetConfigCache();
+	storeConfig({ projectsFolder: "  " });
 	expect(getConfig().projectsFolder).toBe("~/thinkrail");
 
 	const before = getConfig();
@@ -1295,8 +1148,7 @@ test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank
 
 test("locale defaults to system, keeps an unavailable tag, and rejects non-canonical values", () => {
 	expect(DEFAULT_CONFIG.locale).toBe("system");
-	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ locale: 42 }));
-	resetConfigCache();
+	storeConfig({ locale: 42 });
 	expect(getConfig().locale).toBe("system");
 
 	const before = getConfig();
@@ -1336,17 +1188,13 @@ test("font settings default to the bundled faces, round-trip, and normalize a ma
 		fontWeightOffset: 40,
 	});
 
-	writeFileSync(
-		join(dataDir, "config.json"),
-		JSON.stringify({
-			interfaceFont: { family: "Inter" },
-			codeFont: { family: { name: "Fira Code" }, fallbacks: "Meslo" },
-			codeFontSize: 40,
-			codeLigatures: "yes",
-			fontWeightOffset: 15,
-		}),
-	);
-	resetConfigCache();
+	storeConfig({
+		interfaceFont: { family: "Inter" },
+		codeFont: { family: { name: "Fira Code" }, fallbacks: "Meslo" },
+		codeFontSize: 40,
+		codeLigatures: "yes",
+		fontWeightOffset: 15,
+	});
 	expect(getConfig()).toMatchObject({
 		interfaceFont: DEFAULT_CONFIG.interfaceFont,
 		codeFont: DEFAULT_CONFIG.codeFont,
@@ -1395,11 +1243,7 @@ test("the terminal size follows the code size by default, round-trips, and clear
 	});
 
 	for (const stored of [25, "18", { size: 18 }]) {
-		writeFileSync(
-			join(dataDir, "config.json"),
-			JSON.stringify({ codeFontSize: 15, terminalFontSize: stored }),
-		);
-		resetConfigCache();
+		storeConfig({ codeFontSize: 15, terminalFontSize: stored });
 		expect(getConfig()).toMatchObject({ codeFontSize: 15, terminalFontSize: null });
 	}
 });
