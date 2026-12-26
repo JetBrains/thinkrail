@@ -7,10 +7,15 @@ import {
 	revealWorkbenchTool,
 	worktreeRows,
 } from "./fixtures/app";
-import { commitFile, gitQuiet } from "./fixtures/git";
+import { commitFile, gitAs, gitQuiet } from "./fixtures/git";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { pierreCollapsedContext, pierreLines } from "./fixtures/pierre";
 import { largeRepetitiveMarkdownEdited } from "./fixtures/repo";
+
+async function chooseUncommittedScope(page: Page): Promise<void> {
+	await page.getByTestId("changes-scope-trigger").click();
+	await page.getByTestId("changes-scope-uncommitted").click();
+}
 
 const diffText = (page: Page, text: string) =>
 	page.getByTestId("diff-view").getByText(text, { exact: false }).last();
@@ -19,10 +24,9 @@ test("Files All mode marks changed files, and Changed mode lists them with a cou
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nmarked by e2e\n");
 
 	await revealWorkbenchTool(page, "files");
@@ -41,10 +45,9 @@ test("Files All mode marks nested changes, remembers expanded folders across mod
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "styles", "COLOR.md"), "# colors\n\nedited by e2e\n");
 
 	await revealWorkbenchTool(page, "files");
@@ -65,10 +68,9 @@ test("Files All mode marks nested changes, remembers expanded folders across mod
 
 test("Changes tab shows the active worktree's diff and swaps per workspace", async ({ page }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nedited by e2e\n");
 
 	await revealWorkbenchTool(page, "changes");
@@ -114,9 +116,8 @@ test("JSON tree diff marks change-holding nodes and summarizes changes on hover"
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(
 		join(worktree, "sample.json"),
 		'{\n  "project": "renamed",\n  "features": ["tree", "diff"]\n}\n',
@@ -147,9 +148,8 @@ test("Rendered markdown diff of a large repetitive file never blocks the main th
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "LARGE.md"), largeRepetitiveMarkdownEdited());
 
 	await revealWorkbenchTool(page, "changes");
@@ -183,9 +183,8 @@ test("Rendered markdown diff shows an error placeholder when the merge worker fa
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nedited by e2e\n");
 
 	// Rendered is the default view, so abort the merge worker before opening the diff.
@@ -203,9 +202,8 @@ test("Rendered markdown diff follows live edits on disk (stale merge cancelled, 
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nfirst edit by e2e\n");
 
 	await revealWorkbenchTool(page, "changes");
@@ -247,8 +245,7 @@ test("Rendered markdown diff collapses unchanged blocks and list items around th
 	writeFileSync(join(workspace.worktreePath, "FOCUS.md"), focusMarkdown(true));
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "FOCUS.md" }).dblclick();
 	const renderedDiff = page.getByTestId("rendered-diff");
 	await expect(renderedDiff.locator("ins").filter({ hasText: "revised" })).toBeVisible();
@@ -296,8 +293,7 @@ test("Rendered markdown diff of a front-matter-only change says the preview is i
 	writeFileSync(join(workspace.worktreePath, "META.md"), doc("active"));
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "META.md" }).dblclick();
 	const renderedDiff = page.getByTestId("rendered-diff");
 	await expect(page.getByTestId("rendered-diff-empty")).toContainText("Source");
@@ -352,8 +348,7 @@ test("Rendered markdown diff keeps attribute-only changes visible: a ticked task
 	writeFileSync(join(workspace.worktreePath, "ATTR.md"), doc(true));
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "ATTR.md" }).dblclick();
 	const renderedDiff = page.getByTestId("rendered-diff");
 	await expect(renderedDiff.locator("ins").filter({ hasText: "edited" })).toBeVisible();
@@ -400,8 +395,7 @@ test("Rendered markdown diff aligns identical twin blocks by position, so neithe
 	writeFileSync(join(workspace.worktreePath, "SWAP.md"), doc(false, true));
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	const renderedDiff = page.getByTestId("rendered-diff");
 
 	await page.getByTestId("change-item").filter({ hasText: "VOUCH.md" }).dblclick();
@@ -422,9 +416,8 @@ test("Changes has a List|Tree toggle (Tree by default); Tree groups files into f
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 	mkdirSync(join(worktree, "docs", "guides"), { recursive: true });
 	writeFileSync(join(worktree, "docs", "guides", "notes.md"), "one\ntwo\nthree\n");
 
@@ -470,18 +463,7 @@ function worktreeDir(): string {
 
 function seedCommitAndDirtyEdit(): string {
 	const worktree = worktreeDir();
-	writeFileSync(join(worktree, "committed.txt"), "committed by e2e\n");
-	gitQuiet(worktree, "add", "committed.txt");
-	gitQuiet(
-		worktree,
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"e2e scope commit",
-	);
+	commitFile(worktree, "committed.txt", "committed by e2e\n", "e2e scope commit");
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\ndirty edit by e2e\n");
 	return worktree;
 }
@@ -497,18 +479,7 @@ function seedMutableHunks(): { path: string; base: string; modified: string } {
 		"export const six = 6;",
 		"",
 	].join("\n");
-	writeFileSync(path, base);
-	gitQuiet(worktreeDir(), "add", "mutable.ts");
-	gitQuiet(
-		worktreeDir(),
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"mutable hunk fixture",
-	);
+	commitFile(worktreeDir(), "mutable.ts", base, "mutable hunk fixture");
 	const modified = base.replace("two = 2", "two = 200").replace("five = 5", "five = 500");
 	writeFileSync(path, modified);
 	return { path, base, modified };
@@ -535,8 +506,7 @@ test("Changes scope selector filters by commit / uncommitted; each scope is its 
 	await expect(page.getByTestId("change-item")).toHaveCount(1);
 	await expect(page.getByTestId("change-item").first()).toContainText("committed.txt");
 
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await expect(page.getByTestId("changes-scope-label")).toHaveText("Uncommitted");
 	await expect(page.getByTestId("change-item")).toHaveCount(1);
 	const readme = page.getByTestId("change-item").filter({ hasText: "README.md" });
@@ -561,8 +531,7 @@ test("Uncommitted scope converges when HEAD moves out-of-band (a commit in a ter
 	writeFileSync(join(worktree, "committed.txt"), "committed by e2e\ndirty line by e2e\n");
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	const dirtyRow = page.getByTestId("change-item").filter({ hasText: "committed.txt" });
 	await expect(dirtyRow).toHaveCount(1);
 
@@ -573,17 +542,8 @@ test("Uncommitted scope converges when HEAD moves out-of-band (a commit in a ter
 
 	await new Promise((r) => setTimeout(r, 1500));
 
-	gitQuiet(worktree, "add", "-A");
-	gitQuiet(
-		worktree,
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"e2e commits the dirty edits",
-	);
+	gitAs(worktree, "add", "-A");
+	gitAs(worktree, "commit", "-m", "e2e commits the dirty edits");
 
 	await expect(page.getByTestId("change-item")).toHaveCount(0, { timeout: 10_000 });
 	await expect(page.getByTestId("changes-empty")).toBeVisible();
@@ -622,18 +582,7 @@ test("A target that advanced past the fork point adds no phantom changes (merge-
 
 	const upstreamWt = join(E2E_DATA_DIR, "worktrees", "e2e-upstream");
 	gitQuiet(E2E_FIXTURE_REPO, "worktree", "add", upstreamWt, "-b", "future-main", "main");
-	writeFileSync(join(upstreamWt, "upstream.txt"), "landed on the base after the fork\n");
-	gitQuiet(upstreamWt, "add", "upstream.txt");
-	gitQuiet(
-		upstreamWt,
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"upstream work",
-	);
+	commitFile(upstreamWt, "upstream.txt", "landed on the base after the fork\n", "upstream work");
 
 	await revealWorkbenchTool(page, "changes");
 	await expect(page.getByTestId("change-item")).toHaveCount(2);
@@ -706,24 +655,12 @@ test("The diff viewer collapses unchanged context and has a per-tab hide-whitesp
 
 	const worktree = worktreeDir();
 	const lines = Array.from({ length: 120 }, (_, i) => `export const v${i} = ${i};`);
-	writeFileSync(join(worktree, "long.ts"), `${lines.join("\n")}\n`);
-	gitQuiet(worktree, "add", "long.ts");
-	gitQuiet(
-		worktree,
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"long file",
-	);
+	commitFile(worktree, "long.ts", `${lines.join("\n")}\n`, "long file");
 	lines[60] = "export const v60 = 6000;";
 	writeFileSync(join(worktree, "long.ts"), `${lines.join("\n")}\n`);
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "long.ts" }).dblclick();
 	await expect(page.getByTestId("diff-path")).toHaveText("long.ts");
 	const diff = page.getByTestId("diff-view");
@@ -747,8 +684,7 @@ test("revert hunk changes only that range and Undo restores it", async ({ page }
 	const fixture = seedMutableHunks();
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "mutable.ts" }).dblclick();
 	await expect(diffText(page, "two = 200")).toBeVisible();
 	await expect(page.getByTestId("hunk-revert")).toHaveCount(2);
@@ -779,8 +715,7 @@ test("a stale hunk view refreshes instead of overwriting the newer file", async 
 	const fixture = seedMutableHunks();
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "mutable.ts" }).dblclick();
 	await expect(diffText(page, "two = 200")).toBeVisible();
 	const revert = page.getByTestId("hunk-revert").first();
@@ -959,18 +894,7 @@ test("Re-pointing the target branch re-reads an open branch-scope diff tab — a
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
 	const worktree = seedCommitAndDirtyEdit();
-	writeFileSync(join(worktree, "committed.txt"), "revised by the workspace\n");
-	gitQuiet(worktree, "add", "committed.txt");
-	gitQuiet(
-		worktree,
-		"-c",
-		"user.email=e2e@thinkrail.test",
-		"-c",
-		"user.name=ThinkRail E2E",
-		"commit",
-		"-m",
-		"e2e revise commit",
-	);
+	commitFile(worktree, "committed.txt", "revised by the workspace\n", "e2e revise commit");
 	gitQuiet(worktree, "branch", "e2e-target", "HEAD~1");
 
 	await revealWorkbenchTool(page, "changes");
@@ -1040,8 +964,7 @@ test("A failed read says so — it never renders as an empty (clean) change set"
 	await expect(page.getByTestId("change-item").filter({ hasText: "README.md" })).toHaveCount(1);
 	gitQuiet(worktree, "branch", "-D", "doomed");
 
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await expect(page.getByTestId("change-item")).toHaveCount(1);
 	await page.getByTestId("changes-scope-trigger").click();
 	await page.getByTestId("changes-scope-all").click();
@@ -1119,8 +1042,7 @@ test("large diffs render virtualized and wide rewrites wait behind a notice", as
 
 	commitFile(workspace.worktreePath, "REWRITE.txt", `${lines(3_000, "before")}\n`, "add rewrite");
 	writeFileSync(join(workspace.worktreePath, "REWRITE.txt"), `${lines(3_000, "after")}\n`);
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "REWRITE.txt" }).dblclick();
 	await expect(page.getByTestId("diff-too-large").locator("p")).toHaveText(
 		"This diff is too expensive to show automatically. Rendering it can freeze the app for a while.",
@@ -1181,8 +1103,7 @@ test("a small edit in a large stacked file stays virtualized when context expand
 	writeFileSync(join(workspace.worktreePath, "CONTEXT.txt"), `${lines.join("\n")}\n`);
 
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("changes-scope-trigger").click();
-	await page.getByTestId("changes-scope-uncommitted").click();
+	await chooseUncommittedScope(page);
 	await page.getByTestId("change-item").filter({ hasText: "CONTEXT.txt" }).click();
 	const section = page.getByTestId("changes-section").filter({ hasText: "CONTEXT.txt" });
 	const diffView = section.getByTestId("diff-view");

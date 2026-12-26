@@ -1,4 +1,4 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	defaultWorkspaceRow,
@@ -8,6 +8,8 @@ import {
 	worktreeRow,
 	worktreeRows,
 } from "./fixtures/app";
+import { holdReconnect } from "./fixtures/reconnect";
+import { attachTopbarShot, openTwoWorkspaces, revalidate } from "./fixtures/topbar";
 
 // The topbar location strip is one line: Project › Workspace › Branch from base, then the Remote and
 // Pull request segments, each captioned by an icon. Every value is a control: the project pill switches projects, the workspace pill
@@ -28,19 +30,14 @@ test("the location segments name the active workspace and switch through their m
 	await expect(page.getByTestId("scope-branch")).toHaveText("workspace-1");
 	await expect(page.getByTestId("scope-base")).toHaveText("main");
 	await expect(page.getByTestId("scope-remote-segment")).toHaveCount(1);
-	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+	await revalidate(page);
 	await expect(page.getByTestId("scope-review-value")).toHaveText("No PR");
 	await expect(page.getByRole("group", { name: "Remote" })).toContainText("No remote");
 	await expect(page.getByRole("group", { name: "Pull request" })).toContainText("No PR");
 	for (const id of ["scope-project", "scope-workspace", "scope-branch-trigger"]) {
 		await expect(page.getByTestId(id)).toHaveCSS("-webkit-app-region", "no-drag");
 	}
-	await testInfo.attach("location-worktree", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("location-worktree.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "location-worktree");
 
 	// Workspace menu → switch to a sibling.
 	await page.getByTestId("scope-workspace").click();
@@ -55,12 +52,7 @@ test("the location segments name the active workspace and switch through their m
 	await expect(page.getByTestId("scope-branch")).toHaveText("main");
 	await expect(page.getByTestId("scope-base")).toHaveCount(0);
 	await expect(defaultWorkspaceRow(page)).toHaveAttribute("data-active", "true");
-	await testInfo.attach("location-default", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("location-default.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "location-default");
 
 	// …and back, then rename in place.
 	await page.getByTestId("scope-workspace").click();
@@ -73,12 +65,7 @@ test("the location segments name the active workspace and switch through their m
 	await workspaceMenu.getByTestId("scope-workspace-rename").click();
 	const nameInput = page.locator('[data-testid="scope-name"][data-editing]');
 	await expect(nameInput).toBeFocused();
-	await testInfo.attach("location-rename", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("location-rename.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "location-rename");
 	await nameInput.fill("Image region fix");
 	await nameInput.press("Enter");
 	await expect(page.getByTestId("scope-name")).toHaveText("Image region fix");
@@ -187,12 +174,7 @@ test("the location segments name the active workspace and switch through their m
 	await expect(page.getByTestId("scope-name")).toBeVisible();
 	await expect(page.getByTestId("scope-project-segment")).toBeHidden();
 	await expect(page.getByTestId("scope-branch-segment")).toBeHidden();
-	await testInfo.attach("location-phone", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("location-phone.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "location-phone");
 	await page.setViewportSize({ width: 1280, height: 720 });
 	await expect(page.getByTestId("scope-branch-segment")).toBeVisible();
 
@@ -207,18 +189,7 @@ test("the location segments name the active workspace and switch through their m
 test("an inline rename opened from the topbar stays pending across a reconnect", async ({
 	page,
 }) => {
-	let firstSocket: WebSocketRoute | undefined;
-	let socketsOpened = 0;
-	let releaseReconnect: () => void = () => {};
-	const reconnectAllowed = new Promise<void>((resolve) => {
-		releaseReconnect = resolve;
-	});
-	await page.routeWebSocket(/\/ws(\?|$)/, async (socket) => {
-		socketsOpened += 1;
-		if (socketsOpened > 1) await reconnectAllowed;
-		firstSocket ??= socket;
-		socket.connectToServer();
-	});
+	const reconnect = await holdReconnect(page);
 
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
@@ -227,19 +198,13 @@ test("an inline rename opened from the topbar stays pending across a reconnect",
 	const input = page.locator('[data-testid="scope-name"][data-editing]');
 	await expect(input).toBeFocused();
 
-	await firstSocket?.close();
-	await expect(page.getByTestId("connection-status")).not.toHaveAttribute(
-		"data-status",
-		"connected",
-	);
+	await reconnect.drop();
 	await input.fill("Renamed while offline");
 	await input.press("Enter");
 	await expect(input).toBeVisible();
 	await expect(input).toHaveValue("Renamed while offline");
 
-	releaseReconnect();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => socketsOpened).toBeGreaterThan(1);
+	await reconnect.restore();
 	await expect(page.getByTestId("scope-name")).toHaveText("Renamed while offline");
 	await expect(page.getByTestId("scope-branch")).toHaveText(created.branch);
 	await expect(worktreeRows(page).first().getByTestId("workspace-name")).toHaveText(
@@ -250,18 +215,7 @@ test("an inline rename opened from the topbar stays pending across a reconnect",
 test("navigating away abandons a pending topbar rename instead of renaming the next workspace", async ({
 	page,
 }) => {
-	let firstSocket: WebSocketRoute | undefined;
-	let socketsOpened = 0;
-	let releaseReconnect: () => void = () => {};
-	const reconnectAllowed = new Promise<void>((resolve) => {
-		releaseReconnect = resolve;
-	});
-	await page.routeWebSocket(/\/ws(\?|$)/, async (socket) => {
-		socketsOpened += 1;
-		if (socketsOpened > 1) await reconnectAllowed;
-		firstSocket ??= socket;
-		socket.connectToServer();
-	});
+	const reconnect = await holdReconnect(page);
 
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
@@ -272,11 +226,7 @@ test("navigating away abandons a pending topbar rename instead of renaming the n
 	const input = page.locator('[data-testid="scope-name"][data-editing]');
 	await expect(input).toBeFocused();
 
-	await firstSocket?.close();
-	await expect(page.getByTestId("connection-status")).not.toHaveAttribute(
-		"data-status",
-		"connected",
-	);
+	await reconnect.drop();
 	await input.fill("Meant for workspace-2");
 	await input.press("Enter");
 	await expect(input).toHaveValue("Meant for workspace-2");
@@ -289,9 +239,7 @@ test("navigating away abandons a pending topbar rename instead of renaming the n
 	await expect(input).toHaveCount(0);
 	await expect(page.getByTestId("scope-name")).toHaveText("workspace-1");
 
-	releaseReconnect();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => socketsOpened).toBeGreaterThan(1);
+	await reconnect.restore();
 	await expect(page.getByTestId("scope-name")).toHaveText("workspace-1");
 	await expect(first.getByTestId("workspace-name")).toHaveText("workspace-1");
 	await expect(second.getByTestId("workspace-name")).toHaveText("workspace-2");
@@ -301,21 +249,8 @@ test("navigating away abandons a pending topbar rename instead of renaming the n
 test("a remove confirmation opened from the topbar is bound to that workspace and closes when the scope moves", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await createWorkspaceViaDialog(page);
+	const { currentHash, firstHash: workspace1Hash } = await openTwoWorkspaces(page);
 	const rows = worktreeRows(page);
-	const currentHash = () => page.evaluate(() => window.location.hash);
-	await worktreeRow(page, "workspace-1")
-		.getByRole("treeitem", { name: "workspace-1", exact: true })
-		.click();
-	await expect(page.getByTestId("scope-name")).toHaveText("workspace-1");
-	const workspace1Hash = await currentHash();
-	await worktreeRow(page, "workspace-2")
-		.getByRole("treeitem", { name: "workspace-2", exact: true })
-		.click();
-	await expect(page.getByTestId("scope-name")).toHaveText("workspace-2");
-	await expect.poll(currentHash).not.toBe(workspace1Hash);
 
 	await page.getByTestId("scope-workspace").click();
 	await page.getByTestId("scope-workspace-menu").getByTestId("scope-workspace-remove").click();

@@ -1,21 +1,20 @@
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
+	openPeerApp,
+	openPeerPage,
 	openWorkspaceMenu,
-	revealFirstProjectWorkspaces,
 	worktreeRows,
 } from "./fixtures/app";
+import { holdReconnect } from "./fixtures/reconnect";
 
 test("workspace removal propagates — no zombie row in a second tab", async ({ page, context }) => {
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await expect(worktreeRows(page2)).toHaveCount(1);
 	await worktreeRows(page2).first().click();
 	await expect(worktreeRows(page2).first()).toHaveAttribute("data-active", "true");
@@ -38,22 +37,9 @@ test("workspace rename propagates live and rehydrates a tab that missed a later 
 	const created = await createWorkspaceViaDialog(page);
 	const sourceRow = worktreeRows(page).first();
 
-	let firstPeerSocket: WebSocketRoute | undefined;
-	let peerSocketsOpened = 0;
-	let releasePeerReconnect: () => void = () => {};
-	const peerReconnectAllowed = new Promise<void>((resolve) => {
-		releasePeerReconnect = resolve;
-	});
 	const page2 = await context.newPage();
-	await page2.routeWebSocket(/\/ws(\?|$)/, async (socket) => {
-		peerSocketsOpened += 1;
-		if (peerSocketsOpened > 1) await peerReconnectAllowed;
-		firstPeerSocket ??= socket;
-		socket.connectToServer();
-	});
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const peerReconnect = await holdReconnect(page2);
+	await openPeerApp(page2);
 	const peerRow = worktreeRows(page2).first();
 	await expect(peerRow).toBeVisible();
 	await openWorkspaceMenu(peerRow);
@@ -73,11 +59,7 @@ test("workspace rename propagates live and rehydrates a tab that missed a later 
 		await expect(row.getByTestId("workspace-name")).toHaveText("Shared Rename");
 	}
 
-	await firstPeerSocket?.close();
-	await expect(page2.getByTestId("connection-status")).not.toHaveAttribute(
-		"data-status",
-		"connected",
-	);
+	await peerReconnect.drop();
 
 	await openWorkspaceMenu(sourceRow);
 	await page.getByTestId("workspace-rename").click();
@@ -87,9 +69,7 @@ test("workspace rename propagates live and rehydrates a tab that missed a later 
 	await expect(sourceRow.getByTestId("workspace-name")).toHaveText("Offline Rename");
 	await expect(peerRow.getByTestId("workspace-name")).toHaveText("Shared Rename");
 
-	releasePeerReconnect();
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => peerSocketsOpened).toBeGreaterThan(1);
+	await peerReconnect.restore();
 
 	for (const row of [sourceRow, peerRow]) {
 		await expect(row.getByTestId("workspace-name")).toHaveText("Offline Rename");
@@ -122,10 +102,7 @@ test("removing the active workspace restores the previously selected workspace",
 test("workspace creation propagates to a second tab's rail", async ({ page, context }) => {
 	await openFixtureProject(page);
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await expect(worktreeRows(page2)).toHaveCount(0);
 
 	await createWorkspaceViaDialog(page);

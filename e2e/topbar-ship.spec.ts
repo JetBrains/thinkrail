@@ -1,18 +1,18 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { PR_COMPARE_BODY_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
 	openFixtureProject,
 	PHONE_VIEWPORT,
-	worktreeRow,
 } from "./fixtures/app";
 import { commitFile, gitAs } from "./fixtures/git";
 import { writeGhScenario } from "./fixtures/github";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { attachTopbarShot, openTwoWorkspaces, revalidate } from "./fixtures/topbar";
 
 // The topbar's Remote and Pull request segments without a forge review (v87 `workspace.branchStatus`).
 // Every journey wires `origin` into the lane's SHARED fixture repo config (worktrees share remotes); the
@@ -24,10 +24,6 @@ function bareRemote(): string {
 	const bare = mkdtempSync(join(tmpdir(), "thinkrail-ship-origin-"));
 	gitAs(bare, "init", "--bare");
 	return bare;
-}
-
-async function revalidate(page: Page): Promise<void> {
-	await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 }
 
 test("Remote publishes, then pushes new commits, with no PR involved", async ({
@@ -54,12 +50,7 @@ test("Remote publishes, then pushes new commits, with no PR involved", async ({
 		page.locator('[data-testid="scope-ship-action"][data-action="mergeLocal"]'),
 	).toHaveAttribute("data-disabled", "");
 	await page.keyboard.press("Escape");
-	await testInfo.attach("ship-unpublished", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("ship-unpublished.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "ship-unpublished");
 
 	await remoteAction.click();
 	await expect(page.getByText("Branch published").first()).toBeVisible();
@@ -79,12 +70,7 @@ test("Remote publishes, then pushes new commits, with no PR involved", async ({
 	await revalidate(page);
 	await expect(remoteAction).toHaveAttribute("data-action", "push");
 	await expect(remoteAction).toContainText("Push 1");
-	await testInfo.attach("ship-ahead", {
-		body: await page
-			.getByTestId("topbar")
-			.screenshot({ path: testInfo.outputPath("ship-ahead.png") }),
-		contentType: "image/png",
-	});
+	await attachTopbarShot(page, testInfo, "ship-ahead");
 	// A phone-width window behind Windows caption buttons still reaches the next step.
 	const viewport = page.viewportSize();
 	await page.setViewportSize(PHONE_VIEWPORT);
@@ -347,20 +333,7 @@ for (const [forge, bodyKey] of [
 test("an Open PR draft belongs to its workspace and closes when the scope moves", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const second = await createWorkspaceViaDialog(page);
-	const currentHash = () => page.evaluate(() => window.location.hash);
-	await worktreeRow(page, "workspace-1")
-		.getByRole("treeitem", { name: "workspace-1", exact: true })
-		.click();
-	await expect(page.getByTestId("scope-name")).toHaveText("workspace-1");
-	const firstHash = await currentHash();
-	await worktreeRow(page, "workspace-2")
-		.getByRole("treeitem", { name: "workspace-2", exact: true })
-		.click();
-	await expect(page.getByTestId("scope-name")).toHaveText("workspace-2");
-	await expect.poll(currentHash).not.toBe(firstHash);
+	const { second, currentHash, firstHash } = await openTwoWorkspaces(page);
 
 	commitFile(second.worktreePath, "ship.ts", "export const ship = 1;\n", "feat: ship segment");
 	gitAs(second.worktreePath, "remote", "add", "origin", "https://github.com/acme/sample.git");

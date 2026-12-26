@@ -195,13 +195,11 @@ test("live safe areas on either edge preserve header and workbench geometry", as
 	}
 });
 
-test("native updates progress from explicit download through install and restart", async ({
-	page,
-}) => {
-	await page.addInitScript(() => {
+async function installUpdateBridge(page: Page, status: NativeUpdateState["status"]): Promise<void> {
+	await page.addInitScript((initialStatus) => {
 		let state: NativeUpdateState = {
 			revision: 1,
-			status: "available",
+			status: initialStatus,
 			version: "0.1.0",
 			channel: "stable",
 			availableVersion: "0.1.1",
@@ -231,7 +229,23 @@ test("native updates progress from explicit download through install and restart
 		};
 		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_UPDATES__", { value: bridge });
 		Object.defineProperty(globalThis, "__THINKRAIL_TEST_UPDATE__", { value: publish });
-	});
+	}, status);
+}
+
+async function publishUpdate(page: Page, next: Partial<NativeUpdateState>): Promise<void> {
+	await page.evaluate((update) => {
+		(
+			globalThis as typeof globalThis & {
+				__THINKRAIL_TEST_UPDATE__: (next: Partial<NativeUpdateState>) => void;
+			}
+		).__THINKRAIL_TEST_UPDATE__(update);
+	}, next);
+}
+
+test("native updates progress from explicit download through install and restart", async ({
+	page,
+}) => {
+	await installUpdateBridge(page, "available");
 	await openAppFresh(page);
 
 	await page.getByTestId("update-ready").click();
@@ -239,21 +253,9 @@ test("native updates progress from explicit download through install and restart
 	await expect(page.getByTestId("update-download")).toHaveText("Download");
 	await page.getByTestId("update-download").click();
 	await expect(page.getByText("Downloading update — 37%")).toBeVisible();
-	await page.evaluate(() => {
-		(
-			globalThis as typeof globalThis & {
-				__THINKRAIL_TEST_UPDATE__: (next: Partial<NativeUpdateState>) => void;
-			}
-		).__THINKRAIL_TEST_UPDATE__({ status: "preparing", progress: 100 });
-	});
+	await publishUpdate(page, { status: "preparing", progress: 100 });
 	await expect(page.getByText("Preparing update…")).toBeVisible();
-	await page.evaluate(() => {
-		(
-			globalThis as typeof globalThis & {
-				__THINKRAIL_TEST_UPDATE__: (next: Partial<NativeUpdateState>) => void;
-			}
-		).__THINKRAIL_TEST_UPDATE__({ status: "ready" });
-	});
+	await publishUpdate(page, { status: "ready" });
 	await expect(page.getByTestId("update-restart")).toHaveText("Install & Restart");
 	await closeSettings(page);
 	await expect(page.getByTestId("update-ready")).toBeVisible();
@@ -266,30 +268,7 @@ test("native updates progress from explicit download through install and restart
 test("the action cluster keeps Update, quota Retry and Settings out of the drag region", async ({
 	page,
 }) => {
-	await page.addInitScript(() => {
-		const state: NativeUpdateState = {
-			revision: 1,
-			status: "ready",
-			version: "0.1.0",
-			channel: "stable",
-			availableVersion: "0.1.1",
-			progress: null,
-			error: null,
-			failedPhase: null,
-			installStep: null,
-			log: [],
-			lastInstall: null,
-		};
-		const bridge: NativeUpdateBridge = {
-			getState: async () => state,
-			checkForUpdates: async () => {},
-			downloadUpdate: async () => {},
-			restartToUpdate: async () => {},
-			dismissInstallResult: async () => {},
-			subscribe: () => () => {},
-		};
-		Object.defineProperty(globalThis, "__THINKRAIL_NATIVE_UPDATES__", { value: bridge });
-	});
+	await installUpdateBridge(page, "ready");
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
 	await openProviders(page);

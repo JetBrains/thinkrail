@@ -16,7 +16,7 @@ import {
 	pierreLineLayout,
 	selectPierreLine,
 } from "./fixtures/pierre";
-import { seedWorkspaceSession } from "./fixtures/sessions";
+import { seedFinishedTurn } from "./fixtures/turns";
 import { E2eWire } from "./fixtures/wire";
 
 const reviewTab = (page: Page) => page.locator('[data-testid="editor-tab"][data-kind="changes"]');
@@ -28,14 +28,63 @@ const row = (page: Page, name: string) => page.getByTestId("change-item").filter
 
 async function seedThreeChanges(page: Page): Promise<string> {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nedited by e2e\n");
 	writeFileSync(join(worktree, "script.ts"), "export const edited = true;\n");
 	writeFileSync(join(worktree, "notes.txt"), "a note edited by e2e\n");
 	await revealWorkbenchTool(page, "changes");
 	await expect(row(page, "notes.txt")).toBeVisible();
 	return worktree;
+}
+
+function seedGuideReview(
+	worktree: string,
+	guide: { summary: string; readingOrder: { path: string; why: string }[] },
+	finding: { line: number; body: string },
+): void {
+	const workspaceId = JSON.parse(readFileSync(join(E2E_DATA_DIR, "workspaces.json"), "utf8")).find(
+		(w: { worktreePath: string }) => w.worktreePath === worktree,
+	).id as string;
+	const baseSha = gitAs(worktree, "rev-parse", "HEAD");
+	mkdirSync(join(E2E_DATA_DIR, "reviews"), { recursive: true });
+	writeFileSync(
+		join(E2E_DATA_DIR, "reviews", `${workspaceId}.json`),
+		JSON.stringify({
+			review: {
+				id: "rev_seeded",
+				workspaceId,
+				status: "open",
+				baseSha,
+				createdAt: 1,
+				guide: {
+					...guide,
+					verdict: "request_changes",
+					todoId: "t1",
+					sessionId: "seeded",
+					reviewedSha: baseSha,
+					at: 1,
+				},
+			},
+			comments: [
+				{
+					id: "finding-1",
+					reviewId: "rev_seeded",
+					kind: "diff",
+					anchor: {
+						path: "script.ts",
+						side: "worktree",
+						selectors: [{ kind: "lineRange", startLine: finding.line, endLine: finding.line }],
+					},
+					body: finding.body,
+					status: "draft",
+					anchorState: "anchored",
+					author: "agent",
+					origin: { todoId: "t1", reviewedSha: baseSha, sessionId: "seeded" },
+					createdAt: 1,
+				},
+			],
+		}),
+	);
 }
 
 test("a single click opens one continuous review tab in preview with a section per changed file", async ({
@@ -93,8 +142,7 @@ test("the Split/Inline and whitespace toggles are hidden when no file in the sco
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	// a Markdown-only change renders with the rendered-diff renderer, which ignores split/unified
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nedited by e2e\n");
 	await revealWorkbenchTool(page, "changes");
@@ -120,8 +168,7 @@ test("the Split/Inline and whitespace toggles are hidden for an image-only scope
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	// a PNG resolves to the image renderer (layout: false) even before its bytes load
 	const png = Buffer.from(
 		"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
@@ -484,34 +531,7 @@ test("a round's receipt comes from the host's turn snapshot and Review turn open
 	const baseTree = gitAs(worktree, "rev-parse", "HEAD^{tree}");
 	commitFile(worktree, "feature.ts", "export const feature = true;\n", "agent: add the feature");
 	const headTree = gitAs(worktree, "rev-parse", "HEAD^{tree}");
-	const promptAt = 1_700_000_000_000;
-	const seeded = seedWorkspaceSession(worktree, {
-		name: "Add the feature flag",
-		messages: [
-			{ role: "user", text: "add the feature flag", timestamp: promptAt },
-			{ role: "assistant", text: "Added feature.ts with the flag.", timestamp: promptAt + 4_000 },
-		],
-	});
-	writeFileSync(
-		join(E2E_DATA_DIR, "turns.json"),
-		JSON.stringify({
-			version: 1,
-			byWorkspace: {
-				[workspace.id]: [
-					{
-						id: `${seeded.id}:${promptAt + 500}`,
-						workspaceId: workspace.id,
-						sessionId: seeded.id,
-						startedAt: promptAt + 500,
-						settledAt: promptAt + 3_500,
-						baseTree,
-						headTree,
-						changes: [{ path: "feature.ts", status: "added", added: 1, removed: 0 }],
-					},
-				],
-			},
-		}),
-	);
+	seedFinishedTurn(workspace, { name: "Add the feature flag", baseTree, headTree });
 
 	await page.reload();
 	await openPersistedChat(page, "Add the feature flag");
@@ -541,52 +561,16 @@ test("the review guide walks the reviewer's reading order and findings with N", 
 		join(worktree, "script.ts"),
 		Array.from({ length: 100 }, (_, i) => `export const value${i + 1} = true;`).join("\n"),
 	);
-	const workspaceId = JSON.parse(readFileSync(join(E2E_DATA_DIR, "workspaces.json"), "utf8")).find(
-		(w: { worktreePath: string }) => w.worktreePath === worktree,
-	).id as string;
-	const baseSha = gitAs(worktree, "rev-parse", "HEAD");
-	mkdirSync(join(E2E_DATA_DIR, "reviews"), { recursive: true });
-	writeFileSync(
-		join(E2E_DATA_DIR, "reviews", `${workspaceId}.json`),
-		JSON.stringify({
-			review: {
-				id: "rev_seeded",
-				workspaceId,
-				status: "open",
-				baseSha,
-				createdAt: 1,
-				guide: {
-					summary: "Small and coherent; one risk in the script.",
-					readingOrder: [
-						{ path: "notes.txt", why: "Context first." },
-						{ path: "script.ts", why: "The actual change." },
-					],
-					verdict: "request_changes",
-					todoId: "t1",
-					sessionId: "seeded",
-					reviewedSha: baseSha,
-					at: 1,
-				},
-			},
-			comments: [
-				{
-					id: "finding-1",
-					reviewId: "rev_seeded",
-					kind: "diff",
-					anchor: {
-						path: "script.ts",
-						side: "worktree",
-						selectors: [{ kind: "lineRange", startLine: 85, endLine: 85 }],
-					},
-					body: "RISK: the flag is exported without a reader.",
-					status: "draft",
-					anchorState: "anchored",
-					author: "agent",
-					origin: { todoId: "t1", reviewedSha: baseSha, sessionId: "seeded" },
-					createdAt: 1,
-				},
+	seedGuideReview(
+		worktree,
+		{
+			summary: "Small and coherent; one risk in the script.",
+			readingOrder: [
+				{ path: "notes.txt", why: "Context first." },
+				{ path: "script.ts", why: "The actual change." },
 			],
-		}),
+		},
+		{ line: 85, body: "RISK: the flag is exported without a reader." },
 	);
 
 	await page.reload();
@@ -649,8 +633,7 @@ test("the guide reveals a finding deep inside a bounded (virtualized) section", 
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	// a >1000-line code file => bounded section with its own inner virtualized scroller, where the
 	// finding's line (and its card) is not in the DOM until the inner virtualizer reveals it.
 	writeFileSync(
@@ -658,49 +641,13 @@ test("the guide reveals a finding deep inside a bounded (virtualized) section", 
 		`${Array.from({ length: 1600 }, (_, i) => `export const value${i + 1} = true;`).join("\n")}\n`,
 	);
 	await revealWorkbenchTool(page, "changes");
-	const workspaceId = JSON.parse(readFileSync(join(E2E_DATA_DIR, "workspaces.json"), "utf8")).find(
-		(w: { worktreePath: string }) => w.worktreePath === worktree,
-	).id as string;
-	const baseSha = gitAs(worktree, "rev-parse", "HEAD");
-	mkdirSync(join(E2E_DATA_DIR, "reviews"), { recursive: true });
-	writeFileSync(
-		join(E2E_DATA_DIR, "reviews", `${workspaceId}.json`),
-		JSON.stringify({
-			review: {
-				id: "rev_seeded",
-				workspaceId,
-				status: "open",
-				baseSha,
-				createdAt: 1,
-				guide: {
-					summary: "One deep risk.",
-					readingOrder: [{ path: "script.ts", why: "The actual change." }],
-					verdict: "request_changes",
-					todoId: "t1",
-					sessionId: "seeded",
-					reviewedSha: baseSha,
-					at: 1,
-				},
-			},
-			comments: [
-				{
-					id: "finding-1",
-					reviewId: "rev_seeded",
-					kind: "diff",
-					anchor: {
-						path: "script.ts",
-						side: "worktree",
-						selectors: [{ kind: "lineRange", startLine: 1500, endLine: 1500 }],
-					},
-					body: "RISK deep in the file.",
-					status: "draft",
-					anchorState: "anchored",
-					author: "agent",
-					origin: { todoId: "t1", reviewedSha: baseSha, sessionId: "seeded" },
-					createdAt: 1,
-				},
-			],
-		}),
+	seedGuideReview(
+		worktree,
+		{
+			summary: "One deep risk.",
+			readingOrder: [{ path: "script.ts", why: "The actual change." }],
+		},
+		{ line: 1500, body: "RISK deep in the file." },
 	);
 
 	const workers = await holdPierreWorkers(page);

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
@@ -8,8 +8,9 @@ import {
 	waitTerminalReady,
 	worktreeRows,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_EDITOR_LOG } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
+import { holdReconnect } from "./fixtures/reconnect";
 
 test.beforeEach(() => {
 	rmSync(E2E_EDITOR_LOG, { force: true });
@@ -99,18 +100,7 @@ test("a managed workspace can rename its display label inline without changing G
 });
 
 test("an open inline rename survives reconnect", async ({ page }) => {
-	let firstSocket: WebSocketRoute | undefined;
-	let socketsOpened = 0;
-	let releaseReconnect: () => void = () => {};
-	const reconnectAllowed = new Promise<void>((resolve) => {
-		releaseReconnect = resolve;
-	});
-	await page.routeWebSocket(/\/ws(\?|$)/, async (socket) => {
-		socketsOpened += 1;
-		if (socketsOpened > 1) await reconnectAllowed;
-		firstSocket ??= socket;
-		socket.connectToServer();
-	});
+	const reconnect = await holdReconnect(page);
 
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
@@ -121,20 +111,14 @@ test("an open inline rename survives reconnect", async ({ page }) => {
 	const input = row.getByRole("textbox", { name: "Workspace name" });
 	await expect(input).toBeVisible();
 
-	await firstSocket?.close();
-	await expect(page.getByTestId("connection-status")).not.toHaveAttribute(
-		"data-status",
-		"connected",
-	);
+	await reconnect.drop();
 	await expect(input).toBeVisible();
 	await input.fill("Rename After Reconnect");
 	await input.press("Enter");
 	await expect(input).toBeVisible();
 	await expect(input).toHaveValue("Rename After Reconnect");
 
-	releaseReconnect();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => socketsOpened).toBeGreaterThan(1);
+	await reconnect.restore();
 	await expect(row.getByTestId("workspace-name")).toHaveText("Rename After Reconnect");
 	await expect(row.getByTestId("workspace-branch")).toHaveText(created.branch);
 });
@@ -142,40 +126,18 @@ test("an open inline rename survives reconnect", async ({ page }) => {
 test("a workspace removed while the window was disconnected leaves its sidebar after reconnect", async ({
 	page,
 }) => {
-	let firstSocket: WebSocketRoute | undefined;
-	let socketsOpened = 0;
-	let releaseReconnect: () => void = () => {};
-	const reconnectAllowed = new Promise<void>((resolve) => {
-		releaseReconnect = resolve;
-	});
-	await page.routeWebSocket(/\/ws(\?|$)/, async (socket) => {
-		socketsOpened += 1;
-		if (socketsOpened > 1) await reconnectAllowed;
-		firstSocket ??= socket;
-		socket.connectToServer();
-	});
+	const reconnect = await holdReconnect(page);
 
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
 	await settleAfterCreate(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	await firstSocket?.close();
-	await expect(page.getByTestId("connection-status")).not.toHaveAttribute(
-		"data-status",
-		"connected",
-	);
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("workspace.remove", { id: created.id }, 60_000);
-	} finally {
-		wire.close();
-	}
+	await reconnect.drop();
+	await withWire(page, (wire) => wire.request("workspace.remove", { id: created.id }, 60_000));
 	await expect(worktreeRows(page)).toHaveCount(1);
 
-	releaseReconnect();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => socketsOpened).toBeGreaterThan(1);
+	await reconnect.restore();
 	await expect(worktreeRows(page)).toHaveCount(0);
 });
 

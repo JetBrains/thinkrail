@@ -7,10 +7,11 @@ import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	openFixtureProject,
+	openPeerApp,
+	openPeerPage,
 	openSettingsSection,
 	openTerminal,
 	pseudoBackgroundColor,
-	revealFirstProjectWorkspaces,
 	runInTerminal,
 	visibleTerminal,
 	visibleTerminalScreen,
@@ -18,6 +19,7 @@ import {
 	worktreeRow,
 	worktreeRows,
 } from "./fixtures/app";
+import { holdReconnect } from "./fixtures/reconnect";
 
 const ESC = "\u001b";
 const CURSOR_POSITION_REPLY = new RegExp(`^${ESC}\\[\\d+;\\d+R$`);
@@ -27,6 +29,60 @@ const CURSOR_POSITION_QUERY_COMMAND = [
 	"ready=select.select([0],[],[],2)[0]; reply=os.read(0,64) if ready else b'NO_REPLY';",
 	"termios.tcsetattr(0,termios.TCSADRAIN,old); print('TR_DSR_CONSUMED='+repr(reply))\"",
 ].join(" ");
+
+async function openTerminalWorkspace(page: Page): Promise<void> {
+	await openFixtureProject(page);
+	await createWorkspaceViaDialog(page);
+	await waitTerminalReady(page);
+}
+
+async function recordTerminalWrites(page: Page): Promise<string[]> {
+	const writes: string[] = [];
+	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+		const server = ws.connectToServer();
+		ws.onMessage((message) => {
+			try {
+				const frame = JSON.parse(message.toString()) as {
+					method?: string;
+					params?: { data?: string };
+				};
+				if (frame.method === "terminal.write" && frame.params?.data) writes.push(frame.params.data);
+			} catch {}
+			server.send(message);
+		});
+		server.onMessage((message) => ws.send(message));
+	});
+	return writes;
+}
+
+async function delayAttachReplies(page: Page) {
+	const state = { delayMs: 0, ptyIds: new Set<string>() };
+	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+		const server = ws.connectToServer();
+		const attachIds = new Set<string>();
+		ws.onMessage((message) => {
+			try {
+				const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
+				if (frame.method === "terminal.attach" && frame.id) attachIds.add(frame.id);
+			} catch {}
+			server.send(message);
+		});
+		server.onMessage((message) => {
+			const text = message.toString();
+			let frame: { id?: string; channel?: string; data?: { id?: string } } = {};
+			try {
+				frame = JSON.parse(text) as typeof frame;
+			} catch {}
+			if (frame.channel === "terminal.data" && frame.data?.id) state.ptyIds.add(frame.data.id);
+			if (frame.id && attachIds.has(frame.id) && state.delayMs > 0) {
+				setTimeout(() => ws.send(text), state.delayMs);
+				return;
+			}
+			ws.send(message);
+		});
+	});
+	return state;
+}
 
 test("a workspace opens a terminal automatically, rooted in the worktree, with working I/O", async ({
 	page,
@@ -154,9 +210,7 @@ test("a shell start failure explains recovery and retries the same tab", async (
 });
 
 test("xterm uses the shared quiet rail and directional curtains", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	const terminal = visibleTerminal(page);
 	const frame = terminal.locator('[data-quiet-scroll-surface="terminal"]');
@@ -260,9 +314,7 @@ test("xterm uses the shared quiet rail and directional curtains", async ({ page 
 });
 
 test("terminals are workspace-scoped and survive workspace switches", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "echo TR_WS1_BUFFER");
 	await expect(visibleTerminalScreen(page)).toContainText("TR_WS1_BUFFER");
 
@@ -310,9 +362,7 @@ test("multiple terminals per workspace keep independent buffers and can be close
 });
 
 test("the terminal's shell counts characters, not bytes", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	const term = visibleTerminalScreen(page);
 
 	await runInTerminal(page, "echo \"LEN=$(printf %s привет | wc -m | tr -d ' ')\"");
@@ -323,9 +373,7 @@ test("the terminal's shell counts characters, not bytes", async ({ page }) => {
 });
 
 test("a shell survives a trip to Project Home and back", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	await runInTerminal(page, "TR_SURVIVOR=alive");
 	await runInTerminal(page, 'echo "CHECK=$TR_SURVIVOR"');
@@ -343,26 +391,9 @@ test("a shell survives a trip to Project Home and back", async ({ page }) => {
 });
 
 test("historical terminal queries do not become input on remount", async ({ page }) => {
-	const writes: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			const text = message.toString();
-			try {
-				const frame = JSON.parse(text) as {
-					method?: string;
-					params?: { data?: string };
-				};
-				if (frame.method === "terminal.write" && frame.params?.data) writes.push(frame.params.data);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
+	const writes = await recordTerminalWrites(page);
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	await runInTerminal(page, CURSOR_POSITION_QUERY_COMMAND);
 	await expect(visibleTerminalScreen(page)).toContainText("TR_DSR_CONSUMED");
@@ -380,60 +411,30 @@ test("historical terminal queries do not become input on remount", async ({ page
 });
 
 test("rapid re-entry never spawns a second shell", async ({ page }) => {
-	const ptyIds = new Set<string>();
-	let delayAttachMs = 0;
+	const attach = await delayAttachReplies(page);
 
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		const attachIds = new Set<string>();
-		ws.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
-				if (frame.method === "terminal.attach" && frame.id) attachIds.add(frame.id);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const text = message.toString();
-			let frame: { id?: string; channel?: string; data?: { id?: string } } = {};
-			try {
-				frame = JSON.parse(text) as typeof frame;
-			} catch {}
-			if (frame.channel === "terminal.data" && frame.data?.id) ptyIds.add(frame.data.id);
-			if (frame.id && attachIds.has(frame.id) && delayAttachMs > 0) {
-				setTimeout(() => ws.send(text), delayAttachMs);
-				return;
-			}
-			ws.send(message);
-		});
-	});
-
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "TR_SURVIVOR=alive");
 	await runInTerminal(page, 'echo "CHECK=$TR_SURVIVOR"');
 	await expect(visibleTerminalScreen(page)).toContainText("CHECK=alive");
 
-	delayAttachMs = 3000;
+	attach.delayMs = 3000;
 	for (let round = 0; round < 2; round++) {
 		await page.getByTestId("project-item").first().click();
 		await expect(page.getByTestId("terminal-panel")).toHaveCount(0);
 		await worktreeRow(page, "workspace-1").getByRole("treeitem").click();
 		await expect(visibleTerminal(page)).toHaveCount(1);
 	}
-	delayAttachMs = 0;
+	attach.delayMs = 0;
 	await waitTerminalReady(page);
 
 	await runInTerminal(page, 'echo "AFTER=$TR_SURVIVOR"');
 	await expect(visibleTerminalScreen(page)).toContainText("AFTER=alive");
-	expect(ptyIds.size, "exactly one shell should ever have existed for this tab").toBe(1);
+	expect(attach.ptyIds.size, "exactly one shell should ever have existed for this tab").toBe(1);
 });
 
 test("a shell survives a page reload", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "TR_RELOAD=survived");
 	await runInTerminal(page, 'echo "BEFORE=$TR_RELOAD"');
 	await expect(visibleTerminalScreen(page)).toContainText("BEFORE=survived");
@@ -463,9 +464,7 @@ test("a terminal's output never reaches another client", async ({ page, context 
 		ws.on("framereceived", (frame) => framesToB.push(frame.payload.toString()));
 	});
 
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	await openPeerApp(page2);
 	await worktreeRow(page2, "workspace-2").click();
 	await waitTerminalReady(page2);
 
@@ -482,9 +481,7 @@ test("a terminal's output never reaches another client", async ({ page, context 
 });
 
 test("a tab says so when its shell exits", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await expect(visibleTerminal(page)).toHaveAttribute("data-exited", "false");
 
 	await runInTerminal(page, "exit");
@@ -494,9 +491,7 @@ test("a tab says so when its shell exits", async ({ page }) => {
 });
 
 test("Ctrl+C still interrupts while an input method is active", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	const term = visibleTerminalScreen(page);
 
 	await runInTerminal(page, "sleep 30");
@@ -522,9 +517,7 @@ for (const enabled of [false, true]) {
 		page,
 	}) => {
 		await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-		await openFixtureProject(page);
-		await createWorkspaceViaDialog(page);
-		await waitTerminalReady(page);
+		await openTerminalWorkspace(page);
 		const mountedTerminal = await visibleTerminal(page).locator(".xterm").elementHandle();
 		if (!mountedTerminal) throw new Error("terminal is not mounted");
 
@@ -588,9 +581,7 @@ test("copy on select leaves the clipboard alone when a right-click selects a wor
 	page,
 }) => {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await page.getByTestId("open-settings").click();
 	await page.getByTestId("settings-nav-terminal").click();
 	const toggle = page.getByTestId("terminal-copy-on-select");
@@ -625,25 +616,9 @@ test("Ctrl+Shift+C copies the selection off macOS, Ctrl+Shift+V pastes it, neith
 	page,
 }) => {
 	test.skip(process.platform === "darwin", "Cmd+C copies on macOS");
-	const writes: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as {
-					method?: string;
-					params?: { data?: string };
-				};
-				if (frame.method === "terminal.write" && frame.params?.data) writes.push(frame.params.data);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
+	const writes = await recordTerminalWrites(page);
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	const term = visibleTerminalScreen(page);
 	const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
 	const writtenAfter = (mark: number) => writes.slice(mark).join("");
@@ -679,26 +654,9 @@ test("Ctrl+Shift+C copies the selection off macOS, Ctrl+Shift+V pastes it, neith
 test("a held Korean syllable reaches the shell before a paste or a rescued chord", async ({
 	page,
 }) => {
-	const writes: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			const text = message.toString();
-			try {
-				const frame = JSON.parse(text) as {
-					method?: string;
-					params?: { data?: string };
-				};
-				if (frame.method === "terminal.write" && frame.params?.data) writes.push(frame.params.data);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
+	const writes = await recordTerminalWrites(page);
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	const textarea = visibleTerminal(page).locator(".xterm-helper-textarea");
 	await textarea.focus();
 	const composeSyllable = (jamo: string, syllable: string) =>
@@ -738,9 +696,7 @@ test("a held Korean syllable reaches the shell before a paste or a rescued chord
 });
 
 test("a shell that dies while detached is not re-attached as if alive", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	await runInTerminal(page, "(sleep 2; kill -9 $$) &");
 	await page.getByTestId("project-item").first().click();
@@ -765,9 +721,7 @@ test("a shell survives losing the connection and reconnecting", async ({ page })
 		ws.connectToServer();
 	});
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	await runInTerminal(page, "TR_RECONNECT=survived");
 	await runInTerminal(page, 'echo "BEFORE=$TR_RECONNECT"');
@@ -826,9 +780,7 @@ test("a terminal attach response lost with its socket is replayed exactly once",
 		});
 	});
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "echo TR_REPLAYED_CREATE_WORKS");
 	await expect(visibleTerminalScreen(page)).toContainText("TR_REPLAYED_CREATE_WORKS");
 
@@ -840,37 +792,21 @@ test("a terminal attach response lost with its socket is replayed exactly once",
 });
 
 test("final shell output is delivered before exit after reconnect", async ({ page }) => {
-	let firstSocket: WebSocketRoute | undefined;
-	let socketsOpened = 0;
-	let releaseReconnect: () => void = () => {};
-	const reconnectAllowed = new Promise<void>((resolve) => {
-		releaseReconnect = resolve;
-	});
+	const reconnect = await holdReconnect(page);
 
-	await page.routeWebSocket(/\/ws(\?|$)/, async (ws) => {
-		socketsOpened += 1;
-		if (socketsOpened > 1) await reconnectAllowed;
-		firstSocket ??= ws;
-		ws.connectToServer();
-	});
-
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	const term = visibleTerminalScreen(page);
 
 	await runInTerminal(page, "M=TR_FINAL; sleep 1; printf '\\n%s_%s\\n' \"$M\" DURING_DROP; exit 7");
 	await expect(term).toContainText("M=TR_FINAL");
-	await firstSocket?.close();
+	await reconnect.close();
 	await page.waitForTimeout(1_500);
 	await expect(page.getByTestId("connection-status")).not.toHaveAttribute(
 		"data-status",
 		"connected",
 	);
 
-	releaseReconnect();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect.poll(() => socketsOpened).toBeGreaterThan(1);
+	await reconnect.restore();
 	await expect(term).toContainText("TR_FINAL_DURING_DROP");
 	await expect(visibleTerminal(page)).toHaveAttribute("data-exited", "true");
 	await expect(term).toContainText("[process exited with code 7]");
@@ -881,17 +817,12 @@ test("final shell output is delivered before exit after reconnect", async ({ pag
 	expect(exitIndex).toBeGreaterThan(outputIndex);
 });
 test("a second client takes a terminal over and the first is told", async ({ page, context }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "TR_SHARED=yes");
 	await runInTerminal(page, 'echo "FIRST=$TR_SHARED"');
 	await expect(visibleTerminalScreen(page)).toContainText("FIRST=yes");
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await worktreeRows(page2).nth(0).click();
 	await waitTerminalReady(page2);
 
@@ -911,9 +842,7 @@ test("a second client takes a terminal over and the first is told", async ({ pag
 });
 
 test("closing a tab with a running process asks first", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
 	await runInTerminal(page, "sleep 45");
 	await page.waitForTimeout(1500);
@@ -966,9 +895,7 @@ test("a rejected forced close stays correlated and permits a clean retry", async
 		server.onMessage((message) => ws.send(message));
 	});
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await runInTerminal(page, "sleep 45");
 	await page.waitForTimeout(1500);
 
@@ -987,9 +914,7 @@ test("a rejected forced close stays correlated and permits a clean retry", async
 });
 
 test("closing an idle tab does not ask", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await openTerminal(page);
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
 	await runInTerminal(page, "echo TR_IDLE_$((40 + 2))");
@@ -1004,15 +929,10 @@ test("a terminal opened in one browser never creates placement in another", asyn
 	page,
 	context,
 }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await worktreeRows(page2).nth(0).click();
 	await waitTerminalReady(page2);
 	await expect(page2.getByTestId("terminal-tab")).toHaveCount(1);
@@ -1034,45 +954,17 @@ test("a terminal opened in one browser never creates placement in another", asyn
 });
 
 test("a shell that dies during a reclaim is not presented as alive", async ({ page, context }) => {
-	let delayAttachMs = 0;
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		const attachIds = new Set<string>();
-		ws.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
-				if (frame.method === "terminal.attach" && frame.id) attachIds.add(frame.id);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const text = message.toString();
-			let frame: { id?: string } = {};
-			try {
-				frame = JSON.parse(text) as typeof frame;
-			} catch {}
-			if (frame.id && attachIds.has(frame.id) && delayAttachMs > 0) {
-				setTimeout(() => ws.send(text), delayAttachMs);
-				return;
-			}
-			ws.send(message);
-		});
-	});
+	const attach = await delayAttachReplies(page);
 
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+	await openTerminalWorkspace(page);
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await worktreeRows(page2).nth(0).click();
 	await waitTerminalReady(page2);
 	await expect(visibleTerminal(page)).toHaveAttribute("data-detached", "true");
 	await runInTerminal(page2, "(sleep 5; kill -9 $$) &");
 
-	delayAttachMs = 9000;
+	attach.delayMs = 9000;
 	await page.getByTestId("terminal-take-back").click();
 	await expect(visibleTerminal(page)).toHaveAttribute("data-exited", "true", { timeout: 20_000 });
 
@@ -1119,10 +1011,7 @@ async function terminalTextPoint(page: Page, text: string): Promise<TerminalText
 	return point;
 }
 
-test("Mod+click opens a printed URL; a plain click does not", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
+async function recordWindowOpens(page: Page): Promise<() => Promise<string[]>> {
 	await page.evaluate(() => {
 		const opened: string[] = [];
 		Object.assign(window, { trOpened: opened });
@@ -1131,7 +1020,12 @@ test("Mod+click opens a printed URL; a plain click does not", async ({ page }) =
 			return null;
 		};
 	});
-	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+	return () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+}
+
+test("Mod+click opens a printed URL; a plain click does not", async ({ page }) => {
+	await openTerminalWorkspace(page);
+	const opened = await recordWindowOpens(page);
 
 	await runInTerminal(page, "printf 'TR_URL %s://%s/%s.\\n' https example.com docs");
 	const point = await terminalTextPoint(page, "https://example.com/docs");
@@ -1160,18 +1054,8 @@ test("Mod+click opens a printed URL; a plain click does not", async ({ page }) =
 test("an OSC 8 hyperlink names its real target in the hint and opens only on Mod+click", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	await waitTerminalReady(page);
-	await page.evaluate(() => {
-		const opened: string[] = [];
-		Object.assign(window, { trOpened: opened });
-		window.open = (url?: string | URL) => {
-			opened.push(String(url));
-			return null;
-		};
-	});
-	const opened = () => page.evaluate(() => (window as unknown as { trOpened: string[] }).trOpened);
+	await openTerminalWorkspace(page);
+	const opened = await recordWindowOpens(page);
 
 	await runInTerminal(
 		page,

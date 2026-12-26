@@ -1,24 +1,13 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import {
-	enterDefaultWorkspace,
-	openFixtureProject,
-	pressPlatformShortcut,
-	revealWorkbenchTool,
-	waitTerminalReady,
-} from "./fixtures/app";
+import { pressPlatformShortcut } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
+import { openDefaultWorkbench, openKeptFiles } from "./fixtures/workbench";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 async function openWorkbenchWithFiles(page: Page, names: readonly string[]): Promise<void> {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
-	await revealWorkbenchTool(page, "files");
-	for (const name of names) {
-		await page.getByTestId("file-node").filter({ hasText: name }).dblclick();
-	}
-	await expect(page.getByTestId("editor-tab")).toHaveCount(names.length);
+	await openDefaultWorkbench(page);
+	await openKeptFiles(page, names);
 	await expect(centerGroups(page)).toHaveCount(1);
 }
 
