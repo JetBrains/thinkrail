@@ -24,7 +24,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   avoid claiming an addressed feature for an independently shipped older client that cannot render it), **reconnect-safe unresolved requests** — a
   frame that was in flight when its socket died returns to the queue and is replayed under the same request id,
   while the host deduplicates `(clientKey, requestId)`, so an accepted mutation cannot become a false failure or
-  execute twice —, the **frame cap** (a request whose frame exceeds `WS_MAX_FRAME_BYTES` in UTF-8 bytes is
+  execute twice; `leave()` ends the connection for good and lists the chat messages among them, when each was sent, and the text an interrupt's abort still holds back (`message`), which a page that must load again
+  puts back in their message boxes ([[submodule-web-access]] § Boot) —, the **frame cap** (a request whose frame exceeds `WS_MAX_FRAME_BYTES` in UTF-8 bytes is
   rejected with a `RequestError` coded `FRAME_TOO_LARGE` before it enters `pending`: the host would close
   the socket on it, taking every open request along, and replay would resend it on every reconnect — #671;
   a frame at most a third of the cap in UTF-16 code units is never encoded to measure it), the two frames that are this side's half of that bargain — **`{ ack: [id] }` receipts**

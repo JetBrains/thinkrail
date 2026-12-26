@@ -270,6 +270,36 @@ describe("WsTransport reconnect delivery", () => {
 	});
 });
 
+test("a page that leaves gets its messages without an answer, told whether the host may have taken them, and connects no more", async () => {
+	const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+	transport.connect();
+	const socket = TestWebSocket.instances[0];
+	socket?.open();
+	const answered = transport.request("session.prompt", { sessionId: "a", text: "one" });
+	void transport.request("session.prompt", { sessionId: "a", text: "two" }).catch(() => {});
+	void transport.request("project.list", {}).catch(() => {});
+	const id = requestsIn(socket?.sent ?? [])[0]?.id;
+	socket?.message(JSON.stringify({ id, ok: true, result: { ok: true } }));
+	await answered;
+	socket?.close();
+	void transport.request("session.followUp", { sessionId: "b", text: "three" }).catch(() => {});
+	void transport
+		.request(
+			"session.abort",
+			{ sessionId: "c" },
+			{ message: { text: "do this instead", sentAt: 7, mayHaveRun: true } },
+		)
+		.catch(() => {});
+
+	expect(transport.leave()).toEqual([
+		{ sessionId: "a", text: "two", sentAt: expect.any(Number), mayHaveRun: true },
+		{ sessionId: "b", text: "three", sentAt: expect.any(Number), mayHaveRun: false },
+		{ sessionId: "c", text: "do this instead", sentAt: 7, mayHaveRun: true },
+	]);
+	await tick(520);
+	expect(TestWebSocket.instances).toHaveLength(1);
+});
+
 describe("WsTransport response receipts", () => {
 	test("acknowledges each response, batching a burst into one frame", async () => {
 		const transport = newTransport({ url: "ws://localhost:24242/ws" });

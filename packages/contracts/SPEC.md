@@ -352,7 +352,9 @@ or a path that is not in that method's params fails to compile.
   `AccessSessionRequest`, `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`,
   `AccessJoinStatusRequest` → `AccessJoinStatusResult`, `AccessGatewayJoinRequest` (`POST gateway-join`,
   a team gateway's person joining without a device key, its MAC over `gatewayJoinTranscript`, which
-  `AccessWhoami.gatewayGuest` offers; `AccessWhoami.fromTailnet` says the principal is known by its tailnet
+  `AccessWhoami.gatewayGuest` offers; `AccessWhoami.viaGateway` says a team gateway signed the request, so only
+  the gateway can sign the page in again (optional, no protocol bump: without it a page waits as on any host);
+  `AccessWhoami.fromTailnet` says the principal is known by its tailnet
   login alone, and `AccessJoinRequest.signedIn` that a signed-in page only opens a shared chat and adds no device), `AccessSignedIn`, `AccessClaimLink { token,
   expiresAt, linkFingerprint }` (`POST claim-link`, host admin only) and `AccessOwnerLink { kind: "claim" |
   "join", token, expiresAt, linkFingerprint }` (`POST owner-link`, host admin only: a link that pairs one

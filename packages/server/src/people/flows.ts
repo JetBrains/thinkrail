@@ -285,6 +285,7 @@ export function summaryOf(state: PeopleState, principal: Principal): AccessPrinc
 export interface WhoamiExtras {
 	readonly tailnet?: AccessTailnetWait;
 	readonly gatewayGuest?: boolean;
+	readonly viaGateway?: boolean;
 }
 
 export async function whoami(
@@ -292,7 +293,7 @@ export async function whoami(
 	principal: Principal,
 	protocolVersion: number,
 	publicUrls: readonly string[],
-	{ tailnet, gatewayGuest }: WhoamiExtras = {},
+	{ tailnet, gatewayGuest, viaGateway }: WhoamiExtras = {},
 ): Promise<AccessWhoami> {
 	const channel = await state.channelKey.keys();
 	return {
@@ -307,6 +308,7 @@ export async function whoami(
 		principal: summaryOf(state, principal),
 		...(tailnet && principal.kind === "anonymous" ? { tailnet } : {}),
 		...(gatewayGuest ? { gatewayGuest: true as const } : {}),
+		...(viaGateway ? { viaGateway: true as const } : {}),
 		...(isTailnetKey(principal.deviceId) ? { fromTailnet: true as const } : {}),
 	};
 }

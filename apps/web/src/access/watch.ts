@@ -2,8 +2,11 @@ import type { AccessPrincipalSummary, AccessWhoami } from "@thinkrail/contracts"
 import { useAppStore } from "@/store";
 import { fetchWhoami } from "./api";
 import { recheckAccess } from "./boot";
+import { keepUnsentText, ownerOf, restoreUnsentText, type UnansweredMessage } from "./unsentText";
 
 const CONFIRM_RETRY_MS = 1_000;
+/** A load that has not replaced the page by then was cancelled, or is slow: each next one is left twice as long. */
+const RELOAD_RETRY_MS = 30_000;
 
 let kept: AccessWhoami | null = null;
 const listeners = new Set<() => void>();
@@ -40,28 +43,58 @@ const isSomebodyElse = (
 	before.personId !== now.personId &&
 	(before.personId !== undefined || now.kind !== "owner");
 
+export interface WatchAccessOptions {
+	/** Ends the page's connection, so that nothing is sent any more, and answers the messages it got no answer for. */
+	readonly leave?: () => readonly UnansweredMessage[];
+	readonly reload?: () => void;
+}
+
 /**
  * Rechecks who this page is each time the connection drops: re-signs after a restart, locks a revoked page. The
  * owner's page a restart signed out is covered instead of reloaded, so what was typed in it survives; it shows again
- * only once the host it booted from (`hostId`, learned from the first welcome when null) names the owner over the
- * connection that is still open. Called before the app renders, so that its key listener runs before the app's own.
+ * only once the host it booted from (learned from the first welcome when `booted` is null) names the owner over the
+ * connection that is still open. A page behind a team gateway loads again instead, which signs it in there, and what
+ * was typed comes back with it. Called before the app renders, so that its key listener runs before the app's own.
  */
 export function watchAccess(
-	hostId: string | null,
-	reload: () => void = () => location.reload(),
+	booted: AccessWhoami | null,
+	{ leave = () => [], reload = () => location.reload() }: WatchAccessOptions = {},
 ): () => void {
-	let bootedFrom = hostId;
+	let bootedFrom = booted?.hostId ?? null;
+	let viaGateway = booted?.viaGateway === true;
+	let stopRestoring = booted ? restoreUnsentText(booted) : null;
 	let running = false;
 	let hostWentAway = false;
 	let stopped = false;
+	let reloadedAt: number | null = null;
+	let reloadRetryMs = RELOAD_RETRY_MS;
 	let confirming = 0;
+	let textOwner: string | null = null;
+	const keepText = (): void => {
+		const unanswered = leave();
+		if (textOwner !== null) keepUnsentText(textOwner, unanswered);
+	};
+	/** The page stays usable until the new one is there, so what it holds is taken only as it goes. */
+	const loadAgain = (): void => {
+		const now = performance.now();
+		if (reloadedAt !== null) {
+			if (now - reloadedAt < reloadRetryMs) return;
+			reloadRetryMs *= 2;
+		}
+		reloadedAt = now;
+		const { accessPrincipal } = useAppStore.getState();
+		textOwner = bootedFrom === null ? null : ownerOf(bootedFrom, accessPrincipal?.personId);
+		globalThis.addEventListener("pagehide", keepText, { once: true });
+		reload();
+	};
 	const recheck = async (): Promise<void> => {
 		const asked = generation();
 		const answer = await recheckAccess();
 		if (asked !== generation()) return;
 		if (answer.kind === "unanswered") hostWentAway = true;
 		if (answer.kind !== "locked") return;
-		if (hostWentAway && isOwnerPage() && bootedFrom !== null) keep(answer.who);
+		if (viaGateway) loadAgain();
+		else if (hostWentAway && isOwnerPage() && bootedFrom !== null) keep(answer.who);
 		else reload();
 	};
 	const confirmHost = async (attempt: number): Promise<void> => {
@@ -80,12 +113,16 @@ export function watchAccess(
 			return;
 		}
 		bootedFrom = who.hostId;
+		viaGateway = who.viaGateway === true;
+		stopRestoring ??= restoreUnsentText(who);
 		if (kept !== null) keep(null);
 	};
 	globalThis.addEventListener("keydown", keepKeysFromCoveredPage, true);
 	const unsubscribe = useAppStore.subscribe((state, previous) => {
 		if (state.welcomeGeneration !== previous.welcomeGeneration) {
 			hostWentAway = false;
+			reloadedAt = null;
+			reloadRetryMs = RELOAD_RETRY_MS;
 			confirming += 1;
 			if (
 				(kept !== null && !isOwnerPage()) ||
@@ -111,6 +148,8 @@ export function watchAccess(
 	return () => {
 		stopped = true;
 		unsubscribe();
+		stopRestoring?.();
+		globalThis.removeEventListener("pagehide", keepText);
 		globalThis.removeEventListener("keydown", keepKeysFromCoveredPage, true);
 	};
 }

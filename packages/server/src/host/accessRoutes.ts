@@ -218,7 +218,7 @@ export function createAccessRoutes({
 
 	return {
 		async serve(req, url, request) {
-			const { address, principal, tailnet, gatewayGuest } = request;
+			const { address, principal, tailnet, gatewayGuest, viaGateway } = request;
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const anonymous = principal.kind === "anonymous";
 			const polling = anonymous && req.method === "POST" && route === "join-status";
@@ -236,6 +236,7 @@ export function createAccessRoutes({
 						await whoami(stateOf(), principal, PROTOCOL_VERSION, publicUrls(), {
 							...(tailnet ? { tailnet } : {}),
 							...(gatewayGuest !== undefined ? { gatewayGuest: true } : {}),
+							...(viaGateway ? { viaGateway } : {}),
 						}),
 					);
 				}

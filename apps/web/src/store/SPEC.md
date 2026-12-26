@@ -391,6 +391,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   creation runs no `chat` code). `updateChatPromptImages(sessionId, update)` changes
   that draft atomically through the same existing-runtime-only boundary as text drafts. Remounts and
   transcript reconciliation retain it; closing the runtime or clearing its workspace releases it.
+  **`planDrafts`** (top level, by session id; `updatePlanDraft`) is what is typed in the message box of a chat's Plan
+  page: it outlives that tab and the chat's runtime, and goes with a deleted chat or a cleared workspace.
   A new runtime gets a different generation even when its session id is reused, so old decodes cannot
   attach to a reopened chat. It has no disk or host representation. The runtime also owns its
   **extension-UI state** (`pendingExtUi` (typed by

@@ -33,7 +33,7 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type ChatActions, ChatActionsContext } from "../chat/ChatActions";
 import type { OpenChanges } from "../chat/fileTargets";
 import {
@@ -92,6 +92,7 @@ import { openChatInTab } from "./openChat";
 import { openDiffInTab, openFileInTab } from "./openTabs";
 import { PlanCommitsMenu } from "./PlanCommitsMenu";
 import { FileRow } from "./planFileRow";
+import { submitOnce } from "./planSubmit";
 import {
 	isOpenBranchReview,
 	openReviewLabel,
@@ -633,6 +634,9 @@ function PlanComposer({
 	autoFocus = false,
 	onSubmit,
 	onClose,
+	draft,
+	updateDraft,
+	submitId,
 }: {
 	icon: typeof Plus;
 	placeholder: string;
@@ -641,26 +645,21 @@ function PlanComposer({
 	autoFocus?: boolean;
 	onSubmit: (text: string) => Promise<void> | void;
 	onClose?: (() => void) | undefined;
+	draft: string;
+	updateDraft: (update: (draft: string) => string) => void;
+	submitId: string;
 }) {
-	const [draft, setDraft] = useState("");
 	const inputRef = useRef<HTMLTextAreaElement>(null);
-	const submitting = useRef(false);
 	useEffect(() => {
 		if (autoFocus) inputRef.current?.focus();
 	}, [autoFocus]);
 	const submit = async () => {
 		const text = draft.trim();
-		if (!text || submitting.current) return;
-		submitting.current = true;
-		const send = async () => {
+		if (!text) return;
+		await submitOnce(submitId, async () => {
 			await onSubmit(text);
-			setDraft((current) => (current === draft ? "" : current));
-		};
-		await send()
-			.catch(() => {})
-			.finally(() => {
-				submitting.current = false;
-			});
+			updateDraft((current) => (current === draft ? "" : current));
+		}).catch(() => {});
 	};
 	return (
 		<div className="mt-8 flex items-start gap-8 rounded-sm border border-control-border-default bg-control-bg px-12 py-8 transition-colors focus-within:border-control-border-active has-[:focus-visible]:focus-ring">
@@ -671,7 +670,10 @@ function PlanComposer({
 				data-focus-slot={focusSlot}
 				rows={1}
 				value={draft}
-				onChange={(e) => setDraft(e.target.value)}
+				onChange={(e) => {
+					const typed = e.target.value;
+					updateDraft(() => typed);
+				}}
 				onKeyDown={(e) => {
 					if (isImeComposing(e.nativeEvent)) return;
 					if (e.key === "Enter" && !e.shiftKey) {
@@ -686,6 +688,55 @@ function PlanComposer({
 				className="field-sizing-content max-h-[10rem] min-w-0 flex-1 resize-none overflow-x-hidden overflow-y-auto bg-transparent tr-text-ui text-text-default outline-none placeholder:text-text-muted"
 			/>
 		</div>
+	);
+}
+
+function PlanTaskComposer({
+	onSubmit,
+	onClose,
+}: {
+	onSubmit: (title: string) => Promise<void>;
+	onClose: () => void;
+}) {
+	const t = useT();
+	const [draft, setDraft] = useState("");
+	const submitId = useId();
+	return (
+		<PlanComposer
+			icon={Plus}
+			testId="plan-add-input"
+			focusSlot="plan-add-task"
+			placeholder={t("plan.session.addPlaceholder")}
+			autoFocus
+			onSubmit={onSubmit}
+			onClose={onClose}
+			draft={draft}
+			updateDraft={setDraft}
+			submitId={submitId}
+		/>
+	);
+}
+
+function PlanMessageComposer({
+	sessionId,
+	placeholder,
+	onSubmit,
+}: {
+	sessionId: string;
+	placeholder: string;
+	onSubmit: (text: string) => Promise<void> | void;
+}) {
+	const draft = useAppStore((s) => s.planDrafts[sessionId] ?? "");
+	return (
+		<PlanComposer
+			icon={MessageSquare}
+			testId="plan-session-chat"
+			placeholder={placeholder}
+			onSubmit={onSubmit}
+			draft={draft}
+			updateDraft={(update) => useAppStore.getState().updatePlanDraft(sessionId, update)}
+			submitId={sessionId}
+		/>
 	);
 }
 
@@ -870,6 +921,7 @@ function PlanSessionLiveBody({
 }
 
 function SessionBlock({
+	sessionId,
 	activeGroups,
 	activeLoose,
 	pendingGroups,
@@ -883,6 +935,7 @@ function SessionBlock({
 	renderGroup,
 	renderItem,
 }: {
+	sessionId: string;
 	activeGroups: TodoGroupItem[];
 	activeLoose: TodoItem[];
 	pendingGroups: TodoGroupItem[];
@@ -988,9 +1041,8 @@ function SessionBlock({
 			) : null}
 			{onSend ? (
 				<div hidden={glance === "waiting_question" || idleEmpty}>
-					<PlanComposer
-						icon={MessageSquare}
-						testId="plan-session-chat"
+					<PlanMessageComposer
+						sessionId={sessionId}
 						placeholder={
 							glance === "working"
 								? t("plan.session.steerPlaceholder")
@@ -1001,15 +1053,7 @@ function SessionBlock({
 				</div>
 			) : null}
 			{adding && onAdd ? (
-				<PlanComposer
-					icon={Plus}
-					testId="plan-add-input"
-					focusSlot="plan-add-task"
-					placeholder={t("plan.session.addPlaceholder")}
-					autoFocus
-					onSubmit={onAdd}
-					onClose={() => setAdding(false)}
-				/>
+				<PlanTaskComposer onSubmit={onAdd} onClose={() => setAdding(false)} />
 			) : null}
 		</section>
 	);
@@ -1201,10 +1245,11 @@ export default function PlanPane({
 			const store = useAppStore.getState();
 			const runtime = store.sessions[sessionId];
 			if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
+			const message = { text, sentAt: performance.now(), mayHaveRun: false, fromPlan: true };
 			if (runtime.isStreaming) {
-				await getTransport().request("session.steer", { sessionId, text });
+				await getTransport().request("session.steer", { sessionId, text }, { message });
 			} else if (selectPromptMayQueue(store, sessionId)) {
-				await getTransport().request("session.prompt", { sessionId, text });
+				await getTransport().request("session.prompt", { sessionId, text }, { message });
 			} else {
 				const sentTurnId = store.appendUserMessage(sessionId, text);
 				const sentAt = performance.now();
@@ -1558,6 +1603,7 @@ export default function PlanPane({
 				) : null}
 				{summaryProse ? <PlanSummary summary={summaryProse} stale={!buildDone} /> : null}
 				<SessionBlock
+					sessionId={sessionId}
 					activeGroups={sections.activeGroups}
 					activeLoose={sections.activeLoose}
 					pendingGroups={sections.pendingGroups}

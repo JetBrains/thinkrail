@@ -274,6 +274,8 @@ export interface AccessWhoami {
 	tailnet?: AccessTailnetWait;
 	/** The request is signed by this host's team gateway for another person: they open an invite through `POST /access/gateway-join`, without a device key. */
 	gatewayGuest?: true;
+	/** The request came through this host's team gateway, which signs a page in: one that lost its session loads again to go there. */
+	viaGateway?: true;
 	/** The principal is known by its tailnet login alone: a client holding a device key signs in with it first. */
 	fromTailnet?: true;
 }

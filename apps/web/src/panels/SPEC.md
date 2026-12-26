@@ -2265,7 +2265,8 @@ a project picker, the prompt hero, and the reused
   agent…"). A Plan tab restored without its Chat has no local runtime, and chat reconciliation only
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
-  The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
+  Its text is `planDrafts` in the store, so it outlives the tab and a page that signs in again
+  ([[submodule-web-access]]). The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
   mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
   (`appendUserMessage`) and not awaited; one that fails is settled by the chat's own rule (`settleRefusedSend`,
   [[submodule-web-chat]]): an error under it, or the text back in the **chat's** composer with a notice.
@@ -2278,7 +2279,7 @@ a project picker, the prompt hero, and the reused
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the
   explicit Open-chat affordances — those are the only `openChatInTab` call sites in the plan now.
   `PlanComposer` ignores a submit while the previous one is in flight,
-  so a repeated Enter can't add or send the same draft twice. So a completed
+  also over a closed and reopened Plan (`planSubmit.ts`), so a repeated Enter can't add or send the same draft twice. So a completed
   plan (no open steps) turns its Session into a chat entry point rather than a dead "all steps done" line,
   and a running plan gets an in-place steering field. The one exception is a **truly empty** plan (no items,
   idle): there the body shows the `plan-now-idle` line (`No steps yet…`), itself a click target that opens

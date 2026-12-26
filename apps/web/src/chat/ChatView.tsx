@@ -692,7 +692,7 @@ export default function ChatView({
 					? "session.followUp"
 					: "session.prompt";
 		getTransport()
-			.request(method, params)
+			.request(method, params, { message: { text, sentAt, mayHaveRun: mayHaveRun(previous) } })
 			.catch((err) => {
 				if (
 					settleRefusedSend(sessionId, err, { text, attachments, sentAt, sentTurnId, previous })
@@ -713,7 +713,11 @@ export default function ChatView({
 	) => {
 		const sentAt = performance.now();
 		getTransport()
-			.request("session.abort", { sessionId })
+			.request(
+				"session.abort",
+				{ sessionId },
+				{ message: { text, sentAt, mayHaveRun: mayHaveRun(previous) } },
+			)
 			.then(() => performSend(text, attachments, "interrupt", previous, sentAt))
 			.catch((err) => {
 				const error = failedBeforeSend(err);

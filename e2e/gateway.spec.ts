@@ -9,6 +9,7 @@ import {
 	type ChatCreateResult,
 	PROTOCOL_VERSION,
 	type SessionStateRecord,
+	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { E2E_BASE_CONFIG } from "./fixtures/analyticsConsent";
 import { openChatMenu } from "./fixtures/app";
@@ -24,17 +25,22 @@ const SECRET_KEY = "sk-ant-e2e-never-shown";
 
 interface RunningGateway {
 	readonly origin: string;
-	readonly claimUrl: string;
+	readonly claimUrl: string | null;
+	readonly firstHostPort: number;
 	readonly child: ChildProcess;
 	readonly dir: string;
 }
 
-/** A gateway whose people's hosts are stand-in pages (`pages`) or real ThinkRail hosts (`hosts`). */
-async function startGateway(mode: "pages" | "hosts" = "pages"): Promise<RunningGateway> {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-gateway-"));
+/** A gateway whose people's hosts are stand-in pages (`pages`) or real ThinkRail hosts (`hosts`); a `stopped` one starts again on its data and ports. */
+async function startGateway(
+	mode: "pages" | "hosts" = "pages",
+	stopped?: RunningGateway,
+): Promise<RunningGateway> {
+	const dir = stopped?.dir ?? mkdtempSync(join(tmpdir(), "thinkrail-e2e-gateway-"));
+	const samePorts = stopped ? [new URL(stopped.origin).port, String(stopped.firstHostPort)] : [];
 	const child = spawn(
 		resolveBunExecutable(),
-		[join(ROOT, "e2e", "fixtures", "gatewayServer.ts"), dir, STATIC_DIR, mode],
+		[join(ROOT, "e2e", "fixtures", "gatewayServer.ts"), dir, STATIC_DIR, mode, ...samePorts],
 		{ cwd: ROOT, stdio: ["ignore", "pipe", "inherit"] },
 	);
 	const line = await new Promise<string>((resolve, reject) => {
@@ -46,9 +52,8 @@ async function startGateway(mode: "pages" | "hosts" = "pages"): Promise<RunningG
 		});
 		child.on("exit", (code) => reject(new Error(`the gateway exited (${code})`)));
 	});
-	const { origin, claimUrl } = JSON.parse(line) as { origin: string; claimUrl: string | null };
-	if (!claimUrl) throw new Error("a fresh gateway prints a claim link");
-	return { origin, claimUrl, child, dir };
+	const printed = JSON.parse(line) as Pick<RunningGateway, "origin" | "claimUrl" | "firstHostPort">;
+	return { ...printed, child, dir };
 }
 
 async function anonymousPage(browser: Browser): Promise<Page> {
@@ -59,6 +64,7 @@ async function anonymousPage(browser: Browser): Promise<Page> {
 /** Claims a fresh gateway as `name`; the page lands on the admin surface. */
 async function claim(browser: Browser, gateway: RunningGateway, name: string): Promise<Page> {
 	const admin = await anonymousPage(browser);
+	if (!gateway.claimUrl) throw new Error("a fresh gateway prints a claim link");
 	await admin.goto(gateway.claimUrl);
 	await expect(admin.getByTestId("access-claim")).toBeVisible();
 	await admin.getByTestId("access-person-name").fill(name);
@@ -105,14 +111,18 @@ async function addDevice(browser: Browser, admin: Page, name: string): Promise<P
 	return device;
 }
 
-/** Waits for the gateway and the hosts it started to exit, so nothing still writes when the folder goes. */
+/** Waits for the gateway and the hosts it started to exit. */
+async function endProcess({ child }: RunningGateway): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) return;
+	const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+	child.kill("SIGTERM");
+	await exited;
+}
+
+/** Ends its processes first, so nothing still writes when the folder goes. */
 async function stopGateway(running: RunningGateway | undefined): Promise<void> {
 	if (!running) return;
-	if (running.child.exitCode === null && running.child.signalCode === null) {
-		const exited = new Promise<void>((resolve) => running.child.once("exit", () => resolve()));
-		running.child.kill("SIGTERM");
-		await exited;
-	}
+	await endProcess(running);
 	rmSync(running.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
 
@@ -528,4 +538,67 @@ test.describe("sharing across the gateway", () => {
 		);
 		expect(new URL(dana.url()).origin).toBe(danaOrigin);
 	});
+});
+
+test("after a gateway restart a member's open page signs in again by itself, with the text not sent yet", async ({
+	browser,
+}) => {
+	test.setTimeout(120_000);
+	mkdirSync(SHOTS, { recursive: true });
+	let team = await startGateway("hosts");
+	let startTurn = () => {};
+	try {
+		const admin = await claim(browser, team, "Ada");
+		const dana = await invite(browser, admin, "Dana");
+		const status = dana.getByTestId("connection-status");
+		await expect(status).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		await pageRequest(dana, "settings.update", { config: E2E_BASE_CONFIG });
+		const chat = await seedChat(team, dana, "Launch notes", "The launch is on Friday.");
+		let interrupted = false;
+		await dana.routeWebSocket(/\/ws(\?|$)/, (page) => {
+			const server = page.connectToServer();
+			page.onMessage((message) => {
+				if (message.toString().includes('"method":"session.abort"')) interrupted = true;
+				else server.send(message);
+			});
+			server.onMessage((message) => page.send(message));
+			startTurn = () =>
+				page.send(
+					JSON.stringify({
+						channel: WS_CHANNELS.piEvent,
+						data: { sessionId: chat.sessionId, event: { type: "agent_start" } },
+					}),
+				);
+		});
+		await dana.reload();
+		await dana.getByTestId("chat-item").filter({ hasText: "Launch notes" }).click();
+		await expect(dana.getByText("The launch is on Friday.")).toBeVisible();
+		const field = dana.getByTestId("chat-input");
+		startTurn();
+		await expect(dana.getByTestId("chat-abort")).toBeVisible();
+		await field.fill("Do this instead");
+		await field.press("ControlOrMeta+Shift+Enter");
+		await expect.poll(() => interrupted).toBe(true);
+		await field.fill("Half a thought");
+		let loads = 0;
+		dana.on("load", () => {
+			loads += 1;
+		});
+
+		await endProcess(team);
+		await expect(status).toHaveAttribute("data-status", "disconnected");
+		await dana.waitForTimeout(3_000);
+		expect(loads).toBe(0);
+		await expect(field).toHaveValue("Half a thought");
+		team = await startGateway("hosts", team);
+
+		await expect.poll(() => loads, { timeout: 30_000 }).toBeGreaterThan(0);
+		await expect(status).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		await expect(dana.getByTestId("access-kept")).toHaveCount(0);
+		await expect(field).toHaveValue("Do this instead\n\nHalf a thought", { timeout: 15_000 });
+		expect(dana.url()).toContain(chat.sessionId);
+		await dana.screenshot({ path: join(SHOTS, "after-gateway-restart.png") });
+	} finally {
+		await stopGateway(team);
+	}
 });
