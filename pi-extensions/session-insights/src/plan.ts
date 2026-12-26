@@ -36,7 +36,6 @@ interface StepState {
 	groupId: string | null;
 	origin: "agent" | "user" | null;
 	first: number;
-	order: number;
 	changes: PlanChange[];
 	toolCalls: number;
 	errors: number;
@@ -88,7 +87,6 @@ class PlanTracker {
 				groupId: item.groupId,
 				origin: item.origin,
 				first: t,
-				order: this.steps.size,
 				changes: [],
 				toolCalls: 0,
 				errors: 0,
@@ -253,25 +251,23 @@ export function analysePlan(trace: BuiltTrace): PlanAnalysis {
 		turnSteps.set(turn, touched);
 	}
 
-	const steps: PlanStep[] = [...tracker.steps.values()]
-		.sort((a, b) => a.order - b.order)
-		.map((step) => ({
-			id: step.id,
-			title: step.title,
-			group: step.group,
-			origin: step.origin,
-			first: step.first,
-			changes: step.changes,
-			active: activeOf(step.changes, end),
-			status: step.changes.at(-1)?.status ?? "pending",
-			...(step.changes.length > 0 && step.changes.every((change) => change.snapshot)
-				? { listedOnly: true as const }
-				: {}),
-			toolCalls: counted(step.toolCalls),
-			errors: counted(step.errors),
-			tokens: { value: tokenTotals(step.spend), origin: "recorded" },
-			cost: { value: step.spend.cost, origin: costOrigin(step.spend) },
-		}));
+	const steps: PlanStep[] = [...tracker.steps.values()].map((step) => ({
+		id: step.id,
+		title: step.title,
+		group: step.group,
+		origin: step.origin,
+		first: step.first,
+		changes: step.changes,
+		active: activeOf(step.changes, end),
+		status: step.changes.at(-1)?.status ?? "pending",
+		...(step.changes.length > 0 && step.changes.every((change) => change.snapshot)
+			? { listedOnly: true as const }
+			: {}),
+		toolCalls: counted(step.toolCalls),
+		errors: counted(step.errors),
+		tokens: { value: tokenTotals(step.spend), origin: "recorded" },
+		cost: { value: step.spend.cost, origin: costOrigin(step.spend) },
+	}));
 	const plan: SessionPlan | null =
 		steps.length > 0 || tracker.summaries.length > 0
 			? {

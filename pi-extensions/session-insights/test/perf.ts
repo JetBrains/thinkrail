@@ -11,13 +11,6 @@ export function withinBudget(elapsedMs: number, budgetMs: number): void {
 	expect(elapsedMs).toBeLessThan(PERF ? budgetMs : budgetMs * 10);
 }
 
-/** The milliseconds `run` takes. */
-export async function timed<T>(run: () => T | Promise<T>): Promise<{ value: T; ms: number }> {
-	const started = performance.now();
-	const value = await run();
-	return { value, ms: performance.now() - started };
-}
-
 /**
  * `run`'s value and the longest the event loop went without a turn meanwhile: the widest gap between
  * a `setTimeout(…, 0)` ticker's turns, the stretch after its last turn included.

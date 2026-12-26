@@ -67,7 +67,6 @@ interface Search {
 	query: string;
 	ids: readonly string[];
 	busy: boolean;
-	truncated: boolean;
 }
 
 /** Events another section asked the trace to focus on: a recovery chain's attempts and steps. */
@@ -175,7 +174,6 @@ export function TraceExplorer({
 		query: "",
 		ids: [],
 		busy: false,
-		truncated: false,
 	});
 	const [root, setRoot] = useState<HTMLDivElement | null>(null);
 	const [scroller, setScroller] = useState<HTMLElement | null>(null);
@@ -367,13 +365,13 @@ export function TraceExplorer({
 					if (!controller.signal.aborted)
 						setSearch((current) =>
 							current.query.trim() === query
-								? { ...current, ids: result.ids, busy: false, truncated: result.truncated }
+								? { ...current, ids: result.ids, busy: false }
 								: current,
 						);
 				},
 				() => {
 					if (!controller.signal.aborted)
-						setSearch((current) => ({ ...current, ids: [], busy: false, truncated: false }));
+						setSearch((current) => ({ ...current, ids: [], busy: false }));
 				},
 			);
 		}, SEARCH_DEBOUNCE_MS);
@@ -541,7 +539,7 @@ export function TraceExplorer({
 			keys.onSearchStep(event.shiftKey ? -1 : 1);
 		} else if (event.key === "Escape") {
 			event.preventDefault();
-			setSearch({ query: "", ids: [], busy: false, truncated: false });
+			setSearch({ query: "", ids: [], busy: false });
 			tree.current?.querySelector<HTMLElement>('[role="tree"]')?.focus();
 		}
 	};
@@ -686,7 +684,6 @@ export function TraceExplorer({
 								query: event.target.value,
 								ids: [],
 								busy: event.target.value.trim().length >= SEARCH_MIN_CHARS,
-								truncated: false,
 							})
 						}
 						onKeyDown={onSearchKey}

@@ -9,12 +9,9 @@ import { type JsonDocument, type JsonNode, jsonNodeOfAnchor } from "./jsonScanne
 
 const NESTED_CHANGE_LIMIT = 8;
 
-export type JsonDiffSide = "base" | "worktree";
-
 export interface JsonDiffThreadPlacement {
 	thread: ReviewThread;
 	number: number;
-	side: JsonDiffSide;
 	section: "current" | "removed";
 	pointer: string;
 }
@@ -111,7 +108,6 @@ export function buildJsonDiffReviewLayout({
 			placements.push({
 				thread,
 				number: placements.length + 1,
-				side: "base",
 				section: "removed",
 				pointer: node.pointer,
 			});
@@ -123,7 +119,6 @@ export function buildJsonDiffReviewLayout({
 		placements.push({
 			thread,
 			number: placements.length + 1,
-			side: "base",
 			section: "current",
 			pointer,
 		});
@@ -136,7 +131,6 @@ export function buildJsonDiffReviewLayout({
 		placements.push({
 			thread,
 			number: placements.length + 1,
-			side: "worktree",
 			section: "current",
 			pointer: node.pointer,
 		});

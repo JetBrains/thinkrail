@@ -194,8 +194,7 @@ validation still see every spec.
 - Reads coerce frontmatter to a scalar/string-array dialect (lossy — nested maps and comments are
   dropped), which is fine for the derived model. The write path (`updateFrontmatterText`) is **lossless**:
   it mutates a live `yaml` Document in place, so untouched fields keep their order and any comments /
-  nested values survive. Field order is **preserved, never re-sorted** — `FIELD_ORDER` is only the order
-  `spec_create` builds *new* frontmatter in. The `\r`-strip on the fence-interior lines is what makes
+  nested values survive. Field order is **preserved, never re-sorted**. The `\r`-strip on the fence-interior lines is what makes
   CRLF-authored files parse.
 - The write path rewrites **only the frontmatter block**: the body is spliced back byte-for-byte, a leading
   BOM is put back, and the line ending applied to the rewritten block is read from the frontmatter's own

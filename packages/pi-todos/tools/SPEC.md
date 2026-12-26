@@ -67,7 +67,7 @@ and the host wire use loose items, and the agent can author loose too):
   [<derived status> <done>/<total>]` — with its steps indented, **then the loose lane (the shared raw-input
   queue) last** under a `Loose queue:` header. The loose lane is last on purpose: an item added
   mid-task queues *after* the agent's current work, so reading top-to-bottom resumes/finishes the
-  active task first. Same two-level order the user sees (`TodoList`) and `flat()`/`list()` return.
+  active task first. Same two-level order the user sees (`TodoList`) and `flat()` returns.
 
 `shared.ts` holds `storeFor(ctx)` (a fresh `TodoStore` for the active `(ctx.cwd, sessionId)` — the store
 is stateless, so there is no cache), the result helpers, `formatTodo`/`formatGroupHeader`/`formatPlan`

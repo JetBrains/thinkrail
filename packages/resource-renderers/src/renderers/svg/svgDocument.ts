@@ -1,6 +1,5 @@
 export interface SvgThemeTokens {
 	background: string;
-	foreground: string;
 }
 
 export type SvgDiffMode = "2-up" | "swipe" | "onion" | "difference";
@@ -21,8 +20,7 @@ export function svgDataUrl(svg: string): string {
 
 export function buildSvgDocument(svg: string, tokens: SvgThemeTokens): string {
 	const background = cssValue(tokens.background);
-	const foreground = cssValue(tokens.foreground);
-	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>:root{--svg-surface:${background};--svg-foreground:${foreground}}html,body{width:100%;height:100%;margin:0;background:var(--svg-surface);color:var(--svg-foreground)}img{display:block;width:100%;height:100%;object-fit:contain}</style></head><body><img src="${svgDataUrl(svg)}" alt=""></body></html>`;
+	return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><style>:root{--svg-surface:${background}}html,body{width:100%;height:100%;margin:0;background:var(--svg-surface)}img{display:block;width:100%;height:100%;object-fit:contain}</style></head><body><img src="${svgDataUrl(svg)}" alt=""></body></html>`;
 }
 
 function numericLength(value: string | undefined): number | null {

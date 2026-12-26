@@ -112,12 +112,6 @@ const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: strin
 			reason: "the list's only field: caret plus the selected item",
 		},
 	],
-	"packages/ui/dialog.tsx": [
-		{
-			match: "flex flex-col border-border-default",
-			reason: "dialog content: programmatic focus target",
-		},
-	],
 	"packages/ui/popover.tsx": [
 		{
 			match: "z-50 max-h-(--radix-popover-content-available-height)",

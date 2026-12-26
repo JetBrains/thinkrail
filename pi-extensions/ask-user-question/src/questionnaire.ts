@@ -6,7 +6,6 @@ import type {
 } from "./core.ts";
 
 export interface QuestionDiscussion {
-	reason?: AskUserQuestionDiscussReason;
 	text: string;
 }
 
@@ -72,7 +71,6 @@ export function deriveAnswer(
 			...base,
 			kind: "discuss",
 			answer: null,
-			...(state.discuss.reason ? { reason: state.discuss.reason } : {}),
 			...(text ? { notes: text } : {}),
 		};
 	}
