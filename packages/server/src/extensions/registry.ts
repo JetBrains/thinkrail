@@ -1,4 +1,5 @@
 import askUserQuestion from "@thinkrail/ext-ask-user-question/server";
+import claudeMem from "@thinkrail/ext-claude-mem/server";
 import nextSteps from "@thinkrail/ext-next-steps/server";
 import outputs from "@thinkrail/ext-outputs/server";
 import sessionInsights from "@thinkrail/ext-session-insights/server";
@@ -20,6 +21,7 @@ export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
 	{ specifier: "@thinkrail/ext-next-steps/server", extension: nextSteps },
 	{ specifier: "@thinkrail/ext-outputs/server", extension: outputs },
 	{ specifier: "@thinkrail/ext-session-insights/server", extension: sessionInsights },
+	{ specifier: "@thinkrail/ext-claude-mem/server", extension: claudeMem },
 ];
 
 export const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];

@@ -85,6 +85,30 @@ describe("listExtensionCatalog", () => {
 				history: true,
 				kind: "builtin",
 			},
+			{
+				name: "claude-mem",
+				title: "Claude-Mem",
+				description: expect.any(String),
+				enabled: true,
+				tools: [],
+				hasParentExtensions: true,
+				hasChildExtensions: false,
+				settings: [
+					{
+						key: "enabled",
+						default: false,
+						title: "Enable Claude-Mem recall",
+						description: expect.any(String),
+					},
+					{
+						key: "allowSave",
+						default: false,
+						title: "Allow saving memories",
+						description: expect.any(String),
+					},
+				],
+				kind: "builtin",
+			},
 		]);
 		const [visualize, ask] = await listExtensionCatalog(new Set(["visualize", "retired"]));
 		expect(visualize?.enabled).toBe(false);

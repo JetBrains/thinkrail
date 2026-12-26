@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import askUserQuestion from "@thinkrail/ext-ask-user-question/web";
+import claudeMem from "@thinkrail/ext-claude-mem/web";
 import hintMode from "@thinkrail/ext-hint-mode/web";
 import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
@@ -55,6 +56,7 @@ test("the ordered web registry composes the public visualize descriptor without 
 		outputs,
 		sessionInsights,
 		webAccess,
+		claudeMem,
 	]);
 	for (let i = 0; i < 2; i++) {
 		registerWebExtensions();
@@ -119,6 +121,7 @@ test("the switch decides which global contributions mount; tool renderers stay r
 		outputs,
 		sessionInsights,
 		webAccess,
+		claudeMem,
 	]);
 	expect(enabledWebExtensions(["hint-mode", "visualize"])).toEqual([
 		askUserQuestion,
@@ -126,6 +129,7 @@ test("the switch decides which global contributions mount; tool renderers stay r
 		outputs,
 		sessionInsights,
 		webAccess,
+		claudeMem,
 	]);
 	registerWebExtensions();
 	expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
