@@ -1,52 +1,21 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { SessionState } from "@thinkrail/contracts";
+import { scheduler, state } from "./attentionFixtures.test";
 import {
 	type AttentionNotificationEngine,
 	createAttentionNotificationEngine,
-	type TimerHandle,
 } from "./attentionNotificationEngine";
 import { type AttentionObserver, createAttentionObserver } from "./attentionObserver";
 import { type AttentionCandidate, isLit } from "./detectAttention";
 import type { NotificationSpec } from "./formatNotification";
 import type { NotificationPermissionState } from "./webNotifications";
 
-function scheduler() {
-	let nextId = 1;
-	const timers = new Map<number, () => void>();
-	return {
-		schedule(callback: () => void): TimerHandle {
-			const id = nextId++;
-			timers.set(id, callback);
-			return id;
-		},
-		cancel(handle: TimerHandle) {
-			timers.delete(handle as number);
-		},
-		run() {
-			const callbacks = [...timers.values()];
-			timers.clear();
-			for (const callback of callbacks) callback();
-		},
-	};
-}
-
-function idle(): SessionState {
-	return {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
-}
 const question: SessionState = {
-	...idle(),
+	...state(),
 	needsInput: { interactionId: "tool:i", kind: "tool-response", toolCallId: "i" },
 };
 const finished: SessionState = {
-	...idle(),
+	...state(),
 	completion: { completionId: "c", outcome: "succeeded" },
 	completionUnread: true,
 };
@@ -104,7 +73,7 @@ describe("observer + engine pipeline", () => {
 	});
 
 	test("prime then a rising edge yields one chat notification", () => {
-		candidates = [cand("s1", idle())];
+		candidates = [cand("s1", state())];
 		observe(); // prime
 		candidates = [cand("s1", question)];
 		observe(); // rising edge → enqueue
@@ -130,7 +99,7 @@ describe("observer + engine pipeline", () => {
 		observe(); // prime empty
 		candidates = [cand("s1", question)];
 		observe(); // enqueue s1
-		candidates = [cand("s1", idle())]; // user answered before flush
+		candidates = [cand("s1", state())]; // user answered before flush
 		observe();
 		clock.run();
 		expect(emitted).toHaveLength(0);
@@ -186,7 +155,7 @@ describe("observer + engine pipeline", () => {
 		clock.run();
 		expect(emitted).toHaveLength(1);
 		// s1 answered, s2 lights later
-		candidates = [cand("s1", idle()), cand("s2", question)];
+		candidates = [cand("s1", state()), cand("s2", question)];
 		observe();
 		clock.run();
 		expect(emitted).toHaveLength(2);
