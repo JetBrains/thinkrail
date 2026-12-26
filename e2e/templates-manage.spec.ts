@@ -135,6 +135,34 @@ test.describe("templates management", () => {
 		await expect(menuHit).toHaveCount(0);
 	});
 
+	test("a new template never replaces an existing one with the same name", async ({ page }) => {
+		await openWorkspaceChat(page);
+		await openSettingsSection(page, "templates");
+		const editor = page.getByTestId("template-editor-dialog");
+		const row = page.locator('[data-testid="template-row"][data-name="taken"]');
+
+		try {
+			await page.getByTestId("template-new-global").click();
+			await page.getByTestId("template-name-input").fill("taken");
+			await page.getByTestId("template-body-input").fill("The first text.");
+			await page.getByTestId("template-save").click();
+			await expect(editor).toBeHidden();
+
+			await page.getByTestId("template-new-global").click();
+			await page.getByTestId("template-name-input").fill("taken");
+			await page.getByTestId("template-body-input").fill("The second text.");
+			await page.getByTestId("template-save").click();
+			await expect(page.getByTestId("template-error")).toContainText("taken");
+			await expect(page.getByTestId("template-error")).toBeInViewport({ ratio: 1 });
+			await editor.getByRole("button", { name: "Cancel" }).click();
+
+			await row.getByTestId("template-edit").click();
+			await expect(page.getByTestId("template-body-input")).toHaveValue("The first text.");
+		} finally {
+			removeGlobalTemplates(["taken"]);
+		}
+	});
+
 	test("frontmatter round-trip: picking a saved template gets the body verbatim, and an edit-save cycle never grows it", async ({
 		page,
 	}) => {
