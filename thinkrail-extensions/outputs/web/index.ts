@@ -1,4 +1,4 @@
-import { defineWebExtension } from "@thinkrail/extension-api/web";
+import { defineWebExtension } from "@thinkrail/extension-sdk/web";
 import { PresentedFiles } from "./PresentedFiles";
 import { readPresentedFiles } from "./presented";
 

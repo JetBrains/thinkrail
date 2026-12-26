@@ -49,7 +49,7 @@ describe("thinkrail-extension", () => {
 		const result = run(["build", "--prefix", "fx"], current.root);
 		expect(result.code).toBe(1);
 		expect(result.stderr).toStartWith(
-			"thinkrail-extension: unstable_batchedUpdates is not part of extension API 1.0: react-dom exports only browser, createPortal,",
+			"thinkrail-extension: unstable_batchedUpdates is not part of extension API 1.1: react-dom exports only browser, createPortal,",
 		);
 		expect(result.stderr).toContain("(imported by web/index.tsx)");
 		expect(result.stderr).not.toContain("MISSING_EXPORT");
@@ -57,7 +57,7 @@ describe("thinkrail-extension", () => {
 
 	it("exits 2 with usage when an output would overwrite an input, touching nothing", () => {
 		current = fixture(
-			{ ...WEB_PACKAGE, thinkrail: { api: "1.0", web: "./web/index.js" } },
+			{ ...WEB_PACKAGE, thinkrail: { api: "1.1", web: "./web/index.js" } },
 			{ "web/index.js": 'export default { name: "x", toolRenderers: {} };\n' },
 		);
 		const result = run(["build", "--entry", "web/index.js"], current.root);

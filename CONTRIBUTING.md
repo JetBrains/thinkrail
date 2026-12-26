@@ -51,8 +51,8 @@ Create host-native installers with `bun run desktop:package:stable` or `bun run 
 CLI/desktop probes live in `packages/artifact-tests`, outside the application packages. Run
 `bun run smoke:desktop` after a dev build; installer smoke takes an artifact path and channel via
 `bun run smoke:desktop:installer <path> <stable|canary>`. Local installer smoke is not notarization
-verification: the coordinated macOS release pipeline signs Electrobun's expanded app archive and finalizes
-the DMG, and that intermediate archive is not a public download.
+verification. On macOS the native release job verifies both the app in the DMG and the signed,
+notarized app in the versioned archive published for desktop updates.
 
 ## Repository layout
 

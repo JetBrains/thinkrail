@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { currentTranslator } from "@thinkrail/locales/react";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { currentTranslator, TooltipProvider } from "../../../../scripts/extensionTestHost";
 import ComparePanel from "../compare/ComparePanel";
 import { API_VERSION } from "../load";
 import SessionPanel from "../session/SessionPanel";

@@ -120,7 +120,23 @@ afterAll(() => {
 
 const SIGNAL = new AbortController().signal;
 
+function localHistory() {
+	const { history } = extensionHostServices("insights", SIGNAL, true);
+	if (!history) throw new Error("missing history adapter");
+	return history;
+}
+
 describe("extensionHostServices", () => {
+	test("does not provide history by default or alias installer state with query storage", () => {
+		const storage = (name: string) => extensionHostServices(name, SIGNAL).dataDir;
+		expect(extensionHostServices("plain", SIGNAL)).not.toHaveProperty("history");
+		expect(storage("session-insights")).toBe(join(dataDir, "extensions", "session-insights"));
+		const names = ["host", "installs", "installs.json", "status.json", "@scope/name", "../outside"];
+		expect(new Set(names.map(storage)).size).toBe(names.length);
+		for (const name of names)
+			expect(storage(name)).toStartWith(join(dataDir, "extensions", ".data", "ext-"));
+	});
+
 	test("hands the extension the signal its query table was built with", () => {
 		const controller = new AbortController();
 		expect(extensionHostServices("insights", controller.signal).signal).toBe(controller.signal);
@@ -133,7 +149,7 @@ describe("extensionHostServices", () => {
 		expect(extensionHostServices("other", SIGNAL).dataDir).toBe(
 			join(dataDir, "extensions", "other"),
 		);
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		expect(host.sessionsRoot()).toBe(join(root, "agent", "sessions"));
 		process.env.PI_CODING_AGENT_DIR = join(root, "agent-2");
 		expect(host.sessionsRoot()).toBe(join(root, "agent-2", "sessions"));
@@ -141,7 +157,7 @@ describe("extensionHostServices", () => {
 	});
 
 	test("lists the open projects and the Chats container with their workspaces, in host order", () => {
-		const { projects } = extensionHostServices("insights", SIGNAL).sessionScope({ kind: "all" });
+		const { projects } = localHistory().sessionScope({ kind: "all" });
 		expect(projects.map((project) => [project.id, project.kind])).toEqual([
 			[chat.projectId, "chats"],
 			["p1", "repository"],
@@ -158,7 +174,7 @@ describe("extensionHostServices", () => {
 	});
 
 	test("places a cwd in an open, removed or no workspace and hides a chat whose deletion is pending", () => {
-		const { locate } = extensionHostServices("insights", SIGNAL).sessionScope({ kind: "all" });
+		const { locate } = localHistory().sessionScope({ kind: "all" });
 		expect(locate(managed)).toEqual({
 			projectId: "p1",
 			workspaceId: "w2",
@@ -193,7 +209,7 @@ describe("extensionHostServices", () => {
 		const nearby = join(root, "nearby");
 		setWorktreeDirectoryResolver(() => nearby);
 		try {
-			const { locate } = extensionHostServices("insights", SIGNAL).sessionScope({ kind: "all" });
+			const { locate } = localHistory().sessionScope({ kind: "all" });
 			for (const cwd of [join(nearby, "repo", "gone"), join(dataDir, "worktrees", "repo", "gone")])
 				expect(locate(cwd)).toMatchObject({ projectId: "p1", workspace: "removed" });
 			expect(locate(join(nearby, "repo"))).toMatchObject({ workspace: "none" });
@@ -203,7 +219,7 @@ describe("extensionHostServices", () => {
 	});
 
 	test("keeps a project scope to that project's open and removed workspaces", () => {
-		const { locate, projects } = extensionHostServices("insights", SIGNAL).sessionScope({
+		const { locate, projects } = localHistory().sessionScope({
 			kind: "project",
 			projectId: "p1",
 		});
@@ -220,7 +236,7 @@ describe("extensionHostServices", () => {
 	});
 
 	test("keeps a workspace scope to that workspace and places nothing for a chat scope", () => {
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		const workspace = host.sessionScope({ kind: "workspace", workspaceId: "w2" });
 		expect(workspace.locate(managed)).toMatchObject({ workspaceId: "w2" });
 		expect(workspace.locate(repo)).toBeNull();
@@ -233,7 +249,7 @@ describe("extensionHostServices", () => {
 	});
 
 	test("finds a parent's delegation folders: the known workspace's, else a scan, existing ones only", async () => {
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		const delegation = join(dataDir, "delegation");
 		mkdirSync(join(delegation, "w2", "parent-a"), { recursive: true });
 		mkdirSync(join(delegation, "w1", "parent-a"), { recursive: true });
@@ -294,7 +310,7 @@ describe("extensionHostServices", () => {
 				}),
 			].join("\n"),
 		);
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		expect(await host.messageAnchor(file, "u1")).toEqual({
 			messageIndex: 0,
 			anchorText: "hello",
@@ -315,10 +331,15 @@ describe("extensionHostServices", () => {
 		expect(await host.messageAnchor(join(sessions, "..", "..", "s.jsonl"), "u1")).toBeNull();
 		expect(await messageAnchor(file, "u1", join(root, "elsewhere"))).toBeNull();
 		expect(await host.messageAnchor(join(sessions, "missing.jsonl"), "u1")).toBeNull();
+		const outside = join(root, "outside.jsonl");
+		writeFileSync(outside, readFileSync(file));
+		const link = join(sessions, "escaped.jsonl");
+		symlinkSync(outside, link);
+		expect(await host.messageAnchor(link, "u1")).toBeNull();
 	});
 
 	test("reports a session's liveness beside its last persisted outcome", () => {
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		expect(host.sessionStatus("done")).toEqual({
 			live: false,
 			completion: { completionId: "c-1", outcome: "succeeded" },
@@ -350,7 +371,7 @@ describe("extensionHostServices", () => {
 		});
 		configurePiRuntime(runtime);
 		try {
-			const host = extensionHostServices("insights", SIGNAL);
+			const host = localHistory();
 			expect(await host.contextWindow("acme", "big")).toBe(640_000);
 			expect(await host.contextWindow("acme", "missing")).toBeNull();
 		} finally {
@@ -379,7 +400,7 @@ describe("extensionHostServices", () => {
 				},
 			}),
 		);
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		expect(await host.turnReceipts("s-receipts")).toEqual([
 			{
 				startedAt: 1_000,
@@ -426,7 +447,7 @@ describe("extensionHostServices", () => {
 				},
 			}),
 		);
-		const host = extensionHostServices("insights", SIGNAL);
+		const host = localHistory();
 		const tree = await host.turnTree("s-tree", 5_000, { files: 10, bytes: 1_000 });
 		expect(tree?.kind).toBe("files");
 		if (tree?.kind === "files")
@@ -440,6 +461,13 @@ describe("extensionHostServices", () => {
 			bytes: 28,
 		});
 		expect(await host.turnTree("s-tree", 1, { files: 10, bytes: 1_000 })).toBeNull();
+		expect(await host.turnTree("s-tree", 5_000, { files: NaN, bytes: NaN })).toBeNull();
+		const controller = new AbortController();
+		const { history } = extensionHostServices("insights", controller.signal, true);
+		controller.abort(new Error("retired"));
+		await expect(history?.turnTree("s-tree", 5_000, { files: 10, bytes: 1_000 })).rejects.toThrow(
+			"retired",
+		);
 		rmSync(join(dataDir, "turns.json"), { force: true });
 	});
 

@@ -2,7 +2,8 @@ import { type Translator, t as translate, useT } from "@thinkrail/locales/react"
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { badgedName, CountBadge } from "../components/CountBadge";
-import type { RegisteredPanel } from "../extensions";
+import { reportBoundaryError } from "../components/ErrorBoundary";
+import { panelKey, type RegisteredPanel } from "../extensions";
 import { type ActionBadge, type ChatAction, type ChatActionTarget, chatDisplayName } from "../lib";
 import {
 	selectChatFirstPrompt,
@@ -12,13 +13,13 @@ import {
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
-import { chatActionId, selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
+import { selectRailBadgeProject, usePanelBadge } from "./extensionBadges";
 import {
 	openExtensionPanel,
 	openExtensionPanelHere,
 	useOpenableExtensionPanels,
 } from "./extensionPanelHost";
-import { useKeybindingKeys } from "./keybindingState";
+import { usePanelShortcutKeys } from "./keybindingState";
 import {
 	AuxiliaryRailActionButton,
 	type AuxiliaryRailControlProps,
@@ -38,8 +39,21 @@ export function openExtensionPanelForChat(panel: RegisteredPanel, target: ChatAc
 		workspaceId: target.workspaceId,
 		sessionId: target.sessionId,
 	};
-	const params = action.params(chatTarget);
-	const intent = action.intent?.(chatTarget);
+	let params: Readonly<Record<string, string>>;
+	let intent: unknown;
+	try {
+		const result = action.params(chatTarget);
+		if (!result || typeof result !== "object" || Array.isArray(result)) return;
+		params = { ...result };
+		if (!Object.values(params).every((value) => typeof value === "string")) return;
+		intent = action.intent?.(chatTarget);
+	} catch (error) {
+		reportBoundaryError(
+			error instanceof Error ? error : new Error("Extension chat action failed"),
+			"extension-chat-action",
+		);
+		return;
+	}
 	const host = state.activeWorkspaceId ?? chat.id;
 	if (!state.activeWorkspaceId) state.activateWorkspace(chat);
 	if (intent !== undefined) {
@@ -60,7 +74,7 @@ export function chatActionsOf(t: Translator, panels: readonly RegisteredPanel[])
 		if (!chatAction) return [];
 		return [
 			{
-				id: chatActionId(panel),
+				id: panelKey(panel),
 				label: t(chatAction.label ?? title),
 				menuLabel: t(chatAction.menuLabel),
 				icon,
@@ -107,13 +121,13 @@ export function ExtensionRailAction({
 }) {
 	const t = useT();
 	const { rail, title, icon } = panel.declaration;
-	const shortcut = useKeybindingKeys(rail?.command ?? "");
+	const shortcut = usePanelShortcutKeys(panel);
 	return (
 		<AuxiliaryRailActionButton
 			region="left"
 			icon={icon}
 			label={badgedName(t, t(rail?.label ?? title), badge)}
-			shortcut={rail?.command ? shortcut : undefined}
+			shortcut={shortcut}
 			testId={`extension-rail-${panel.extension}-${panel.panel}`}
 			control={control}
 			badge={badge ? <CountBadge badge={badge} testId="extension-rail-badge" /> : undefined}
@@ -148,7 +162,7 @@ export function leftRailItems(
 	return [
 		...railed.map(
 			(panel): AuxiliaryRailItem => ({
-				key: `extension:${panel.extension}.${panel.panel}`,
+				key: `extension:${panelKey(panel)}`,
 				placement: "top",
 				render: (control) => <ExtensionRailButton panel={panel} control={control} />,
 			}),

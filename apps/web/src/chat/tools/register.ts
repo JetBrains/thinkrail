@@ -1,5 +1,6 @@
 import { strArg } from "@thinkrail/extension-api/web";
 import { projectRelativePath } from "@/lib";
+import { editFilePath } from "../fileTargets";
 import { registerToolRenderer } from "../toolRegistry";
 import { BashCard } from "./BashCard";
 import { EditCard } from "./EditCard";
@@ -11,7 +12,6 @@ import { SpecToolCard, specToolSummary } from "./SpecToolCard";
 import { StartWorkspaceCard, startWorkspaceSummary } from "./StartWorkspaceCard";
 import "./mcp/register";
 import "./subagent/register";
-import "./web/register";
 import { WriteCard } from "./WriteCard";
 
 registerToolRenderer("bash", BashCard, {
@@ -23,7 +23,8 @@ registerToolRenderer("read", ReadCard, {
 	width: "content",
 });
 registerToolRenderer("edit", EditCard, {
-	summary: ({ args, workspaceRoot }) => projectRelativePath(strArg(args, "path"), workspaceRoot),
+	summary: ({ args, result, status, workspaceRoot }) =>
+		projectRelativePath(editFilePath(args, result, status), workspaceRoot),
 	width: "content",
 });
 registerToolRenderer("write", WriteCard, {

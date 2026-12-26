@@ -3,27 +3,27 @@ import {
 	RiArrowDownSLine as ChevronDown,
 	RiArrowLeftRightLine as Swap,
 } from "@remixicon/react";
-import { useT } from "@thinkrail/locales/react";
-import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
+import { useT } from "@thinkrail/extension-sdk/i18n";
 import {
 	type HtmlViewport,
 	HtmlViewportSwitch,
 	ResourcePreview,
 	useOptionalResourceHost,
 	useResourceScope,
-} from "@thinkrail/resource-renderers";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+} from "@thinkrail/extension-sdk/resources";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@thinkrail/extension-sdk/ui/dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { Toolbar, ToolbarRoving } from "@thinkrail/ui/toolbar";
-import { cn } from "@thinkrail/ui/utils";
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { Toolbar, ToolbarRoving } from "@thinkrail/extension-sdk/ui/toolbar";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import {
 	COMPARE_VIEWS,

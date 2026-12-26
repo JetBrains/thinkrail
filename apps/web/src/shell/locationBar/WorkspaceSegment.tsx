@@ -65,6 +65,7 @@ export function useActiveWorkspaceSettled(workspace: Workspace | null, now: numb
 			? selectWorkspaceSettledReason(
 					{
 						workspaceSettlingSupported: s.workspaceSettlingSupported,
+						workspaceSettleAttentionSupported: s.workspaceSettleAttentionSupported,
 						sessionStateByWorkspace: s.sessionStateByWorkspace,
 						activeWorkspaceId: s.activeWorkspaceId,
 						activeWorkspaceLiveLatch: s.activeWorkspaceLiveLatch,
@@ -99,6 +100,7 @@ export function WorkspaceSegment({
 	const sessionStateByWorkspace = useAppStore((s) => (menuOpen ? s.sessionStateByWorkspace : null));
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const workspaceSettlingSupported = useAppStore((s) => s.workspaceSettlingSupported);
+	const workspaceSettleAttentionSupported = useAppStore((s) => s.workspaceSettleAttentionSupported);
 	const activeWorkspaceLiveLatch = useAppStore((s) => s.activeWorkspaceLiveLatch);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const activeBlocked = useAppStore(
@@ -139,6 +141,7 @@ export function WorkspaceSegment({
 		const projection = {
 			workspaces: { [project.id]: siblings },
 			workspaceSettlingSupported,
+			workspaceSettleAttentionSupported,
 			sessionStateByWorkspace: sessionStateByWorkspace ?? {},
 			activeWorkspaceId: workspace?.id ?? null,
 			activeWorkspaceLiveLatch,
@@ -159,6 +162,7 @@ export function WorkspaceSegment({
 		activeWorkspaceLiveLatch,
 		settleIdleDays,
 		workspaceSettlingSupported,
+		workspaceSettleAttentionSupported,
 		now,
 	]);
 

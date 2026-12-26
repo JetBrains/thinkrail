@@ -69,6 +69,10 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   the renderer's frame past its text column to the content's width, up to the pane, while the user fits
   chat to the pane. It is opt-in because only the extension knows its content reads better wide; the
   geometry is the chat's ([[submodule-web-chat]]).
+- From API 1.1 the host supplies `ToolRenderProps.t` at every renderer entry point and to summaries:
+  the same current translator a summary receives as its second argument. It follows language and override
+  changes. The property is optional so 1.0 callers can still construct props. This exposes neither an
+  extension catalog nor a stability promise for individual host keys.
 - `ToolRenderProps.interaction` is optional. The host fills it for every renderer registered
   `interactive`. It carries:
   - `state`: a `response` (`unknown` — the response delivered outside the tool result after a host
@@ -106,11 +110,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `ComponentType<GlobalOverlayProps>` the host mounts once while the extension is enabled; its props are the
   host helpers an extension cannot import — `isTextEntry(target)`, `activeLayer()` (the topmost open modal
   dialog or menu, else the document), `platform`, and the command channel below — so the SDK stays
-  type-only. `title`, `description`, `globalOverlay`, `commands` and `shortcuts` are honoured for the
-  app's built-in extensions only: an installed web half contributes its `toolRenderers` (and their
-  options) and nothing else ([[submodule-web-extensions]]). The published SDK therefore declares its
-  own, narrowed `WebExtension` — `{ name, toolRenderers }` — and none of the built-in-only fields or
-  their types ([[module-extension-sdk]]); this package's shape stays the built-ins' contract.
+  independent of app integration. API 1.1 admits these contributions for installed packages under their
+  manifest identity; older manifests still contribute tool renderers only ([[submodule-web-extensions]]).
 - **Commands** are the extension's rebindable keybindings: `ExtensionCommand` is `{ id, title, scope?, chords }`,
   each `ExtensionChord` a physical `code`, a display `key` (a `KeyboardEvent.key`-style value, capped like a
   catalog key) and `mod` / `ctrl` / `alt` / `shift` (`mod` is ⌘ on Apple, Ctrl elsewhere). A chord with no
@@ -124,7 +125,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   An overlay's own key listener must act only while it holds the claim; that is what makes the host's and
   the overlay's listeners order-independent.
 - **A command with a `scope` is local**: it acts only while focus is inside the extension's own element,
-  which carries `data-key-scope="<scope>"` and matches through `@thinkrail/ui/local-keys`
+  which carries `data-key-scope="<scope>"` and matches through `@thinkrail/extension-sdk/ui/local-keys`
   (`useLocalKeys(scope, commands)` → `match(event)` gives the command id under the user's bindings,
   `caps` / `aria` show them); the host never delivers it through `onCommand`. Its id and scope must both
   start with `<extension name>.` (`ask-user-question.discuss` in `ask-user-question.card`) — the host
@@ -217,8 +218,8 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `skillPackages` specifiers and optional `supersedesPackages` (npm names of vanilla pi packages whose
   extensions the host leaves out of its sessions while this extension is on — a user's vanilla install of
   the same capability), plus optional `apiVersion` and `queries`. `queries` (with its `apiVersion`) and
-  `supersedesPackages` are built-in only: they are not in extension API 1.0, and the installed loader
-  refuses a server half that declares `queries` (with its `apiVersion`) or `supersedesPackages`. Its identity
+  `supersedesPackages` require API 1.1 for installed descriptors. Only a directly depended-on vanilla
+  package can be superseded, never another ThinkRail extension. The identity
   helper preserves factories, order and optional-field absence; loading and skill resolution remain host
   responsibilities.
 - `queries(host: ExtensionHostServices)` returns `ExtensionQuery` methods by name — queries (reads, and
@@ -227,14 +228,15 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   (`AbortSignal`) aborts when the user switches the extension off, and the host drops the table then —
   the first query after a switch back on calls `queries` again with fresh services. On abort a table
   stops its background work at its next yield, writes nothing more, clears its timers and lets go of what
-  it holds; a query still in flight may answer from what is left, and one that would still write (an
+  it holds; a query in flight rejects, and one that would still write (an
   export, a saved document) rejects with the signal's reason instead. A signal was chosen over a `dispose()`
   the table would return: the return shape stays a plain method map, and the one signal reaches every
-  owner inside the table (an index, a builder, a timer) the way `fetch` and pi take one.
-  **`ExtensionHostServices` carries file locations and host
-  facts, never parsed pi data**: `dataDir` (absolute, extension-private and disposable —
-  `<thinkrail data>/extensions/<name>/`, created by the extension on its first write), `log`
-  (`ExtensionLog`), `sessionsRoot()` (pi's default sessions root, read live), `sessionScope(scope)` (an
+  owner inside the table (an index, a builder, a timer). Replacement and removal abort the old table
+  and reject outstanding calls even if their handler ignores cancellation. Individual panel cancellation
+  remains local; it does not abort the table.
+  **`ExtensionHostServices`** supplies `signal`, extension-scoped `dataDir`, `log`, and workspace artifact
+  provisioning. With `history: true` only, `history` adds the read-only `ExtensionHistory` adapter:
+  `sessionsRoot()` (pi's default sessions root, read live), `sessionScope(scope)` (an
   `ExtensionSessionView`: the open projects with their workspaces, and `locate(cwd)` placing a session
   cwd in an open or removed workspace or none, `null` when hidden or out of scope), `childTranscriptDirs`
   (the existing delegation directories of a parent session), `sessionStatus` (live, plus the last
@@ -248,7 +250,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   its status and line counts; empty when it kept none) and `turnTree(sessionId, startedAt, limits)`
   (`ExtensionTurnTree`: the workspace as that receipt's run left it — its recorded tree's regular files as
   `ExtensionTreeFile`s, worktree-relative paths and bytes —, `tooLarge` with the counts past `limits`,
-  `null` when the host no longer has the tree) and `ensureArtifactsDir(workspaceId)`
+  `null` when the host no longer has the tree; capped at 400 files and 20 MiB). The separate `ensureArtifactsDir(workspaceId)`
   (`ExtensionArtifactsDir`: an open workspace's artifacts folder, absolute and worktree-relative,
   recreated with its self-ignoring `.gitignore` when missing — the session-level `workspaceFiles` rule,
   addressed by workspace id since queries have no session; `null` for a workspace that is not open).
@@ -275,7 +277,7 @@ The host retains registration, lifecycle and ordering; `define*` helpers preserv
   `./web` stays the built-ins' contract: an installed web half receives only the allow-listed part of
   it, as `@thinkrail/extension-sdk/web` (below). It has no dependencies, is browser-safe, and only `apps/web/src/extensions` and
   `packages/server/src/extensions/installed` may import it (boundary-checked). It holds the canonical:
-  - `EXTENSION_API_VERSION` (`"1.0"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
+  - `EXTENSION_API_VERSION` (`"1.1"`), `EXTENSION_HOST_OBJECT` (`"__thinkrailExtensionHost"`) and
     `SHARED_SPECIFIERS` / `SharedSpecifier` (extension API v1's shared modules, in order). The published
     SDK keeps a runtime copy of the three, which its `tools/shared.test.ts` compares with these.
   - `SHARED_MODULE_EXPORTS` / `SharedExportName<S>` (`src/sharedModules.ts`) — **the allow-list that is

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import type { OverviewFinding } from "@thinkrail/pi-session-insights/core";
+import { applyLocale, currentTranslator } from "../../../scripts/extensionTestHost";
 import { findingText } from "./overview/findings";
 import { findingsSummary } from "./stats/FindingsBadge";
 

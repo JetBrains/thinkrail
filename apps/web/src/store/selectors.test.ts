@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
 	ARTIFACT_ROLES_PROTOCOL_VERSION,
+	type ExtensionCatalogEntry,
 	MODEL_PICKER_PROTOCOL_VERSION,
 	type Project,
 	SEARCH_PROTOCOL_VERSION,
@@ -12,7 +13,7 @@ import {
 } from "@thinkrail/contracts";
 import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import type { WorkspaceLayoutDocument } from "../shell/layout";
-import { type EditorTab, EMPTY_RUNTIME } from "./appStore";
+import { type EditorTab, EMPTY_RUNTIME, type ExtensionCatalogRead } from "./appStore";
 import {
 	fsChangedPaths,
 	isConnectedGeneration,
@@ -58,6 +59,7 @@ import {
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
 	selectProjectNeedsAttention,
+	selectPromptMayQueue,
 	selectRailPlanSessionId,
 	selectReadyCompletionAck,
 	selectResourcesCardEdge,
@@ -1304,7 +1306,16 @@ describe("the Artifacts view", () => {
 		protocolVersion: number | null,
 		artifactsView: Parameters<typeof selectArtifactsView>[0]["artifactsView"] = null,
 		disabledExtensions: string[] = [],
-	) => ({ protocolVersion, artifactsView, disabledExtensions });
+		extensionCatalog: ExtensionCatalogRead = "loading",
+	) => ({ protocolVersion, artifactsView, disabledExtensions, extensionCatalog });
+	const entry = (name: string, publishes = false): ExtensionCatalogEntry => ({
+		name,
+		title: name,
+		enabled: true,
+		tools: [],
+		hasChildExtensions: false,
+		...(publishes ? { publishes: true as const } : {}),
+	});
 
 	test("opens on Outputs, else Smart, else List, by what the host and the extension switch allow", () => {
 		expect(selectArtifactsView(at(ARTIFACT_OUTPUTS_PROTOCOL_VERSION))).toBe("outputs");
@@ -1313,6 +1324,24 @@ describe("the Artifacts view", () => {
 		);
 		expect(selectArtifactsView(at(ARTIFACT_ROLES_PROTOCOL_VERSION))).toBe("smart");
 		expect(selectArtifactsView(at(ARTIFACT_ROLES_PROTOCOL_VERSION - 1))).toBe("list");
+	});
+
+	test("offers Outputs while any enabled extension publishes files, whatever its name", () => {
+		const view = (disabled: string[], catalog: ExtensionCatalogRead) =>
+			selectArtifactsView(at(ARTIFACT_OUTPUTS_PROTOCOL_VERSION, null, disabled, catalog));
+		const both = [entry("outputs", true), entry("reports", true)];
+		expect(view(["outputs"], both)).toBe("outputs");
+		expect(view(["outputs", "reports"], both)).toBe("smart");
+		expect(view([], [entry("visualize")])).toBe("smart");
+	});
+
+	test("a host that does not mark publishers keeps the built-in extension's switch", () => {
+		const catalog = [entry("outputs"), entry("visualize")];
+		const view = (disabled: string[], read: ExtensionCatalogRead) =>
+			selectArtifactsView(at(ARTIFACT_OUTPUTS_PROTOCOL_VERSION, null, disabled, read));
+		expect(view([], catalog)).toBe("outputs");
+		expect(view(["outputs"], catalog)).toBe("smart");
+		expect(view(["outputs"], "failed")).toBe("smart");
 	});
 
 	test("keeps the user's choice while it is offered and falls back when it is not", () => {
@@ -1331,16 +1360,28 @@ describe("the Artifacts view", () => {
 	});
 });
 
+const idleSessionState = {
+	execution: "idle",
+	runId: null,
+	needsInput: null,
+	completion: null,
+	completionUnread: false,
+	queuedCount: 0,
+	backgroundWork: false,
+} as const;
+
+test("only an uncontested idle prompt can append before the user echo", () => {
+	const mayQueue = (runtime: Partial<typeof EMPTY_RUNTIME>) =>
+		selectPromptMayQueue({ sessions: { s1: { ...EMPTY_RUNTIME, ...runtime } } }, "s1");
+	expect(mayQueue({})).toBe(false);
+	expect(mayQueue({ isStreaming: true })).toBe(true);
+	expect(mayQueue({ queue: { steering: ["first"], followUp: [] } })).toBe(true);
+	expect(mayQueue({ queue: { steering: [], followUp: ["first"] } })).toBe(true);
+	expect(mayQueue({ hostState: { ...idleSessionState, settleBusy: true } })).toBe(true);
+});
+
 test("a manual compaction waits for the agent and for a compaction already running", () => {
-	const idle = {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	} as const;
+	const idle = idleSessionState;
 	const state = (runtime: Partial<typeof EMPTY_RUNTIME>) => ({
 		sessions: { s1: { ...EMPTY_RUNTIME, ...runtime } },
 	});

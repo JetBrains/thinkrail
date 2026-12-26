@@ -5,8 +5,8 @@ import {
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { cn } from "@thinkrail/ui/utils";
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type BandPick, samePick } from "./bands";
 
 export interface BandMenuItem {

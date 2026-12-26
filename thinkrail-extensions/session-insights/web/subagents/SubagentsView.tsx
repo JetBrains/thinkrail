@@ -1,9 +1,9 @@
 import { RiChatQuoteLine, RiRobot2Line } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { SessionSubagents, SpawnWave, SubagentRun } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { isBadged } from "../copy";
 import { RATIONALE_SOURCE } from "../details/SubagentTab";

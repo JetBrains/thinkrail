@@ -12,13 +12,12 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@thinkrail/extension-api": "workspace:*",
-		"@thinkrail/locales": "workspace:*",
 		"@thinkrail/pi-next-steps": "workspace:*",
 		"react": "catalog:"
 	},
 	"devDependencies": {
 		"@earendil-works/pi-coding-agent": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*",
 		"@types/bun": "catalog:",
 		"@types/react": "catalog:",
 		"typescript": "catalog:"

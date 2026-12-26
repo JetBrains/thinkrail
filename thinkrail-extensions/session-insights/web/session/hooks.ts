@@ -1,4 +1,4 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { SessionSummaryResult, TraceEvent } from "@thinkrail/pi-session-insights/core";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChildTraces } from "../trace/TraceExplorer";

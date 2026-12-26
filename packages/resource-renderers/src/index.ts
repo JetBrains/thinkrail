@@ -14,9 +14,11 @@ export {
 	type ResourceReviewSendProps,
 	type ResourceScope,
 	ResourceScopeProvider,
+	useExtensionResourceHost,
 	useOptionalResourceHost,
 	useResourceScope,
 } from "./host";
+export { MermaidView } from "./mermaid/MermaidView";
 export {
 	type AnchorDraft,
 	anchorLabel,
@@ -84,3 +86,4 @@ export {
 export { focusReviewCard } from "./support/revealFocus";
 export { UnplacedReviewStrip } from "./support/UnplacedReviewStrip";
 export { useScrollViewState, viewStateScrollTop } from "./support/useScrollViewState";
+export { Collapsible, ToolFileLink, ToolPresentationProvider } from "./toolPresentation";

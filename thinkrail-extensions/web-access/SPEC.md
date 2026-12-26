@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Web access extension
 parent: module-thinkrail-extensions
-depends-on: [module-extension-api]
+depends-on: [module-extension-sdk]
 references: [submodule-server-extensions, submodule-server-agent, submodule-web-chat-tools-web, module-workflow-tests]
 ---
 
@@ -21,26 +21,27 @@ switch it off as a unit: tools for parents and subagent children, and the skill.
 
 ## Boundary
 
-One entrypoint, `@thinkrail/ext-web-access/server`, default-exporting
-`defineServerExtension({ name: "web-access", title, description, extensions: [piWebAccess], childExtensions: [piWebAccess], skillPackages: ["@thinkrail/ext-web-access"] })`.
-It may import `extension-api/server`, `pi-web-access` and pi types; never host internals. There is no
-`./web` yet: the cards for `web_search`, `fetch_content` and `get_search_content` stay app-local
-([[submodule-web-chat-tools-web]]) and join by tool name, so moving them later changes nothing on the
-wire; `source_check` and `web_enable` use the host's default renderer.
+`@thinkrail/ext-web-access/server` default-exports
+the `web-access` descriptor wrapping `piWebAccess` for parents and children with this skill package.
+`@thinkrail/ext-web-access/web` default-exports its native tool-renderer descriptor
+([[submodule-web-chat-tools-web]]). Tool names join the halves; `source_check` and `web_enable` use the
+host's default renderer. The server imports `@thinkrail/extension-sdk/server` types, pi types and
+`pi-web-access`; neither half imports the other or host internals.
 
 - **Not here: the headless-search policy.** Defaulting `web_search`'s `workflow` to `"none"` (else the
   package opens its browser curator, which a host machine may not even display) compensates for the
   host's UI, not for this package, so the host owns it and composes it unconditionally
   ([[submodule-server-agent]]). It must keep applying while this extension is off: that is exactly when a
   user's own install of `pi-web-access` runs.
-- **`piWebAccess.js` + `piWebAccess.d.ts`** — the package ships untyped compiled JavaScript
-  (`dist/index.js`, no `exports` map); the paired declaration types the `.js` as `ExtensionFactory`, so
-  `tsc` never enters the package. The `.js` imports the entry lazily, when the factory runs: upstream
+- **Lazy import in the TypeScript descriptor.** Keep the dynamic import inside pi's loader so the
+  standalone JavaScript dependency sees pi's host peers. A separate `.js` adapter handed resolution to
+  the native runtime, which could not find `pi-tui` in a peer-free installation. The adjacent declaration
+  types the untyped upstream factory. The import must still wait until the factory runs: upstream
   resolves its `web-search.json` path from the agent directory at module load, and the host sets that
   directory after the registry is imported. The literal specifier loads under Bun and the Node workflow
   harness ([[module-workflow-tests]]) alike, and both artifact bundlers carry it through the normal
   server graph.
-- `skillPackages` names this package itself; its manifest exports `./package.json` and declares
+- `skillPackages` resolves `..` from the server entry to identify this package in either distribution; its manifest exports `./package.json` and declares
   `pi.skills`, so the host's owner-scoped resolver finds `skills/` like any other skill package.
 - The pinned version is this package's dependency; the host no longer depends on `pi-web-access`.
 - **Tool activation.** Upstream's `toolActivation: "auto"` leaves a fresh chat on a model that takes

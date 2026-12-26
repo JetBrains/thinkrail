@@ -6,8 +6,24 @@ import {
 	RiPulseLine,
 	RiTestTubeLine,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "@thinkrail/extension-sdk/ui/dialog";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { inputClass } from "@thinkrail/extension-sdk/ui/input";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ExportCheckFinding,
 	ExportCut,
@@ -17,22 +33,6 @@ import type {
 	ExportResult,
 	ExportRules,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import {
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "@thinkrail/ui/dialog";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { inputClass } from "@thinkrail/ui/input";
 import { useId, useState } from "react";
 import { formatBytes, formatCount } from "../format";
 import { VersionSkew } from "../session/api";

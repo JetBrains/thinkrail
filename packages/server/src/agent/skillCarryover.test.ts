@@ -121,7 +121,7 @@ test("reads of unloaded SKILL.md files, failed reads and sessions without compac
 	expect(compactedSkills(sm.getBranch(), SKILLS, "/repo")).toEqual([]);
 });
 
-test("a read reaches its skill through pi's @ prefix, ~ expansion, file URLs and symlinks", () => {
+test("a read reaches its skill through pi's ~ expansion, file URLs and symlinks", () => {
 	const root = mkdtempSync(join(tmpdir(), "skill-carryover-"));
 	try {
 		mkdirSync(join(root, "real", "ledger"), { recursive: true });
@@ -135,7 +135,7 @@ test("a read reaches its skill through pi's @ prefix, ~ expansion, file URLs and
 		const home: Skill = { ...TODOS, filePath: join(homedir(), "todos", "SKILL.md") };
 		const url: Skill = { ...skill("url"), filePath: join(root, "real", "url dir", "SKILL.md") };
 		const sm = session();
-		sm.appendMessage(readCall("r1", `@${join(root, "real", "ledger", "SKILL.md")}`));
+		sm.appendMessage(readCall("r1", join(root, "real", "ledger", "SKILL.md")));
 		sm.appendMessage(readResult("r1", "body"));
 		sm.appendMessage(readCall("r2", "~/todos/SKILL.md"));
 		sm.appendMessage(readResult("r2", "body"));
@@ -149,6 +149,30 @@ test("a read reaches its skill through pi's @ prefix, ~ expansion, file URLs and
 			home,
 			url,
 		]);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a read prefers a literal @ and Unicode space, then falls back only for an absent spelling", () => {
+	const root = mkdtempSync(join(tmpdir(), "skill-carryover-"));
+	try {
+		const skills = ["@my\u3000skill", "@my skill", "my skill"].map((dir) => {
+			const baseDir = join(root, dir);
+			mkdirSync(baseDir);
+			const filePath = join(baseDir, "SKILL.md");
+			writeFileSync(filePath, "body");
+			return { ...skill(dir), filePath, baseDir };
+		});
+		const sm = session();
+		sm.appendMessage(readCall("r1", "@my\u3000skill/SKILL.md"));
+		sm.appendMessage(readResult("r1", "body"));
+		const kept = sm.appendMessage(user("next"));
+		sm.appendCompaction("summary", kept, 100);
+		const loaded = () => compactedSkills(sm.getBranch(), skills, root).map((item) => item.name);
+		expect(loaded()).toEqual(["@my\u3000skill"]);
+		rmSync(join(root, "@my\u3000skill", "SKILL.md"));
+		expect(loaded()).toEqual(["@my skill"]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

@@ -1,4 +1,4 @@
-import { cn } from "@thinkrail/ui/utils";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef } from "react";
 
 export interface TabItem<T extends string> {

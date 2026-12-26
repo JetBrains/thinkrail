@@ -1,4 +1,4 @@
-import { defineServerExtension } from "@thinkrail/extension-api/server";
+import type { ServerExtension } from "@thinkrail/extension-sdk/server";
 import { SESSION_INSIGHTS_API_VERSION } from "@thinkrail/pi-session-insights/core";
 import { sessionInsightsQueries } from "./queries";
 
@@ -22,7 +22,7 @@ export {
 	WAKE_DELIVERY,
 } from "@thinkrail/pi-session-insights/core";
 
-export default defineServerExtension({
+export default {
 	name: "session-insights",
 	title: "Insights",
 	description:
@@ -32,5 +32,6 @@ export default defineServerExtension({
 	// with vanilla locators (no ThinkRail delegation folders); a user's npm install of it stays out.
 	supersedesPackages: ["@thinkrail/pi-session-insights"],
 	apiVersion: SESSION_INSIGHTS_API_VERSION,
+	history: true,
 	queries: sessionInsightsQueries,
-});
+} satisfies ServerExtension;

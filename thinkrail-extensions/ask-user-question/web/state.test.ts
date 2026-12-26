@@ -3,7 +3,7 @@ import type {
 	AskUserQuestionAnswer,
 	AskUserQuestionItem,
 } from "@thinkrail/pi-ask-user-question/core";
-import { localKeys } from "@thinkrail/ui/local-keys";
+import { localKeys } from "../../../scripts/extensionTestHost";
 import { CARD_COMMANDS, CARD_KEYS, CARD_SCOPE } from "./keys";
 import {
 	choiceKeyAction,

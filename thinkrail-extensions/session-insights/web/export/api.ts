@@ -1,4 +1,4 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ExportCut,
 	ExportFixtureParams,

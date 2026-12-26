@@ -1,5 +1,5 @@
 diff --git a/dist/api/anthropic-messages.js b/dist/api/anthropic-messages.js
-index d17cd6fa26e15081af504c0d5670439609ff6578..d628bc96f2e952181e5181d41384e6963ef9a59d 100644
+index 0f5d98748707a9fe51ea8639402fadef431c376b..3ab4767579aa22f41d59f4a8c7ff21e4eece8418 100644
 --- a/dist/api/anthropic-messages.js
 +++ b/dist/api/anthropic-messages.js
 @@ -421,7 +421,9 @@ async function* iterateSseMessages(body, signal) {

@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { currentTranslator } from "@thinkrail/locales/react";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ContextCall,
 	CostMoment,
@@ -8,10 +7,13 @@ import type {
 	SessionCost,
 	SessionFiles,
 } from "@thinkrail/pi-session-insights/core";
-import { LocalKeymapProvider } from "@thinkrail/ui/local-keys";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import {
+	currentTranslator,
+	LocalKeymapProvider,
+	TooltipProvider,
+} from "../../../../scripts/extensionTestHost";
 import { CostView } from "../cost/CostView";
 import { diagnosisText } from "../cost/diagnosis";
 import { FilesView } from "../files/FilesView";

@@ -1,4 +1,4 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { FindingSeverity, FindingsListResult } from "@thinkrail/pi-session-insights/core";
 import { useState } from "react";
 import { listScope, type ScopeKind } from "../load";

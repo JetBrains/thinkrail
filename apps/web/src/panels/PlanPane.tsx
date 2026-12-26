@@ -76,6 +76,7 @@ import {
 	selectAgentReviewCommentCount,
 	selectChatName,
 	selectChatTitle,
+	selectPromptMayQueue,
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
@@ -616,7 +617,7 @@ function PlanComposer({
 		submitting.current = true;
 		const send = async () => {
 			await onSubmit(text);
-			setDraft("");
+			setDraft((current) => (current === draft ? "" : current));
 		};
 		await send()
 			.catch(() => {})
@@ -686,6 +687,7 @@ function PlanInteractionCard({
 }) {
 	const interaction = useToolInteraction(pending.toolCallId, pending.toolName);
 	const Renderer = useToolRenderer(pending.toolName);
+	const t = useT();
 	const scope = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
 	const props = {
 		toolCallId: pending.toolCallId,
@@ -706,7 +708,7 @@ function PlanInteractionCard({
 				streaming={pending.streaming}
 				fallback={<DefaultToolRenderer {...props} />}
 			>
-				<Renderer {...props} />
+				<Renderer {...props} t={t} />
 			</ToolRendererBoundary>
 		</ResourceScopeProvider>
 	);
@@ -1480,6 +1482,8 @@ export default function PlanPane({
 							if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
 							if (runtime.isStreaming) {
 								await getTransport().request("session.steer", { sessionId, text });
+							} else if (selectPromptMayQueue(store, sessionId)) {
+								await getTransport().request("session.prompt", { sessionId, text });
 							} else {
 								store.appendUserMessage(sessionId, text);
 								void getTransport()

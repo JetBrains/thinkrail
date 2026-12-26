@@ -1,11 +1,11 @@
-import { defineServerExtension } from "@thinkrail/extension-api/server";
+import type { ServerExtension } from "@thinkrail/extension-sdk/server";
 import {
 	createPresentFilesExtension,
 	PRESENT_FILES_TOOL_NAME,
 	publishedPaths,
 } from "./presentFiles";
 
-export default defineServerExtension({
+export default {
 	name: "outputs",
 	title: "Outputs",
 	description:
@@ -13,4 +13,4 @@ export default defineServerExtension({
 	extensions: [],
 	sessionExtensions: (session) => [createPresentFilesExtension(session.workspaceFiles)],
 	artifactTools: { [PRESENT_FILES_TOOL_NAME]: { published: publishedPaths } },
-});
+} satisfies ServerExtension;

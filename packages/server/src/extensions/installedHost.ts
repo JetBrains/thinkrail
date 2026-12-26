@@ -1,6 +1,6 @@
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { logger } from "../log";
-import { extensionToolNames, setHostToolFactories } from "./catalog";
+import { extensionToolNames, hostToolNames, setHostToolFactories } from "./catalog";
 import {
 	type ExtensionInstaller,
 	InstalledExtensions,
@@ -30,6 +30,7 @@ export function startInstalledExtensions(options: InstalledExtensionsHostOptions
 		reservedNames: () => [...builtinExtensionNames(), ...(options.hostExtensionNames ?? [])],
 		skillRoots: skillPackageRoots,
 		onChange: options.onChange,
+		protectedToolNames: hostToolNames,
 		toolNames: (extension) => extensionToolNames(extension),
 		installer: options.installer ?? piExtensionInstaller(options.npmCommand),
 	});

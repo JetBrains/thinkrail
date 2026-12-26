@@ -22,6 +22,7 @@ import {
 	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
 	checkWorkspaceRemoval,
+	clearWorkspaceSettledOverride,
 	completeInitialTerminalReservation,
 	ensureWorkspaceScratchDir,
 	forgetWorkspace,
@@ -1951,6 +1952,21 @@ test("settle and unsettle set the override with a stamp, and the Default workspa
 	expect(() => settleWorkspace(def.id)).toThrow("The Default workspace cannot be settled");
 	expect(() => unsettleWorkspace(def.id)).toThrow("The Default workspace cannot be settled");
 	expect(() => settleWorkspace("missing")).toThrow("Unknown workspace: missing");
+});
+
+test("clearWorkspaceSettledOverride clears only a manual settled override without touching lastActiveAt or active pins", async () => {
+	const ws = await createWorkspace("p1");
+	const originalActiveAt = ws.lastActiveAt;
+	settleWorkspace(ws.id);
+	const cleared = clearWorkspaceSettledOverride(ws.id);
+	expect(cleared?.settledOverride).toBeUndefined();
+	expect(cleared?.settledAt).toBeUndefined();
+	expect(cleared?.lastActiveAt).toBe(originalActiveAt);
+
+	unsettleWorkspace(ws.id);
+	const stillActive = clearWorkspaceSettledOverride(ws.id);
+	expect(stillActive?.settledOverride).toBe("active");
+	expect(clearWorkspaceSettledOverride("missing")).toBeNull();
 });
 
 test("backfillWorkspaceActivity fills only a missing stamp and touches no override", async () => {

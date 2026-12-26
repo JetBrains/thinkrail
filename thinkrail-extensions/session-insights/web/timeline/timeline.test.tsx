@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { currentTranslator } from "@thinkrail/locales/react";
+import { currentTranslator } from "../../../../scripts/extensionTestHost";
 import { sampleEvents, T0 } from "../trace/events.test";
 import { TraceModel } from "../trace/model";
 import { TimeScale, type View } from "../trace/scale";

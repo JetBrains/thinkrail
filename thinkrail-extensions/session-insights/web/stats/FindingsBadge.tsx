@@ -1,7 +1,7 @@
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
 import type { FindingSeverity } from "@thinkrail/pi-session-insights/core";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { Fragment } from "react";
 import { formatCount } from "../format";
 import type { FindingsTally } from "./useFindings";

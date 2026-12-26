@@ -26,7 +26,7 @@ export function ToolRendererBody({
 					</div>
 				}
 			>
-				<Renderer {...props} interaction={props.interaction ?? interaction} />
+				<Renderer {...props} t={t} interaction={props.interaction ?? interaction} />
 			</ToolRendererBoundary>
 			<ToolResultImages
 				images={images}

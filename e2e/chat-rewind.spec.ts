@@ -88,14 +88,16 @@ test.describe("rewind on touch", () => {
 		await enterDefaultWorkspace(page);
 		await expect.poll(() => record?.sessionId).toBe(sourceId);
 		if (!browser || !record) throw new Error("Missing source session state");
-		const setBackgroundWork = (backgroundWork: boolean) => {
+		const setHostBusy = (
+			busy: Partial<Pick<SessionStateRecord["state"], "backgroundWork" | "settleBusy">>,
+		) => {
 			if (!browser || !record) throw new Error("Missing source session state");
 			browser.send(
 				JSON.stringify({
 					channel: "session.state",
 					data: {
 						...record,
-						state: { ...record.state, backgroundWork },
+						state: { ...record.state, ...busy },
 					},
 				}),
 			);
@@ -106,7 +108,11 @@ test.describe("rewind on touch", () => {
 		const dialog = page.getByRole("dialog", { name: "Rewind conversation" });
 		const confirm = dialog.getByRole("button", { name: "Open new chat" });
 		await expect(confirm).toBeEnabled();
-		setBackgroundWork(true);
+		setHostBusy({ backgroundWork: true });
+		await expect(confirm).toBeDisabled();
+		setHostBusy({ backgroundWork: false });
+		await expect(confirm).toBeEnabled();
+		setHostBusy({ settleBusy: true });
 		await expect(confirm).toBeDisabled();
 		await dialog.getByRole("button", { name: "Cancel" }).click();
 		await expect(action).toHaveCount(0);
@@ -115,7 +121,7 @@ test.describe("rewind on touch", () => {
 		await input.press("Enter");
 		await expect(page.getByText("Wait for this chat to finish before rewinding.")).toBeVisible();
 		await expect(dialog).toHaveCount(0);
-		setBackgroundWork(false);
+		setHostBusy({ backgroundWork: false });
 		await expect(action).toHaveCSS("opacity", "1");
 	});
 });

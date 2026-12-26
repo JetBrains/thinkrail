@@ -158,7 +158,12 @@ treatment.
   per browser) whose body lists the settled rows **slim** — single line, name only, a small **reason chip**
   (`merged` / `closed` / `idle 2w` / `by you`, long form in its tooltip), a hover **↩ Keep active** beside the kebab (also in the menu) — ten at
   a time with a *Show 25 more* row. Live rows gain a hover **✓ Settle** beside the kebab (also in the menu
-  and on right-click); it is disabled while the row's agent works or a result is unread, absent on Default.
+  and on right-click); on a v148+ host (`workspaceSettleAttentionSupported`) it is disabled only while the
+  row's agent is actively working or has an open dialog (`selectWorkspaceSettleBlocked`, never for unread results or paused
+  unanswered questions), falling back to legacy attention blocking on older hosts, absent on Default. Settled
+  rows render quiet (no attention dot or running badge, leaving any unanswered question intact for when
+  reopened), and collapsed projects whose session state would light a rollup lazily fetch their workspace list
+  on a v148+ host so manually-settled open questions stay quiet across reloads too.
   On a v86+ host the same menu section carries one read toggle from `selectWorkspaceReadAction`: **Mark as
   read** while any chat in the workspace has an unread result, else **Mark as unread** when a finished,
   non-cancelled result can be relit, else nothing (`markWorkspaceRead` / `markWorkspaceUnread` in
@@ -547,8 +552,10 @@ two working modes are a visible choice, not a hidden default. The cards by state
 **"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
 primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
-+ "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
-"Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
++ "Work in project folder". The setup badge and icon share the header row; longer translations wrap
+and grow the card rather than covering the icon or crowding the title. **"Open project" appears only
+in the no-projects state** — where, with "Start a new project", it's the only possible action; once a
+project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
 caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
@@ -1802,13 +1809,12 @@ a project picker, the prompt hero, and the reused
   (`selectInstalledExtensions`) and `packages.list`'s pi packages into one list of `ExtensionItem`s, in that
   order (host order; packages user scope first, then by name). Each item carries its **kind badge** —
   **Built in** (host built-in or web-only), **Community** (an installed ThinkRail extension), **pi package**
-  — its title (a built-in's web half's translated `title`, `webExtensionTitle`, else the host's) and
-  description (a static `MessageKey` map for the bundled built-ins, else the host's copy), what it **adds**,
+  — its title (the registered web half's translated `title` when available, else the host's) and
+  description (the web half’s key or the same known `MessageKey` map for bundled and API 1.1 names, else the host’s copy), what it **adds**,
   its **attention** state, its switch state and the actions its kind allows. No contract or server change:
   every datum was already on the wire.
-  - **Adds** is derived only from what the host reports: its tools, `/command`s, a package's enabled skills
-    and prompts, **chat cards** (an installed extension with a `web` half, or a built-in whose web half
-    registers tool renderers — read from the web registry, no contract field) and **For you, not the agent**
+  - **Adds** is derived from the host catalog and live web registry: its tools, `/command`s, a package's enabled skills
+    and prompts, **chat cards** (a registration with tool renderers, or any legacy tool-only installed `web` half) and **For you, not the agent**
     for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
     details view's. A package's tools and commands are what a chat's loader last recorded (the host never
     runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
@@ -1881,13 +1887,16 @@ a project picker, the prompt hero, and the reused
   "Replaced by {extension} while it is on." when the host marks it `supersededBy`); **What it does**; **What
   it adds**, each kind with a one-line meaning (agent tools: things the agent can do on its own; commands;
   skills; prompts; chat cards; for you, not the agent) and its ids beside it — the host reports no human tool
-  names; its declared **Settings** as switch rows with Reset to the declared default, valued from
+  names; **What it reads**, shown when the entry declares `history`: installing is the only consent, so the
+  user can always see which extension, bundled or installed, asked for past chats; its declared **Settings** as switch rows with Reset to the declared default, valued from
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
-  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
-  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
-  extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
-  while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
+  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from the catalog under
+  `settings.extensions.<name>.<key>.title` (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  extension's with its descriptor's own `title` / `description` (literal text) and only
+  while it loads. Installed API 1.1 counterparts reuse known setting translations and catalog jump ids
+  (Rich previews), without a duplicate search hit. The list, details and search follow late web titles
+  and current language. Other details include a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi
   settings"; the package switch is the only control — in-package toggles are deferred until pi exposes an
   API, see [[submodule-server-agent-packages]]; themes are never shown); **About** — made by (ThinkRail for a
@@ -2166,11 +2175,12 @@ a project picker, the prompt hero, and the reused
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
-  mode comes from the **hydrated** runtime. A **prompt** is recorded before it is sent (`appendUserMessage`)
-  and not awaited — `session.prompt` resolves only when the run ends — so a rejection surfaces as an
-  `appendErrorTurn` in that chat and nothing is lost. A **steer** is not recorded (it arrives with the
-  delivered message), so it is awaited: a failed hydration or a rejected steer toasts and rethrows, and the
-  draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
+  mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
+  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
+  awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
+  draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not
+  edits made while waiting. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the
@@ -2960,7 +2970,8 @@ own section. The kebab menu (`plan-menu`, a
   header's eye toggle. Artifacts shows as **Outputs**, **Smart**, a **List** or a **Tree**, picked from one
   dropdown on the toolbar's right (four views outgrew segments); `selectArtifactsView` resolves the
   per-client `artifactsView`: the user's explicit choice while it is offered, else Outputs while it is
-  offered (host v128 and the `outputs` extension not switched off, `selectArtifactOutputsOffered`), else
+  offered (host v128 and an enabled extension that `publishes`, whatever its name; on a host that does not
+  mark publishers, the `outputs` extension; `selectArtifactOutputsOffered`), else
   Smart (host v124), else List. A stored Outputs choice survives the extension being off and returns
   with it. The toolbar (`ArtifactsToolbar`, which takes the views it offers) stays one row at any sidebar
   width: when its content overflows it folds the secondary actions (Collapse all, the ignored toggle,
@@ -3027,13 +3038,13 @@ own section. The kebab menu (`plan-menu`, a
   makes a workspace look emptier than it is; in Tree the filter prunes to the folders holding the chat's
   files. Paste puts the Files clipboard into the artifacts folder. Every row has one context menu
   (`artifactRowParts.ArtifactEntryMenu`, shared by both views): Mention in chat
-  (pastes `@<path> ` into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
+  (pastes the literal path and a space (`<path> `) into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
 menu has closed, because a closing menu returns focus to its row; disabled
   without one), the OS reveal and Reveal in Files (both from `RevealMenuItems`), Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
   Copy / Cut (the shared Files clipboard; a cut pastes
   through `fs.move`), Rename (inline, `fs.rename`), Restore for a deleted row, and Delete — `fs.delete` for a
   live file, `artifacts.discard` for a kept copy, both behind a confirmation. A Tree folder's menu is
-  Mention in chat (`@<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
+  Mention in chat (`<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
   clipboard) and Rename — no Delete or Restore: removing or restoring a folder of kept copies one
   request per file would mean hundreds of reconciles and trash calls, and a host batch was not worth it
   yet. Each section is its own sidebar

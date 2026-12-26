@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost, PanelToolCall } from "@thinkrail/extension-api/web";
+import type { PanelHost, PanelToolCall } from "@thinkrail/extension-sdk/web";
 import type { EventBody } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { llm, sampleEvents, T0, tool, turn } from "../trace/events.test";
 import { TraceModel } from "../trace/model";
 import { chatTargetOf, DetailsPanel, TabBody } from "./DetailsPanel";

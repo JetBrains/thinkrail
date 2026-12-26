@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { HOST_OBJECT, type SharedModulesManifest } from "../shared";
+import { HOST_OBJECT, SHARED_SPECIFIERS, type SharedModulesManifest } from "../shared";
 import { buildExtension, ExtensionBuildError } from ".";
 import { bundledImports } from "./bundle";
 import { ASSETS, type Fixture, fixture, WEB_PACKAGE } from "./testing";
@@ -131,6 +131,47 @@ describe("thinkrail-extension build", () => {
 		expect(css).not.toMatch(/(?:^|[}\s])(?:html|body|\*)\s*\{/);
 	});
 
+	it("emits native utilities below host rules and carries inline vendor styles", async () => {
+		const { root } = setup({
+			"web/index.tsx":
+				'import css from "./vendor.css?inline"; export const card = <div className="p-12 bg-feedback-info-subtle"><style>{css}</style></div>;',
+			"web/vendor.css": ".vendor{display:flex}",
+		});
+		const options = { root, hostUtilities: true, assetsDir: ASSETS };
+		await buildExtension(options);
+		const css = readFileSync(join(root, "dist/web.css"), "utf8");
+		expect(css).toContain("@layer utilities.extensions");
+		expect(css).toContain(".p-12{padding:12px}");
+		expect(css).toContain("var(--feedback-info-subtle)");
+		expect(readFileSync(join(root, "dist/web.js"), "utf8")).toContain(".vendor{display:flex}");
+		await expect(buildExtension({ ...options, prefix: "fx" })).rejects.toThrow("--host-utilities");
+		await expect(buildExtension({ ...options, css: "web/vendor.css" })).rejects.toThrow(
+			"--host-utilities",
+		);
+	});
+
+	it("keeps the app's class a new variant must follow, and no other", async () => {
+		const { root } = setup({
+			"web/index.tsx": 'export const card = <div className="md:px-24 hover:flex" />;',
+		});
+		const hostClasses = join(root, "host-classes.json");
+		writeFileSync(
+			hostClasses,
+			JSON.stringify(["flex", "px-8", "text-left", "lg:px-12", "nonsense"]),
+		);
+		await buildExtension({
+			root,
+			hostUtilities: true,
+			assetsDir: ASSETS,
+			hostClasses: pathToFileURL(hostClasses),
+		});
+		const css = readFileSync(join(root, "dist/web.css"), "utf8");
+		const last = css.indexOf(".text-left");
+		expect(last).toBeGreaterThan(-1);
+		expect(css.indexOf(".md\\:px-24")).toBeGreaterThan(last);
+		for (const other of [".flex{", ".px-8{", ".lg\\:px-12"]) expect(css).not.toContain(other);
+	});
+
 	it("loads inside a host of the same API major and refuses any other", async () => {
 		const { root } = setup({ "web/index.tsx": CARD, ...DEPENDENCY });
 		await buildExtension({ root, prefix: "fx", assetsDir: ASSETS });
@@ -146,9 +187,9 @@ describe("thinkrail-extension build", () => {
 		await expect(import(missing)).rejects.toThrow(`globalThis.${HOST_OBJECT} is missing`);
 		Reflect.set(globalThis, HOST_OBJECT, fakeHost("2.0"));
 		await expect(import(major)).rejects.toThrow(
-			"built for extension API 1.0; this ThinkRail provides extension API 2.0",
+			"built for extension API 1.1; this ThinkRail provides extension API 2.0",
 		);
-		Reflect.set(globalThis, HOST_OBJECT, fakeHost("1.3"));
+		Reflect.set(globalThis, HOST_OBJECT, fakeHost("1.2"));
 		const loaded = (await import(same)) as {
 			default: { name: string; toolRenderers: Record<string, unknown> };
 		};
@@ -177,7 +218,7 @@ describe("thinkrail-extension build", () => {
 		["react/compiler-runtime", "without the React Compiler"],
 		["react-dom/server", "would load a second React"],
 		["@thinkrail/extension-sdk/server", "belongs to the server half"],
-		["@thinkrail/extension-sdk/ui/popover", "is not part of extension API 1.0"],
+		["@thinkrail/extension-sdk/ui/tabs", "is not part of extension API 1.1"],
 		["@thinkrail/ui/button", "import @thinkrail/extension-sdk/ui/button instead"],
 		["@thinkrail/extension-api/web", "import @thinkrail/extension-sdk/web instead"],
 		["./card.css", "cannot import CSS from JavaScript"],
@@ -191,10 +232,9 @@ describe("thinkrail-extension build", () => {
 		expect(message).toContain("(imported by web/inner.ts)");
 	});
 
-	const SDK_UI =
-		"@thinkrail/extension-sdk/ui/button, @thinkrail/extension-sdk/ui/theme, @thinkrail/extension-sdk/ui/utils";
-	const SDK_ALL = `@thinkrail/extension-sdk/web, @thinkrail/extension-sdk/resources, ${SDK_UI}`;
-	const BRING_OWN = `is not part of extension API 1.0: the extension must bring its own (a dependency it bundles, or its own code). The shared UI modules are ${SDK_UI}.`;
+	const SDK_UI = SHARED_SPECIFIERS.filter((name) => name.includes("/ui/")).join(", ");
+	const SDK_ALL = SHARED_SPECIFIERS.filter((name) => name.startsWith("@thinkrail/")).join(", ");
+	const BRING_OWN = `is not part of extension API 1.1: the extension must bring its own (a dependency it bundles, or its own code). The shared UI modules are ${SDK_UI}.`;
 
 	it.each([
 		[
@@ -206,17 +246,17 @@ describe("thinkrail-extension build", () => {
 			"@thinkrail/resource-renderers is private to the ThinkRail repository; import @thinkrail/extension-sdk/resources instead.",
 		],
 		[
-			"@thinkrail/ui/dialog",
-			`@thinkrail/ui/dialog is private to the ThinkRail repository, and @thinkrail/extension-sdk/ui/dialog ${BRING_OWN}`,
+			"@thinkrail/ui/modal",
+			`@thinkrail/ui/modal is private to the ThinkRail repository, and @thinkrail/extension-sdk/ui/modal ${BRING_OWN}`,
 		],
 		[
 			"@thinkrail/ui/made-up",
 			`@thinkrail/ui/made-up is private to the ThinkRail repository, and @thinkrail/extension-sdk/ui/made-up ${BRING_OWN}`,
 		],
-		["@thinkrail/extension-sdk/ui/dialog", `@thinkrail/extension-sdk/ui/dialog ${BRING_OWN}`],
+		["@thinkrail/extension-sdk/ui/modal", `@thinkrail/extension-sdk/ui/modal ${BRING_OWN}`],
 		[
 			"@thinkrail/extension-sdk/charts",
-			`@thinkrail/extension-sdk/charts is not part of extension API 1.0. The web half may import: ${SDK_ALL}.`,
+			`@thinkrail/extension-sdk/charts is not part of extension API 1.1. The web half may import: ${SDK_ALL}.`,
 		],
 		[
 			"@thinkrail/extension-api/server",
@@ -224,7 +264,7 @@ describe("thinkrail-extension build", () => {
 		],
 		[
 			"@thinkrail/extension-api/installed",
-			`@thinkrail/extension-api/installed is private to the ThinkRail repository and not part of extension API 1.0. The web half may import: ${SDK_ALL}.`,
+			`@thinkrail/extension-api/installed is private to the ThinkRail repository and not part of extension API 1.1. The web half may import: ${SDK_ALL}.`,
 		],
 	])("derives the hint for %s from the shared modules", async (specifier, reason) => {
 		const { root } = setup({
@@ -259,9 +299,9 @@ describe("thinkrail-extension build", () => {
 		});
 		expect(await buildFails(root)).toBe(
 			[
-				`unstable_batchedUpdates is not part of extension API 1.0: react-dom exports only ${REACT_DOM}. (imported by web/inner.ts)`,
-				"Dialog is not part of extension API 1.0: @thinkrail/extension-sdk/ui/button exports only Button, IconButton, withIconClass. (imported by web/inner.ts)",
-				"the default export is not part of extension API 1.0: @thinkrail/extension-sdk/ui/button exports only Button, IconButton, withIconClass. (imported by web/inner.ts)",
+				`unstable_batchedUpdates is not part of extension API 1.1: react-dom exports only ${REACT_DOM}. (imported by web/inner.ts)`,
+				"Dialog is not part of extension API 1.1: @thinkrail/extension-sdk/ui/button exports only Button, IconButton, withIconClass. (imported by web/inner.ts)",
+				"the default export is not part of extension API 1.1: @thinkrail/extension-sdk/ui/button exports only Button, IconButton, withIconClass. (imported by web/inner.ts)",
 			].join("\n"),
 		);
 		expect(existsSync(join(root, "dist/web.js"))).toBe(false);
@@ -275,7 +315,7 @@ describe("thinkrail-extension build", () => {
 				'export { unstable_batchedUpdates as batch } from "react-dom";\n',
 		});
 		expect(await buildFails(root)).toBe(
-			`unstable_batchedUpdates is not part of extension API 1.0: react-dom exports only ${REACT_DOM}. (imported by node_modules/old-dep/index.js)`,
+			`unstable_batchedUpdates is not part of extension API 1.1: react-dom exports only ${REACT_DOM}. (imported by node_modules/old-dep/index.js)`,
 		);
 	});
 
@@ -285,7 +325,7 @@ describe("thinkrail-extension build", () => {
 				'import * as React from "react";\nexport default { state: React.useState, other: React.someUnlistedThing };\n',
 		});
 		expect(await buildFails(root)).toBe(
-			`someUnlistedThing is not part of extension API 1.0: react exports only ${REACT}. (imported by web/index.tsx)`,
+			`someUnlistedThing is not part of extension API 1.1: react exports only ${REACT}. (imported by web/index.tsx)`,
 		);
 		expect(existsSync(join(root, "dist/web.js"))).toBe(false);
 	});
@@ -297,7 +337,7 @@ describe("thinkrail-extension build", () => {
 		});
 		const output = await buildExtension({ root, prefix: "fx", assetsDir: ASSETS });
 		expect(output.warnings).toEqual([
-			`someUnlistedThing is not part of extension API 1.0: react exports only ${REACT}. It is undefined at runtime. (imported by node_modules/detecting-dep/index.js)`,
+			`someUnlistedThing is not part of extension API 1.1: react exports only ${REACT}. It is undefined at runtime. (imported by node_modules/detecting-dep/index.js)`,
 		]);
 	});
 
@@ -307,11 +347,11 @@ describe("thinkrail-extension build", () => {
 				"web/index.tsx":
 					'import React from "react";\nexport default { state: React.useState, other: React.someUnlistedThing };\n',
 			},
-			{ ...WEB_PACKAGE, thinkrail: { api: "1.0", web: "./dist/web.js" } },
+			{ ...WEB_PACKAGE, thinkrail: { api: "1.1", web: "./dist/web.js" } },
 		);
 		const output = await buildExtension({ root, assetsDir: ASSETS });
 		expect(output.warnings).toEqual([]);
-		const host = fakeHost("1.0");
+		const host = fakeHost("1.1");
 		Reflect.set(globalThis, HOST_OBJECT, host);
 		const loaded = (await import(pathToFileURL(join(root, "dist/web.js")).href)) as {
 			default: { state: unknown; other: unknown };
@@ -388,7 +428,7 @@ describe("thinkrail-extension build", () => {
 	it("builds a web half without styles and ignores the prefix", async () => {
 		const { root } = setup(
 			{ "web/index.ts": 'export default { name: "x", toolRenderers: {} };\n' },
-			{ ...WEB_PACKAGE, thinkrail: { api: "1.0", web: "./out/web.js" } },
+			{ ...WEB_PACKAGE, thinkrail: { api: "1.1", web: "./out/web.js" } },
 		);
 		const output = await buildExtension({ root, prefix: "fx", assetsDir: ASSETS });
 		expect(output.files.map((file) => file.path)).toEqual(["out/web.js"]);
@@ -400,8 +440,8 @@ describe("thinkrail-extension build", () => {
 			{ "server/index.ts": "export default {};\n" },
 			{
 				...WEB_PACKAGE,
-				thinkrail: { api: "1.0", server: "./server/index.ts" },
-				dependencies: { "@thinkrail/extension-sdk": "1.0.0" },
+				thinkrail: { api: "1.1", server: "./server/index.ts" },
+				dependencies: { "@thinkrail/extension-sdk": "1.1.0" },
 			},
 		);
 		const output = await buildExtension({ root, assetsDir: ASSETS });

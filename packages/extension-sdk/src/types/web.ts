@@ -1,8 +1,24 @@
-import type { ToolRegistrationOptions, ToolRenderer } from "@thinkrail/extension-api/web";
-
 export {
 	type ComposerSuggestionsReader,
+	defineWebExtension,
+	type ExtensionChord,
+	type ExtensionCommand,
+	type ExtensionShortcut,
+	type ExtensionShortcutKey,
+	type GlobalOverlayProps,
 	numArg,
+	type PanelBadge,
+	type PanelBadgeValue,
+	type PanelChatAction,
+	type PanelChatAnchor,
+	type PanelChatTarget,
+	type PanelDeclaration,
+	type PanelHost,
+	type PanelHostScope,
+	type PanelProps,
+	type PanelRail,
+	type PanelScope,
+	type PanelToolCall,
 	resultText,
 	strArg,
 	type ToolChrome,
@@ -16,13 +32,5 @@ export {
 	type ToolStatus,
 	type ToolSummary,
 	type ToolWidth,
+	type WebExtension,
 } from "@thinkrail/extension-api/web";
-
-export interface WebExtension {
-	name: string;
-	toolRenderers: Record<string, { renderer: ToolRenderer; options?: ToolRegistrationOptions }>;
-}
-
-export declare function defineWebExtension<T extends WebExtension>(
-	extension: T & Record<Exclude<keyof T, keyof WebExtension>, never>,
-): T;

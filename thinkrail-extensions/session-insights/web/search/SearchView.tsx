@@ -7,7 +7,11 @@ import {
 	RiTerminalBoxLine,
 	RiUser3Line,
 } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	FacetValues,
 	ListProject,
@@ -16,10 +20,6 @@ import type {
 	SearchSnippet,
 	SessionRef,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { cn } from "@thinkrail/ui/utils";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { sessionName } from "../copy";
 import { formatClock, formatCount, formatStart } from "../format";

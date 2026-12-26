@@ -1,6 +1,6 @@
 import { RiSearchLine as Search } from "@remixicon/react";
-import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import { WebResultBody } from "./WebResultBody";
 
 function firstQuery(args: Record<string, unknown>): string {

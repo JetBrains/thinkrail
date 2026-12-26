@@ -18,7 +18,10 @@ import {
 	RiTerminalBoxLine,
 	RiTestTubeLine,
 } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	DiffSegment,
 	ExitMeaning,
@@ -31,9 +34,6 @@ import type {
 	Rate,
 	SessionRef,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { SEVERITY_TONE, sessionName } from "../copy";
 import { FigureDetails, type FigureView, Pill } from "../FigureCell";

@@ -1,14 +1,13 @@
 import { RiArrowDownSLine as CollapseGlyph, RiArrowUpSLine as ExpandGlyph } from "@remixicon/react";
-import { ASK_DISCUSS_PROTOCOL_VERSION } from "@thinkrail/contracts";
-import { resultText, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { AttentionLine } from "@thinkrail/extension-sdk/ui/attention-line";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { focusAndReveal } from "@thinkrail/extension-sdk/ui/focus";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import { resultText, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import type { AskUserQuestionResult } from "@thinkrail/pi-ask-user-question/core";
-import { AttentionLine } from "@thinkrail/ui/attention-line";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { focusAndReveal } from "@thinkrail/ui/focus";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { cn } from "@thinkrail/ui/utils";
 import {
 	type FocusEvent,
 	type KeyboardEvent,
@@ -38,6 +37,7 @@ import {
 import { GhostPage } from "./ghost";
 import { CARD_COMMANDS, CARD_KEYS, CARD_SCOPE } from "./keys";
 import { isHtmlSource, previewSource, scrollsWithPage } from "./previews";
+import { ASK_DISCUSS_PROTOCOL_VERSION } from "./protocol";
 import { QuestionBody } from "./QuestionBody";
 import { readAskUserQuestionResult } from "./readResult";
 import {

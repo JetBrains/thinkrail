@@ -69,7 +69,7 @@ on the line before the table, list or paragraph, which ends at the next blank li
 | `reserved-names` | the folders under `thinkrail-extensions/` (each its descriptor's `name`) and the host's `HOST_BUILTIN_EXTENSION_NAMES` |
 | `host-tools` | the tool-name constants of the host, its subagents and its built-in extensions |
 | `card-precedence` | the app's tool registry and web loader: built-in cards first, the `shadowed` filter, the `mcp__` prefix rule; it must name `set_title` (a host tool with no card) and `mcp__` |
-| `built-in-only-fields` | the loader's `BUILT_IN_ONLY_FIELDS`, none of which the snapshot's `ServerExtension` declares |
+| `built-in-only-fields` | the loader's `API_1_1_FIELDS`, accepted by the 1.1 SDK but refused for earlier manifests |
 | `load-failures` | the loader's descriptor errors |
 
 The test also checks the load timeout and its message against the host's loader, the `~<API>.0` SDK

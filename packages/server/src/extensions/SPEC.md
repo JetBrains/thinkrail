@@ -13,7 +13,7 @@ tags: [extensions, public-surface-checked]
 The one place the host lists the ThinkRail extensions it composes ([[module-thinkrail-extensions]]
 § Composition) — built in and installed. `registry.ts` statically imports every
 `@thinkrail/ext-*/server` into `builtinServerExtensions`, ordered entries `{ specifier, extension }` —
-the `defineServerExtension` descriptor **and** its public server specifier as a string. The static
+the public SDK `ServerExtension` descriptor **and** its public server specifier as a string. The static
 imports carry the factories into the compiled CLI binary and the desktop server-runtime bundle through
 the normal server graph, so the packagers generate no factory list for registry extensions, and build
 support stages only these. `serverExtensions()` is the **runtime registry**: the built-ins first, then
@@ -56,15 +56,15 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   `ensureArtifactsDir`, which is `shared`'s `seedArtifactsDir` on the session cwd), `omitDisabledRegistryExtensions(result, isDisabled)` (drops a disabled
   extension's `<inline:…>` entries from a pi `LoadExtensionsResult`, for the parent loader's
   `extensionsOverride`, so a disabled extension is absent rather than present-and-empty),
-  `omitSupersededPackages(result, isDisabled, builtins)` (composed between the two: drops the extensions of the
-  npm packages an enabled **built-in** names in `supersedesPackages` — `agent` passes the built-ins, and
-  the installed loader refuses a descriptor that declares the field — identified by the `name` of the
+  `omitSupersededPackages(result, isDisabled, registry)` (composed between the two: drops the extensions of the
+  vanilla npm packages an enabled extension names in `supersedesPackages` (installed: API 1.1,
+  direct dependencies only). `packageNameOf` identifies the `name` of the
   nearest `package.json` above each loaded file — memoized per folder — so an npm, git or local install
-  of the package is left out alike; inline entries are never touched, and a disabled superseding
+  of the package is left out alike; ThinkRail manifests, inline entries, pi built-in slots and host dev paths are never touched, and a disabled superseding
   extension lets the package load again. The catalog still lists the package with what a load recorded,
   since recording runs first; `agent` marks its row `supersededBy` through `supersedingExtension(name,
   isDisabled)` — the enabled extension naming that package — and keys an open chat's reload on what
-  `supersedablePackagesIn(result, builtins)` — the loaded packages any built-in supersedes, on or off — found, so a
+  `supersedablePackagesIn(result, registry)` — the loaded packages any registry extension supersedes, on or off — found, so a
   switch flip reloads only chats that actually load such a package),
   `preferRegistryTools(result)` (also composed into that override, after the disabled filter). It moves a
   **built-in** directly ahead of the first other extension that registers one of its tool names, so a
@@ -100,15 +100,16 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   `ExtensionQueries { query, releaseDisabled }` (`query` is the `extension.query` dispatcher over
   `serverExtensions()` read at each call: each
   extension's `queries(host)` is built lazily on its first query, with that extension's
-  `ExtensionHostServices` from the injected `services(name, signal)`, the signal its own
+  `ExtensionHostServices` from the injected `services(name, signal, history)` (history only for `history: true`), the signal its own
   `AbortController`'s; an unknown extension, one without `queries`, an unknown method or a malformed
   request is `UNKNOWN_EXTENSION_QUERY`, a disabled one `EXTENSION_DISABLED` — checked on every call, before
   anything is built — and an error a query throws propagates unchanged. `releaseDisabled()` aborts, with
   an `EXTENSION_DISABLED` reason, and forgets the table of every extension now off, so its background work
   stops and its memory goes; the first query after it is back on builds a new table with a fresh signal.
-  The host calls it on a switch rather than the dispatcher on its next call, because a switched-off
-  extension receives no next call. Only a built-in answers: the installed loader refuses a descriptor
-  that declares `queries`), `skillPackageRoots(extensionEntry, extension)` (the
+  The host calls it on a switch and every installed registry publication. It also drops tables of
+  removed or replaced entries by identity, including a same-name reload. Aborting rejects pending
+  requests even when a handler ignores its signal; invalid or throwing table construction aborts
+  immediately without caching. Installed and built-in descriptors use this same dispatcher), `skillPackageRoots(extensionEntry, extension)` (the
   shared owner-scoped resolver: each `skillPackages` manifest via `createRequire(extensionEntry)`,
   returning its `pi.skills` directories; a named package with no skills fails loudly — the installed
   loader calls it once per load, so an unresolvable skill package is a failed row, not a broken chat),
@@ -137,7 +138,9 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   `shadowed` to the client on the entry's `web`, so its web half never draws over the host tool's result. The host names it knows
   without a session are every built-in's (parent and inert-session factories, whether switched on or
   off — a switch can take the name back at any reload) and those the host's static inline factories
-  register against the same stub. **Not known, so left listed:** names that only a session's loader
+  register against the same stub. Before publication the host supplies this protected set to the
+  installed entry. Both its live `registerTool` and its interactive and artifact metadata skip these
+  names, even while the owning built-in is off or when metadata is declared without a factory. **Not known, so left listed:** names that only a session's loader
   reveals — the per-session host factories (subagents' `Agent`, background commands, the MCP host's
   server tools and `mcp` / `tool-search` slots, the usage policy), the host's pi packages (pi-spec-graph,
   pi-thinkrail-workflow, pi-todos: extension paths from source, bundled factories in a binary) and the
@@ -145,7 +148,7 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   as a string precisely because a descriptor holds functions, which yield no module identity.
 - **Public surface (barrel):** `serverExtensions`, `builtinServerExtensions`, `ServerExtensionEntry`,
   `registryInlineExtensions`,
-  `RegistryExtensionKind`, `ExtensionDisabled`, `omitDisabledRegistryExtensions`, `omitSupersededPackages`, `preferRegistryTools`,
+  `RegistryExtensionKind`, `ExtensionDisabled`, `omitDisabledRegistryExtensions`, `omitSupersededPackages`, `packageNameOf`, `preferRegistryTools`,
   `registryExtensionName`, `extensionSessionServices`, `HostSessionServices`, `ExtensionSettingValue`,
   `checkWorkspaceFile`, `workspaceFiles`, `setArtifactFileCheck`, `MOCKUP_DIR`, `supersedablePackagesIn`,
   `supersedingExtension`,

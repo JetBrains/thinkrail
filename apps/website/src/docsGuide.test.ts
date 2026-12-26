@@ -156,8 +156,8 @@ function isContiguousSlice(excerpt: string, file: string): boolean {
 const cliOptions = (() => {
 	const block = /options: \{\n([\s\S]*?)\n\t\t\},/.exec(read(`${roots.sdk}src/cli.ts`))?.[1];
 	if (block === undefined) throw new Error("src/cli.ts has no parseArgs options block");
-	const entries = [...block.matchAll(/^\t{3}(\w+): \{([\s\S]*?)\},?$/gm)];
-	const declared = block.match(/^\t{3}\w+:/gm)?.length ?? 0;
+	const entries = [...block.matchAll(/^\t{3}"?([\w-]+)"?: \{([\s\S]*?)\},?$/gm)];
+	const declared = block.match(/^\t{3}\S+:/gm)?.length ?? 0;
 	if (entries.length === 0 || entries.length !== declared) {
 		throw new Error(`read ${entries.length} of the ${declared} CLI options in src/cli.ts`);
 	}
@@ -495,7 +495,7 @@ describe("the guide's facts about the sample and the SDK", () => {
 			"for (const [name, registration] of state.builtIn) exact.set(name, registration);",
 		);
 		expect(read("apps/web/src/extensions/loader.ts")).toContain(
-			"([tool]) => !descriptor.shadowed?.includes(tool),",
+			"if (!descriptor.shadowed?.includes(tool))",
 		);
 		expect(read("apps/web/src/chat/tools/mcp/mcpResult.ts")).toContain(
 			'export const MCP_TOOL_PREFIX = "mcp__";',
@@ -535,27 +535,27 @@ describe("the guide's facts about the sample and the SDK", () => {
 		expect(flat(reference.text)).toContain("lists under the extension's `shadowed`");
 	});
 
-	test("names the descriptor fields an installed server half may not declare, and the loader's messages", () => {
+	test("names the server descriptor fields gated on API 1.1, and the loader's messages", () => {
 		const loader = read("packages/server/src/extensions/installed/loader.ts");
-		const fields = /const BUILT_IN_ONLY_FIELDS = \[([^\]]+)\]/.exec(loader)?.[1];
+		const fields = /const API_1_1_FIELDS = \[([^\]]+)\]/.exec(loader)?.[1];
 		const names = [...(fields ?? "").matchAll(/"(\w+)"/g)].map((match) => match[1] as string);
 		expect(names.length).toBeGreaterThan(0);
 		const listed = codeSpans(guardedLines(reference, "built-in-only-fields").join(" "));
 		for (const name of names) {
 			expect(listed).toContain(name);
-			expect(declaredKeys("ServerExtension")).not.toContain(name);
+			expect(declaredKeys("ServerExtension")).toContain(name);
 		}
 		expect(loader).toMatch(
-			/return `"\$\{key\}" is not part of extension API 1\.0: only a built-in extension declares it`;/,
+			/return `"\$\{key\}" is not part of extension API \$\{api\}; requires 1\.1`;/,
 		);
 		expect(flat(reference.text)).toContain(
-			`"\\"${names[0]}\\" is not part of extension API 1.0: only a built-in extension declares it"`,
+			'"queries" is not part of extension API 1.0; requires 1.1',
 		);
 		const notADescriptor = /const notADescriptor = "([^"]+)";/.exec(loader)?.[1];
 		expect(notADescriptor).toBe("its default export is not a defineServerExtension descriptor");
 		for (const page of pages) expect(flat(page.text)).toContain(`"${notADescriptor}"`);
 		expect(flat(guardedLines(guide, "load-failures").join(" "))).toContain(
-			"a descriptor field only ThinkRail's built-in extensions declare",
+			"a server hook that requires a newer manifest API",
 		);
 	});
 
@@ -653,6 +653,7 @@ describe("the guide's facts about the sample and the SDK", () => {
 	});
 
 	test("asks for the SDK as a tilde range of the API version", () => {
+		expect(reference.text).toContain(`extension API **${apiVersion}**`);
 		expect(guide.text).toContain(`\`~${apiVersion}.0\``);
 		expect(guide.text).toContain("never with a caret");
 		for (const page of pages) {

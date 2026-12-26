@@ -144,10 +144,26 @@ roster's catalog reads ([[submodule-web-panels]]).
   `override`), which is what the rail's one-time first-move notice announces. Below
   `WORKSPACE_SETTLE_PROTOCOL_VERSION` it returns the host's raw list as `live`, unsorted, and ignores even
   stale persisted settle fields; activation uses the same gate, preserving the legacy host's order and
-  behavior. `workspaceSettlingSupported` records the last completed welcome's verdict rather than clearing
-  during a transient disconnect, so reconnect cannot remount the rail and discard an in-place rename; a
-  later older welcome turns it off authoritatively. On a capable host, rules in order are: a row with an agent
-  working or needing attention, or the Default workspace, is live; `settledOverride: "settled"` settles,
+  behavior. `workspaceSettlingSupported` and `workspaceSettleAttentionSupported`
+  (`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`, v148) record the last completed welcome's verdicts rather
+  than clearing during a transient disconnect, so reconnect cannot remount the rail and discard an in-place
+  rename; a later older welcome turns them off authoritatively. On a v148+ host, rules in order are: a row
+  with an agent actively working (`selectWorkspaceSettleBlocked` uses contracts' `blocksWorkspaceSettle`,
+  so even compaction, input preparation, idle dialogs and concurrent tools block Settle without inventing
+  running badges, but a host-confirmed blocking question without
+  background work does not), any row with an unread completion
+  (`completionUnread: true` — v148+ `workspace.settle` snapshots unread completions and questions by session
+  when clicked, so even a replay can acknowledge or park only observed items, while
+  keeping this check above `settledOverride` ensures persisted v147 settled+unread rows never vanish silently
+  after an upgrade), or the Default workspace, is live;
+  `settledOverride: "settled"` outranks only the exact questions in `settledQuestions`. Partition and
+  collapsed rollups share this check so a newly recognized disk question stays visible even when no
+  running event cleared the override. Any remaining
+  `selectWorkspaceNeedsAttention` row stays live (so idle and merged/closed-PR automatic settling never hide
+  unseen results or unanswered questions); below v148 (`workspaceSettleAttentionSupported: false`),
+  `selectWorkspaceSettleBlocked` falls back to `selectWorkspaceIsRunning || selectWorkspaceNeedsAttention`
+  and collapsed rollups keep legacy behavior so an older host's `workspace.markUnread` can never strand a
+  manually-settled row;
   `"active"` keeps live (the user's word beats the latch below — settling the row you are in must move
   it); the active workspace while **`activeWorkspaceLiveLatch`** holds is live; a `review.state` of
   `merged`/`closed` with a valid `changedAt` and no newer `lastActiveAt` settles (an incomplete settled
@@ -155,7 +171,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles.
   `settledSince` dates a settled row (override `settledAt`, review `changedAt`, idle `lastActiveAt +
   settleIdleDays`), and `selectSettledRemovalCandidates` returns rows settled at least
-  **`settledRemovalDays`** (mirrored, `null` = never) and only on a host at
+  **`settledRemovalDays`** (mirrored, `null` = never) — returning nothing until `sessionStateSnapshotInstalled`
+  is true for the current connection and excluding rows with any session awaiting input (`needsInput !== null`),
+  so removal notices, counts, and the dialog never treat an unloaded snapshot as question-free and agree with
+  the host's `hasBusySession` / `hasPendingInputSession` guards — and only on a host at
   `SETTLED_REMOVAL_PROTOCOL_VERSION` (`supportsSettledRemoval`; a rolled-back host can still carry the
   persisted setting); `settledRemovalReview` (`{ projectId | null } |
   null`) is which review dialog is open. The caller picks the **`order`** (`WorkspaceOrder`): `"created"` (the default) reverses the host's
@@ -508,9 +527,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   ignored still means it crossed the snapshot ordering boundary. The
   single-event **`handlePiEvent`** delegates to that same path so tests and non-wire callers cannot drift.
   Transport flushes a pending batch before delivering any later response or non-Pi push, preserving the
-  revision fence's received-message ordering. **Only idle sends enter the transcript
+  revision fence's received-message ordering. **Only uncontested idle sends enter the transcript
   optimistically** (`ChatView.onSubmit` → `appendUserMessage`); the last-turn echo dedup below is
-  sufficient precisely because nothing intervenes before the echo. A **streaming send (`steer`/`followUp`)
+  sufficient precisely because nothing intervenes before the echo. A **potentially queued send (`steer`/`followUp`,
+  Interrupt, or `session.prompt` dispatched while streaming, busy with admission or showing queued input)
   never appends a turn**: its text lives in `queue` (folded verbatim from the host-projected
   `queue_update`, seeded from the summary at hydration), alongside the optional conservative `hasImages`
   aggregate that guards destructive text-only queue restoration; the turn lands only via pi's canonical
@@ -749,7 +769,7 @@ selector to hide its Projects rail and pane, so onboarding has the whole window.
   to the same host keeps the rows on screen until the new list lands. Its selectors:
   `selectBuiltinExtensions` (the Extensions page's built-in items — every row of an older host, `kind: "builtin"`
   from v131), `selectInstalledExtensions` (installed rows in host order), `selectInstalledWebHalves` (the
-  `{ name, url, styles?, shadowed?, serverTools? }` set (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
+  `{ name, api?, url, styles?, shadowed?, serverTools? }` set (`api` is the manifest version from `entry.web` only) (`serverTools` is the entry's `tools`, the names its server half registers) the page must have loaded — switched-off ones included — `null` while unknown,
   empty for a host older than v131), and the gates `selectSupportsInstalledExtensions` (v131) and
   `selectSupportsExtensionBrowse` (v132).
   **`disabledPackages: string[]`** mirrors `disabledExtensions` from the settings broadcast; the
@@ -942,8 +962,9 @@ app-wide **`artifactsShowIgnored`** toggle and **`artifactsView`** (`setArtifact
 "smart" | "list" | "tree"`, `null` until the user picks one); the seen watermarks, the open folders (Smart's
 group and chip ids included), the toggle and the view hydrate from per-client preferences
 (`hydrateArtifactsPreferences`). **`selectArtifactsView`** resolves the view the panel shows (an explicit
-choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and the
-`outputs` extension, `OUTPUTS_EXTENSION`, not in `disabledExtensions` — else Smart when
+choice while it is offered, else Outputs when **`selectArtifactOutputsOffered`** — host v128 and an
+enabled extension whose catalog entry `publishes`, whatever its name; while the catalog is unread, or on a
+host that marks no publisher, the `outputs` extension not in `disabledExtensions` — else Smart when
 **`supportsArtifactRoles`** holds, else List), and **`selectArtifactsRoundFilter`** maps it to what the
 chat divider's artifacts chip lists (`published`, `results` or `all`).
 **`pasteIntoComposer(sessionId, text)`** (Artifacts' Mention in chat) applies the same composer edit an

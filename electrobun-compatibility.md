@@ -270,17 +270,19 @@ stays the list of what it re-checks.
   **Removal gate:** Hutch invokes Windows bsdtar by absolute path. **Gate met in source:** Hutch 0.31.0
   resolves [`%SystemRoot%\System32\tar.exe`](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/toolchain_store.zig#L610-L620) for every tar it
   runs, and so does the npm bootstrap. Removal is pending a Windows channel packaging run without the
-  `PATH` prefix: only the private release matrix packages a channel build on Windows, so PR CI cannot
+  `PATH` prefix: only the release matrix packages a channel build on Windows, so PR CI cannot
   confirm it. Verify `releaseArtifacts.test.ts` ("System32 tar ahead of Git tar") and Windows packaging.
 - **Retried toolchain download.** Owner [[module-ci-release]], `.github/scripts/prepare-electrobun.sh`.
   **Removal gate:** `electrobun prepare` retries dropped release downloads itself, including the npm
   bootstrap's download of Hutch. Verify
   `releaseArtifacts.test.ts` (retry assertion).
-- **macOS signing from the expanded `.app.tar.zst`.** Owner [[module-ci-release]], `build-binary`.
-  **Removal gate:** Hutch writes final version metadata before `postBuild` and exposes the uncompressed
-  app before `postWrap`. Hutch 0.31.0's opt-in `build.mac.bundleMode: "expanded"` runs `postWrap` on the
-  real app and ships it without the self-extractor; adopting it is a release-pipeline decision, not part
-  of an Electrobun bump. Verify the private signing qualification.
+- **macOS microphone usage text.** Owner [[module-desktop]], `postBuild.ts`. Native release signing
+  uses `build.mac.bundleMode: "expanded"` and no longer needs a separate signing pass on the archive.
+  Hutch 0.31.0 [writes the entitlement value verbatim](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/electrobun.zig#L2811-L2817)
+  and [derives the prompt from it](https://github.com/blackboardsh/hutch/blob/647ba2d311c28b5d785cbb68aec56c62bd32e595/src/electrobun.zig#L9680-L9698).
+  Keep boolean `true` and replace the generic usage text before signing. **Removal gate:** Hutch can
+  emit a custom `NSMicrophoneUsageDescription` separately from the boolean audio-input entitlement.
+  Verify the prompt in the dev and release plists and the signed entitlement on both app and Bun.
 - **One relaunch of a Linux desktop that never gets ready.** Owner [[module-browser-e2e]], `e2e/run-desktop.ts`.
   Under Xvfb the native wrapper's first `XOpenDisplay` (global-shortcut thread) once never returned:
   no `GlobalShortcut: X11 display opened`, `GlobalShortcut event loop failed to initialize` after 1 s,
