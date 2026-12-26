@@ -8,6 +8,7 @@ import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { useAppStore } from "@/store";
 import { CHAT_PAIR_RESET, ModelsSettings, REVIEW_PAIR_RESET } from "./ModelsSettings";
+import { tag } from "./markupTag.test";
 
 const sonnet: WireModel = {
 	provider: "anthropic",
@@ -33,10 +34,6 @@ function render(): string {
 			<ModelsSettings />
 		</TooltipProvider>,
 	);
-}
-
-function tag(html: string, testId: string): string {
-	return html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
 }
 
 test("unset chat and review pairs have no Reset, and the review picker follows the default", () => {

@@ -7,6 +7,7 @@ import {
 	JetBrainsAiSettings,
 	type JetBrainsQuotaSettings,
 } from "./JetBrainsAiCard";
+import { tag } from "./markupTag.test";
 
 const install = {
 	platform: "darwin" as const,
@@ -47,10 +48,6 @@ function settings(status: JbcentralStatus, quota: JetBrainsQuotaSettings | null 
 			<JetBrainsAiSettings status={status} install={install} onChanged={() => {}} quota={quota} />
 		</TooltipProvider>,
 	);
-}
-
-function tag(html: string, testId: string): string {
-	return html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
 }
 
 describe("JetBrains AI in Settings", () => {
