@@ -28,31 +28,55 @@ function unquote(value: string): string {
 }
 
 // A YAML comment starts at a `#` preceded by whitespace (or at the start of
-// the value) in an unquoted scalar; words inside it are not part of the value.
+// the value) outside any quoted scalar; words inside it are not part of the
+// value, and a `#` inside quotes (e.g. `[read, "write # disabled"]`) is.
 function stripYamlComment(value: string): string {
-	const quote = value[0];
-	if (quote === '"' || quote === "'") {
-		// A comment may follow the closing quote (`- "read" # inspect`);
-		// a `#` inside the quotes is part of the value.
-		for (let i = 1; i < value.length; i++) {
-			if (quote === '"' && value[i] === "\\") i++;
-			else if (value[i] === quote && quote === "'" && value[i + 1] === "'") i++;
-			else if (value[i] === quote) {
-				const rest = value.slice(i + 1).trim();
-				return rest === "" || rest.startsWith("#") ? value.slice(0, i + 1) : value;
-			}
+	let quote: string | undefined;
+	for (let i = 0; i < value.length; i++) {
+		const char = value[i] ?? "";
+		if (quote === '"') {
+			if (char === "\\") i++;
+			else if (char === '"') quote = undefined;
+		} else if (quote === "'") {
+			if (char === "'" && value[i + 1] === "'") i++;
+			else if (char === "'") quote = undefined;
+		} else if ((char === '"' || char === "'") && (i === 0 || /[\s\[,]/.test(value[i - 1] ?? ""))) {
+			quote = char;
+		} else if (char === "#" && (i === 0 || /\s/.test(value[i - 1] ?? ""))) {
+			return value.slice(0, i).trim();
 		}
-		return value;
 	}
-	const hash = value.search(/(^|\s)#/);
-	return (hash === -1 ? value : value.slice(0, hash)).trim();
+	return value.trim();
 }
 
 function parseNameList(value: string): string[] {
-	return value
-		.replace(/^\[|\]$/g, "")
-		.split(",")
-		.map((name) => name.trim().replace(/^["']|["']$/g, ""))
+	const inner = value.replace(/^\[|\]$/g, "");
+	const names: string[] = [];
+	let current = "";
+	let quote: string | undefined;
+	for (let i = 0; i < inner.length; i++) {
+		const char = inner[i] ?? "";
+		if (quote === '"') {
+			current += char;
+			if (char === "\\" && i + 1 < inner.length) current += inner[++i];
+			else if (char === '"') quote = undefined;
+		} else if (quote === "'") {
+			current += char;
+			if (char === "'" && inner[i + 1] === "'") current += inner[++i];
+			else if (char === "'") quote = undefined;
+		} else if ((char === '"' || char === "'") && current.trim() === "") {
+			quote = char;
+			current += char;
+		} else if (char === ",") {
+			names.push(current);
+			current = "";
+		} else {
+			current += char;
+		}
+	}
+	names.push(current);
+	return names
+		.map((name) => unquote(name.trim()).replace(/^[\"']|[\"']$/g, ""))
 		.filter((name) => name.length > 0);
 }
 
@@ -66,40 +90,92 @@ export function parseAgentDefinition(
 	const [, frontmatter = "", body = ""] = match;
 	const fields = new Map<string, string>();
 	const listFields = new Map<string, string[]>();
+	const lines = frontmatter.split(/\r?\n/);
+	const indentOf = (line: string) => line.length - line.trimStart().length;
+	// The root mapping may be uniformly indented (`  name: reader`); its
+	// indent is the first content line's. Keys deeper than that are nested
+	// mapping or block-scalar text and never register fields, so an example
+	// inside `description: |` or `metadata.disallowed.tools` cannot grant
+	// tools, while a uniformly indented personal definition still parses
+	// and keeps its precedence over a same-named project agent.
+	const firstContent = lines.find((line) => line.trim() && !line.trim().startsWith("#"));
+	const rootIndent = firstContent === undefined ? 0 : indentOf(firstContent);
 	let listKey: string | undefined;
-	for (const line of frontmatter.split(/\r?\n/)) {
+	let itemIndent: number | undefined;
+	let pendingDashIndent: number | undefined;
+	let blockScalar = false;
+	const endSequence = () => {
+		listKey = undefined;
+		itemIndent = undefined;
+		pendingDashIndent = undefined;
+	};
+	for (const line of lines) {
 		// Blank and comment-only lines neither end a block sequence nor carry
 		// a value; skipping them keeps the items after them registered.
 		if (!line.trim() || line.trim().startsWith("#")) continue;
-		// Only root-level keys register fields. An indented key is nested
-		// mapping or block-scalar text (e.g. an example inside
-		// `description: |`, or `metadata.disallowed.tools`), and its items
-		// must never grant tools or skills; it also ends any open sequence.
-		if (/^\s/.test(line) && !/^\s*-\s+/.test(line)) {
-			listKey = undefined;
+		const indent = indentOf(line);
+		const trimmed = line.trim();
+		// Block-scalar content is indented past its key; it is description
+		// text, never fields or sequence items.
+		if (blockScalar && indent > rootIndent) continue;
+		blockScalar = false;
+		const dash = trimmed === "-" || trimmed.startsWith("- ") ? trimmed.slice(1).trim() : undefined;
+		if (dash !== undefined && listKey !== undefined && indent >= rootIndent) {
+			if (itemIndent === undefined) itemIndent = indent;
+			// A dash deeper than the sequence's items is nested data under
+			// the previous item (or block-scalar text), never a name itself;
+			// a shallower one ends the sequence.
+			if (indent > itemIndent) continue;
+			if (indent < itemIndent) {
+				endSequence();
+				continue;
+			}
+			pendingDashIndent = undefined;
+			const name = unquote(stripYamlComment(dash));
+			if (!name) {
+				// `- # comment` with the name on the next, deeper line.
+				pendingDashIndent = indent;
+			} else if (!/^[\w-]+:(\s|$)/.test(name) && name !== "|" && name !== ">") {
+				// A mapping or block-scalar item is not a name; its nested
+				// lines are skipped by the depth rules above.
+				listFields.get(listKey)?.push(name);
+			}
 			continue;
 		}
-		const item = listKey !== undefined ? line.match(/^\s*-\s+(.+?)\s*$/) : null;
-		if (item && listKey !== undefined) {
-			const name = unquote(stripYamlComment(item[1] ?? ""));
-			if (name) listFields.get(listKey)?.push(name);
+		if (indent > rootIndent) {
+			// Indented non-item line: a pending item's continuation name, a
+			// nested mapping, or scalar text. A mapping where a sequence was
+			// expected (`tools:` then `  disallowed:`) ends the sequence so
+			// its nested items cannot register as names.
+			if (pendingDashIndent !== undefined && indent > pendingDashIndent && listKey !== undefined) {
+				const name = unquote(stripYamlComment(trimmed));
+				if (name && !/^[\w-]+:(\s|$)/.test(name)) listFields.get(listKey)?.push(name);
+				pendingDashIndent = undefined;
+			} else if (listKey !== undefined && (itemIndent === undefined || indent <= itemIndent)) {
+				endSequence();
+			}
 			continue;
 		}
-		const separator = line.indexOf(":");
+		const separator = trimmed.indexOf(":");
 		if (separator <= 0) {
-			listKey = undefined;
+			endSequence();
 			continue;
 		}
-		const key = line.slice(0, separator).trim();
-		const value = unquote(stripYamlComment(line.slice(separator + 1).trim()));
-		if (key && value) {
+		const key = trimmed.slice(0, separator).trim();
+		const value = unquote(stripYamlComment(trimmed.slice(separator + 1).trim()));
+		if (key && /^[|>][+-]?\d*$/.test(value)) {
 			fields.set(key, value);
-			listKey = undefined;
+			endSequence();
+			blockScalar = true;
+		} else if (key && value) {
+			fields.set(key, value);
+			endSequence();
 		} else if (key) {
 			// A key with no inline value may introduce a YAML block sequence
 			// (`tools:` followed by `- read` lines). Record its presence so a
 			// present-but-empty limit stays distinguishable from an absent one.
 			if (!listFields.has(key)) listFields.set(key, []);
+			endSequence();
 			listKey = key;
 		}
 	}
