@@ -412,7 +412,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   record once (an out-of-band `workspaces.json` rewrite between two reads must not turn a removed
   workspace into a throw) and the worktree's `HEAD` sha and calls `recordWorkspaceActivity` when it differs from the last sha observed in
   this host lifetime (a HEAD move is the commit/pull/checkout proxy; the raw git-dir watcher fires on
-  index refreshes too, which is why the sha, not the event, is the signal), with `seedWorkspaceHead(id)`
+  index refreshes too, which is why the sha, not the event, is the signal), with `recordWorkspaceHead(id)`
   observing HEAD **whenever a worktree watcher starts**: the first observation in a host lifetime seeds,
   while watcher recreation compares against the retained baseline and counts work performed while the
   watcher was absent. `settleWorkspace(id, questions?)` / `unsettleWorkspace(id)` — set `"settled"` / `"active"` with `settledAt`,
@@ -511,7 +511,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   `WorkspaceLifecycleEvent`, `setWorkspaceDiffBase`, `setWorkspaceSkillOverride`,
   `setWorkspaceSubagentsOverride`, `setWorkspaceSubagentMaxConcurrent`, `recordWorkspaceActivity`,
   `observedWorkspaceActivity`, `backfillWorkspaceActivity`,
-  `recordWorkspaceHead`, `seedWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`,
+  `recordWorkspaceHead`, `settleWorkspace`, `unsettleWorkspace`,
   `clearWorkspaceSettledOverride`, `setWorkspaceReview`,
   `managedWorktreeRoots`, `setWorktreeDirectoryResolver`,
   `chatsRoot`, `isUnderChatsRoot`, `isChatsContainer`, `isChatWorkspace`,

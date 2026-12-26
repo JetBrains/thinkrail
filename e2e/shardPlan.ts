@@ -48,7 +48,6 @@ export function parseRunnerArgs(args: readonly string[]): RunnerArgs {
 }
 
 export function automaticShardCount(availableCpuCount: number): number {
-	if (!Number.isFinite(availableCpuCount) || availableCpuCount < 1) return 1;
 	return Math.max(1, Math.min(AUTO_E2E_SHARD_CAP, Math.floor(availableCpuCount / 2)));
 }
 

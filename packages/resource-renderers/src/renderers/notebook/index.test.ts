@@ -5,11 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { HTML_PREVIEW_CSP } from "../html/htmlDocument";
 import { notebookRenderer } from ".";
 import { NotebookFrame } from "./NotebookOutputView";
-import {
-	buildNotebookSvgDocument,
-	NOTEBOOK_HTML_CSP,
-	notebookImageDataUrl,
-} from "./outputDocument";
+import { buildNotebookSvgDocument, notebookImageDataUrl } from "./outputDocument";
 
 test("notebook renderer registration declares cell anchors and copy support", () => {
 	expect(currentTranslator()(notebookRenderer.labelKey)).toBe("Notebook");
@@ -32,8 +28,7 @@ test("notebook renderer registration declares cell anchors and copy support", ()
 });
 
 test("notebook HTML output uses the shared sanitized-preview CSP and an empty sandbox", () => {
-	expect(NOTEBOOK_HTML_CSP).toBe(HTML_PREVIEW_CSP);
-	const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${NOTEBOOK_HTML_CSP}"></head></html>`;
+	const document = `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${HTML_PREVIEW_CSP}"></head></html>`;
 	const markup = renderToStaticMarkup(createElement(NotebookFrame, { title: "Output", document }));
 	const openingTag = markup.slice(0, markup.indexOf(">") + 1);
 	expect([...openingTag.matchAll(/\ssandbox="([^"]*)"/g)].map((match) => match[1])).toEqual([""]);

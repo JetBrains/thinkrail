@@ -41,7 +41,7 @@ export function setModelListingPublisher(publisher: (() => void) | null): void {
 	publishListingChange = publisher;
 }
 
-export function accountAvailableModels(runtime: ModelAvailabilityRuntime): readonly Model<Api>[] {
+export function settledAvailableModels(runtime: ModelAvailabilityRuntime): readonly Model<Api>[] {
 	const all = runtime.getAvailableSnapshot();
 	const snapshot = all.some((model) => isHiddenProvider(model.provider))
 		? all.filter((model) => !isHiddenProvider(model.provider))

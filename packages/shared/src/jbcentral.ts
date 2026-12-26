@@ -106,7 +106,7 @@ export interface JbcentralAdapterDependencies {
 	which?: (command: string, path: string) => string | null;
 	exists?: (path: string) => boolean;
 	run?: (request: ProcessRequest) => Promise<ProcessResult>;
-	launchDetached?: (argv: readonly string[]) => LoginHandle | null;
+	launchDetached?: (argv: readonly string[]) => LoginHandle;
 	watchDirectory?: (path: string, onEntry: (entry: string | null) => void) => WatchHandle;
 }
 
@@ -513,13 +513,12 @@ export async function launchJbcentralLogin(
 			return { exited: processHandle.exited };
 		});
 
-	let handle: LoginHandle | null;
+	let handle: LoginHandle;
 	try {
 		handle = launch([executablePath, "login"]);
 	} catch {
 		return { outcome: "failed", reason: "launch-failed" };
 	}
-	if (!handle) return { outcome: "failed", reason: "launch-failed" };
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const survived = Symbol("survived");
@@ -531,8 +530,6 @@ export async function launchJbcentralLogin(
 			}),
 		]);
 		if (early !== survived && early !== 0) return { outcome: "failed", reason: "launch-failed" };
-	} catch {
-		return { outcome: "failed", reason: "launch-failed" };
 	} finally {
 		if (timer !== undefined) clearTimeout(timer);
 	}

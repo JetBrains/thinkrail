@@ -13,13 +13,7 @@ import {
 	setPiResourceEnabled,
 	updatePiPackages,
 } from "./mutations";
-import { fixtureExtensionSource, writeFixturePiPackage } from "./testFixtures";
-
-const extensionSource = fixtureExtensionSource;
-
-function writeFixturePackage(root: string): string {
-	return writeFixturePiPackage(join(root, "pkgs", "fixture-tools"), { prompts: [] });
-}
+import { fixtureExtensionSource as extensionSource, writeFixturePiPackage } from "./testFixtures";
 
 function readSettings(path: string): Record<string, unknown> {
 	return JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
@@ -57,7 +51,7 @@ describe("pi package mutations", () => {
 		root = mkdtempSync(join(tmpdir(), "thinkrail-pi-mutations-"));
 		agentDir = join(root, "agent");
 		mkdirSync(join(agentDir, "extensions"), { recursive: true });
-		pkg = writeFixturePackage(root);
+		pkg = writeFixturePiPackage(join(root, "pkgs", "fixture-tools"), { prompts: [] });
 		settingsPath = join(agentDir, "settings.json");
 		ctx = { agentDir, projectTrusted: () => false, builtinExtensions: ["mcp", "tool-search"] };
 		invalidatePiPackageCatalog();

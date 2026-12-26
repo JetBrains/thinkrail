@@ -172,7 +172,6 @@ function FoldedMarkdown({
 		if (!content || diagram) return;
 		const measure = () => setOverflows(content.offsetHeight > FOLD_HEIGHT - 1);
 		measure();
-		if (typeof ResizeObserver === "undefined") return;
 		const observer = new ResizeObserver(measure);
 		observer.observe(content);
 		return () => observer.disconnect();

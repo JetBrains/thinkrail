@@ -12,15 +12,7 @@ import {
 } from "./extensionInfo";
 import { piPackageIdentity, piPackageSourceKind, piResourcePathKey } from "./identity";
 import { createPiSettings, setDisabledPackagesResolver } from "./settingsView";
-import { fixtureExtensionSource, writeFixturePiPackage } from "./testFixtures";
-
-const extensionSource = fixtureExtensionSource;
-
-function writeFixturePackage(root: string): string {
-	return writeFixturePiPackage(join(root, "pkgs", "fixture-tools"), {
-		description: "Fixture tools for the catalog",
-	});
-}
+import { fixtureExtensionSource as extensionSource, writeFixturePiPackage } from "./testFixtures";
 
 describe("piPackageIdentity", () => {
 	const resolveLocal = (path: string) => `/abs/${path}`;
@@ -88,7 +80,9 @@ describe("listPiPackageCatalog", () => {
 		root = mkdtempSync(join(tmpdir(), "thinkrail-pi-packages-"));
 		agentDir = join(root, "agent");
 		mkdirSync(join(agentDir, "extensions"), { recursive: true });
-		pkg = writeFixturePackage(root);
+		pkg = writeFixturePiPackage(join(root, "pkgs", "fixture-tools"), {
+			description: "Fixture tools for the catalog",
+		});
 		invalidatePiPackageCatalog();
 		forgetExtensionInfo();
 	});

@@ -161,14 +161,11 @@ test("a transient workspace read failure preserves the URL and restores after re
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: { id?: string; method?: string; params?: { includeDiffStats?: boolean } };
-			try {
-				frame = JSON.parse(raw) as typeof frame;
-			} catch {
-				server.send(message);
-				return;
-			}
+			const frame = JSON.parse(message.toString()) as {
+				id?: string;
+				method?: string;
+				params?: { includeDiffStats?: boolean };
+			};
 			if (
 				!injected &&
 				frame.id &&
@@ -211,14 +208,11 @@ test("a failed exact-chat transcript waits for reconnect instead of duplicating 
 		const thisSocket = socketNumber;
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: { id?: string; method?: string; params?: { sessionId?: string } };
-			try {
-				frame = JSON.parse(raw) as typeof frame;
-			} catch {
-				server.send(message);
-				return;
-			}
+			const frame = JSON.parse(message.toString()) as {
+				id?: string;
+				method?: string;
+				params?: { sessionId?: string };
+			};
 			if (
 				thisSocket === 1 &&
 				frame.id &&
@@ -266,21 +260,17 @@ test("user navigation while the restore read is delayed wins over the late respo
 			heldFrame = null;
 		};
 		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: { method?: string; params?: { includeDiffStats?: boolean } };
-			try {
-				frame = JSON.parse(raw) as typeof frame;
-			} catch {
-				server.send(message);
-				return;
-			}
+			const frame = JSON.parse(message.toString()) as {
+				method?: string;
+				params?: { includeDiffStats?: boolean };
+			};
 			if (
 				heldFrame === null &&
 				releaseHeld !== null &&
 				frame.method === "workspace.list" &&
 				frame.params?.includeDiffStats === false
 			) {
-				heldFrame = raw;
+				heldFrame = message.toString();
 				return;
 			}
 			server.send(message);

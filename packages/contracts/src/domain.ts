@@ -1339,8 +1339,6 @@ export type JbcentralActionResult =
 	| { outcome: "applied" }
 	| { outcome: "failed"; reason: JbcentralActionFailureReason };
 
-export type JbcentralConnectResult = JbcentralActionResult;
-
 export type JbcentralLoginResult =
 	| { outcome: "launched" }
 	| {

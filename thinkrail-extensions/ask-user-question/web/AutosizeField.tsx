@@ -19,7 +19,7 @@ function useAutosize(ref: RefObject<HTMLTextAreaElement | null>, value: string):
 
 	useLayoutEffect(() => {
 		const field = ref.current;
-		if (!field || typeof ResizeObserver === "undefined") return;
+		if (!field) return;
 		let width = field.clientWidth;
 		let frame: number | null = null;
 		const observer = new ResizeObserver(() => {

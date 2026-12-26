@@ -1,22 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 import {
-	type OneShotRunner,
 	setOneShotRunner,
 	suggestPlanSummary,
 	suggestPrDescription,
 	toPrDescription,
 } from "./assist";
 
-function fakeRunner(fn: OneShotRunner): void {
-	setOneShotRunner(fn);
-}
-
 afterEach(() => setOneShotRunner(null));
 
 test("suggestPlanSummary feeds the finished steps to the runner and returns the PR-body it emits verbatim", async () => {
 	let seen = "";
 	let seenSystem = "";
-	fakeRunner(async (req) => {
+	setOneShotRunner(async (req) => {
 		seen = req.prompt;
 		seenSystem = req.system ?? "";
 		return {
@@ -50,29 +45,29 @@ test("suggestPlanSummary feeds the finished steps to the runner and returns the 
 });
 
 test("suggestPlanSummary preserves H2 headings when stripping a code fence / 'Summary:' label; degrades to null on empty", async () => {
-	fakeRunner(async () => ({
+	setOneShotRunner(async () => ({
 		text: "```md\nSummary: ## Summary\n\nAll done.\n\n## Changes\n\n_no cross-cutting notes_\n\n## Testing\n\n_not verified_\n```",
 		model: { provider: "p", id: "m" },
 	}));
 	expect(await suggestPlanSummary([{ title: "Do it" }])).toBe(
 		"## Summary\n\nAll done.\n\n## Changes\n\n_no cross-cutting notes_\n\n## Testing\n\n_not verified_",
 	);
-	fakeRunner(async () => ({ text: "   ", model: { provider: "p", id: "m" } }));
+	setOneShotRunner(async () => ({ text: "   ", model: { provider: "p", id: "m" } }));
 	expect(await suggestPlanSummary([{ title: "Do it" }])).toBeNull();
-	fakeRunner(async () => {
+	setOneShotRunner(async () => {
 		throw new Error("no auth");
 	});
 	expect(await suggestPlanSummary([{ title: "Do it" }])).toBeNull();
 });
 
 test("suggestPlanSummary normalizes model output that misses one or more required H2 sections", async () => {
-	fakeRunner(async () => ({ text: "Done.", model: { provider: "p", id: "m" } }));
+	setOneShotRunner(async () => ({ text: "Done.", model: { provider: "p", id: "m" } }));
 	const wrapped = await suggestPlanSummary([{ title: "step" }]);
 	expect(wrapped).toBe(
 		"## Summary\n\nDone.\n\n## Changes\n\n_no cross-cutting notes_\n\n## Testing\n\n_not verified_",
 	);
 
-	fakeRunner(async () => ({
+	setOneShotRunner(async () => ({
 		text: "## Summary\n\nShipped the thing.\n\n## Testing\n\n- unit \u2192 pass",
 		model: { provider: "p", id: "m" },
 	}));
@@ -81,7 +76,7 @@ test("suggestPlanSummary normalizes model output that misses one or more require
 		"## Summary\n\nShipped the thing.\n\n## Changes\n\n_no cross-cutting notes_\n\n## Testing\n\n- unit \u2192 pass",
 	);
 
-	fakeRunner(async () => ({
+	setOneShotRunner(async () => ({
 		text: "Lead line.\n\n## Changes\n\n- a\n\n## Testing\n\n- unit \u2192 pass",
 		model: { provider: "p", id: "m" },
 	}));
@@ -89,7 +84,7 @@ test("suggestPlanSummary normalizes model output that misses one or more require
 		"## Summary\n\nLead line.\n\n## Changes\n\n- a\n\n## Testing\n\n- unit \u2192 pass",
 	);
 
-	fakeRunner(async () => ({
+	setOneShotRunner(async () => ({
 		text: "## Changes\n\n- a\n\n## Testing\n\n- unit \u2192 pass",
 		model: { provider: "p", id: "m" },
 	}));
@@ -100,7 +95,7 @@ test("suggestPlanSummary normalizes model output that misses one or more require
 
 test("suggestPlanSummary returns null without calling the runner when there are no usable steps", async () => {
 	let called = false;
-	fakeRunner(async () => {
+	setOneShotRunner(async () => {
 		called = true;
 		return { text: "x", model: { provider: "p", id: "m" } };
 	});
@@ -111,7 +106,7 @@ test("suggestPlanSummary returns null without calling the runner when there are 
 test("suggestPrDescription sends the branch facts and template to the cheap runner", async () => {
 	let seen = "";
 	let tier = "";
-	fakeRunner(async (req) => {
+	setOneShotRunner(async (req) => {
 		seen = req.prompt;
 		tier = req.tier ?? "";
 		return {
@@ -138,7 +133,7 @@ test("suggestPrDescription sends the branch facts and template to the cheap runn
 
 test("suggestPrDescription is best-effort: nothing to describe, a throw, or empty output is null", async () => {
 	let calls = 0;
-	fakeRunner(async () => {
+	setOneShotRunner(async () => {
 		calls += 1;
 		throw new Error("no auth");
 	});

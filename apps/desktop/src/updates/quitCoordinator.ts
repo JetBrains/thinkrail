@@ -22,7 +22,6 @@ export function createDesktopQuitCoordinator(
 ): DesktopQuitCoordinator {
 	let shutdownComplete = false;
 	let shutdownPromise: Promise<void> | undefined;
-	let completionStarted = false;
 	let completionIntent: "quit" | "update" = "quit";
 	let initialApply: Promise<void> | undefined;
 
@@ -59,8 +58,6 @@ export function createDesktopQuitCoordinator(
 	};
 
 	const finishShutdown = async (): Promise<void> => {
-		if (completionStarted) return;
-		completionStarted = true;
 		shutdownComplete = true;
 		if (completionIntent === "update") {
 			await finishUpdate();

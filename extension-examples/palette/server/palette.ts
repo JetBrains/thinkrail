@@ -9,7 +9,7 @@ export const HARMONIES = [
 
 export type Harmony = (typeof HARMONIES)[number];
 
-export type Rating = "AAA" | "AA" | "AA large" | "fail";
+export type Rating = "AAA" | "AA";
 
 export interface Contrast {
 	text: "white" | "black";
@@ -138,8 +138,7 @@ export function contrast(hex: string): Contrast {
 	const white = 1.05 / (l + 0.05);
 	const black = (l + 0.05) / 0.05;
 	const ratio = Math.round(Math.max(white, black) * 100) / 100;
-	const rating: Rating =
-		ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA large" : "fail";
+	const rating: Rating = ratio >= 7 ? "AAA" : "AA";
 	return { text: white >= black ? "white" : "black", ratio, rating };
 }
 

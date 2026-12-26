@@ -1155,7 +1155,7 @@ enabled/confirmed choice before entering analytics attribution.
   focus reports, including its coalesced high-water mark. Mixed input, other escape sequences and partial
   focus sequences still count; xterm emits each focus report as one data event, so there is no cross-write
   parser or buffering that could swallow an Escape key. The repo-metadata
-  callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to `seedWorkspaceHead` so
+  callback calls `recordWorkspaceHead`, with `watch`'s watch-started nudge wired to the same function so
   first admission seeds and watcher recreation detects a HEAD move made while unwatched. Reading a result, selecting a workspace, or opening
   files never stamps — "looking is not working" is the user-visible rule. `workspace.settle` rejects active
   work via `hasActivelyWorkingSession(id)` before queuing on `withChangeLock(id)`: a running turn may

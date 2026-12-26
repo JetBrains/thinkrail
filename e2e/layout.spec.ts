@@ -850,31 +850,27 @@ test("deferred opens stay with their request-time group and reroute only when it
 		browserSocket = ws;
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as {
-					id?: string | number;
-					method?: string;
-					params?: { path?: string };
-				};
-				if (
-					frame.id !== undefined &&
-					frame.method === "fs.readFile" &&
-					(frame.params?.path === "LINKS.md" || frame.params?.path === "ALERTS.md")
-				) {
-					pathByRequest.set(String(frame.id), frame.params.path);
-				}
-			} catch {}
+			const frame = JSON.parse(message.toString()) as {
+				id?: string | number;
+				method?: string;
+				params?: { path?: string };
+			};
+			if (
+				frame.id !== undefined &&
+				frame.method === "fs.readFile" &&
+				(frame.params?.path === "LINKS.md" || frame.params?.path === "ALERTS.md")
+			) {
+				pathByRequest.set(String(frame.id), frame.params.path);
+			}
 			server.send(message);
 		});
 		server.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as { id?: string | number };
-				const path = frame.id === undefined ? undefined : pathByRequest.get(String(frame.id));
-				if (path) {
-					heldByPath.set(path, message);
-					return;
-				}
-			} catch {}
+			const frame = JSON.parse(message.toString()) as { id?: string | number };
+			const path = frame.id === undefined ? undefined : pathByRequest.get(String(frame.id));
+			if (path) {
+				heldByPath.set(path, message);
+				return;
+			}
 			ws.send(message);
 		});
 	});

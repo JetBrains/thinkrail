@@ -15,7 +15,7 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
 
 ## Boundary
 
-- **Owns:** `githubAuthStatus()` → `Promise<GithubAuthStatus>`, `githubRefresh()` (the same check), and
+- **Owns:** `githubAuthStatus()` → `Promise<GithubAuthStatus>`, and
   `ghSetupProblem()` → `Promise<GhSetupProblem | null>` — the *named* reason the direct gh path is
   unavailable. Both read one probe, `gh auth status --hostname github.com --active --json hosts`, with one of four
   verdicts (see Get right): signed in → `{ connected: true, login?, scopes? }` / `null`; signed out →
@@ -28,7 +28,7 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
   `subprocess/SPEC.md`). `pr` consumes `ghSetupProblem` (after a failed gh flow only) so the client can
   show setup guidance instead of silently degrading to the compare page; `branch-review` does the same
   after a failed pull-request listing, so the New Workspace picker can point at Settings › Integrations.
-- **Public surface (barrel):** `githubAuthStatus`, `githubRefresh`, `ghSetupProblem`.
+- **Public surface (barrel):** `githubAuthStatus`, `ghSetupProblem`.
 - **Allowed deps:** `contracts` (`GithubAuthStatus`); `subprocess` (`runBounded`, the bounded child the
   probe spawns under). No `git`/`projects` reach — it's a pure `gh` probe.
 - **Forbidden:** `host`; sibling features; being bundled into the browser (`gh` is shelled, never bundled).

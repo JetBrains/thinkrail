@@ -19,14 +19,6 @@ export function estimateChangedLines(original: string, modified: string): number
 	return changed;
 }
 
-export function surfaceChangedLines(original: ResourceContent, modified: ResourceContent): number {
-	if (original.kind === "bytes" || modified.kind === "bytes") return 0;
-	return estimateChangedLines(
-		original.kind === "text" ? original.text : "",
-		modified.kind === "text" ? modified.text : "",
-	);
-}
-
 export function surfaceLineCount(original: ResourceContent, modified: ResourceContent): number {
 	const count = (content: ResourceContent) =>
 		content.kind === "text"
@@ -38,7 +30,7 @@ export function surfaceLineCount(original: ResourceContent, modified: ResourceCo
 export function isDiffTooExpensive(original: ResourceContent, modified: ResourceContent): boolean {
 	if (original.kind !== "text" || modified.kind !== "text") return false;
 	if (original.text === "" || modified.text === "") return false;
-	if (surfaceChangedLines(original, modified) > LARGE_DIFF_CHANGED_LINES) return true;
+	if (estimateChangedLines(original.text, modified.text) > LARGE_DIFF_CHANGED_LINES) return true;
 	const diff = diffArrays(splitLines(original.text), splitLines(modified.text), {
 		maxEditLength: LARGE_DIFF_CHANGED_LINES,
 		timeout: 50,

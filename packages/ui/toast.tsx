@@ -79,9 +79,7 @@ function ToastDescription({
 	);
 }
 
-function ToastAction({ className, ...props }: React.ComponentProps<typeof ToastPrimitive.Action>) {
-	return <ToastPrimitive.Action className={className} {...props} />;
-}
+const ToastAction = ToastPrimitive.Action;
 
 function ToastClose({ className, ...props }: React.ComponentProps<typeof ToastPrimitive.Close>) {
 	const t = useT();

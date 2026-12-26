@@ -23,10 +23,6 @@ function collect(text: string) {
 	return { entries, ...result };
 }
 
-function piEntries(text: string): unknown[] {
-	return parseSessionEntries(text);
-}
-
 function messy(): string {
 	const builder = new TranscriptBuilder();
 	builder.user("héllo ✓ 😀 — first prompt");
@@ -47,7 +43,7 @@ describe("the streaming line parse mirrors pi's parseSessionEntries", () => {
 	])("%s", (_name, text) => {
 		const { entries, tail } = collect(text);
 		expect([...entries.map(({ entry }) => entry), ...(tail ? [tail.entry] : [])]).toEqual(
-			piEntries(text),
+			parseSessionEntries(text),
 		);
 	});
 

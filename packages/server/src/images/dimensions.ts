@@ -60,12 +60,7 @@ const MAX_SNIFF_BASE64_CHARS = Math.ceil(MAX_SNIFF_BYTES / 3) * 4;
 
 export function imageDimensions(base64: string): Dimensions | undefined {
 	if (!base64) return undefined;
-	let bytes: Buffer;
-	try {
-		bytes = Buffer.from(base64.slice(0, MAX_SNIFF_BASE64_CHARS), "base64");
-	} catch {
-		return undefined;
-	}
+	const bytes = Buffer.from(base64.slice(0, MAX_SNIFF_BASE64_CHARS), "base64");
 	if (bytes.length < 10) return undefined;
 	try {
 		return (
