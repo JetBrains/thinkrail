@@ -14,8 +14,7 @@ export function EditCard({
 	onOpenFile,
 }: ToolRenderProps) {
 	const path = editFilePath(args, result, status);
-	const oldText = strArg(args, "oldText") || strArg(args, "old_string") || strArg(args, "old");
-	const newText = strArg(args, "newText") || strArg(args, "new_string") || strArg(args, "new");
+	const changes = editChanges(args);
 	const message = resultText(result);
 
 	if (status === "error") {
@@ -32,8 +31,10 @@ export function EditCard({
 		);
 	}
 
-	const oldLines = oldText ? oldText.split("\n") : [];
-	const newLines = newText ? newText.split("\n") : [];
+	const lines = changes.flatMap(({ oldText, newText }) => [
+		...(oldText ? oldText.split("\n") : []).map((text) => ({ text, added: false })),
+		...(newText ? newText.split("\n") : []).map((text) => ({ text, added: true })),
+	]);
 
 	return (
 		<div data-testid="tool-edit" className="flex flex-col gap-4">
@@ -45,29 +46,29 @@ export function EditCard({
 			/>
 			<Collapsible
 				id={`${toolCallId}:content`}
-				lines={oldLines.length + newLines.length}
+				lines={lines.length}
 				fadeClass="bg-[linear-gradient(to_top,var(--container-elevated-bg),transparent)]"
 			>
 				<div className="overflow-auto rounded-sm border border-border-default tr-code-text">
-					{oldLines.map((line, i) => {
-						const key = `old-${i}`;
-						return (
-							<div key={key} className="flex bg-feedback-error-subtle">
-								<span className="w-24 shrink-0 select-none px-4 text-right text-feedback-error-muted">
-									−
-								</span>
-								<pre className="min-w-0 flex-1 px-4 text-feedback-error tr-code-text">{line}</pre>
-							</div>
-						);
-					})}
-					{newLines.map((line, i) => {
-						const key = `new-${i}`;
-						return (
+					{lines.map((line, i) => {
+						const key = `line-${i}`;
+						return line.added ? (
 							<div key={key} className="flex bg-feedback-success-subtle">
 								<span className="w-24 shrink-0 select-none px-4 text-right text-feedback-success-muted">
 									+
 								</span>
-								<pre className="min-w-0 flex-1 px-4 text-feedback-success tr-code-text">{line}</pre>
+								<pre className="min-w-0 flex-1 px-4 text-feedback-success tr-code-text">
+									{line.text}
+								</pre>
+							</div>
+						) : (
+							<div key={key} className="flex bg-feedback-error-subtle">
+								<span className="w-24 shrink-0 select-none px-4 text-right text-feedback-error-muted">
+									−
+								</span>
+								<pre className="min-w-0 flex-1 px-4 text-feedback-error tr-code-text">
+									{line.text}
+								</pre>
 							</div>
 						);
 					})}
@@ -75,6 +76,36 @@ export function EditCard({
 			</Collapsible>
 		</div>
 	);
+}
+
+interface EditChange {
+	oldText: string;
+	newText: string;
+}
+
+/** `pi` sends `edits` as a list, a JSON string of one, or a single object; old chats used top-level texts. */
+function editChanges(args: Record<string, unknown>): EditChange[] {
+	let edits = args.edits;
+	if (typeof edits === "string") {
+		try {
+			edits = JSON.parse(edits);
+		} catch {
+			edits = undefined;
+		}
+	}
+	if (edits && typeof edits === "object") {
+		return (Array.isArray(edits) ? edits : [edits])
+			.filter((edit): edit is Record<string, unknown> => !!edit && typeof edit === "object")
+			.map(change);
+	}
+	return [change(args)];
+}
+
+function change(args: Record<string, unknown>): EditChange {
+	return {
+		oldText: strArg(args, "oldText") || strArg(args, "old_string") || strArg(args, "old"),
+		newText: strArg(args, "newText") || strArg(args, "new_string") || strArg(args, "new"),
+	};
 }
 
 function EditHeader({
