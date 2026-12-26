@@ -125,16 +125,10 @@ test("a reader who scrolls away while the answer streams stays put when the agen
 	const chatScroll = page.getByTestId("chat-scroll");
 	await expect(chatScroll).toHaveAttribute("data-streaming", "true");
 	await expect
-		.poll(
-			async () =>
-				chatScroll.evaluate((root) => {
-					const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-					if (!scroller) throw new Error("missing Virtuoso scroller");
-					return scroller.scrollHeight > scroller.clientHeight + 300;
-				}),
-			{ timeout: 90_000 },
-		)
-		.toBe(true);
+		.poll(async () => (await readChatScrollGeometry(chatScroll)).maxScrollTop, {
+			timeout: 90_000,
+		})
+		.toBeGreaterThan(300);
 
 	await moveMouseToChatViewport(page, chatScroll);
 	for (let notch = 0; notch < 4; notch += 1) {

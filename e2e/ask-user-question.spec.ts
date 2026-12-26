@@ -12,6 +12,7 @@ import {
 	hideAuxiliaryWorkbench,
 	openFixtureProject,
 	openPersistedChat,
+	openSettingsSection,
 	pressPlatformShortcut,
 } from "./fixtures/app";
 import {
@@ -43,8 +44,7 @@ function optionsFor(pageName: string) {
 }
 
 async function selectOldestFirst(page: Page): Promise<void> {
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-chat").click();
+	await openSettingsSection(page, "chat");
 	const option = page.getByTestId("chat-order-oldest-first");
 	await option.click();
 	await expect(option).toHaveAttribute("data-active", "true");

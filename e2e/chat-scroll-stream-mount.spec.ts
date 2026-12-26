@@ -5,6 +5,7 @@ import {
 	enterDefaultWorkspace,
 	openFixtureProject,
 	openPersistedChat,
+	openSettingsSection,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -80,8 +81,7 @@ const readProbe = (page: Page) =>
 const now = (page: Page) => page.evaluate(() => performance.now());
 
 const selectNewestFirst = async (page: Page) => {
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-chat").click();
+	await openSettingsSection(page, "chat");
 	const option = page.getByTestId("chat-order-newest-first");
 	await option.click();
 	await expect(option).toHaveAttribute("data-active", "true");

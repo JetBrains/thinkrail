@@ -125,15 +125,9 @@ test("newest-first scrolls down into history and returns upward to the latest gr
 		);
 		await expect(latestAnswer).toBeInViewport();
 
-		const scrollPoint = await chatScroll.evaluate((root) => {
-			const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-			if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 8) return null;
-			const rect = scroller.getBoundingClientRect();
-			return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-		});
-		expect(scrollPoint).not.toBeNull();
-		if (!scrollPoint) return;
-		await page.mouse.move(scrollPoint.x, scrollPoint.y);
+		const { center, maxScrollTop } = await readChatScrollGeometry(chatScroll);
+		expect(maxScrollTop).toBeGreaterThan(8);
+		await page.mouse.move(center.x, center.y);
 		await page.mouse.wheel(0, 10_000);
 
 		const latest = page.getByTestId("scroll-to-top");
