@@ -191,6 +191,8 @@ only that chat as herself, and Ada's revocation sends her to "not shared" with t
 host. Both tests stop their gateway by waiting for it and its hosts to exit before the temp directory goes (`stopGateway`), and the chat is seeded under the people folder found by its path, not by searching for `/data/`. Its shots under `e2e/screenshots/gateway/` are review evidence only. Routing, the handoff, port-bound
 sessions, the guest check, the admin API's origin check, signatures, the model proxy and usage are
 unit-covered in `packages/server`.
+Another has the admin Stop a member's host while two of their pages are open: it stays stopped, a reloaded page
+says so with a Try again, and after Start the open page connects by itself.
 A third stops such a gateway with its hosts and starts it on the same data and ports: a member's open page
 stays as it is while nothing answers, then signs in again without a click, on the same chat with its unsent text.
 

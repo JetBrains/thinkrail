@@ -147,6 +147,11 @@ export class PersonHosts {
 		return people().store.person(personId) !== undefined && !store.isBeingRemoved(personId);
 	}
 
+	/** Whether an admin stopped the person's host and has not started it since: nothing else starts it. */
+	held(personId: string): boolean {
+		return this.#options.store.isHostHeld(personId);
+	}
+
 	#mustBeAllowed(personId: string): void {
 		if (!this.allowed(personId)) throw personGone();
 	}
@@ -212,7 +217,7 @@ export class PersonHosts {
 		}
 	}
 
-	/** The person's running host, started (once, however many requests ask) when it is not known to run. */
+	/** The person's running host, started (once, however many requests ask) when it is not known to run; refused while an admin's Stop holds. */
 	reach(personId: string): Promise<ReachedHost> {
 		return this.#reach(personId);
 	}
@@ -220,6 +225,7 @@ export class PersonHosts {
 	/** As `reach`; a start it makes waits for `closed` and fails with it. */
 	#reach(personId: string, closed?: Promise<void>): Promise<ReachedHost> {
 		if (!this.allowed(personId)) return Promise.reject(personGone());
+		if (this.held(personId)) return Promise.reject(hostClosed());
 		const ready = this.#ready.get(personId);
 		if (ready) return Promise.resolve(ready);
 		const pending = this.#starting.get(personId);
@@ -252,6 +258,7 @@ export class PersonHosts {
 
 	/** Only reads: an open admin page asks again and again. */
 	async statusOf(personId: string): Promise<GatewayHost> {
+		const held = this.held(personId) ? { held: true as const } : {};
 		try {
 			const { spawner } = (this.#holder(personId) ?? this.#current).backend;
 			const status = await spawner.status(personId);
@@ -261,13 +268,21 @@ export class PersonHosts {
 				status,
 				...(error && error !== "SPAWNER_UNSUPPORTED" ? { error } : {}),
 				...(status === "running" ? this.#outdated(personId) : {}),
+				...held,
 			};
 		} catch (error) {
-			return { personId, status: null, error: hostErrorOf(error), ...this.#outdated(personId) };
+			return {
+				personId,
+				status: null,
+				error: hostErrorOf(error),
+				...this.#outdated(personId),
+				...held,
+			};
 		}
 	}
 
 	async act(personId: string, action: GatewayHostAction): Promise<void> {
+		this.#options.store.holdHost(personId, action === "stop");
 		if (action === "start") this.#ready.delete(personId);
 		const closed = action === "start" ? undefined : this.#stop(personId);
 		try {

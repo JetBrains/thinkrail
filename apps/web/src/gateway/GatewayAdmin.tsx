@@ -161,7 +161,13 @@ function hostLabel(
 	host: GatewayHost | undefined,
 	setting: GatewaySpawnerSetting | undefined,
 ): string {
-	const status = t(HOST_STATUS[host?.status ?? "unknown"]);
+	const reported = t(HOST_STATUS[host?.status ?? "unknown"]);
+	const ended = host?.status === "stopped" || host?.status === "missing";
+	const status = !host?.held
+		? reported
+		: ended
+			? t("gateway.host.held")
+			: t("gateway.host.heldOnly", { status: reported });
 	return host?.error
 		? t("gateway.host.withError", {
 				status,

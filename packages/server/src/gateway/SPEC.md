@@ -43,7 +43,7 @@ unix socket only ([[submodule-server-host]] § Gateway).
 Everything lives under the gateway's directory (`<dataDir>/gateway`, `/root/.thinkrail/gateway` for a root
 gateway), written 0600 through a temporary file and a rename. A change of providers, tokens, ports or
 `host-spawners.json` counts only once it is written, so one that failed can be tried again. One of
-these, or `removals.json`, that cannot be read stops the start (`GATEWAY_STATE_UNREADABLE`, naming it): an
+these, or `removals.json` or `held-hosts.json`, that cannot be read stops the start (`GATEWAY_STATE_UNREADABLE`, naming it): an
 empty guess would bring back a removed person's host, a revoked token or a second host.
 
 - `spawner.json` — the **Spawner: OS users / containers** setting, `{ kind: "os-user" }` (also when the
@@ -81,8 +81,10 @@ empty guess would bring back a removed person's host, a revoked token or a secon
     An admin who gave an engine up for good, and knows none of its hosts run, sets the person's `host` to
     `null` in the file while the gateway is stopped.
   - `PersonHosts` runs one launch, stop or removal at a time per person across backends. A Stop ends
-    every start asked for before it, which is refused and never starts the host again; a request made after the
-    Stop does. A Restart asks for its own start at once, so the requests waiting before and during it share that
+    every start asked for before it, which is refused and never starts the host again. It then **holds** until an
+    admin presses Start or Restart (`held-hosts.json`): no request, guest question or gateway restart starts the
+    host meanwhile, every open connection to it ends at once, also when the stop itself fails, the admin's list says so (`GatewayHost.held`, also after a stop that failed), a page opened on it goes to the gateway, and the
+    handoff there answers `host-stopped`, which that page explains with a Try again. A Restart asks for its own start at once, so the requests waiting before and during it share that
     one start under the new setting. That start waits for the stop and fails with it, so a host that could not be
     stopped is not launched over; the next request tries again.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
@@ -100,6 +102,7 @@ empty guess would bring back a removed person's host, a revoked token or a secon
   one stays dead. Lookup is by SHA-256 of the token.
 - `removals.json` — people whose removal has begun and not finished (§ People and hosts), so a failed or
   interrupted one still refuses their host after a gateway restart.
+- `held-hosts.json` — people whose host an admin stopped and nobody started since; a removal's end drops theirs.
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
 - `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port },

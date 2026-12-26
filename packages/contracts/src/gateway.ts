@@ -75,6 +75,8 @@ export interface GatewayHost {
 	error?: GatewayHostError;
 	/** The earlier Spawner setting it was started under, which it keeps until restarted. */
 	outdated?: GatewaySpawnerSetting;
+	/** An admin stopped it: it stays stopped, whoever opens it, until an admin starts it. */
+	held?: true;
 }
 
 /** How the gateway runs each person's host: under their own OS user, or in their own container. */
@@ -182,6 +184,7 @@ export const GATEWAY_ERROR_CODES = [
 	"forbidden",
 	"not-found",
 	"host-failed",
+	"host-stopped",
 ] as const;
 export type GatewayErrorCode = (typeof GATEWAY_ERROR_CODES)[number];
 

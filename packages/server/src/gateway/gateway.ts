@@ -324,6 +324,7 @@ async function startGateway(
 			try {
 				host = await hosts.reach(owner);
 			} catch {
+				if (hosts.held(owner)) return text("An admin stopped this ThinkRail host.", 503);
 				return text("Your ThinkRail host could not be started. Ask your admin.", 503);
 			}
 			if (visitor.signInId !== undefined && !state.sessions.has(visitor.signInId)) {
@@ -420,6 +421,7 @@ async function startGateway(
 				return navigates(req) ? toGateway() : text("This host is not shared with you.", 403);
 			}
 		}
+		if (hosts.held(owner) && navigates(req)) return toGateway();
 		return proxied(req, url, srv, owner, alias);
 	};
 
@@ -467,6 +469,7 @@ async function startGateway(
 		let hostPort: number;
 		try {
 			if (asked.port === undefined || asked.port === ports.heldBy(principal.personId)) {
+				if (hosts.held(principal.personId)) return gatewayRefusal("host-stopped");
 				hostPort = ports.portOf(principal.personId, servePort);
 			} else {
 				const chosen = await guestPort(asked.port, principal.personId, asked.inviteId);
