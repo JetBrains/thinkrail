@@ -2,9 +2,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	abortSession,
@@ -27,16 +26,9 @@ import {
 	steerSession,
 } from "./agentSessionManager";
 import { configurePiRuntime } from "./piRuntime";
+import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
 
-const model = {
-	id: "gate",
-	name: "gate",
-	reasoning: false,
-	input: ["text"] as ("text" | "image")[],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 4096,
-};
+const model = fauxModel("gate");
 // Slow enough that a turn stays observably streaming for a while.
 const faux = createFauxCore({
 	provider: "gate",
@@ -44,11 +36,7 @@ const faux = createFauxCore({
 	models: [model],
 	tokensPerSecond: 40,
 });
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "reload-gate-"));
 const agentDir = join(root, "agent");
 const marker = join(root, "lifecycle.jsonl");
@@ -60,9 +48,11 @@ const startHold = join(root, "HOLD_START");
 let sequence = 0;
 
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: agentDir,
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	writeFileSync(
 		join(agentDir, "extensions", "gate-probe.ts"),
@@ -124,19 +114,7 @@ beforeAll(async () => {
 			"",
 		].join("\n"),
 	);
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	runtime.registerProvider("gate", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...model, api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("gate", faux, model);
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 });
 
@@ -145,12 +123,7 @@ afterAll(async () => {
 	disposeAllSessions();
 	configurePiRuntime(null);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = saved.agent;
-	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = saved.data;
-	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
-	else process.env.PI_OFFLINE = saved.offline;
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 
@@ -165,14 +138,6 @@ function events(): { kind: string; reason?: string }[] {
 	}
 }
 const reloads = () => events().filter((e) => e.kind === "shutdown" && e.reason === "reload").length;
-
-async function waitFor(read: () => boolean, ms = 8000): Promise<void> {
-	const until = Date.now() + ms;
-	while (!read()) {
-		if (Date.now() > until) throw new Error("condition timed out");
-		await Bun.sleep(10);
-	}
-}
 
 async function parent() {
 	const workspaceId = `gate-${++sequence}`;

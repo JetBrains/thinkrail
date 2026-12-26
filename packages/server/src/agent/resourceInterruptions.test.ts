@@ -32,17 +32,10 @@ import {
 import { getSessionResources } from "./chatResources";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
+import { fauxModel, overrideEnv } from "./testSupport";
 
 const noticeType = "thinkrail/resource-interruptions";
-const model = {
-	id: "interruptions",
-	name: "interruptions",
-	reasoning: false,
-	input: ["text"] as ("text" | "image")[],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 4096,
-};
+const model = fauxModel("interruptions");
 const faux = createFauxCore({
 	provider: "interruptions",
 	api: "interruptions",
@@ -50,19 +43,17 @@ const faux = createFauxCore({
 	tokensPerSecond: 10000,
 });
 const root = mkdtempSync(join(tmpdir(), "resource-interruptions-"));
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+let restoreEnv: () => void = () => {};
 let sequence = 0;
 let runtime: ModelRuntime;
 const settleWaiters = new Map<string, () => void>();
 
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: join(root, "agent"),
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	runtime = await ModelRuntime.create({
 		credentials: new InMemoryCredentialStore(),
 		modelsPath: null,
@@ -90,14 +81,7 @@ afterAll(async () => {
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 	setSkillAdmissionResolver(() => admissionContextFor(undefined));
 	setSessionPublisher(() => {});
-	for (const [name, value] of [
-		["PI_CODING_AGENT_DIR", saved.agent],
-		["THINKRAIL_DATA_DIR", saved.data],
-		["PI_OFFLINE", saved.offline],
-	] as const) {
-		if (value === undefined) delete process.env[name];
-		else process.env[name] = value;
-	}
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 

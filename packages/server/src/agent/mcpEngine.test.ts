@@ -2,13 +2,12 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ExtUiRequest } from "@thinkrail/contracts";
 import {
 	applyPiResourceTrust,
@@ -42,28 +41,17 @@ import {
 } from "./mcpSessions";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
+import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
-const model = {
-	id: "engine",
-	name: "engine",
-	reasoning: false,
-	input: ["text"] as ("text" | "image")[],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 4096,
-};
+const model = fauxModel("engine");
 const faux = createFauxCore({
 	provider: "engine",
 	api: "engine",
 	models: [model],
 	tokensPerSecond: 4000,
 });
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "mcp-engine-"));
 const agentDir = join(root, "agent");
 const pidFile = join(root, "fixture.pids");
@@ -98,23 +86,13 @@ function writeMcpConfig(
 
 beforeAll(async () => {
 	setSubagentsEnabledResolver(() => true);
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: agentDir,
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	runtime.registerProvider("engine", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...model, api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("engine", faux, model);
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 	setExtUiPublisher((request, audience) => (audience ? legacyRequests : requests).push(request));
 });
@@ -161,12 +139,7 @@ afterAll(async () => {
 	configurePiRuntime(null);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 	killFixtures();
-	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = saved.agent;
-	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = saved.data;
-	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
-	else process.env.PI_OFFLINE = saved.offline;
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 
@@ -181,19 +154,6 @@ function alive(pid: number): boolean {
 		return true;
 	} catch {
 		return false;
-	}
-}
-
-async function waitFor<T>(
-	read: () => T | undefined | false | Promise<T | undefined | false>,
-	ms = 8000,
-): Promise<T> {
-	const until = Date.now() + ms;
-	for (;;) {
-		const value = await read();
-		if (value !== undefined && value !== false) return value;
-		if (Date.now() > until) throw new Error("condition timed out");
-		await Bun.sleep(10);
 	}
 }
 

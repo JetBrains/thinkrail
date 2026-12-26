@@ -53,6 +53,7 @@ import {
 } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { childFileUsage } from "./subagentUsage";
+import { waitFor } from "./testSupport";
 
 const faux = createFauxCore({
 	provider: "faux",
@@ -208,14 +209,6 @@ async function createSessionWith(
 		return await createSession(input);
 	} finally {
 		setSessionManagerFactory((dir) => SessionManager.inMemory(dir));
-	}
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<void> {
-	const deadline = Date.now() + timeoutMs;
-	while (!predicate()) {
-		if (Date.now() > deadline) throw new Error("timed out waiting for condition");
-		await Bun.sleep(10);
 	}
 }
 
