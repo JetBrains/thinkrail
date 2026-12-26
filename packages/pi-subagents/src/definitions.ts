@@ -27,6 +27,14 @@ function unquote(value: string): string {
 		: value;
 }
 
+// A YAML comment starts at a `#` preceded by whitespace (or at the start of
+// the value) in an unquoted scalar; words inside it are not part of the value.
+function stripYamlComment(value: string): string {
+	if (value.startsWith('"') || value.startsWith("'")) return value;
+	const hash = value.search(/(^|\s)#/);
+	return (hash === -1 ? value : value.slice(0, hash)).trim();
+}
+
 function parseNameList(value: string): string[] {
 	return value
 		.replace(/^\[|\]$/g, "")
@@ -47,9 +55,13 @@ export function parseAgentDefinition(
 	const listFields = new Map<string, string[]>();
 	let listKey: string | undefined;
 	for (const line of frontmatter.split(/\r?\n/)) {
+		// Blank and comment-only lines neither end a block sequence nor carry
+		// a value; skipping them keeps the items after them registered.
+		if (!line.trim() || line.trim().startsWith("#")) continue;
 		const item = listKey !== undefined ? line.match(/^\s*-\s+(.+?)\s*$/) : null;
 		if (item && listKey !== undefined) {
-			listFields.get(listKey)?.push(unquote(item[1] ?? ""));
+			const name = unquote(stripYamlComment(item[1] ?? ""));
+			if (name) listFields.get(listKey)?.push(name);
 			continue;
 		}
 		const separator = line.indexOf(":");
@@ -58,7 +70,7 @@ export function parseAgentDefinition(
 			continue;
 		}
 		const key = line.slice(0, separator).trim();
-		const value = unquote(line.slice(separator + 1).trim());
+		const value = unquote(stripYamlComment(line.slice(separator + 1).trim()));
 		if (key && value) {
 			fields.set(key, value);
 			listKey = undefined;
@@ -79,20 +91,27 @@ export function parseAgentDefinition(
 	const rawMaxTurns = fields.get("max_turns");
 	const maxTurns =
 		rawMaxTurns !== undefined && /^\d+$/.test(rawMaxTurns) ? Number(rawMaxTurns) : Number.NaN;
-	const tools = fields.get("tools") ?? listFields.get("tools")?.join(",");
-	const skills = fields.get("skills") ?? listFields.get("skills")?.join(",");
+	// Block-sequence items are already one name each: keep them as-is instead
+	// of joining and re-splitting on commas, which would turn words from a
+	// trailing comment (or a comma inside one item) into extra names. Comma
+	// splitting is reserved for the inline forms.
+	const toolsField = fields.get("tools");
+	const tools = toolsField !== undefined ? parseNameList(toolsField) : listFields.get("tools");
+	const skillsField = fields.get("skills");
+	const skills =
+		skillsField !== undefined ? parseNameList(skillsField) : listFields.get("skills");
 	const model = fields.get("model");
 	return {
 		name,
 		description,
 		source,
 		...(filePath !== undefined ? { filePath } : {}),
-		...(tools !== undefined ? { tools: parseNameList(tools) } : {}),
+		...(tools !== undefined ? { tools } : {}),
 		...(model !== undefined ? { model } : {}),
 		...(thinking !== undefined && isThinkingLevel(thinking) ? { thinking } : {}),
 		...(Number.isSafeInteger(maxTurns) && maxTurns > 0 ? { maxTurns } : {}),
 		...(fields.get("inherit_project_context") === "true" ? { inheritProjectContext: true } : {}),
-		...(skills !== undefined ? { skills: parseNameList(skills) } : {}),
+		...(skills !== undefined ? { skills } : {}),
 		...(fields.get("extensions") === "true" ? { extensions: true } : {}),
 		systemPrompt,
 	};
