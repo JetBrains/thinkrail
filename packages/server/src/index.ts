@@ -7,9 +7,11 @@ export {
 	type BootGatewayOptions,
 	bootGateway,
 	createGateway,
+	type GatewayAdminLink,
 	type GatewayOptions,
-	gatewayClaimUrl,
+	gatewayLinkUrl,
 	type RunningGateway,
+	requestGatewayAdminLink,
 } from "./gateway";
 export {
 	type BootedHost,

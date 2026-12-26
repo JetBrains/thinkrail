@@ -272,9 +272,12 @@ a QR code. The link works once, for 10 minutes. While nobody owns the host, it m
 your device the owner's; after that, it adds one more device for the owner, so an
 owner who lost their browser gets back in. Run it on the host itself.
 
+On a team server, run it as root while \`thinkrail gateway\` runs, with the gateway's
+data dir: the link then makes your device the admin's, or adds one more for the admin.
+
 Options:
   --url <origin>   The host to ask, on this computer only (default: the running
-                   \`thinkrail serve\`).
+                   \`thinkrail gateway\`, else the running \`thinkrail serve\`).
   -h, --help       Show this help.`;
 
 export const RELAY_USAGE = `Usage: thinkrail relay [options]
@@ -547,8 +550,9 @@ export const GATEWAY_USAGE = `Usage: thinkrail gateway [options]
 
 Runs a team server: people sign in to it, each gets their own ThinkRail host under
 their own OS user, and admin-shared provider keys stay on the gateway. It prints a
-claim link while nobody administers it; the claimer becomes its admin. Runs as root
-on Linux with systemd.
+claim link while nobody administers it; the claimer becomes its admin. An admin who
+lost their browser gets back in with \`thinkrail claim-link\`, run as root on the
+server. Runs as root on Linux with systemd.
 
 Options:
   --public           Listen on 443 with a Let's Encrypt certificate, plus 80 for

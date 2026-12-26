@@ -2952,9 +2952,11 @@ test("clearWorkspaceTabs drops both open and closed chat runtimes + clears histo
 	store.openChatSession("ws1", "a", null, "medium");
 	store.openChatSession("ws1", "b", null, "medium");
 	store.closeChatToHistory("a");
+	for (const id of ["a", "b", "elsewhere"]) store.updatePlanDraft(id, () => "typed");
 
 	store.clearWorkspaceTabs("ws1");
 	const st = useAppStore.getState();
+	expect(st.planDrafts).toEqual({ elsewhere: "typed" });
 	expect(st.sessions.a).toBeUndefined();
 	expect(st.sessions.b).toBeUndefined();
 	expect(st.closedChatsByWorkspace.ws1).toBeUndefined();

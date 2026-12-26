@@ -82,6 +82,8 @@ export interface RequestAccess {
 	readonly tailnet?: AccessTailnetWait;
 	/** The gateway person this request was signed for on a gateway-spawned host's socket, when it is not the host's own person. */
 	readonly gatewayGuest?: string;
+	/** The request was signed by the gateway that spawned this host. */
+	readonly viaGateway?: true;
 }
 
 export interface TailnetAttributionOptions {

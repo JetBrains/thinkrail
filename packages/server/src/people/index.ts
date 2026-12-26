@@ -59,7 +59,7 @@ export {
 	setTailscale,
 	signOutPerson,
 } from "./manage";
-export { OWNER_TOKEN_ENV } from "./ownerToken";
+export { OWNER_TOKEN_ENV, readOwnerToken } from "./ownerToken";
 export { peopleState, resetPeopleState, storedOwnerToken } from "./service";
 export {
 	attributeTailnet,

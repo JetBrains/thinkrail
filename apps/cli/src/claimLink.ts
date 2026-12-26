@@ -1,7 +1,12 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AccessOwnerLink } from "@thinkrail/contracts";
-import { dataDir, ownerLinkUrl, storedOwnerToken } from "@thinkrail/server";
+import {
+	dataDir,
+	ownerLinkUrl,
+	requestGatewayAdminLink,
+	storedOwnerToken,
+} from "@thinkrail/server";
 import { isLoopbackUrl } from "@thinkrail/shared/loopback";
 import { CLAIM_LINK_USAGE, parseClaimLinkArgs } from "./args";
 import { renderQr } from "./qr";
@@ -67,18 +72,25 @@ export function runningServe(): ServeRecord | null {
 const LINK_WORDS = {
 	claim: "Open it on the device that will own this host",
 	join: "This host has an owner. Open the link on your own device to add it as the owner's",
+	"admin-claim": "Open it on the device that will administer this team server",
+	"admin-join":
+		"This team server has an admin. Open the link on the admin's own device to add it as theirs",
 } as const;
+
+const NOTHING_RUNS =
+	"No `thinkrail serve` or `thinkrail gateway` of this user runs with this data dir. For a team server, run this as root.";
+const TEAM_SERVER_HINT = "For a team server, run this as root without --url.";
 
 /** The link block `serve` and `claim-link` print: the link, until when it works, and its QR unless only this computer can open it. */
 export async function claimLinkText(
 	link: string,
 	expiresAt: number,
-	kind: AccessOwnerLink["kind"] = "claim",
+	use: keyof typeof LINK_WORDS = "claim",
 ): Promise<string> {
 	const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	return [
-		`${kind} → ${link}`,
-		`${LINK_WORDS[kind]} (once, until ${until}).`,
+		`${use.replace("admin-", "")} → ${link}`,
+		`${LINK_WORDS[use]} (once, until ${until}).`,
 		isLoopbackUrl(new URL(link))
 			? "This link opens only on this computer, so there is no QR code. For another device, start with --public or use Tailscale."
 			: await renderQr(link),
@@ -98,21 +110,40 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 		console.log(CLAIM_LINK_USAGE);
 		return 0;
 	}
+	if (!options.url) {
+		try {
+			const link = await requestGatewayAdminLink();
+			if (link) {
+				console.log(await claimLinkText(link.url, link.expiresAt, `admin-${link.kind}`));
+				return 0;
+			}
+		} catch (error) {
+			console.error(error instanceof Error ? error.message : String(error));
+			return 1;
+		}
+	}
 	const ownerToken = storedOwnerToken();
 	if (!ownerToken) {
-		console.error(`No ThinkRail host has run with the data dir ${dataDir()}.`);
+		console.error(
+			options.url
+				? `No ThinkRail host has run with the data dir ${dataDir()}. ${TEAM_SERVER_HINT}`
+				: NOTHING_RUNS,
+		);
 		return 1;
 	}
 	const target = options.url ? { url: options.url } : runningServe();
 	if (!target) {
-		console.error("No `thinkrail serve` is running with this data dir; start one, or pass --url.");
+		console.error(NOTHING_RUNS);
 		return 1;
 	}
 	const init = ownerRequest("serverName" in target ? target.serverName : undefined);
 	try {
-		const who = (await (await fetch(`${target.url}/access/whoami`, init)).json()) as {
-			publicUrls?: unknown;
-		};
+		const answer = await fetch(`${target.url}/access/whoami`, init);
+		if (!answer.ok) {
+			console.error(`No ThinkRail host answers at ${target.url}. ${TEAM_SERVER_HINT}`);
+			return 1;
+		}
+		const who = (await answer.json()) as { publicUrls?: unknown };
 		const response = await fetch(`${target.url}/access/owner-link`, {
 			...init,
 			method: "POST",

@@ -38,7 +38,6 @@ import {
 } from "../host";
 import { logger } from "../log";
 import { createPeopleState, liveClaimToken, mintClaimToken, principalFor } from "../people";
-import { dataDir } from "../persistence";
 import type { HostSpawner } from "../spawner";
 import {
 	type CertificateIdentifier,
@@ -48,6 +47,12 @@ import {
 	LETS_ENCRYPT_DIRECTORY,
 } from "../tls";
 import { createAdminApi, gatewayRefusal } from "./admin";
+import {
+	defaultGatewayDir,
+	gatewayAccessDir,
+	prepareLocalSocket,
+	serveAdminLink,
+} from "./adminLink";
 import { HostSessions, type HostVisitor } from "./handoff";
 import { PersonHosts, type ReachedHost } from "./hosts";
 import { createModelProxy } from "./modelProxy";
@@ -208,9 +213,9 @@ async function startGateway(
 	onFailure: (undo: () => void) => void,
 ): Promise<RunningGateway> {
 	const { port, hostname, spawner, behindProxy = false, publicUrls = [] } = options;
-	const dir = options.dir ?? join(dataDir(), "gateway");
+	const dir = options.dir ?? defaultGatewayDir();
 	const tls = options.tls ?? (options.acme ? acmeTls(options.acme, dir) : undefined);
-	const state = createPeopleState(join(dir, "access"), { env: {} });
+	const state = createPeopleState(gatewayAccessDir(dir), { env: {} });
 	const people = () => state;
 	const store = new GatewayStore(dir);
 	const publicNames = publicUrls.map((url) => new URL(url).hostname);
@@ -480,11 +485,16 @@ async function startGateway(
 		return Response.json(answer, { headers: { "Cache-Control": "no-store" } });
 	};
 
+	const socket = prepareLocalSocket(dir);
 	const listeners = await listen<RelayedSocket>({
 		port,
 		hostname,
 		...(tls ? { tls } : {}),
-		async fetch(req, srv) {
+		...(socket ? { socket } : {}),
+		async fetch(req, srv, via) {
+			if (via === "socket") {
+				return serveAdminLink(req, state, publicOrigins[0] ?? `http://${LOOPBACK}:${gatewayPort}`);
+			}
 			const peer = srv.requestIP(req);
 			const { url, address, headers } = forwardedRequest(req, peer?.address, behindProxy);
 			const refusal = guard(headers, isUpgrade(req) || isWrite(req));
