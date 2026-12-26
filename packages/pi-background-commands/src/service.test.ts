@@ -176,17 +176,13 @@ test("completion latches survive rebind, gaps, a closed deletion gate and rollba
 	executor.call().resolve({ exitCode: 0 });
 	await waitFor(() => handle.snapshot.status === "completed");
 	canDeliver = false;
-	service.bindCompletion({
-		deliver,
-	});
+	service.bindCompletion({ deliver });
 	service.flushCompletions();
 	expect(delivered).toHaveLength(0);
 	canDeliver = true;
 	service.flushCompletions();
 	unbind();
-	service.bindCompletion({
-		deliver,
-	});
+	service.bindCompletion({ deliver });
 	service.flushCompletions();
 	expect(old).toHaveLength(0);
 	expect(delivered.map((c) => c.snapshot.id)).toEqual([handle.id]);
@@ -379,9 +375,7 @@ test("a completion claim only suppresses the report of a command that has finish
 		delivered.push(...batch.map((completion) => completion.snapshot.id));
 		return batch;
 	};
-	service.bindCompletion({
-		deliver,
-	});
+	service.bindCompletion({ deliver });
 	const early = service.start({ command: "claimed while running" });
 	const late = service.start({ command: "claimed after finishing" });
 	early.claimCompletion();
@@ -395,9 +389,7 @@ test("a completion claim only suppresses the report of a command that has finish
 		() => early.snapshot.finishedAt !== undefined && late.snapshot.finishedAt !== undefined,
 	);
 	late.claimCompletion();
-	service.bindCompletion({
-		deliver,
-	});
+	service.bindCompletion({ deliver });
 	expect(delivered).toEqual([early.id]);
 	await service.dispose();
 });

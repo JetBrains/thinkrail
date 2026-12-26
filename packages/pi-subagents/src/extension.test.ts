@@ -304,20 +304,14 @@ test("a disable during asynchronous child creation disposes it before provider w
 
 test("a per-agent disable during asynchronous child creation disposes it before provider work starts", async () => {
 	let enabled = true;
-	let releaseChild = () => {};
-	const childGate = new Promise<void>((resolve) => {
-		releaseChild = resolve;
-	});
-	let signalChildCreated = () => {};
-	const childCreated = new Promise<void>((resolve) => {
-		signalChildCreated = resolve;
-	});
+	const childGate = deferred();
+	const childCreated = deferred();
 	const gatedService: DelegationService = {
 		...service,
 		async createChild(spec) {
 			const child = await service.createChild(spec);
-			signalChildCreated();
-			await childGate;
+			childCreated.resolve();
+			await childGate.promise;
 			return child;
 		},
 	};
@@ -339,16 +333,16 @@ test("a per-agent disable during asynchronous child creation disposes it before 
 		]);
 		fauxB.setResponses([fauxAssistantMessage("CHILD_SHOULD_NOT_RUN")]);
 		const turn = session.prompt("Try to delegate during a policy change.");
-		await childCreated;
+		await childCreated.promise;
 		enabled = false;
-		releaseChild();
+		childGate.resolve();
 		await turn;
 
 		expect(lastToolResultText(session)).toContain('Subagent "bg-runner" is disabled');
 		expect(fauxB.state.callCount).toBe(childCallsBefore);
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {
-		releaseChild();
+		childGate.resolve();
 		await closeSession(session);
 	}
 });

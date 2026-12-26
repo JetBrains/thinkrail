@@ -701,7 +701,6 @@ describe("one session's analysis", () => {
 		seed(fake);
 		await ready(fake);
 		const overview = query(fake.host, "session.overview");
-		const ask = async (params: unknown) => (await overview(params)) as SessionOverviewResult;
 		const first = await builtOverview(fake, { sessionId: "priced" });
 		const revision = first.overview?.revision ?? "";
 		expect(revision).not.toBe("");
@@ -709,11 +708,16 @@ describe("one session's analysis", () => {
 			join(sessionsRootOf(fake), "alpha", "2026-11-01T10-00-00-000Z_priced.jsonl"),
 			`${JSON.stringify({ type: "session_info", name: "Fix the login flow again" })}\n`,
 		);
-		const pinned = await ask({ sessionId: "priced", revision });
+		const pinned = await ask<SessionOverviewResult>(fake, "session.overview", {
+			sessionId: "priced",
+			revision,
+		});
 		expect(pinned.overview?.revision).toBe(revision);
 		expect(pinned.overview?.cost).toBe(first.overview?.cost);
 		expect(pinned.overview?.findings).toEqual(first.overview?.findings ?? []);
-		const current = await ask({ sessionId: "priced" });
+		const current = await ask<SessionOverviewResult>(fake, "session.overview", {
+			sessionId: "priced",
+		});
 		expect(current.overview?.revision).not.toBe(revision);
 		await expect(Promise.resolve(overview({ sessionId: "priced", revision: "" }))).rejects.toThrow(
 			"Invalid session.overview params",
@@ -1131,9 +1135,8 @@ describe("statistics", () => {
 		const fake = fakeHost("stats-findings");
 		seed(fake);
 		await ready(fake);
-		const hotspots = await settled(
-			async () =>
-				await ask<StatsHotspotsResult>(fake, "stats.hotspots", { scope: { kind: "all" } }),
+		const hotspots = await settled(() =>
+			ask<StatsHotspotsResult>(fake, "stats.hotspots", { scope: { kind: "all" } }),
 		);
 		expect(hotspots.hotspots.files.map((file) => [file.projectId, file.path, file.reads])).toEqual([
 			["p1", "src/login.ts", 1],
@@ -1790,9 +1793,7 @@ describe("switched off while an export or a write runs", () => {
 		seed(fake);
 		await ready(fake);
 		const scope = { kind: "project", projectId: "p1" } as const;
-		await settled(
-			async () => await ask<ProjectOverviewResult>(fake, "project.overview", { scope }),
-		);
+		await settled(() => ask<ProjectOverviewResult>(fake, "project.overview", { scope }));
 		const tally = join(fake.host.dataDir, "findings-tally.json");
 		expect(existsSync(tally)).toBe(true);
 		const kept = `${JSON.stringify({

@@ -381,7 +381,7 @@ test("tool and user stop display cancellation without waking an idle parent; out
 			),
 		).toHaveLength(2);
 	} finally {
-		await close();
+		await close({ timeoutMs: 10 });
 	}
 });
 
@@ -408,7 +408,7 @@ test("a detached command survives the parent-turn signal and reports after paren
 		executor.call().resolve({ exitCode: 0 });
 		await waitFor(() => JSON.stringify(session.messages).includes("AFTER_ABORT_COMPLETION"));
 	} finally {
-		await close();
+		await close({ timeoutMs: 10 });
 	}
 });
 
@@ -591,9 +591,9 @@ async function injected(canDeliverCompletion?: () => boolean) {
 		await waitFor(() => service.list()[index]?.finishedAt !== undefined);
 		await macrotask();
 	};
-	const close = async () => {
+	const close = async (options?: { timeoutMs: number }) => {
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		await service.dispose({ timeoutMs: 10 });
+		await service.dispose(options);
 		session.dispose();
 	};
 	return { executor, service, session, finish, close };
