@@ -272,8 +272,8 @@ roster's catalog reads ([[submodule-web-panels]]).
 
   **Browser-local resource render state** is keyed by workspace + canonical resource id, never embedded in
   the frame. Loaded file/diff content and metadata, renderer choice, opaque renderer view state, diff layout,
-  live chat runtimes, and resolved document markdown remain caches over their domain sources. Placement ids are stable within a workspace view; an id
-  already owned by another semantic cache gets a collision-safe cache id. A virtual document is legal only
+  and live chat runtimes remain caches over their domain sources. Placement ids are stable within a workspace view; an id
+  already owned by another semantic cache gets a collision-safe cache id. A document tab is legal only
   when its local resource reference names a registered resolver plus durable source identity; `todo-plan`
   resolves by session to the live `PlanPane`. Arbitrary inline markdown cannot enter persisted layout state.
   An empty pre-hydration cache is never absence: a domain read must be authoritative for the current connection
@@ -483,9 +483,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   close transition copies the open chat's (`selectChatFirstPrompt`); history rows still read through
   `selectChatFirstPrompt`, whose host record outranks that copy. **`deleteChat(workspaceId, sessionId)`** is the idempotent
   fold for both a confirmed local `session.delete` and the `session.deleted` broadcast: it atomically drops
-  every tab the chat owns — its transcript, live plan page, and any dependent legacy document cache — plus
+  every tab the chat owns — its transcript and live plan page — plus
   its history row/runtime + skill baseline, records a page-lifetime tombstone, removes queued opens for the
-  chat or its dependent documents, and queues a resource-removal intent. The shell layout integration
+  chat, and queues a resource-removal intent. The shell layout integration
   removes every matching chat placement and session-backed plan reference through its pure mutation path,
   then reconciles local attention in the same transition. Until then the tombstone renders no body, so a
   stale local reference cannot recreate or hydrate the session. **`noteClosedChats`**,
@@ -1085,7 +1085,7 @@ read back (`panelViewsByWorkspace`) under any saved since the page loaded
   `toast` (the fire-from-anywhere helper),
   `Toast` (type), the prompt-image draft model `newPromptImagesState` + `PromptImagesState` /
   `PromptImage` / `PromptImageError` (`chat`'s `usePromptImages` shares it for dialog-local drafts), web-local frame/workspace-view/attention selectors and atomic actions, resource render-state types
-  (file/diff/virtual-document/plan/chat), `TerminalTab`, `ClosedChat`, `SessionRuntime` +
+  (file/diff/plan/chat), `TerminalTab`, `ClosedChat`, `SessionRuntime` +
   `EMPTY_RUNTIME` (ChatView's pre-creation fallback), `ChatLocationRequest` (type), `reduceSessionEvent`.
 - **Allowed deps:** `contracts` (`Project`/`Workspace`/`Model`/`ThinkingLevel`/`SessionStats`/
   `SlashCommandInfo`/`ExtUiRequest`/`LoginPush`/`WorkspaceFsChangedPayload`/`LayoutPreset`/`AppConfig`/`ThemeId`;
