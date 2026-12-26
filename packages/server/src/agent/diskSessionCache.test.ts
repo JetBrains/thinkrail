@@ -1,27 +1,15 @@
 import { afterEach, expect, test } from "bun:test";
-import {
-	mkdtempSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	statSync,
-	utimesSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
+import { tempDirs } from "./testSupport";
 
-const directories: string[] = [];
+const temp = tempDirs("disk-session-cache-");
 
-afterEach(() => {
-	for (const directory of directories.splice(0))
-		rmSync(directory, { recursive: true, force: true });
-});
+afterEach(temp.cleanup);
 
 function fixture() {
-	const directory = mkdtempSync(join(tmpdir(), "disk-session-cache-"));
-	directories.push(directory);
+	const directory = temp.make();
 	const path = join(directory, "session.jsonl");
 	writeFileSync(path, "first");
 	let loads = 0;

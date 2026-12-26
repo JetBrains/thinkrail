@@ -1,29 +1,22 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	discoverCompatibilitySkillSources,
 	isProjectSkillPath,
 	mayHoldProjectSkills,
 } from "./skillSources";
+import { tempDirs } from "./testSupport";
 
-const temporaryRoots: string[] = [];
-
-function temporaryRoot(): string {
-	const path = mkdtempSync(join(tmpdir(), "thinkrail-skill-sources-"));
-	temporaryRoots.push(path);
-	return path;
-}
+const temp = tempDirs("thinkrail-skill-sources-");
+const temporaryRoot = temp.make;
 
 function directory(path: string): string {
 	mkdirSync(path, { recursive: true });
 	return path;
 }
 
-afterEach(() => {
-	for (const path of temporaryRoots.splice(0)) rmSync(path, { recursive: true, force: true });
-});
+afterEach(temp.cleanup);
 
 describe("isProjectSkillPath", () => {
 	it("matches exactly the five project-root skill directories", () => {

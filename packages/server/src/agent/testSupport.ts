@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import type { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
@@ -65,4 +68,18 @@ export async function waitFor<T>(
 		if (Date.now() > deadline) throw new Error("condition timed out");
 		await Bun.sleep(10);
 	}
+}
+
+export function tempDirs(prefix: string): { make: () => string; cleanup: () => void } {
+	const made: string[] = [];
+	return {
+		make: () => {
+			const path = mkdtempSync(join(tmpdir(), prefix));
+			made.push(path);
+			return path;
+		},
+		cleanup: () => {
+			for (const path of made.splice(0)) rmSync(path, { recursive: true, force: true });
+		},
+	};
 }
