@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { TraceEvent } from "@thinkrail/pi-session-insights/core";
-import { fakeCanvas, PALETTE, recordingContext, withBrowser } from "./canvas.test";
+import {
+	fakeCanvas,
+	GANTT_TEXT,
+	PALETTE,
+	recordingContext,
+	timed,
+	withBrowser,
+} from "./canvas.test";
 import { llm, sampleEvents, T0, tool, turn } from "./events.test";
 import {
 	densityAnchor,
@@ -11,7 +18,7 @@ import {
 	rowInView,
 	scrollTarget,
 } from "./frame";
-import { GanttEngine, type GanttText, headerBands } from "./gantt";
+import { GanttEngine, headerBands } from "./gantt";
 import { TraceModel } from "./model";
 import { TimeScale } from "./scale";
 
@@ -175,12 +182,9 @@ describe("layoutFrame", () => {
 		};
 		layoutFrame(input);
 		let frame = layoutFrame(input);
-		let elapsed = Number.POSITIVE_INFINITY;
-		for (let run = 0; run < 3; run += 1) {
-			const started = performance.now();
+		const elapsed = timed(() => {
 			frame = layoutFrame(input);
-			elapsed = Math.min(elapsed, performance.now() - started);
-		}
+		});
 		expect(events.length).toBe(10_040);
 		expect(frame.bars).toHaveLength(40);
 		expect(elapsed).toBeLessThan(process.env.SESSION_INSIGHTS_PERF === "1" ? 8 : 500);
@@ -333,16 +337,6 @@ describe("re-revealing after a Density change", () => {
 });
 
 describe.each(ROW_HEIGHTS)("the Gantt draws and hits the tree's %ipx rows", (rowHeight) => {
-	const text: GanttText = {
-		font: "12px sans-serif",
-		time: () => "10:00",
-		date: () => "Nov 1",
-		breakLabel: () => "",
-		hover: () => "call",
-		band: () => "",
-		hidden: () => "",
-	};
-
 	test("the selection's outline sits on its row and a click on that row selects it", () => {
 		const events = sampleEvents();
 		const model = new TraceModel(events);
@@ -355,7 +349,7 @@ describe.each(ROW_HEIGHTS)("the Gantt draws and hits the tree's %ipx rows", (row
 		const { context, record } = recordingContext();
 		withBrowser(context, (flush) => {
 			const engine = new GanttEngine(fakeCanvas(context), fakeCanvas(context), fakeCanvas(context));
-			engine.setPalette(PALETTE, text);
+			engine.setPalette(PALETTE, GANTT_TEXT);
 			engine.setSize(1000, rowHeight * 8, 1);
 			engine.setScroll(scrollTop);
 			engine.setState({

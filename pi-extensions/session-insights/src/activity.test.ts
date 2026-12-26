@@ -1,39 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { facts, tool } from "../test/calls.ts";
 import { activityOf, shellActivity } from "./activity.ts";
-import type { ToolEvent } from "./core.ts";
-import type { CallFacts } from "./facts.ts";
 import { shellWrites } from "./toolFamily.ts";
-
-function tool(name: string, head?: string): ToolEvent {
-	return {
-		kind: "tool",
-		id: "t",
-		parent: null,
-		depth: 1,
-		t0: 0,
-		t1: 0,
-		timing: "notMeasured",
-		label: "",
-		tool: name,
-		family: "other",
-		toolCallId: "c",
-		argsChars: 0,
-		resultChars: 0,
-		...(head ? { head } : {}),
-	};
-}
-
-const facts = (skill: string | null, writes = false): CallFacts => ({
-	key: "",
-	path: null,
-	words: [],
-	objects: [],
-	skill,
-	todo: null,
-	edit: false,
-	writes,
-	file: null,
-});
 
 describe("activity families", () => {
 	test.each([

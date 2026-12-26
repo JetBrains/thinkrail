@@ -610,6 +610,19 @@ function query(host: ExtensionHostServices, name: string) {
 	return found;
 }
 
+async function ask<T>(fake: FakeHost, name: string, params: unknown): Promise<T> {
+	return (await query(fake.host, name)(params)) as T;
+}
+
+async function builtOverview(fake: FakeHost, params: unknown): Promise<SessionOverviewResult> {
+	for (let attempt = 0; attempt < 50; attempt++) {
+		const result = await ask<SessionOverviewResult>(fake, "session.overview", params);
+		if (result.overview && result.overview.findings !== null) return result;
+		await Bun.sleep(20);
+	}
+	throw new Error("the overview never finished building");
+}
+
 async function ready(fake: FakeHost): Promise<void> {
 	await listUntilReady(fake.host, { scope: { kind: "all" } });
 }
@@ -647,21 +660,11 @@ describe("one session's analysis", () => {
 		});
 		seed(fake);
 		await ready(fake);
-		const ask = async <T>(name: string, params: unknown) =>
-			(await query(fake.host, name)(params)) as T;
-		let result = await ask<SessionOverviewResult>("session.overview", { sessionId: "priced" });
-		for (
-			let attempt = 0;
-			attempt < 50 && (!result.overview || result.overview.findings === null);
-			attempt++
-		) {
-			await Bun.sleep(20);
-			result = await ask<SessionOverviewResult>("session.overview", { sessionId: "priced" });
-		}
+		const result = await builtOverview(fake, { sessionId: "priced" });
 		expect(result).toMatchObject({ apiVersion: API_VERSION, found: true, pending: false });
 		expect(result.sources.turns.length).toBeGreaterThan(0);
-		const page = await ask<SessionTraceResult>("session.trace", { sessionId: "priced" });
-		const cost = await ask<SessionCostResult>("session.cost", { sessionId: "priced" });
+		const page = await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "priced" });
+		const cost = await ask<SessionCostResult>(fake, "session.cost", { sessionId: "priced" });
 		const overview = result.overview;
 		if (!cost.cost) throw new Error("no cost");
 		expect(overview?.revision).toBe(page.meta?.revision ?? "");
@@ -681,7 +684,9 @@ describe("one session's analysis", () => {
 		expect(overview?.digests).toEqual({ ready: 2, total: 2, stale: 0 });
 		expect(overview?.findings).toEqual(expect.any(Array));
 		for (const sessionId of ["hidden", "nope"])
-			expect(await ask<SessionOverviewResult>("session.overview", { sessionId })).toMatchObject({
+			expect(
+				await ask<SessionOverviewResult>(fake, "session.overview", { sessionId }),
+			).toMatchObject({
 				found: false,
 				pending: false,
 				overview: null,
@@ -697,15 +702,7 @@ describe("one session's analysis", () => {
 		await ready(fake);
 		const overview = query(fake.host, "session.overview");
 		const ask = async (params: unknown) => (await overview(params)) as SessionOverviewResult;
-		let first = await ask({ sessionId: "priced" });
-		for (
-			let attempt = 0;
-			attempt < 50 && (!first.overview || first.overview.findings === null);
-			attempt++
-		) {
-			await Bun.sleep(20);
-			first = await ask({ sessionId: "priced" });
-		}
+		const first = await builtOverview(fake, { sessionId: "priced" });
 		const revision = first.overview?.revision ?? "";
 		expect(revision).not.toBe("");
 		appendFileSync(
@@ -744,24 +741,18 @@ describe("one session's analysis", () => {
 		});
 		seed(fake);
 		await ready(fake);
-		const page = (await query(
-			fake.host,
-			"session.trace",
-		)({
+		const page = await ask<SessionTraceResult>(fake, "session.trace", {
 			sessionId: "priced",
 			limit: 3,
-		})) as SessionTraceResult;
+		});
 		expect(page.found).toBe(true);
 		expect(page.meta?.errors).toBe(1);
 		expect(page.events.map((event) => event.kind)).toEqual(["mark", "turn", "llm"]);
 		expect(page.next).toBe(3);
-		const rest = (await query(
-			fake.host,
-			"session.trace",
-		)({
+		const rest = await ask<SessionTraceResult>(fake, "session.trace", {
 			sessionId: "priced",
 			cursor: 3,
-		})) as SessionTraceResult;
+		});
 		const bash = rest.events.find((event) => event.kind === "tool" && event.tool === "bash");
 		expect(bash).toMatchObject({ error: true, family: "execution" });
 		expect(rest.events.some((event) => event.kind === "subagent" && event.childId === "kid")).toBe(
@@ -769,22 +760,16 @@ describe("one session's analysis", () => {
 		);
 		expect(rest.next).toBeNull();
 
-		const body = (await query(
-			fake.host,
-			"event.get",
-		)({
+		const body = await ask<EventGetResult>(fake, "event.get", {
 			sessionId: "priced",
 			eventId: bash?.id,
-		})) as EventGetResult;
+		});
 		expect(body.body).toMatchObject({ kind: "tool", tool: "bash", result: { text: "done" } });
 
-		const anchor = (await query(
-			fake.host,
-			"event.anchor",
-		)({
+		const anchor = await ask<EventAnchorResult>(fake, "event.anchor", {
 			sessionId: "priced",
 			eventId: bash?.id,
-		})) as EventAnchorResult;
+		});
 		expect(anchor.anchor).toEqual({
 			messageIndex: 1,
 			anchorText: "Working on it.",
@@ -794,10 +779,7 @@ describe("one session's analysis", () => {
 			{ file: expect.stringContaining("priced.jsonl"), entryId: "priced-3" },
 		]);
 
-		const hidden = (await query(
-			fake.host,
-			"session.trace",
-		)({ sessionId: "hidden" })) as SessionTraceResult;
+		const hidden = await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "hidden" });
 		expect(hidden).toMatchObject({ found: false, events: [] });
 		await expect(
 			Promise.resolve(query(fake.host, "event.get")({ sessionId: "priced" })),
@@ -815,18 +797,12 @@ describe("one session's analysis", () => {
 		});
 		seed(fake);
 		await ready(fake);
-		const page = (await query(
-			fake.host,
-			"session.trace",
-		)({ sessionId: "priced" })) as SessionTraceResult;
+		const page = await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "priced" });
 		const read = page.events.find((event) => event.kind === "tool" && event.tool === "read");
-		const anchor = (await query(
-			fake.host,
-			"event.anchor",
-		)({
+		const anchor = await ask<EventAnchorResult>(fake, "event.anchor", {
 			sessionId: "priced",
 			eventId: read?.id,
-		})) as EventAnchorResult;
+		});
 		expect(anchor.anchor).toEqual({ messageIndex: 0, anchorText: "Please", approximate: true });
 	});
 
@@ -842,15 +818,12 @@ describe("one session's analysis", () => {
 		});
 		seed(fake);
 		await ready(fake);
-		const page = (await query(
-			fake.host,
-			"session.trace",
-		)({ sessionId: "priced" })) as SessionTraceResult;
+		const page = await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "priced" });
 		const read = page.events.find((event) => event.kind === "tool" && event.tool === "read");
-		const anchor = (await query(
-			fake.host,
-			"event.anchor",
-		)({ sessionId: "priced", eventId: read?.id })) as EventAnchorResult;
+		const anchor = await ask<EventAnchorResult>(fake, "event.anchor", {
+			sessionId: "priced",
+			eventId: read?.id,
+		});
 		expect(anchor.anchor).toEqual({
 			messageIndex: 2,
 			anchorText: "",
@@ -863,13 +836,10 @@ describe("one session's analysis", () => {
 		const fake = fakeHost("search");
 		seed(fake);
 		await ready(fake);
-		const result = (await query(
-			fake.host,
-			"trace.search",
-		)({
+		const result = await ask<TraceSearchResult>(fake, "trace.search", {
 			sessionId: "priced",
 			query: "working",
-		})) as TraceSearchResult;
+		});
 		expect(result.found).toBe(true);
 		expect(result.ids).toEqual(["priced-3", "priced-6"]);
 		expect(result.truncated).toBe(false);
@@ -896,12 +866,9 @@ describe("subagents, plan and errors", () => {
 	test("session.analysis gives chains, clusters and the transcripts the trace can expand", async () => {
 		const fake = withChild("analysis");
 		await ready(fake);
-		const result = (await query(
-			fake.host,
-			"session.analysis",
-		)({
+		const result = await ask<SessionAnalysisResult>(fake, "session.analysis", {
 			sessionId: "priced",
-		})) as SessionAnalysisResult;
+		});
 		expect(result).toMatchObject({ apiVersion: API_VERSION, found: true });
 		expect(result.analysis?.transcripts).toEqual(["kid"]);
 		expect(result.analysis?.chains.map((chain) => [chain.name, chain.outcome])).toEqual([
@@ -919,41 +886,29 @@ describe("subagents, plan and errors", () => {
 			},
 		]);
 		expect(result.sources.recovery.length).toBeGreaterThan(0);
-		const detail = (await query(
-			fake.host,
-			"error.detail",
-		)({
+		const detail = await ask<ErrorDetailResult>(fake, "error.detail", {
 			sessionId: "priced",
 			chain: 0,
-		})) as ErrorDetailResult;
+		});
 		expect(detail.detail?.attempts).toHaveLength(1);
 		expect(detail.detail?.attempts[0]?.error?.text).toBe("done");
-		const missing = (await query(
-			fake.host,
-			"error.detail",
-		)({
+		const missing = await ask<ErrorDetailResult>(fake, "error.detail", {
 			sessionId: "priced",
 			chain: 5,
-		})) as ErrorDetailResult;
+		});
 		expect(missing).toMatchObject({ found: false, detail: null });
-		const hidden = (await query(
-			fake.host,
-			"session.analysis",
-		)({
+		const hidden = await ask<SessionAnalysisResult>(fake, "session.analysis", {
 			sessionId: "hidden",
-		})) as SessionAnalysisResult;
+		});
 		expect(hidden).toMatchObject({ found: false, analysis: null });
 	});
 
 	test("session.subagents and subagent.get read the waves; the trace pages a child's transcript", async () => {
 		const fake = withChild("waves");
 		await ready(fake);
-		const view = (await query(
-			fake.host,
-			"session.subagents",
-		)({
+		const view = await ask<SessionSubagentsResult>(fake, "session.subagents", {
 			sessionId: "priced",
-		})) as SessionSubagentsResult;
+		});
 		expect(view.subagents?.waves.map((wave) => wave.childIds)).toEqual([["kid"]]);
 		const run = view.subagents?.runs[0];
 		expect(run).toMatchObject({
@@ -964,47 +919,32 @@ describe("subagents, plan and errors", () => {
 		});
 		expect(run?.activity?.errors).toBe(1);
 		expect(run?.consumedBy).toBeNull();
-		const detail = (await query(
-			fake.host,
-			"subagent.get",
-		)({
+		const detail = await ask<SubagentGetResult>(fake, "subagent.get", {
 			sessionId: "priced",
 			childId: "kid",
-		})) as SubagentGetResult;
+		});
 		expect(detail.detail?.failures).toEqual([
 			{ eventId: "tool:kid-2:0", tool: "bash", line: "done" },
 		]);
-		const page = (await query(
-			fake.host,
-			"session.trace",
-		)({
+		const page = await ask<SessionTraceResult>(fake, "session.trace", {
 			sessionId: "priced",
 			childId: "kid",
-		})) as SessionTraceResult;
+		});
 		expect(page.events.map((event) => event.kind)).toEqual(["turn", "llm", "tool", "llm"]);
-		const body = (await query(
-			fake.host,
-			"event.get",
-		)({
+		const body = await ask<EventGetResult>(fake, "event.get", {
 			sessionId: "priced",
 			childId: "kid",
 			eventId: "tool:kid-2:0",
-		})) as EventGetResult;
+		});
 		expect(body.body).toMatchObject({ kind: "tool", tool: "bash" });
-		const unknown = (await query(
-			fake.host,
-			"session.trace",
-		)({
+		const unknown = await ask<SessionTraceResult>(fake, "session.trace", {
 			sessionId: "priced",
 			childId: "nobody",
-		})) as SessionTraceResult;
+		});
 		expect(unknown.found).toBe(false);
-		const removed = (await query(
-			fake.host,
-			"session.subagents",
-		)({
+		const removed = await ask<SessionSubagentsResult>(fake, "session.subagents", {
 			sessionId: "gone",
-		})) as SessionSubagentsResult;
+		});
 		expect(removed.subagents?.runs.map((candidate) => candidate.transcript)).toEqual(["removed"]);
 		await expect(
 			Promise.resolve(query(fake.host, "subagent.get")({ sessionId: "priced" })),
@@ -1062,34 +1002,25 @@ describe("context, cost and files", () => {
 		const fake = fakeHost("context", { contextWindow: async () => 200_000 });
 		seed(fake);
 		await ready(fake);
-		const context = (await query(
-			fake.host,
-			"session.context",
-		)({
+		const context = await ask<SessionContextResult>(fake, "session.context", {
 			sessionId: "priced",
-		})) as SessionContextResult;
+		});
 		expect(context).toMatchObject({ apiVersion: API_VERSION, found: true });
 		expect(context.context?.calls.map((call) => [call.n, call.total])).toEqual([
 			[1, 100],
 			[2, 50],
 		]);
 		expect(context.context?.limits[0]?.origin).toBe("host");
-		const cost = (await query(
-			fake.host,
-			"session.cost",
-		)({
+		const cost = await ask<SessionCostResult>(fake, "session.cost", {
 			sessionId: "priced",
-		})) as SessionCostResult;
+		});
 		expect(cost.cost?.headline).toBe("cost");
 		expect(cost.cost?.moments[0]?.cost.value).toBeCloseTo(0.75, 12);
 		const callId = context.context?.calls[1]?.id ?? "";
-		const diff = (await query(
-			fake.host,
-			"request.diff",
-		)({
+		const diff = await ask<RequestDiffResult>(fake, "request.diff", {
 			sessionId: "priced",
 			callId,
-		})) as RequestDiffResult;
+		});
 		expect(diff.found).toBe(true);
 		expect(diff.diff?.previous?.n).toBe(1);
 		expect(diff.diff?.newCount).toBe(3);
@@ -1118,12 +1049,9 @@ describe("context, cost and files", () => {
 		});
 		seed(fake);
 		await ready(fake);
-		const files = (await query(
-			fake.host,
-			"session.files",
-		)({
+		const files = await ask<SessionFilesResult>(fake, "session.files", {
 			sessionId: "priced",
-		})) as SessionFilesResult;
+		});
 		expect(files.files?.receipts).toBe(true);
 		expect(files.files?.rows).toEqual([
 			expect.objectContaining({
@@ -1133,30 +1061,21 @@ describe("context, cost and files", () => {
 				receipt: { added: 4, removed: 1, runs: 1 },
 			}),
 		]);
-		const gone = (await query(
-			fake.host,
-			"session.files",
-		)({
+		const gone = await ask<SessionFilesResult>(fake, "session.files", {
 			sessionId: "gone",
-		})) as SessionFilesResult;
+		});
 		expect(gone.files?.receipts).toBe(false);
 		expect(asked).toEqual(["priced"]);
-		const detail = (await query(
-			fake.host,
-			"file.detail",
-		)({
+		const detail = await ask<FileDetailResult>(fake, "file.detail", {
 			sessionId: "priced",
 			path: "src/login.ts",
-		})) as FileDetailResult;
+		});
 		expect(detail.detail?.touches.map((touch) => touch.op)).toEqual(["read"]);
 		expect(detail.detail?.receipts).toHaveLength(1);
-		const unknown = (await query(
-			fake.host,
-			"file.detail",
-		)({
+		const unknown = await ask<FileDetailResult>(fake, "file.detail", {
 			sessionId: "priced",
 			path: "nope.ts",
-		})) as FileDetailResult;
+		});
 		expect(unknown.found).toBe(false);
 	});
 });
@@ -1214,10 +1133,7 @@ describe("statistics", () => {
 		await ready(fake);
 		const hotspots = await settled(
 			async () =>
-				(await query(
-					fake.host,
-					"stats.hotspots",
-				)({ scope: { kind: "all" } })) as StatsHotspotsResult,
+				await ask<StatsHotspotsResult>(fake, "stats.hotspots", { scope: { kind: "all" } }),
 		);
 		expect(hotspots.hotspots.files.map((file) => [file.projectId, file.path, file.reads])).toEqual([
 			["p1", "src/login.ts", 1],
@@ -1285,7 +1201,7 @@ describe("statistics", () => {
 		expect(first.usage.all.cost.value).toBeCloseTo(0.86, 12);
 		expect(first.usage.recent.countedBy).toBe("startDay");
 		const result = await settled(async () => (await overview({ scope })) as ProjectOverviewResult);
-		const list = (await query(fake.host, "findings.list")({ scope })) as FindingsListResult;
+		const list = await ask<FindingsListResult>(fake, "findings.list", { scope });
 		const visible = list.findings.filter((finding) => !finding.hidden);
 		expect(result.heavy?.findings.tally.total).toBe(visible.length);
 		expect(result.heavy?.findings.top.map((finding) => finding.id)).toEqual(
@@ -1413,37 +1329,38 @@ describe("while the index is still being built", () => {
 				.user(prompt)
 				.assistant({ tokens: 10, cost: 0.01 })
 				.write(sessions, folder);
-		const queries = sessionInsights.queries?.(fake.host);
-		if (!queries) throw new Error("no queries");
-		const ask = async <T>(name: string, params: unknown) => (await queries[name]?.(params)) as T;
 		const search = (params: Record<string, unknown>) =>
-			ask<SessionsSearchResult>("search", { scope: { kind: "all" }, client: "panel", ...params });
+			ask<SessionsSearchResult>(fake, "search", {
+				scope: { kind: "all" },
+				client: "panel",
+				...params,
+			});
 
-		const summary = await ask<SessionSummaryResult>("session.summary", { sessionId: "late" });
+		const summary = await ask<SessionSummaryResult>(fake, "session.summary", { sessionId: "late" });
 		expect(summary).toMatchObject({ session: null, pending: true });
 		expect(summary.state.phase).toBe("cold");
-		expect(await ask<SessionTraceResult>("session.trace", { sessionId: "late" })).toMatchObject({
+		expect(
+			await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "late" }),
+		).toMatchObject({
 			found: false,
 			pending: true,
 		});
 		expect(
-			await ask<SessionsAlignResult>("sessions.align", { a: "early", b: "late" }),
+			await ask<SessionsAlignResult>(fake, "sessions.align", { a: "early", b: "late" }),
 		).toMatchObject({ found: false, pending: true });
 		expect(
-			await ask<SessionOverviewResult>("session.overview", { sessionId: "late" }),
+			await ask<SessionOverviewResult>(fake, "session.overview", { sessionId: "late" }),
 		).toMatchObject({ found: false, pending: true, overview: null });
-		const indexed = await ask<SessionSummaryResult>("session.summary", { sessionId: "early" });
+		const indexed = await ask<SessionSummaryResult>(fake, "session.summary", {
+			sessionId: "early",
+		});
 		expect(indexed).toMatchObject({ session: { sessionId: "early" }, pending: false });
 		const first = await search({ seq: 1, query: "deploy" });
 		expect(first.status).toBe("scanning");
 		expect(first.total).toEqual({ events: 1, sessions: 1, exact: false });
 
 		release();
-		for (let attempt = 0; attempt < 50; attempt++) {
-			const list = await ask<SessionsListResult>("sessions.list", { scope: { kind: "all" } });
-			if (list.state.phase === "ready") break;
-			await Bun.sleep(20);
-		}
+		await ready(fake);
 		let answer = first;
 		const groups = first.groups.map((group) => first.sessions[group.session]?.sessionId);
 		while (answer.next) {
@@ -1453,17 +1370,17 @@ describe("while the index is still being built", () => {
 		expect(answer.status).toBe("done");
 		expect(answer.total).toEqual({ events: 2, sessions: 2, exact: true });
 		expect(groups).toEqual(["early", "late"]);
-		expect(await ask<SessionSummaryResult>("session.summary", { sessionId: "late" })).toMatchObject(
-			{ session: { sessionId: "late" }, pending: false },
-		);
-		expect((await ask<SessionTraceResult>("session.trace", { sessionId: "late" })).found).toBe(
-			true,
-		);
 		expect(
-			await ask<SessionSummaryResult>("session.summary", { sessionId: "never-written" }),
+			await ask<SessionSummaryResult>(fake, "session.summary", { sessionId: "late" }),
+		).toMatchObject({ session: { sessionId: "late" }, pending: false });
+		expect(
+			(await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "late" })).found,
+		).toBe(true);
+		expect(
+			await ask<SessionSummaryResult>(fake, "session.summary", { sessionId: "never-written" }),
 		).toMatchObject({ session: null, pending: false });
 		expect(
-			await ask<SessionTraceResult>("session.trace", { sessionId: "never-written" }),
+			await ask<SessionTraceResult>(fake, "session.trace", { sessionId: "never-written" }),
 		).toMatchObject({ found: false, pending: false });
 	});
 });
@@ -1674,13 +1591,10 @@ describe("exports", () => {
 		const fake = fakeHost("export-trace");
 		seed(fake);
 		await ready(fake);
-		const result = (await query(
-			fake.host,
-			"export.trace",
-		)({
+		const result = await ask<ExportResult>(fake, "export.trace", {
 			sessionId: "priced",
 			workspaceId: "w1",
-		})) as ExportResult;
+		});
 		expect(result).toMatchObject({ ok: true, kind: "trace", notes: ["childrenMissing"] });
 		if (!result.ok) throw new Error("expected an export");
 		expect(result.path).toEndWith(".trace.json");
@@ -1877,7 +1791,7 @@ describe("switched off while an export or a write runs", () => {
 		await ready(fake);
 		const scope = { kind: "project", projectId: "p1" } as const;
 		await settled(
-			async () => (await query(fake.host, "project.overview")({ scope })) as ProjectOverviewResult,
+			async () => await ask<ProjectOverviewResult>(fake, "project.overview", { scope }),
 		);
 		const tally = join(fake.host.dataDir, "findings-tally.json");
 		expect(existsSync(tally)).toBe(true);
