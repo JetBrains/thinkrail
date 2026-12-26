@@ -41,10 +41,10 @@ import {
 } from "./mcpSessions";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
-const model = fauxModel("engine");
+const model = modelDef("engine");
 const faux = createFauxCore({
 	provider: "engine",
 	api: "engine",

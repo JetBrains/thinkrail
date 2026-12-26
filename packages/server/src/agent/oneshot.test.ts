@@ -3,7 +3,7 @@ import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/prov
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { completeOnce, pickModel } from "./oneshot";
 import { configurePiRuntime } from "./piRuntime";
-import { emptyModelRuntime, fauxModel } from "./testSupport";
+import { emptyModelRuntime, modelDef } from "./testSupport";
 
 function stubAvailable(models: ReturnType<typeof withProvider>[]): void {
 	configurePiRuntime({
@@ -14,12 +14,7 @@ function stubAvailable(models: ReturnType<typeof withProvider>[]): void {
 }
 
 function withProvider(provider: string, id: string, cost = 0) {
-	return {
-		...fauxModel(id, cost),
-		api: `faux-${provider}`,
-		provider,
-		baseUrl: "http://faux.local",
-	};
+	return { ...modelDef(id, cost), api: `faux-${provider}`, provider, baseUrl: "http://faux.local" };
 }
 
 afterEach(() => {
@@ -63,7 +58,7 @@ test("completeOnce dispatches a single request on the picked model and returns i
 	const faux = createFauxCore({
 		provider: "anthropic",
 		api: "faux-anthropic",
-		models: [fauxModel("claude-haiku-faux")],
+		models: [modelDef("claude-haiku-faux")],
 		tokensPerSecond: 5000,
 	});
 	const runtime = await emptyModelRuntime();
@@ -72,7 +67,7 @@ test("completeOnce dispatches a single request on the picked model and returns i
 		baseUrl: "http://faux.local",
 		apiKey: "faux",
 		streamSimple: faux.streamSimple,
-		models: [{ ...fauxModel("claude-haiku-faux"), api: "faux-anthropic" }],
+		models: [{ ...modelDef("claude-haiku-faux"), api: "faux-anthropic" }],
 	});
 	configurePiRuntime(runtime);
 	faux.setResponses([fauxAssistantMessage("add-login-flow")]);

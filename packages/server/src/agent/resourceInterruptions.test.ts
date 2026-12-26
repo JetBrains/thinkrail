@@ -31,10 +31,10 @@ import {
 import { getSessionResources } from "./chatResources";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
-import { emptyModelRuntime, fauxModel, overrideEnv } from "./testSupport";
+import { emptyModelRuntime, modelDef, overrideEnv } from "./testSupport";
 
 const noticeType = "thinkrail/resource-interruptions";
-const model = fauxModel("interruptions");
+const model = modelDef("interruptions");
 const faux = createFauxCore({
 	provider: "interruptions",
 	api: "interruptions",

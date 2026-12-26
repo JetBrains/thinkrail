@@ -26,9 +26,9 @@ import {
 	steerSession,
 } from "./agentSessionManager";
 import { configurePiRuntime } from "./piRuntime";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 
-const model = fauxModel("gate");
+const model = modelDef("gate");
 // Slow enough that a turn stays observably streaming for a while.
 const faux = createFauxCore({
 	provider: "gate",

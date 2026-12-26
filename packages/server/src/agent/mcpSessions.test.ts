@@ -24,7 +24,7 @@ import {
 	watchUserMcpConfig,
 } from "./mcpSessions";
 import { configurePiRuntime } from "./piRuntime";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { createWebUiContext, type ExtUiAudience, setExtUiPublisher } from "./webUiContext";
 
 const root = mkdtempSync(join(tmpdir(), "mcp-status-regressions-"));
@@ -32,7 +32,7 @@ const agentDir = join(root, "agent");
 const cwd = join(root, "project");
 const fixture = join(import.meta.dir, "mcp", "fixtures", "stdioServer.ts");
 let restoreEnv: () => void = () => {};
-const model = fauxModel("fixture");
+const model = modelDef("fixture");
 const faux = createFauxCore({ provider: "mcp-status", api: "mcp-status", models: [model] });
 let notices: { request: ExtUiRequest; audience?: ExtUiAudience }[] = [];
 

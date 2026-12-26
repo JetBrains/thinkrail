@@ -34,19 +34,19 @@ import {
 	configurePiRuntimeFactory,
 	preparePiRuntimeGeneration,
 } from "./piRuntime";
-import { emptyModelRuntime, fauxModel } from "./testSupport";
+import { emptyModelRuntime, modelDef } from "./testSupport";
 
 const faux = createFauxCore({
 	provider: "generation-faux",
 	api: "generation-faux",
-	models: [fauxModel("generation-model")],
+	models: [modelDef("generation-model")],
 	tokensPerSecond: 2_000,
 });
 
 const replacementFaux = createFauxCore({
 	provider: "replacement-faux",
 	api: "replacement-faux",
-	models: [fauxModel("other-model"), fauxModel("replacement-model")],
+	models: [modelDef("other-model"), modelDef("replacement-model")],
 	tokensPerSecond: 2_000,
 });
 
@@ -69,7 +69,7 @@ async function runtimeWithFaux(includeModel = true): Promise<ModelRuntime> {
 			baseUrl: "http://generation-faux.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...fauxModel("generation-model"), api: faux.api }],
+			models: [{ ...modelDef("generation-model"), api: faux.api }],
 		});
 	}
 	return runtime;
@@ -83,7 +83,7 @@ async function runtimeWithReplacement(includeOriginal = false): Promise<ModelRun
 		apiKey: "faux",
 		streamSimple: replacementFaux.streamSimple,
 		models: ["other-model", "replacement-model"].map((id) => ({
-			...fauxModel(id),
+			...modelDef(id),
 			api: replacementFaux.api,
 		})),
 	});
@@ -251,7 +251,7 @@ describe("PI runtime generations", () => {
 			baseUrl: "http://visible.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...fauxModel("visible-model"), api: faux.api }],
+			models: [{ ...modelDef("visible-model"), api: faux.api }],
 		});
 		const visible = runtime.getModel("visible-faux", "visible-model");
 		if (!visible) throw new Error("registered visible model missing");
@@ -556,7 +556,7 @@ describe("PI runtime generations", () => {
 		const listed = createFauxCore({
 			provider: "listed-faux",
 			api: "openai-responses",
-			models: [fauxModel("dropped-model"), fauxModel("kept-model")],
+			models: [modelDef("dropped-model"), modelDef("kept-model")],
 			tokensPerSecond: 2_000,
 		});
 		const proxy = Bun.serve({
@@ -571,7 +571,7 @@ describe("PI runtime generations", () => {
 				apiKey: "faux",
 				streamSimple: listed.streamSimple,
 				models: ["dropped-model", "kept-model"].map((id) => ({
-					...fauxModel(id),
+					...modelDef(id),
 					api: "openai-responses",
 				})),
 			});
@@ -621,7 +621,7 @@ describe("PI runtime generations", () => {
 			baseUrl: "http://azure.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...fauxModel("azure-deployment"), api: faux.api }],
+			models: [{ ...modelDef("azure-deployment"), api: faux.api }],
 		});
 		configurePiRuntime(runtime);
 		const sessionId = `sess-${crypto.randomUUID()}`;

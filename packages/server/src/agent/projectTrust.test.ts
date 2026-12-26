@@ -22,9 +22,9 @@ import { delegationServiceFor } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { piTrustsProjectPath, projectTrustSummary } from "./projectTrust";
 import { admissionContextFor } from "./skillAdmission";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 
-const model = fauxModel("trust");
+const model = modelDef("trust");
 const faux = createFauxCore({
 	provider: "trust",
 	api: "trust",

@@ -7,9 +7,8 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { configurePiRuntime } from "./piRuntime";
 
 type FauxCore = ReturnType<typeof createFauxCore>;
-export type FauxModel = ReturnType<typeof fauxModel>;
 
-export function fauxModel(id: string, cost = 0) {
+export function modelDef(id: string, cost = 0) {
 	return {
 		id,
 		name: id,
@@ -32,8 +31,8 @@ export async function emptyModelRuntime(): Promise<ModelRuntime> {
 export async function installFauxRuntime(
 	provider: string,
 	faux: FauxCore,
-	model: FauxModel,
-): Promise<ModelRuntime> {
+	model: ReturnType<typeof modelDef>,
+): Promise<void> {
 	const runtime = await emptyModelRuntime();
 	runtime.registerProvider(provider, {
 		api: faux.api,
@@ -43,7 +42,6 @@ export async function installFauxRuntime(
 		models: [{ ...model, api: faux.api }],
 	});
 	configurePiRuntime(runtime);
-	return runtime;
 }
 
 export function overrideEnv(vars: Record<string, string>): () => void {
@@ -59,7 +57,7 @@ export function overrideEnv(vars: Record<string, string>): () => void {
 
 export async function waitFor<T>(
 	read: () => T | undefined | false | Promise<T | undefined | false>,
-	ms = 15_000,
+	ms = 8_000,
 ): Promise<T> {
 	const deadline = Date.now() + ms;
 	for (;;) {

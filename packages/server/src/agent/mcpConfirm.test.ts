@@ -30,10 +30,10 @@ import {
 	mcpPolicyOf,
 } from "./mcp";
 import { configurePiRuntime } from "./piRuntime";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
-const model = fauxModel("confirm");
+const model = modelDef("confirm");
 const faux = createFauxCore({
 	provider: "confirm",
 	api: "confirm",

@@ -62,10 +62,10 @@ import {
 import { delegationServiceFor, readChildTranscript } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { assessRespondability, TOOL_RESPONSE_PENDING_TEXT } from "./toolResponses";
 
-const model = fauxModel("resources");
+const model = modelDef("resources");
 const faux = createFauxCore({
 	provider: "resources",
 	api: "resources",
@@ -116,6 +116,7 @@ async function launch(p: Awaited<ReturnType<typeof parent>>, command = "printf r
 	if (!commandId) throw new Error("missing command");
 	return commandId;
 }
+
 test("tool and UI share one command owner across parent abort and resource reload", async () => {
 	const p = await parent();
 	const id = await launch(p);

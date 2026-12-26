@@ -13,9 +13,9 @@ import {
 	settleSessionsForShutdown,
 } from "./agentSessionManager";
 import { configurePiRuntime } from "./piRuntime";
-import { fauxModel, installFauxRuntime, overrideEnv } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv } from "./testSupport";
 
-const model = fauxModel("shutdown");
+const model = modelDef("shutdown");
 const faux = createFauxCore({ provider: "shutdown", api: "shutdown", models: [model] });
 let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "session-shutdown-"));

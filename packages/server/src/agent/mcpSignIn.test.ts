@@ -23,10 +23,10 @@ import {
 	startMcpProbe,
 } from "./mcpSignIn";
 import { configurePiRuntime } from "./piRuntime";
-import { fauxModel, installFauxRuntime, overrideEnv, waitFor } from "./testSupport";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
-const model = fauxModel("signin");
+const model = modelDef("signin");
 const faux = createFauxCore({ provider: "signin", api: "signin", models: [model] });
 let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "mcp-signin-"));
