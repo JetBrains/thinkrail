@@ -5,19 +5,6 @@ import {
 	type DesktopQuitCoordinator,
 } from "./quitCoordinator";
 
-interface Deferred {
-	promise: Promise<void>;
-	resolve(): void;
-}
-
-function deferred(): Deferred {
-	let resolve = (): void => {};
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 async function settle(): Promise<void> {
 	for (let index = 0; index < 8; index += 1) await Promise.resolve();
 }
@@ -27,7 +14,7 @@ function beforeQuitEvent(): DesktopBeforeQuitEvent {
 }
 
 test("ordinary quit shuts the host down once and never applies an update", async () => {
-	const shutdown = deferred();
+	const shutdown = Promise.withResolvers<void>();
 	let shutdownCalls = 0;
 	let quitCalls = 0;
 	let applyCalls = 0;
@@ -88,8 +75,8 @@ test("an update attempt that never requests quit cannot arm a later ordinary qui
 });
 
 test("update intent waits for the vetoed apply to settle before resuming under the guard", async () => {
-	const shutdown = deferred();
-	const firstApply = deferred();
+	const shutdown = Promise.withResolvers<void>();
+	const firstApply = Promise.withResolvers<void>();
 	let applyCalls = 0;
 	let quitCalls = 0;
 	let coordinator: DesktopQuitCoordinator;
@@ -129,7 +116,7 @@ test("update intent waits for the vetoed apply to settle before resuming under t
 });
 
 test("failed helper arming reports the error and exits the stopped host", async () => {
-	const shutdown = deferred();
+	const shutdown = Promise.withResolvers<void>();
 	let applyCalls = 0;
 	let updateError = "";
 	let quitCalls = 0;
@@ -164,7 +151,7 @@ test("failed helper arming reports the error and exits the stopped host", async 
 });
 
 test("startup failure before quit interception awaits host shutdown before exiting", async () => {
-	const shutdown = deferred();
+	const shutdown = Promise.withResolvers<void>();
 	const calls: string[] = [];
 	const coordinator = createDesktopQuitCoordinator({
 		shutdown: () => {
