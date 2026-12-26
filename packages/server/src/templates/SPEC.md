@@ -238,9 +238,9 @@ assumption; re-verify on a pi bump.
 - **`saveTemplate` overwrites by default; `{ create: true }` refuses** an existing regular file of that
   scope and name with the coded `TEMPLATE_EXISTS`, before anything is written; the write itself then
   uses `wx`, so a file that appeared in between, or one that differs only in case on a case-insensitive
-  file system (macOS, Windows), is refused the same way and never overwritten. The repeat hint's
-  template save uses it, because its name is generated: a listing check in the browser could not see a
-  global template hidden by a same-named project one (`listTemplates` merges by name).
+  file system (macOS, Windows), is refused the same way and never overwritten. The template
+  editor uses it for every new template: a listing check in the browser could not see a global template
+  hidden by a same-named project one (`listTemplates` merges by name).
 - **`deleteTemplate` throws when the target is already gone**, rather than treating a missing file as a
   successful no-op — this is the handler contract Task B3 should build on. A delete request only reaches
   this module because a caller's UI named one specific existing-as-far-as-it-knows template; if the file

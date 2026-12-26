@@ -2168,7 +2168,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     description/argument-hint/body inputs are disabled and Save is gated (`loading`) — an early save
     would overwrite the file with the degraded seed; a failed fetch keeps Save gated for the same reason
     (error shown inline, retry by reopening).
-  - **Save** calls `template.save` then the store's `bumpTemplatesVersion()`; a rejected save renders its
+  - **Save** calls `template.save` (a new template sends `create`, so the host refuses a used name with
+    `TEMPLATE_EXISTS` instead of overwriting) then the store's `bumpTemplatesVersion()`; a rejected save renders its
     message inline via `data-testid="template-error"` (never a toast — the dialog stays open so the error
     is fixable in place). **Delete has no dialog involvement at all** — `panels/TemplatesSettings.tsx`'s
     row calls `template.delete` + `bumpTemplatesVersion()` directly, behind a `ConfirmDialog` (the row's
@@ -2364,9 +2365,7 @@ it delays or blocks a send, and a first-ever prompt cannot match (the rule needs
   the exact file (`authoring.targets`): `SkillEditorDialog` (name under pi's rule, All my projects /
   This project, description, instructions; `skill.create`, never overwrites — `SKILL_EXISTS` asks for
   another name), the shared
-  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`; an `initial` save sends
-  `create`, so the host refuses an existing template with `TEMPLATE_EXISTS` instead of overwriting it —
-  the generated name could collide), `RuleEditorDialog`
+  `TemplateEditorDialog` (`initial` draft, `targetDirs`, `sessionId`, `onSaved`), `RuleEditorDialog`
   (This project / Personal, the rule, the file's last lines and the appended line; `rule.append`). Project
   targets exist only with a workspace. Every save sends the chat's `sessionId`, so the chat reloads its
   resources; on `reloaded` `ChatView` refetches `session.getCommands`.

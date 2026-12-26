@@ -149,7 +149,7 @@ export function TemplateEditorDialog({
 				scope,
 				name: finalName,
 				content: assembleTemplate(description, argumentHint, body),
-				...(initial ? { create: true } : {}),
+				...(template ? {} : { create: true }),
 			});
 			useAppStore.getState().bumpTemplatesVersion();
 			if (current()) onOpenChange(false);
@@ -271,13 +271,13 @@ export function TemplateEditorDialog({
 							{t("chat.templateEditor.syntaxHint")}
 						</p>
 					</Field>
-
-					{error ? (
-						<p data-testid="template-error" className="text-feedback-error tr-text-metadata">
-							{error}
-						</p>
-					) : null}
 				</div>
+
+				{error ? (
+					<p data-testid="template-error" className="text-feedback-error tr-text-metadata">
+						{error}
+					</p>
+				) : null}
 
 				<DialogFooter>
 					<Button
