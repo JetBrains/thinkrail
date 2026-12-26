@@ -311,6 +311,78 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(local).toHaveAttribute("data-kept", "");
 	});
 
+	test("a native page fills the window, whatever size Electrobun gives its element", async ({
+		page,
+	}) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.addInitScript(() => {
+			if (window !== window.top) return;
+			class StandInWebview extends HTMLElement {
+				webviewId = null;
+				on() {}
+				executeJavascript() {}
+				toggleHidden() {}
+			}
+			customElements.define("electrobun-webview", StandInWebview);
+			document.addEventListener("DOMContentLoaded", () => {
+				const style = document.createElement("style");
+				style.textContent = "electrobun-webview { display: block; width: 800px; height: 300px; }";
+				document.head.prepend(style);
+			});
+		});
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const surface = page.locator('[data-testid="host-surface"][data-host-id="local"]');
+		const native = surface.locator("electrobun-webview");
+		await expect(native).toHaveCount(1);
+		const area = await surface.boundingBox();
+		expect(area?.height).toBeGreaterThan(300);
+		expect(await native.boundingBox()).toEqual(area);
+		await page.setViewportSize({ width: 1500, height: 1000 });
+		const wider = await surface.boundingBox();
+		expect(wider?.height).toBeGreaterThan(area?.height ?? 0);
+		expect(await native.boundingBox()).toEqual(wider);
+	});
+
+	test("a native page resized while hidden gets a new size once it is shown", async ({ page }) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.addInitScript(() => {
+			if (window !== window.top) return;
+			let next = 1;
+			class StandInWebview extends HTMLElement {
+				webviewId: number | null = null;
+				connectedCallback() {
+					this.webviewId = next++;
+					this.id = `electrobun-webview-${this.webviewId}`;
+					new ResizeObserver(() => {
+						if (this.dataset.shown === "true") {
+							this.dataset.heights = `${this.dataset.heights ?? ""} ${this.clientHeight}`;
+						}
+					}).observe(this);
+				}
+				on() {}
+				executeJavascript() {}
+				toggleHidden(hidden: boolean) {
+					this.dataset.shown = String(!hidden);
+				}
+			}
+			customElements.define("electrobun-webview", StandInWebview);
+		});
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const surface = page.locator('[data-testid="host-surface"][data-host-id="local"]');
+		const native = surface.locator("electrobun-webview");
+		await expect(native).toHaveAttribute("data-shown", "true");
+		await callHarness(harness, "select", harness.secondHostId);
+		await expect(native).toHaveAttribute("data-shown", "false");
+		await native.evaluate((element) => element.removeAttribute("data-heights"));
+		await page.setViewportSize({ width: 1100, height: 640 });
+		await callHarness(harness, "select", "local");
+		await expect(native).toHaveAttribute("data-shown", "true");
+		await expect(native).toHaveAttribute("data-heights", / 639 640$/);
+		expect(await native.boundingBox()).toEqual(await surface.boundingBox());
+	});
+
 	test("a host that was off when the shell opened shows its page once it is back, also after a failed load", async ({
 		page,
 	}) => {

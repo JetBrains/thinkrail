@@ -45,14 +45,16 @@ that command in view while it reconnects. Removing a host asks first. For assist
 ## Surfaces
 
 `SurfaceFrame` mounts one surface per host that can serve one and keeps it while hidden, so its tabs and
-layout survive a switch. In the desktop it is Electrobun's nested native webview (`<electrobun-webview>`):
+layout survive a switch. In the desktop it is Electrobun's nested native webview (`<electrobun-webview>`),
+sized with an important utility because Electrobun's own size rule beats every layered one ([[electrobun-compatibility]]):
 a remote host's is `sandbox`ed, so it reaches no native bridge, and the local host's is not (it is this
 machine's own host); its preload comes from the bridge (`surfacePreload`). Without that element (the
 browser suite) it is a frame. The preload carries the host's saved preferences, so it is read once per
 surface URL and kept with that surface alone: a later read differs and would make the open page anew. A surface that has told the shell nothing
 when its host drops never loaded, so it is made again when the host is connected again. A native view lies above the page, so every surface is hidden while a shell
 dialog is open. The shell tells the desktop which surface is shown (`surfaceShown`, null behind a dialog or a status
-card), so a menu command never reaches a page nobody sees; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
+card), so a menu command never reaches a page nobody sees; a view's visibility is applied once Electrobun has created it. A view whose area changed while it was hidden is made one
+pixel shorter for a moment when it is shown, because Linux keeps its old size otherwise ([[electrobun-compatibility]]). Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
 (a frame's `event.origin`, the native view's current URL); `navigate` goes out addressed to it
 (`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
 entry point changed after a host update — opens on the route it last reported.
