@@ -1,8 +1,9 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
+import { createWorkspaceViaDialog, openFixtureProject } from "./fixtures/app";
 import { commitFile, gitAs } from "./fixtures/git";
+import { chatSessionId, openPlanPage, writePlan } from "./fixtures/plan";
 
 // The TODO → review workflow's user-visible half, no agent: a seeded plan whose done steps carry
 // completion summaries + real commit artifacts (the host's change-set shape) renders on the plan page
@@ -20,11 +21,7 @@ test("reviewable steps show the reviewed counter, Check it, and the settled Chec
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	// The open chat's session id — the key its on-disk plan is seeded under.
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
+	const sessionId = await chatSessionId(page);
 
 	// Seed the state a finished agent plan leaves behind: two code steps (summary + commit artifact) — one
 	// still unreviewed, one already settled via the review sidecar —, a research step (no change set →
@@ -53,66 +50,61 @@ test("reviewable steps show the reviewed counter, Check it, and the settled Chec
 		"export const retries = 3;\n",
 		"feat(sender): add the retry policy",
 	);
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [],
-			summary: "FloodWait handling shipped end to end; suite green.",
-			groups: [
-				{
-					id: "g_1",
-					title: "Ship FloodWait handling",
-					todos: [
-						{
-							id: "t_code",
-							title: "Implement FloodWait handling",
-							status: "done",
-							origin: "agent",
-							summary: "Added throttling and fallback for failed batch sends.",
-							verification: "bun test — 12 pass",
-							artifacts: [{ kind: "commit", sha: shaOpen, label: "Implement FloodWait handling" }],
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-						{
-							id: "t_reviewed",
-							title: "Implement retry policy",
-							status: "done",
-							origin: "agent",
-							summary: "Bounded retries with backoff.",
-							artifacts: [{ kind: "commit", sha: shaDone, label: "Implement retry policy" }],
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-						{
-							id: "t_flagged",
-							title: "Implement parser",
-							status: "done",
-							origin: "agent",
-							summary: "Recursive descent parser.",
-							artifacts: [
-								{ kind: "commit", sha: shaFlagged, label: "Implement parser" },
-								{ kind: "commit", sha: shaFlaggedFix, label: "Fix parser edge case" },
-							],
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-						{
-							id: "t_research",
-							title: "Research FloodWait semantics",
-							status: "done",
-							origin: "agent",
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-					],
-				},
-			],
-		}),
-	);
+	const todosDir = writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [],
+		summary: "FloodWait handling shipped end to end; suite green.",
+		groups: [
+			{
+				id: "g_1",
+				title: "Ship FloodWait handling",
+				todos: [
+					{
+						id: "t_code",
+						title: "Implement FloodWait handling",
+						status: "done",
+						origin: "agent",
+						summary: "Added throttling and fallback for failed batch sends.",
+						verification: "bun test — 12 pass",
+						artifacts: [{ kind: "commit", sha: shaOpen, label: "Implement FloodWait handling" }],
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+					{
+						id: "t_reviewed",
+						title: "Implement retry policy",
+						status: "done",
+						origin: "agent",
+						summary: "Bounded retries with backoff.",
+						artifacts: [{ kind: "commit", sha: shaDone, label: "Implement retry policy" }],
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+					{
+						id: "t_flagged",
+						title: "Implement parser",
+						status: "done",
+						origin: "agent",
+						summary: "Recursive descent parser.",
+						artifacts: [
+							{ kind: "commit", sha: shaFlagged, label: "Implement parser" },
+							{ kind: "commit", sha: shaFlaggedFix, label: "Fix parser edge case" },
+						],
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+					{
+						id: "t_research",
+						title: "Research FloodWait semantics",
+						status: "done",
+						origin: "agent",
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+				],
+			},
+		],
+	});
 	// The review sidecar as settled reviews leave it: t_reviewed approved at its current sha,
 	// t_flagged with a changes_requested verdict + the reviewer's note.
 	writeFileSync(
@@ -132,10 +124,7 @@ test("reviewable steps show the reviewed counter, Check it, and the settled Chec
 	);
 
 	// Open the plan page from the plan rail.
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 
 	// Plan mode: the lifecycle stepper (Build → Review → PR) and the plan-level note. Build is done,
 	// review is unsettled → the PR stage stays pending.
@@ -254,10 +243,7 @@ test("a branch commit no step owns shows under 'Committed outside the plan' and 
 		"chore: unplanned commit",
 	);
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 
 	await expect(pane).not.toContainText("No items yet");
 	const section = pane.getByTestId("plan-adopted-commits");
@@ -275,78 +261,66 @@ test("the plan page groups items into a Now block and Done, and adds a task inli
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
+	const sessionId = await chatSessionId(page);
 	const iso = "2026-01-01T00:00:00Z";
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [],
-			groups: [
-				{
-					id: "g_active",
-					title: "Build the feature",
-					todos: [
-						{
-							id: "a1",
-							title: "Scaffold",
-							status: "done",
-							origin: "agent",
-							createdAt: iso,
-							updatedAt: iso,
-						},
-						{
-							id: "a2",
-							title: "Wire the API",
-							status: "in_progress",
-							origin: "agent",
-							createdAt: iso,
-							updatedAt: iso,
-						},
-					],
-				},
-				{
-					id: "g_pending",
-					title: "Polish the UI",
-					todos: [
-						{
-							id: "p1",
-							title: "Empty states",
-							status: "pending",
-							origin: "agent",
-							createdAt: iso,
-							updatedAt: iso,
-						},
-					],
-				},
-				{
-					id: "g_done",
-					title: "Set up",
-					todos: [
-						{
-							id: "d1",
-							title: "Init repo",
-							status: "done",
-							origin: "agent",
-							createdAt: iso,
-							updatedAt: iso,
-						},
-					],
-				},
-			],
-		}),
-	);
+	writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [],
+		groups: [
+			{
+				id: "g_active",
+				title: "Build the feature",
+				todos: [
+					{
+						id: "a1",
+						title: "Scaffold",
+						status: "done",
+						origin: "agent",
+						createdAt: iso,
+						updatedAt: iso,
+					},
+					{
+						id: "a2",
+						title: "Wire the API",
+						status: "in_progress",
+						origin: "agent",
+						createdAt: iso,
+						updatedAt: iso,
+					},
+				],
+			},
+			{
+				id: "g_pending",
+				title: "Polish the UI",
+				todos: [
+					{
+						id: "p1",
+						title: "Empty states",
+						status: "pending",
+						origin: "agent",
+						createdAt: iso,
+						updatedAt: iso,
+					},
+				],
+			},
+			{
+				id: "g_done",
+				title: "Set up",
+				todos: [
+					{
+						id: "d1",
+						title: "Init repo",
+						status: "done",
+						origin: "agent",
+						createdAt: iso,
+						updatedAt: iso,
+					},
+				],
+			},
+		],
+	});
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 
 	// The Now block holds both the active and the pending items (with an "Up next" divider between);
 	// done lives under Done. There is no separate To-do section anymore.
@@ -377,35 +351,23 @@ test("plan items have no UI remove control, and the add box takes multi-line inp
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [
-				{
-					id: "t1",
-					title: "A task I added from the plan",
-					status: "pending",
-					origin: "user",
-					createdAt: "2026-01-01T00:00:00Z",
-					updatedAt: "2026-01-01T00:00:00Z",
-				},
-			],
-			groups: [],
-		}),
-	);
+	const sessionId = await chatSessionId(page);
+	writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [
+			{
+				id: "t1",
+				title: "A task I added from the plan",
+				status: "pending",
+				origin: "user",
+				createdAt: "2026-01-01T00:00:00Z",
+				updatedAt: "2026-01-01T00:00:00Z",
+			},
+		],
+		groups: [],
+	});
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 
 	// Multi-line add: Shift+Enter inserts a newline (no submit), plain Enter submits.
 	await pane.getByTestId("plan-add-task").click();
@@ -426,22 +388,10 @@ test("plan items have no UI remove control, and the add box takes multi-line inp
 test("an empty plan's idle line is a click target that opens the add input", async ({ page }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({ version: 6, todos: [], groups: [] }),
-	);
+	const sessionId = await chatSessionId(page);
+	writePlan(workspace.worktreePath, sessionId, { version: 6, todos: [], groups: [] });
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 	const idle = pane.getByTestId("plan-now-idle");
 	await expect(idle).toContainText("No steps yet");
 	await idle.click();
@@ -454,35 +404,23 @@ test("a completed plan turns the Now block into a chat composer instead of an id
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [
-				{
-					id: "d1",
-					title: "Done thing",
-					status: "done",
-					origin: "agent",
-					createdAt: "2026-01-01T00:00:00Z",
-					updatedAt: "2026-01-01T00:00:00Z",
-				},
-			],
-			groups: [],
-		}),
-	);
+	const sessionId = await chatSessionId(page);
+	writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [
+			{
+				id: "d1",
+				title: "Done thing",
+				status: "done",
+				origin: "agent",
+				createdAt: "2026-01-01T00:00:00Z",
+				updatedAt: "2026-01-01T00:00:00Z",
+			},
+		],
+		groups: [],
+	});
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 	await expect(pane.getByTestId("plan-session-chat")).toBeVisible();
 	await expect(pane.getByTestId("plan-now-idle")).toHaveCount(0);
 
@@ -501,53 +439,41 @@ test("a re-opened plan keeps the completion note on the page, marked stale, but 
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
+	const sessionId = await chatSessionId(page);
 
 	// The state a completed plan leaves behind, then re-opened: one step went back to work, so the plan
 	// is no longer all-done, but the stored plan-level note from the last completion is still on disk.
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [],
-			summary: "Everything shipped; suite green.",
-			groups: [
-				{
-					id: "g_1",
-					title: "Ship the feature",
-					todos: [
-						{
-							id: "t_a",
-							title: "First step",
-							status: "done",
-							origin: "agent",
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-						{
-							id: "t_b",
-							title: "Second step",
-							status: "in_progress",
-							origin: "agent",
-							createdAt: "2026-01-01T00:00:00Z",
-							updatedAt: "2026-01-01T00:00:00Z",
-						},
-					],
-				},
-			],
-		}),
-	);
+	writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [],
+		summary: "Everything shipped; suite green.",
+		groups: [
+			{
+				id: "g_1",
+				title: "Ship the feature",
+				todos: [
+					{
+						id: "t_a",
+						title: "First step",
+						status: "done",
+						origin: "agent",
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+					{
+						id: "t_b",
+						title: "Second step",
+						status: "in_progress",
+						origin: "agent",
+						createdAt: "2026-01-01T00:00:00Z",
+						updatedAt: "2026-01-01T00:00:00Z",
+					},
+				],
+			},
+		],
+	});
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 
 	// The plan is not all-done, yet the note stays visible — marked stale ("updating") instead of gone.
 	await expect(pane.getByTestId("plan-progress")).toContainText("1/2 done");

@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -6,9 +6,9 @@ import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
 	openFixtureProject,
-	revealWorkbenchTool,
 } from "./fixtures/app";
-import { gitAs } from "./fixtures/git";
+import { commitFile, gitAs } from "./fixtures/git";
+import { openPlanPage } from "./fixtures/plan";
 
 // The plan page's finish line, no agent and no GitHub: Open PR in the header opens the compose
 // dialog (pr.preview prefills title + body) and submitting runs the deterministic host-side
@@ -26,10 +26,7 @@ test("Open PR: no origin errors, with origin pushes, re-press follows the same b
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 	const openPr = pane.getByTestId("plan-open-pr");
 	await expect(openPr).toContainText("Open PR");
 	const compose = page.getByTestId("open-pr-compose-dialog");
@@ -48,10 +45,12 @@ test("Open PR: no origin errors, with origin pushes, re-press follows the same b
 	const bare = mkdtempSync(join(tmpdir(), "thinkrail-pr-origin-"));
 	gitAs(bare, "init", "--bare");
 	gitAs(workspace.worktreePath, "remote", "add", "origin", bare);
-	writeFileSync(join(workspace.worktreePath, "flood.ts"), "export const wait = 1;\n");
-	gitAs(workspace.worktreePath, "add", "--", "flood.ts");
-	gitAs(workspace.worktreePath, "commit", "--no-verify", "-m", "fix(sender): handle FloodWait");
-	const firstSha = gitAs(workspace.worktreePath, "rev-parse", "HEAD");
+	const firstSha = commitFile(
+		workspace.worktreePath,
+		"flood.ts",
+		"export const wait = 1;\n",
+		"fix(sender): handle FloodWait",
+	);
 	const branch = gitAs(workspace.worktreePath, "rev-parse", "--abbrev-ref", "HEAD");
 
 	await openPr.click();
@@ -61,16 +60,12 @@ test("Open PR: no origin errors, with origin pushes, re-press follows the same b
 	await expect(compose).not.toBeVisible();
 	expect(gitAs(bare, "rev-parse", `refs/heads/${branch}`)).toBe(firstSha);
 
-	writeFileSync(join(workspace.worktreePath, "flood.ts"), "export const wait = 2;\n");
-	gitAs(workspace.worktreePath, "add", "--", "flood.ts");
-	gitAs(
+	const secondSha = commitFile(
 		workspace.worktreePath,
-		"commit",
-		"--no-verify",
-		"-m",
+		"flood.ts",
+		"export const wait = 2;\n",
 		"fix(sender): tune the FloodWait backoff",
 	);
-	const secondSha = gitAs(workspace.worktreePath, "rev-parse", "HEAD");
 
 	await openPr.click();
 	await expect(compose).toBeVisible();
@@ -91,10 +86,7 @@ test("Open PR is disabled in the Default workspace, whose branch is its own base
 	await page.getByTestId("new-chat").first().click();
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
-	await expect(pane).toBeVisible();
+	const pane = await openPlanPage(page);
 	const openPr = pane.getByTestId("plan-open-pr");
 	await expect(openPr).toBeDisabled();
 	await openPr.hover({ force: true });

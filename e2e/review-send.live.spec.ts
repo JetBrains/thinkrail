@@ -2,20 +2,17 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
 import { selectPierreLine } from "./fixtures/pierre";
-
-const worktree = () => join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
 
 test("a review send reads back from the chat: summary → file → comment + fragment, disk reopen included", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(120_000);
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const workspace = await createWorkspaceViaDialog(page);
 
 	writeFileSync(
-		join(worktree(), "script.ts"),
+		join(workspace.worktreePath, "script.ts"),
 		"export const one = 1;\nexport const two = 2;\nexport const three = 3;\n",
 	);
 	await revealWorkbenchTool(page, "changes");

@@ -1,6 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	enterDefaultWorkspace,
@@ -10,6 +9,7 @@ import {
 	openWorkspaceChat,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { serveRunningCommand } from "./fixtures/runningCommand";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 async function newestFirst(page: Page): Promise<void> {
@@ -22,35 +22,6 @@ async function box(locator: Locator) {
 	const value = await locator.boundingBox();
 	if (!value) throw new Error("element has no layout box");
 	return value;
-}
-
-async function serveRunningCommand(page: Page): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as WsClientMessage;
-			if ("method" in frame && frame.method === "session.resources") {
-				const scope = frame.params as WsParams<"session.resources">;
-				const result: SessionResources = {
-					...scope,
-					commands: [
-						{
-							id: "cmd-dev",
-							sessionId: scope.sessionId,
-							name: "dev",
-							command: "bun run dev",
-							status: "running",
-							startedAt: Date.now() - 60_000,
-						},
-					],
-					subagents: [],
-				};
-				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
-				return;
-			}
-			server.send(message);
-		});
-	});
 }
 
 async function openChatWithRunningCommand(page: Page, title: string): Promise<() => void> {

@@ -30,6 +30,17 @@ const LARGE_TEXT = `Please refactor the transport layer. ${"Investigate the reco
 )}`;
 const SHORT_TEXT = "Quick question: does the reducer append or replace?";
 
+async function openSeededChat(
+	page: Page,
+	session: Omit<Parameters<typeof seedWorkspaceSession>[1], "cwd">,
+): Promise<void> {
+	await openFixtureProject(page);
+	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), session);
+	await expect(defaultWorkspaceRow(page)).toBeVisible();
+	await enterDefaultWorkspace(page);
+	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
+}
+
 type Box = { x: number; y: number; width: number; height: number };
 
 function boxBottom(box: Box): number {
@@ -47,18 +58,13 @@ test("a large user message with an agent reply collapses, and Show more re-expan
 	page,
 }) => {
 	expect(LARGE_TEXT.length).toBeGreaterThan(500);
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "large message chat",
 		messages: [
 			{ role: "user", text: LARGE_TEXT, timestamp: BASE_TS },
 			{ role: "assistant", text: "On it — starting with the reducer.", timestamp: BASE_TS + 1_000 },
 		],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const body = page.getByTestId("user-message-body");
 	const toggle = page.getByTestId("user-message-toggle");
@@ -80,18 +86,13 @@ test("a huge message expands into a bounded, scrollable body instead of a giant 
 	const huge = `First line of the huge paste. ${"lorem ipsum dolor sit amet consectetur adipiscing elit ".repeat(
 		800,
 	)}`;
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "huge message chat",
 		messages: [
 			{ role: "user", text: huge, timestamp: BASE_TS },
 			{ role: "assistant", text: "Got it.", timestamp: BASE_TS + 1_000 },
 		],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const body = page.getByTestId("user-message-body");
 	await page.getByTestId("user-message-toggle").click();
@@ -156,15 +157,10 @@ test("an unbounded transcript keeps the user message within the visible pane", a
 });
 
 test("a large user message with no agent reply stays expanded", async ({ page }) => {
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "unanswered large message chat",
 		messages: [{ role: "user", text: LARGE_TEXT, timestamp: BASE_TS }],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const body = page.getByTestId("user-message-body");
 	await expect(body).toBeVisible();
@@ -173,18 +169,13 @@ test("a large user message with no agent reply stays expanded", async ({ page })
 });
 
 test("a short user message has no collapse controls", async ({ page }) => {
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "short message chat",
 		messages: [
 			{ role: "user", text: SHORT_TEXT, timestamp: BASE_TS },
 			{ role: "assistant", text: "It appends.", timestamp: BASE_TS + 1_000 },
 		],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const body = page.getByTestId("user-message-body");
 	await expect(body).toBeVisible();
@@ -195,8 +186,7 @@ test("a short user message has no collapse controls", async ({ page }) => {
 test("only the round's final agent answer carries a copy action, not intermediate narration", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "intermediate vs final chat",
 		messages: [
 			{ role: "user", text: "refactor the module", timestamp: BASE_TS },
@@ -209,10 +199,6 @@ test("only the round's final agent answer carries a copy action, not intermediat
 		],
 	});
 
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
-
 	const assistantMessages = page.locator('[data-testid="chat-message"][data-role="assistant"]');
 	await expect(assistantMessages).toHaveCount(2);
 	const intermediate = assistantMessages.filter({ hasText: "let me inspect" });
@@ -224,8 +210,7 @@ test("only the round's final agent answer carries a copy action, not intermediat
 test("copy actions share the content line at the assistant left and user right without overlap", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "copy spacing chat",
 		messages: [
 			{ role: "user", text: "Summarize the transport module.", timestamp: BASE_TS },
@@ -236,10 +221,6 @@ test("copy actions share the content line at the assistant left and user right w
 			},
 		],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const userMessage = page.locator('[data-testid="chat-message"][data-role="user"]');
 	const assistantMessage = page.locator('[data-testid="chat-message"][data-role="assistant"]');
@@ -285,8 +266,7 @@ test("copy actions share the content line at the assistant left and user right w
 
 test("copy actions copy the full source of both user and agent messages", async ({ page }) => {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-	await openFixtureProject(page);
-	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	await openSeededChat(page, {
 		name: "copy chat",
 		messages: [
 			{ role: "user", text: LARGE_TEXT, timestamp: BASE_TS },
@@ -297,10 +277,6 @@ test("copy actions copy the full source of both user and agent messages", async 
 			},
 		],
 	});
-
-	await expect(defaultWorkspaceRow(page)).toBeVisible();
-	await enterDefaultWorkspace(page);
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 
 	const userMessage = page.locator('[data-testid="chat-message"][data-role="user"]');
 	await userMessage.hover();
