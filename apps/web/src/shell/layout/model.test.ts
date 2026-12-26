@@ -10,7 +10,6 @@ import {
 	collectAllGroups,
 	collectCenterGroups,
 	createAuxiliaryGroup,
-	createSideGroup,
 	describeLayoutGroup,
 	findTabLocation,
 	hideAuxiliaryPanels,
@@ -27,7 +26,6 @@ import {
 	removeSessionLayoutTabs,
 	resizeAuxiliaryGroups,
 	resizeBottomRegion,
-	resizeSideGroups,
 	resizeSideRegion,
 	revealPlacedTab,
 	revealTool,
@@ -35,7 +33,6 @@ import {
 	separatePanesReason,
 	setAuxiliaryGroupFolded,
 	setBottomAlignment,
-	setSideGroupFolded,
 	setSideVisibility,
 	showBottom,
 	shownAuxiliaryRegions,
@@ -699,7 +696,7 @@ describe("workspace layout model", () => {
 
 	test("records singleton restore targets and reveals closed tools unfolded in place", () => {
 		let document = baseDocument();
-		document = mutation(setSideGroupFolded(document, "right", "right-a", true)).document;
+		document = mutation(setAuxiliaryGroupFolded(document, "right", "right-a", true)).document;
 		document = closeLayoutTab(document, "tool:files").document;
 		expect(document.right.groups).toHaveLength(1);
 		expect(document.right.groups[0]?.tabs).toEqual([]);
@@ -737,7 +734,7 @@ describe("workspace layout model", () => {
 			moveTabToGroup(atLimit, toolTab("plan"), { area: "right", groupId: "right-a" }),
 		).document;
 		atLimit = closeLayoutTab(atLimit, "tool:plan").document;
-		atLimit = mutation(setSideGroupFolded(atLimit, "right", "right-a", true)).document;
+		atLimit = mutation(setAuxiliaryGroupFolded(atLimit, "right", "right-a", true)).document;
 		const joined = mutation(revealTool(atLimit, "plan", 1));
 		expect(joined.document.right.groups).toHaveLength(1);
 		expect(joined.document.right.groups[0]?.folded).toBe(false);
@@ -776,16 +773,16 @@ describe("workspace layout model", () => {
 	test("blocks every new frame group at the side limit", () => {
 		const document = baseDocument();
 		expect(resizeSideRegion(document, "right", document.right.width)).toBe(document);
-		expect(resizeSideGroups(document, "right", [100])).toBe(document);
-		const blocked = createSideGroup(document, "right", toolTab("plan"), 1, 1);
+		expect(resizeAuxiliaryGroups(document, "right", [100])).toBe(document);
+		const blocked = createAuxiliaryGroup(document, "right", toolTab("plan"), 1, 1);
 		expect(isLayoutUnavailable(blocked)).toBe(true);
-		const retainedSource = createSideGroup(document, "right", toolTab("files"), 0, 1);
+		const retainedSource = createAuxiliaryGroup(document, "right", toolTab("files"), 0, 1);
 		expect(retainedSource).toEqual({ reason: "This region is limited to 1 group." });
 
-		let grown = mutation(createSideGroup(document, "right", toolTab("plan"), 1, 2)).document;
-		expect(createSideGroup(grown, "right", toolTab("files"), grown.right.groups.length, 1)).toEqual(
-			{ reason: "This region is limited to 1 group." },
-		);
+		let grown = mutation(createAuxiliaryGroup(document, "right", toolTab("plan"), 1, 2)).document;
+		expect(
+			createAuxiliaryGroup(grown, "right", toolTab("files"), grown.right.groups.length, 1),
+		).toEqual({ reason: "This region is limited to 1 group." });
 		expect(grown.right.groups).toHaveLength(2);
 		expect(grown.right.groups.map((group) => group.tabs[0]?.id)).toEqual([
 			"tool:files",
@@ -795,13 +792,13 @@ describe("workspace layout model", () => {
 		expect(validateLayoutDocument(grown, 1)).toContain("Too many right groups.");
 		const foldedId = grown.right.groups[0]?.id;
 		if (!foldedId) throw new Error("missing folded group fixture");
-		grown = mutation(setSideGroupFolded(grown, "right", foldedId, true)).document;
-		grown = resizeSideGroups(grown, "right", [5, 95]);
+		grown = mutation(setAuxiliaryGroupFolded(grown, "right", foldedId, true)).document;
+		grown = resizeAuxiliaryGroups(grown, "right", [5, 95]);
 		expect(grown.right.groups[0]?.weight).toBe(0.5);
 		expect(grown.right.groups[1]?.weight).toBe(0.5);
 		expect(validateLayoutDocument(grown, 2)).toEqual([]);
-		grown = mutation(setSideGroupFolded(grown, "right", foldedId, false)).document;
-		grown = resizeSideGroups(grown, "right", [Number.MAX_VALUE, Number.MAX_VALUE]);
+		grown = mutation(setAuxiliaryGroupFolded(grown, "right", foldedId, false)).document;
+		grown = resizeAuxiliaryGroups(grown, "right", [Number.MAX_VALUE, Number.MAX_VALUE]);
 		expect(grown.right.groups.map((group) => group.weight)).toEqual([0.5, 0.5]);
 
 		grown = resizeSideRegion(grown, "right", 0.7);
@@ -812,10 +809,10 @@ describe("workspace layout model", () => {
 
 	test("inserts side groups at boundaries while retaining the source frame slot", () => {
 		let document = baseDocument();
-		document = mutation(createSideGroup(document, "right", toolTab("plan"), 1, 6)).document;
-		document = mutation(createSideGroup(document, "right", toolTab("review"), 2, 6)).document;
+		document = mutation(createAuxiliaryGroup(document, "right", toolTab("plan"), 1, 6)).document;
+		document = mutation(createAuxiliaryGroup(document, "right", toolTab("review"), 2, 6)).document;
 
-		document = mutation(createSideGroup(document, "right", toolTab("files"), 2, 6)).document;
+		document = mutation(createAuxiliaryGroup(document, "right", toolTab("files"), 2, 6)).document;
 		expect(document.right.groups.map((group) => group.tabs[0]?.id)).toEqual([
 			undefined,
 			"tool:plan",
@@ -823,7 +820,7 @@ describe("workspace layout model", () => {
 			"tool:review",
 		]);
 
-		document = mutation(createSideGroup(document, "right", toolTab("files"), 3, 6)).document;
+		document = mutation(createAuxiliaryGroup(document, "right", toolTab("files"), 3, 6)).document;
 		expect(document.right.groups.map((group) => group.tabs[0]?.id)).toEqual([
 			undefined,
 			"tool:plan",
@@ -836,7 +833,7 @@ describe("workspace layout model", () => {
 		joined = mutation(
 			moveTabToGroup(joined, toolTab("plan"), { area: "right", groupId: "right-a" }),
 		).document;
-		const splitBelow = mutation(createSideGroup(joined, "right", toolTab("files"), 1, 6));
+		const splitBelow = mutation(createAuxiliaryGroup(joined, "right", toolTab("files"), 1, 6));
 		expect(splitBelow.document.right.groups.map((group) => group.tabs[0]?.id)).toEqual([
 			"tool:plan",
 			"tool:files",
@@ -1169,14 +1166,14 @@ describe("workspace layout model", () => {
 						const tab = pick(allTabs.filter((candidate) => candidate.kind !== "file"));
 						const side = random() % 2 === 0 ? "left" : "right";
 						if (!tab || (tab.kind !== "tool" && tab.kind !== "terminal")) continue;
-						result = createSideGroup(document, side, tab, random() % 8, 6);
+						result = createAuxiliaryGroup(document, side, tab, random() % 8, 6);
 						break;
 					}
 					case 5: {
 						const side = random() % 2 === 0 ? "left" : "right";
 						const group = pick(document[side].groups);
 						if (!group) continue;
-						result = setSideGroupFolded(document, side, group.id, !group.folded);
+						result = setAuxiliaryGroupFolded(document, side, group.id, !group.folded);
 						break;
 					}
 					case 6: {

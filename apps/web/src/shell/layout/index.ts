@@ -15,15 +15,9 @@ export {
 	type ChatTabActions,
 	type FileTabReveal,
 	type TabAction,
-	type TabActionEffect,
-	type TabActionSection,
 	tabActions,
 	type WorkbenchTabCommands,
 } from "./tabActions";
 export * from "./types";
-export {
-	type LayoutTabFocusRequest,
-	Workbench,
-	type WorkbenchChromeShortcuts,
-	type WorkbenchProps,
-} from "./Workbench";
+export { Workbench } from "./Workbench";
+export type { LayoutTabFocusRequest, WorkbenchChromeShortcuts } from "./workbenchShared";

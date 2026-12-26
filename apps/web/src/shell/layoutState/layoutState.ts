@@ -983,19 +983,17 @@ export async function commitWorkspaceLayout(
 		committingDocument,
 	);
 	if (frameChanged || toolChanges.size > 0) {
-		if (committingAttention && committingDocument) {
-			for (const [id, attention] of Object.entries(attentionByWorkspace)) {
-				if (id === workspaceId) continue;
-				const otherDocument = documentsByWorkspace[id];
-				if (!otherDocument || state.removedWorkspaceIds[id]) continue;
-				attentionByWorkspace[id] = adoptToolSelections(
-					attention,
-					otherDocument,
-					committingAttention,
-					committingDocument,
-					frameChanged ? undefined : toolChanges,
-				);
-			}
+		for (const [id, attention] of Object.entries(attentionByWorkspace)) {
+			if (id === workspaceId) continue;
+			const otherDocument = documentsByWorkspace[id];
+			if (!otherDocument || state.removedWorkspaceIds[id]) continue;
+			attentionByWorkspace[id] = adoptToolSelections(
+				attention,
+				otherDocument,
+				committingAttention,
+				committingDocument,
+				frameChanged ? undefined : toolChanges,
+			);
 		}
 	}
 	installLocalLayout(

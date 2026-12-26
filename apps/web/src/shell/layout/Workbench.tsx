@@ -91,12 +91,6 @@ import {
 } from "./workbenchShared";
 import { SideStack } from "./workbenchSide";
 
-export type {
-	LayoutTabFocusRequest,
-	WorkbenchChromeShortcuts,
-	WorkbenchProps,
-} from "./workbenchShared";
-
 export function Workbench({
 	workspaceId,
 	worktreePath,

@@ -2,11 +2,11 @@ import { expect, test } from "bun:test";
 import type { LayoutPreset } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SettingsList } from "../settingsKit";
-import { deletablePreset, LayoutSettings, PresetRow } from "./LayoutSettings";
+import { LayoutSettings, PresetRow } from "./LayoutSettings";
 import { BUILTIN_LAYOUT_PRESETS } from "./layout";
 
-const [balanced, focus] = BUILTIN_LAYOUT_PRESETS;
-if (!balanced || !focus) throw new Error("built-in presets are missing");
+const [, focus] = BUILTIN_LAYOUT_PRESETS;
+if (!focus) throw new Error("built-in presets are missing");
 const custom: LayoutPreset = { ...focus, id: "my-split", name: "My split" };
 
 const markup = renderToStaticMarkup(<LayoutSettings />);
@@ -58,7 +58,7 @@ test("Advanced is a disclosure; the outline position is a cheap choice in Docume
 	expect(markup).toContain('data-setting-id="markdown-outline"');
 });
 
-test("a custom preset's row offers Rename and Delete… as buttons; built-ins can't be asked to delete", () => {
+test("a custom preset's row offers Rename and Delete… as buttons", () => {
 	const row = renderToStaticMarkup(
 		<SettingsList focusList="layout-presets" label="Layout presets" rowIds={[custom.id]}>
 			<PresetRow
@@ -85,6 +85,4 @@ test("a custom preset's row offers Rename and Delete… as buttons; built-ins ca
 	]);
 	expect(row).toContain("Delete…");
 	expect(row).toContain("Custom");
-	expect(deletablePreset([custom], custom.id)).toBe(custom);
-	expect(deletablePreset([custom], balanced.id)).toBeNull();
 });

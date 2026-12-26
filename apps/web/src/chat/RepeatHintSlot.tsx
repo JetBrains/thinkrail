@@ -133,14 +133,14 @@ export function RepeatHintSlot({
 		reload === "reloaded" || reload === "unavailable" || !sessionId;
 
 	const runsSavedFile = async (
-		kind: RepeatPick,
+		kind: Exclude<RepeatPick, "rule">,
 		name: string,
 		path: string,
 		reload: AuthoringReload,
 		at: RepeatHintLocation,
 	) => {
 		const head = savedCommand(kind, name, []);
-		if (!head || !runsAsTyped(head)) return false;
+		if (!runsAsTyped(head)) return false;
 		if (at.sessionId) return reload === "reloaded";
 		const projectId = at.projectId;
 		if (!projectId) return false;
@@ -158,7 +158,7 @@ export function RepeatHintSlot({
 
 	const finish = async (
 		from: SaveOrigin,
-		kind: RepeatPick,
+		kind: Exclude<RepeatPick, "rule">,
 		name: string,
 		path: string,
 		reload: AuthoringReload,
@@ -166,7 +166,6 @@ export function RepeatHintSlot({
 		if (refreshes(reload)) onCommandsChanged?.();
 		const command = savedCommand(kind, name, from.variables);
 		const head = savedCommand(kind, name, []);
-		if (!command || !head) return;
 		const runs = await runsSavedFile(kind, name, path, reload, from.location);
 		const now = latest.current;
 		const untouched =

@@ -16,16 +16,15 @@ import { type LayoutAttention, readLayoutSelection, tupleKey } from "../../lib";
 import { AuxiliaryPaneHeader, AuxiliaryPaneHideButton } from "./AuxiliaryPaneHeader";
 import { resizeVisibleAuxiliaryGroups, visibleAuxiliaryGroups } from "./auxiliaryPresentation";
 import {
-	canCreateSideGroup,
+	canCreateAuxiliaryGroup,
 	canJoinAuxiliaryGroup,
-	canPlaceLayoutTab,
 	isLayoutUnavailable,
 	LAYOUT_LIMITS,
 	type LayoutGroupLocation,
 	type LayoutSide,
 	layoutTabName,
 	removeLayoutGroup,
-	setSideGroupFolded,
+	setAuxiliaryGroupFolded,
 	toolTab,
 	unplacedToolsForRegion,
 } from "./model";
@@ -104,13 +103,17 @@ export const SideGroupView = memo(function SideGroupView({
 			: null;
 	const canCreateAbove = Boolean(
 		draggedSideTab &&
-			canPlaceLayoutTab(draggedSideTab, side) &&
-			canCreateSideGroup(shared.document, side, draggedSideTab, shared.maxSideGroups, groupIndex),
+			canCreateAuxiliaryGroup(
+				shared.document,
+				side,
+				draggedSideTab,
+				shared.maxSideGroups,
+				groupIndex,
+			),
 	);
 	const canCreateBelow = Boolean(
 		draggedSideTab &&
-			canPlaceLayoutTab(draggedSideTab, side) &&
-			canCreateSideGroup(
+			canCreateAuxiliaryGroup(
 				shared.document,
 				side,
 				draggedSideTab,
@@ -283,7 +286,6 @@ export function AuxiliaryGroupHeader({
 	const dropEnabled =
 		selected?.kind !== "terminal" &&
 		!!shared.draggingTab &&
-		canPlaceLayoutTab(shared.draggingTab, region) &&
 		canJoinAuxiliaryGroup(group, shared.draggingTab);
 	const { setNodeRef, isOver } = useDroppable({
 		id: tupleKey("dnd-pane-header", region, group.id),
@@ -450,7 +452,12 @@ export const SideStack = memo(function SideStack({
 								selectedId={readLayoutSelection(attention, group.id)}
 								renderToolBody={renderToolBody}
 								onFold={() => {
-									const result = setSideGroupFolded(shared.document, side, group.id, !group.folded);
+									const result = setAuxiliaryGroupFolded(
+										shared.document,
+										side,
+										group.id,
+										!group.folded,
+									);
 									if (!isLayoutUnavailable(result))
 										shared.onApply({ ...result, focusGroupId: group.id });
 								}}

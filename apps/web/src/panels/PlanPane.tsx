@@ -298,16 +298,14 @@ function ItemBlock({
 	const hasDetails = Boolean(
 		item.note || item.summary || item.verification || feedback || set !== null,
 	);
-	const collapsible = hasDetails;
 	const [expanded, setExpanded] = useState(false);
 	const consumedFocusTick = useRef(0);
 	useEffect(() => {
-		if (!focusRequest || focusRequest.id !== item.id || !collapsible) return;
+		if (!focusRequest || focusRequest.id !== item.id || !hasDetails) return;
 		if (consumedFocusTick.current === focusRequest.tick) return;
 		consumedFocusTick.current = focusRequest.tick;
 		setExpanded(true);
-	}, [focusRequest, item.id, collapsible]);
-	const detailsClass = collapsible ? "hidden group-data-[expanded=true]:flex" : "flex";
+	}, [focusRequest, item.id, hasDetails]);
 	return (
 		<li
 			id={`plan-item-${item.id}`}
@@ -317,7 +315,7 @@ function ItemBlock({
 			data-reviewed={reviewed}
 			data-reviewing={reviewing}
 			data-changes-requested={changesRequested}
-			data-expanded={collapsible ? expanded : undefined}
+			data-expanded={hasDetails ? expanded : undefined}
 			className="group py-2"
 		>
 			<div className="flex items-start gap-8 rounded-sm p-4 transition-colors group-hover:bg-control-bg-hovered">
@@ -345,7 +343,7 @@ function ItemBlock({
 				</span>
 				<div className="flex min-w-0 flex-1 flex-col gap-2">
 					<div className="flex min-h-8 items-center gap-8">
-						{collapsible ? (
+						{hasDetails ? (
 							<button
 								type="button"
 								data-testid="plan-item-toggle"
@@ -413,7 +411,7 @@ function ItemBlock({
 							</span>
 						) : null}
 					</div>
-					{collapsible && (item.summary || item.verification || set) ? (
+					{item.summary || item.verification || set ? (
 						<div
 							data-testid="plan-item-meta"
 							className="flex flex-col gap-2 tr-text-metadata text-text-subtle group-data-[expanded=true]:hidden"
@@ -447,9 +445,7 @@ function ItemBlock({
 				</div>
 			</div>
 			{hasDetails ? (
-				<div
-					className={`mt-2 ml-24 flex-col gap-2 border-border-default border-l pl-12 ${detailsClass}`}
-				>
+				<div className="mt-2 ml-24 hidden flex-col gap-2 border-border-default border-l pl-12 group-data-[expanded=true]:flex">
 					{feedback ? (
 						<div
 							data-testid="plan-item-review-feedback"

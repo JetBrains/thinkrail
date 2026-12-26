@@ -79,7 +79,11 @@ export function Row({
 						item.disabledReason ? "text-text-disabled" : "text-text-default",
 					)}
 				>
-					<RowTitle title={item.title} lead={item.titleLead ?? 0} ranges={row.ranges.title} />
+					{highlightSpans(
+						item.title,
+						row.ranges.title,
+						item.titleLead ? [[0, item.titleLead]] : undefined,
+					)}
 				</span>
 				{item.subtitle ? (
 					<span
@@ -104,18 +108,6 @@ export function Row({
 			</span>
 		</div>
 	);
-}
-
-function RowTitle({
-	title,
-	lead,
-	ranges = [],
-}: {
-	title: string;
-	lead: number;
-	ranges: readonly (readonly [number, number])[] | undefined;
-}): ReactNode {
-	return highlightSpans(title, ranges, lead > 0 ? [[0, lead]] : undefined);
 }
 
 type Span = readonly [number, number];

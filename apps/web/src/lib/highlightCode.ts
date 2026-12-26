@@ -234,18 +234,7 @@ function spawnHighlighterWorker(events: HighlightWorkerEvents) {
 }
 
 const client = createHighlightClient({ spawn: spawnHighlighterWorker });
-
-export function highlightCode(code: string, lang: string, key: string) {
-	return client.highlightCode(code, lang, key);
-}
-
-export function cachedHighlight(code: string, lang: string) {
-	return client.cachedHighlight(code, lang);
-}
-
-function releaseHighlight(key: string) {
-	client.release(key);
-}
+export const { highlightCode, cachedHighlight } = client;
 
 export interface ShownHighlight {
 	seq: number;
@@ -292,7 +281,7 @@ export function useHighlightedCode(code: string, lang: string) {
 		});
 	}, [code, lang, key]);
 
-	useEffect(() => () => releaseHighlight(key), [key]);
+	useEffect(() => () => client.release(key), [key]);
 
 	return cached ?? staleHighlight(code, lang, latest);
 }

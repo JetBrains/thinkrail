@@ -62,16 +62,10 @@ function strongest(
 	return ATTENTION_RANK[next] < ATTENTION_RANK[current] ? next : current;
 }
 
-function contextBoost(
-	projectId: string,
-	workspaceId: string | null,
-	input: WorkItemsInput,
-): number {
+function contextBoost(projectId: string, workspaceId: string, input: WorkItemsInput): number {
 	return (
 		(projectId === input.contextProjectId ? CONTEXT_PROJECT_BOOST : 0) +
-		(workspaceId !== null && workspaceId === input.state.activeWorkspaceId
-			? CONTEXT_WORKSPACE_BOOST
-			: 0)
+		(workspaceId === input.state.activeWorkspaceId ? CONTEXT_WORKSPACE_BOOST : 0)
 	);
 }
 

@@ -12,14 +12,10 @@ const TOASTED_SOURCES: ReadonlySet<NativePageZoomSource> = new Set([
 	"palette",
 ]);
 
-export function toastsPageZoom(source: NativePageZoomSource): boolean {
-	return TOASTED_SOURCES.has(source);
-}
-
 export function installPageZoomToast(bridge = readNativePageZoomBridge()): () => void {
 	if (!bridge) return () => {};
 	return bridge.subscribe((zoom, source) => {
-		if (toastsPageZoom(source)) showPageZoomToast(bridge, zoom);
+		if (TOASTED_SOURCES.has(source)) showPageZoomToast(bridge, zoom);
 	});
 }
 

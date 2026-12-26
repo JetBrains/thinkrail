@@ -295,6 +295,15 @@ describe("references", () => {
 		);
 	});
 
+	it("rejects two styles whose dotted names give the same id", () => {
+		const base = doc({ "base.extra": { $ref: "probe.base" } });
+		const clash: Typography = {
+			...base,
+			textStyles: { ...base.textStyles, "probe.base": { extra: { $ref: "probe.base" } } },
+		};
+		expect(errorsFor(clash)).toContain("duplicate style id: probe.base.extra");
+	});
+
 	it("rejects a missing reference target", () => {
 		expect(errorsFor(doc({ alias: { $ref: "probe.nope" } }))).toContain(
 			"probe.alias: $ref to unknown style 'probe.nope'",

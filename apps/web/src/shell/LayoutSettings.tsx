@@ -145,13 +145,6 @@ function setDefaultPreset(preset: LayoutPreset): void {
 	});
 }
 
-export function deletablePreset(
-	customs: readonly LayoutPreset[],
-	presetId: string,
-): LayoutPreset | null {
-	return customs.find((preset) => preset.id === presetId) ?? null;
-}
-
 function forgetDefault(presetId: string): void {
 	const state = useAppStore.getState();
 	if (state.localLayoutPreferences.defaultPresetId !== presetId) return;
@@ -546,7 +539,7 @@ function PresetsGroup() {
 	};
 
 	const askDelete = (presetId: string) => {
-		const preset = deletablePreset(customs, presetId);
+		const preset = customs.find((candidate) => candidate.id === presetId);
 		if (preset && !saving) setDeleting(preset);
 	};
 
