@@ -1,18 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import type { UserFontFile } from "@thinkrail/contracts";
+import { memoryAdapter } from "../memoryAdapter.test";
 import { readFontsHint, writeFontsHint } from "./hint";
 import { DEFAULT_FONT_PREFERENCE } from "./runtime";
 
-const store = new Map<string, string>();
+const { adapter, values: store } = memoryAdapter();
 const savedStorage = Reflect.get(globalThis, "localStorage");
 
 beforeEach(() => {
 	store.clear();
-	Reflect.set(globalThis, "localStorage", {
-		getItem: (key: string) => store.get(key) ?? null,
-		setItem: (key: string, value: string) => store.set(key, value),
-		removeItem: (key: string) => store.delete(key),
-	});
+	Reflect.set(globalThis, "localStorage", adapter);
 });
 
 afterEach(() => {

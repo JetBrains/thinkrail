@@ -3,7 +3,6 @@ import type { ToolRenderer, ToolRenderProps } from "@thinkrail/extension-api/web
 import { currentTranslator } from "@thinkrail/locales/react";
 import {
 	ResourceEnvironmentProvider,
-	type ResourceHost,
 	ResourceHostProvider,
 	ResourcePreferencesProvider,
 	ResourceScopeProvider,
@@ -22,6 +21,7 @@ import {
 	isInteractiveTool,
 	resolveProminence,
 } from "../chat/toolRegistry";
+import { stubResourceHost } from "../stubResourceHost.test";
 import { followInstalledWebExtensions } from "./follow";
 import {
 	enabledWebExtensions,
@@ -405,22 +405,7 @@ describe("web extension loader", () => {
 	});
 });
 
-const resourceHost: ResourceHost = {
-	markdown: () => null,
-	code: {
-		languages: [],
-		languageId: () => null,
-		pierreTheme: { name: "test", appearance: "dark", style: {} },
-		editorTheme: () => ({ rules: [], colors: {} }),
-	},
-	bytesUrl: () => "",
-	openFile: () => {},
-	openComparison: () => {},
-	readFile: () => new Promise(() => {}),
-	subscribeFileChanges: () => () => {},
-	FileReview: () => null,
-	ReviewSend: () => null,
-};
+const resourceHost = stubResourceHost({ readFile: () => new Promise(() => {}) });
 
 const actions: ChatActions = {
 	cancelAutomaticReveal: () => {},

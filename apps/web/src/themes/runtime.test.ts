@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DEFAULT_CONFIG } from "@thinkrail/contracts";
+import { memoryAdapter } from "../memoryAdapter.test";
 import {
 	buildThemeCatalog,
 	clearUserThemes,
@@ -19,6 +20,12 @@ import {
 	type ThemePreference,
 	writeThemeHint,
 } from "./runtime";
+
+function stubStablePreferences(initial: Record<string, string> = {}): Map<string, string> {
+	const { adapter, values } = memoryAdapter(initial);
+	Reflect.set(globalThis, "__THINKRAIL_STABLE_PREFERENCES__", adapter);
+	return values;
+}
 
 function bundledCandidates(): Record<string, unknown> {
 	const dir = join(import.meta.dir, "bundled");
@@ -126,12 +133,7 @@ test("system appearance observation defaults light and cleans up its listener", 
 
 test("theme hints migrate legacy ids and use the native stable adapter", () => {
 	const HINT_KEY = "thinkrail-theme";
-	const stored = new Map<string, string>([[HINT_KEY, "light"]]);
-	Reflect.set(globalThis, "__THINKRAIL_STABLE_PREFERENCES__", {
-		getItem: (key: string) => stored.get(key) ?? null,
-		setItem: (key: string, value: string) => stored.set(key, value),
-		removeItem: (key: string) => stored.delete(key),
-	});
+	const stored = stubStablePreferences({ [HINT_KEY]: "light" });
 	try {
 		expect(readThemeHint()).toEqual({ theme: "light", themeMode: "fixed" });
 		const preference: ThemePreference = {
@@ -205,12 +207,7 @@ test("a user theme copied before dangerHover/onDanger existed still installs", (
 });
 
 test("only the user themes the hint needs are cached and reinstalled before the host answers", () => {
-	const stored = new Map<string, string>();
-	Reflect.set(globalThis, "__THINKRAIL_STABLE_PREFERENCES__", {
-		getItem: (key: string) => stored.get(key) ?? null,
-		setItem: (key: string, value: string) => stored.set(key, value),
-		removeItem: (key: string) => stored.delete(key),
-	});
+	const stored = stubStablePreferences();
 	try {
 		installThemeCatalog(buildThemeCatalog(bundledCandidates()));
 		installUserThemes([
@@ -250,12 +247,7 @@ test("a user theme id shaped like an object prototype key stays an ordinary id",
 });
 
 test("an unsupported host clears user themes, and an oversized cache is dropped, not written", () => {
-	const stored = new Map<string, string>();
-	Reflect.set(globalThis, "__THINKRAIL_STABLE_PREFERENCES__", {
-		getItem: (key: string) => stored.get(key) ?? null,
-		setItem: (key: string, value: string) => stored.set(key, value),
-		removeItem: (key: string) => stored.delete(key),
-	});
+	const stored = stubStablePreferences();
 	try {
 		installThemeCatalog(buildThemeCatalog(bundledCandidates()));
 		installUserThemes([

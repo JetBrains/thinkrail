@@ -1,7 +1,8 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
 import type { SessionSummary } from "@thinkrail/contracts";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { headlessReact } from "../../settingsKit/settingsFakeDom.test";
 import type { WorkspaceLayoutDocument } from "../layout";
 
 const catalogs: { resolve: (summaries: SessionSummary[]) => void }[] = [];
@@ -27,25 +28,14 @@ const { hydrateChatResource, useWorkspaceChatCatalogReconciliation } = await imp
 	"./chatReconciliation"
 );
 const { openChatInTab } = await import("../../panels/openChat");
-type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
-const globals = globalThis as ReactGlobals;
-const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
 const initial = useAppStore.getInitialState();
 let workspaceId: string;
 let sequence = 0;
 let root: Root | undefined;
 
-beforeAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
-	globals.window = {
-		event: undefined,
-		HTMLIFrameElement: class {},
-		document: { activeElement: null },
-	};
-});
+const { container } = headlessReact();
+
 afterAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-	globals.window = saved.window;
 	mock.module("../../transport", () => actualTransport);
 });
 beforeEach(() => {
@@ -132,17 +122,7 @@ function Reconciliation() {
 }
 
 async function mount(): Promise<void> {
-	const noop = () => {};
-	root = createRoot({
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element);
+	root = createRoot(container());
 	await act(async () => root?.render(<Reconciliation />));
 }
 

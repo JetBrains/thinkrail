@@ -1,40 +1,6 @@
 import { expect, test } from "bun:test";
-import {
-	DETAIL_POLL_MS,
-	type DetailPollScheduler,
-	detailRetryDelay,
-	startDetailPolling,
-} from "./detailPolling";
-
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	let reject!: (error: unknown) => void;
-	const promise = new Promise<T>((resolvePromise, rejectPromise) => {
-		resolve = resolvePromise;
-		reject = rejectPromise;
-	});
-	return { promise, resolve, reject };
-}
-
-function controlledScheduler() {
-	const tasks: { callback: () => void; delayMs: number }[] = [];
-	const scheduler: DetailPollScheduler = {
-		set: (callback, delayMs) => {
-			const task = { callback, delayMs };
-			tasks.push(task);
-			return task;
-		},
-		clear: (timer) => {
-			const index = tasks.indexOf(timer as (typeof tasks)[number]);
-			if (index >= 0) tasks.splice(index, 1);
-		},
-	};
-	return {
-		scheduler,
-		tasks,
-		runNext: () => tasks.shift()?.callback(),
-	};
-}
+import { DETAIL_POLL_MS, detailRetryDelay, startDetailPolling } from "./detailPolling";
+import { manualScheduler } from "./manualScheduler.test";
 
 async function flushPromises() {
 	await Promise.resolve();
@@ -42,11 +8,11 @@ async function flushPromises() {
 }
 
 test("polling waits for each live response before scheduling the next read", async () => {
-	const first = deferred<{ status: "running" | "completed"; revision: number }>();
-	const second = deferred<{ status: "running" | "completed"; revision: number }>();
+	const first = Promise.withResolvers<{ status: "running" | "completed"; revision: number }>();
+	const second = Promise.withResolvers<{ status: "running" | "completed"; revision: number }>();
 	const reads = [first, second];
 	const results: number[] = [];
-	const { scheduler, tasks, runNext } = controlledScheduler();
+	const { scheduler, delays, fire } = manualScheduler();
 	let readCount = 0;
 
 	const stop = startDetailPolling({
@@ -63,19 +29,19 @@ test("polling waits for each live response before scheduling the next read", asy
 	});
 
 	expect(readCount).toBe(1);
-	expect(tasks).toHaveLength(0);
+	expect(delays()).toHaveLength(0);
 	first.resolve({ status: "running", revision: 1 });
 	await flushPromises();
 	expect(results).toEqual([1]);
-	expect(tasks.map((task) => task.delayMs)).toEqual([DETAIL_POLL_MS]);
+	expect(delays()).toEqual([DETAIL_POLL_MS]);
 
-	runNext();
+	fire();
 	expect(readCount).toBe(2);
-	expect(tasks).toHaveLength(0);
+	expect(delays()).toHaveLength(0);
 	second.resolve({ status: "completed", revision: 2 });
 	await flushPromises();
 	expect(results).toEqual([1, 2]);
-	expect(tasks).toHaveLength(0);
+	expect(delays()).toHaveLength(0);
 	stop.dispose();
 });
 
@@ -83,7 +49,7 @@ test("transient failures back off while a permanent miss stops polling", async (
 	const transient = new Error("offline");
 	const permanent = new Error("missing");
 	const errors: unknown[] = [];
-	const { scheduler, tasks, runNext } = controlledScheduler();
+	const { scheduler, delays, fire } = manualScheduler();
 	let readCount = 0;
 
 	startDetailPolling({
@@ -100,11 +66,11 @@ test("transient failures back off while a permanent miss stops polling", async (
 
 	await flushPromises();
 	expect(errors).toEqual([transient]);
-	expect(tasks.map((task) => task.delayMs)).toEqual([500]);
-	runNext();
+	expect(delays()).toEqual([500]);
+	fire();
 	await flushPromises();
 	expect(errors).toEqual([transient, permanent]);
-	expect(tasks).toHaveLength(0);
+	expect(delays()).toHaveLength(0);
 });
 
 test("transcript retry backoff is capped while the dialog remains open", () => {
@@ -115,8 +81,8 @@ test("transcript retry backoff is capped while the dialog remains open", () => {
 });
 
 test("manual refresh cannot overlap a pending read and cancellation fences late results", async () => {
-	const pending = deferred<number>();
-	const { scheduler, tasks } = controlledScheduler();
+	const pending = Promise.withResolvers<number>();
+	const { scheduler, delays } = manualScheduler();
 	const results: number[] = [];
 	let reads = 0;
 	const polling = startDetailPolling({
@@ -137,12 +103,12 @@ test("manual refresh cannot overlap a pending read and cancellation fences late 
 	pending.resolve(1);
 	await flushPromises();
 	expect(results).toEqual([]);
-	expect(tasks).toHaveLength(0);
+	expect(delays()).toHaveLength(0);
 });
 
 test("closing a live detail clears its next timer; a settled detail never restarts on refresh", async () => {
 	for (const live of [true, false]) {
-		const { scheduler, tasks } = controlledScheduler();
+		const { scheduler, delays } = manualScheduler();
 		let reads = 0;
 		const polling = startDetailPolling({
 			read: async () => ++reads,
@@ -153,10 +119,10 @@ test("closing a live detail clears its next timer; a settled detail never restar
 			scheduler,
 		});
 		await flushPromises();
-		expect(tasks).toHaveLength(live ? 1 : 0);
+		expect(delays()).toHaveLength(live ? 1 : 0);
 		if (!live) polling.refresh();
 		polling.dispose();
-		expect(tasks).toHaveLength(0);
+		expect(delays()).toHaveLength(0);
 		expect(reads).toBe(1);
 	}
 });

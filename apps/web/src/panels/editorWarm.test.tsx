@@ -1,28 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import {
-	ResourceEnvironmentProvider,
-	type ResourceHost,
-	ResourceHostProvider,
-} from "@thinkrail/resource-renderers";
+import { ResourceEnvironmentProvider, ResourceHostProvider } from "@thinkrail/resource-renderers";
 import { renderToStaticMarkup } from "react-dom/server";
+import { stubResourceHost } from "../stubResourceHost.test";
 import { holdEditorWarm, useEditorWarm, warmOnHover, whenFilesTreeIdle } from "./editorWarm";
 
-const host: ResourceHost = {
-	markdown: () => null,
-	code: {
-		languages: [],
-		languageId: () => null,
-		pierreTheme: { name: "test", appearance: "dark", style: {} },
-		editorTheme: () => ({ rules: [], colors: {} }),
-	},
-	bytesUrl: () => "",
-	openFile: () => {},
-	openComparison: () => {},
-	readFile: async () => ({ content: "" }),
-	subscribeFileChanges: () => () => {},
-	FileReview: () => null,
-	ReviewSend: () => null,
-};
+const host = stubResourceHost();
 
 const originalIdle = {
 	request: globalThis.requestIdleCallback,
