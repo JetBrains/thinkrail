@@ -3956,10 +3956,6 @@ export async function clampThinkingForModel(
 	return clampThinkingLevel(resolveWireModel(generation.runtime, ref), level);
 }
 
-export function isSessionStreaming(sessionId: string): boolean {
-	return mustGet(sessionId).isStreaming;
-}
-
 export function liveParentContext(sessionId: string): ParentContext | undefined {
 	const entry = sessions.get(sessionId);
 	if (!entry || !canUseSessionResources(sessionId, entry.workspaceId)) return undefined;

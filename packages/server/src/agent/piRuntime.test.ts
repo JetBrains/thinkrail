@@ -33,7 +33,6 @@ import {
 	piLoginOptions,
 	preparePiRuntimeGeneration,
 	refreshCatalogs,
-	refreshCatalogsDetached,
 	settlePiCredentialWrites,
 } from "./piRuntime";
 
@@ -636,7 +635,7 @@ const settled = () => new Promise<void>((r) => setTimeout(r, 0));
 
 test("an implicit trigger opts into the network per-call but stays behind pi's freshness throttle", () => {
 	const { runtime, calls } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(1);
 	const options = calls[0];
 	expect(options?.allowNetwork).toBe(true);
@@ -652,7 +651,7 @@ test("an explicit refresh forces past the freshness throttle", () => {
 
 test("a forced refresh does not settle for an in-flight throttled pass — it queues behind it", async () => {
 	const { runtime, calls, resolve } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	const forced = refreshCatalogs(runtime, { force: true });
 	expect(calls.length).toBe(1);
 
@@ -667,40 +666,40 @@ test("a forced refresh does not settle for an in-flight throttled pass — it qu
 test("an implicit trigger joins an in-flight forced pass (a forced result satisfies it)", () => {
 	const { runtime, calls } = fakeRuntime();
 	void refreshCatalogs(runtime, { force: true });
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(1);
 });
 
 test("single-flight: repeated triggers while one refresh is pending don't stack network tasks", async () => {
 	const { runtime, calls, resolve } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
-	refreshCatalogsDetached(runtime);
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
+	void refreshCatalogs(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(1);
 
 	resolve();
 	await settled();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(2);
 });
 
 test("a rejected refresh is swallowed and does not wedge future refreshes", async () => {
 	const { runtime, calls, reject } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	reject(new Error("pi.dev unreachable"));
 	await settled();
 
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(2);
 });
 
 test("an aborted (timed-out) refresh is tolerated and frees the single-flight slot", async () => {
 	const { runtime, calls, resolve } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	resolve({ aborted: true, errors: new Map() });
 	await settled();
 
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(2);
 });
 
@@ -721,17 +720,17 @@ test("a caller's await is bounded even when pi's pass never settles", async () =
 
 test("per-provider failures in a completed refresh are tolerated (result is only logged)", async () => {
 	const { runtime, calls, resolve } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	resolve({ aborted: false, errors: new Map([["someprovider", new Error("boom")]]) });
 	await settled();
 
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(2);
 });
 
 test("awaited refresh shares the single-flight slot with a detached trigger", async () => {
 	const { runtime, calls, resolve } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	const awaited = refreshCatalogs(runtime);
 	expect(calls.length).toBe(1);
 
@@ -763,7 +762,7 @@ test("awaited refresh under PI_OFFLINE resolves immediately without a network ta
 test("PI_OFFLINE disables the refresh entirely", () => {
 	process.env.PI_OFFLINE = "1";
 	const { runtime, calls } = fakeRuntime();
-	refreshCatalogsDetached(runtime);
+	void refreshCatalogs(runtime);
 	expect(calls.length).toBe(0);
 });
 

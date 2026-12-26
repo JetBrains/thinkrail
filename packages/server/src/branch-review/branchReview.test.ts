@@ -3,14 +3,16 @@ import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-	detectReviewProvider,
 	findBranchReviewOutcomeWithRunner,
-	findOpenBranchReviewWithRunner,
 	forgetOpenBranchReview,
 	OPEN_BRANCH_REVIEW_CACHE_TTL_MS,
 	providerFromRemoteUrl,
 	reviewNumber,
 } from "./branchReview";
+
+const findOpenBranchReviewWithRunner = async (
+	...args: Parameters<typeof findBranchReviewOutcomeWithRunner>
+) => (await findBranchReviewOutcomeWithRunner(...args)).value;
 
 const dirs: string[] = [];
 const repositoryEnvironmentKeys = [
@@ -85,7 +87,12 @@ test("prefers the branch push remote", async () => {
 	const cwd = repo("https://github.com/acme/app.git");
 	runGit(cwd, "remote", "add", "mirror", "https://gitlab.com/acme/app.git");
 	runGit(cwd, "config", "branch.feature.pushRemote", "mirror");
-	expect(await detectReviewProvider(cwd, "feature")).toBe("gitlab");
+	const commands: string[][] = [];
+	await findOpenBranchReviewWithRunner(cwd, "feature", async (_cwd, command) => {
+		commands.push(command);
+		return { ok: true, out: "[]" };
+	});
+	expect(commands[0]?.[0]).toBe("glab");
 });
 
 test("remote inspection yields to the event loop before the provider is asked", async () => {

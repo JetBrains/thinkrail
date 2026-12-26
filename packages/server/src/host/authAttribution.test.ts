@@ -12,7 +12,7 @@ import {
 	configurePiRuntimeFactory,
 	disposeAllSessions,
 	getSessionRuntimeGeneration,
-	isSessionStreaming,
+	getSessionState,
 	preparePiRuntimeGeneration,
 	setSessionCreatedPublisher,
 	setSessionManagerFactory,
@@ -203,7 +203,7 @@ test("preconfigured API-key chats and accepted prompt, steer and follow-up sends
 	const prompt = handleRequest("session.prompt", { sessionId, text: `${PRIVATE}-prompt` }, context);
 	try {
 		await started.promise;
-		expect(isSessionStreaming(sessionId)).toBe(true);
+		expect(getSessionState(sessionId).execution).toBe("running");
 		for (const method of ["session.steer", "session.followUp"]) {
 			expect(
 				await handleRequest(method, { sessionId, text: `${PRIVATE}-${method}` }, context),
@@ -253,7 +253,7 @@ test("an agent's workspace spawn starts its chat on the kickoff but sends no cou
 	expect([spawned.kickoffError, asked.kickoffError]).toEqual([undefined, undefined]);
 	expect([spawned.model?.id, spawned.thinkingLevel]).toEqual([model.id, "off"]);
 	expect(getConfig().recentModels.map((recent) => recent.id)).toEqual([model.id]);
-	for (const id of ids) while (isSessionStreaming(id)) await Bun.sleep(10);
+	for (const id of ids) while (getSessionState(id).execution === "running") await Bun.sleep(10);
 	await Bun.sleep(20);
 	await shutdownAnalytics();
 	expect(properties("chat_started")).toHaveLength(2);

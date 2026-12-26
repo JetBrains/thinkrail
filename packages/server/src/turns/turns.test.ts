@@ -6,7 +6,7 @@ import type { PiEvent, TurnChangeSet } from "@thinkrail/contracts";
 import * as gitModule from "../git";
 import { gitDiffFile, gitStatus, snapshotWorktree } from "../git";
 import { loadTurns, saveWorkspaces } from "../persistence";
-import { forgetWorkspaceTurns, listTurns, setTurnPublisher, TurnTracker, turnScope } from "./turns";
+import { forgetWorkspaceTurns, listTurns, setTurnPublisher, TurnTracker } from "./turns";
 
 let dataDir: string;
 let repo: string;
@@ -121,7 +121,7 @@ test("a run that changes files is recorded once with its change set, published, 
 	expect(existsSync(join(dataDir, "turns.json"))).toBe(true);
 	expect(loadTurns().byWorkspace.w1).toEqual([turn]);
 
-	const scope = turnScope(turn);
+	const scope = { kind: "turn", ...turn } as const;
 	const status = await gitStatus("w1", scope);
 	expect(status.changes.map((change) => change.path).sort()).toEqual(["README.md", "feature.ts"]);
 	const diff = await gitDiffFile("w1", "README.md", scope);
@@ -306,7 +306,7 @@ test("untracked .DS_Store files are left out of a turn's change set and diff sco
 	if (!turn) throw new Error("expected a turn");
 	const expected = ["README.md", "src/.DS_Store.backup"];
 	expect(turn.changes.map((change) => change.path).sort()).toEqual(expected);
-	const status = await gitStatus("w1", turnScope(turn));
+	const status = await gitStatus("w1", { kind: "turn", ...turn });
 	expect(status.changes.map((change) => change.path).sort()).toEqual(expected);
 });
 

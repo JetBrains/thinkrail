@@ -984,11 +984,6 @@ export async function reclaimWorktree(ws: Workspace): Promise<void> {
 	}
 }
 
-export async function removeWorkspace(id: string): Promise<void> {
-	const ws = forgetWorkspace(id);
-	if (ws) await reclaimWorktree(ws);
-}
-
 export interface StagedWorktreeRemoval {
 	restore(): Promise<boolean>;
 	discard(): Promise<boolean>;

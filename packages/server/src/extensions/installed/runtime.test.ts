@@ -200,14 +200,11 @@ describe("reconcile", () => {
 		await runtime.reconcile();
 		writeFileSync(join(dataDir, "extensions.json"), "{ not json");
 		await runtime.reconcile();
-		expect(runtime.fileError()).toContain("not valid JSON");
 		expect(stateOf(runtime, folder)?.state).toBe("loaded");
 		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: "nope" }));
 		await runtime.reconcile();
-		expect(runtime.fileError()).toContain("list of source strings");
 		declare();
 		await runtime.reconcile();
-		expect(runtime.fileError()).toBeUndefined();
 		expect(runtime.records()).toEqual([]);
 		expect(existsSync(join(folder, "package.json"))).toBe(true);
 	});
@@ -978,6 +975,9 @@ describe("status file", () => {
 		expect(refused.extensions).toEqual([
 			expect.objectContaining({ source: folder, name: "kept-ext", state: "loaded" }),
 		]);
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: "nope" }));
+		await runtime.reconcile();
+		expect(statusOf(dataDir).fileError).toContain("list of source strings");
 		declare(folder);
 		await runtime.reconcile();
 		expect(statusOf(dataDir).fileError).toBeUndefined();

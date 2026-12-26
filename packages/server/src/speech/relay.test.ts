@@ -94,7 +94,6 @@ function clientSocket() {
 				if (parsed) messages.push(parsed);
 				notify();
 			},
-			close() {},
 		},
 		async until(type: SpeechServerMessage["type"], timeoutMs = 10_000) {
 			const deadline = Date.now() + timeoutMs;
