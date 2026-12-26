@@ -24,6 +24,7 @@ import {
 	accessCookieNames,
 	CHANNEL_ROUTE,
 	CHAT_ATTACHMENTS_ROUTE,
+	CONNECTION_PING_PROTOCOL_VERSION,
 	CONTINUATION_PROTOCOL_VERSION,
 	EXTENSION_ASSETS_ROUTE,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
@@ -365,7 +366,13 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { socketClient } from "./socketClient";
-import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
+import {
+	announceLargeFrame,
+	PONG,
+	type SlowConsumerError,
+	sendOrQuarantine,
+	settleSlowConsumer,
+} from "./socketSend";
 import { cleanStart, type OnStartFailure } from "./startup";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { createTailnetIdentifier } from "./tailnetIdentity";
@@ -811,6 +818,7 @@ async function startServer(
 					: [],
 				config: getConfig(),
 				access: { principal: summaryOf(peopleState(), client.data.principal) },
+				...(client.data.pings ? { pings: true } : {}),
 				...(speech ? { speech: speechStatus() } : {}),
 				...(appVersion ? { appVersion } : {}),
 				...(hostUpdateNotice ? { hostUpdate: hostUpdateNotice } : {}),
@@ -820,9 +828,13 @@ async function startServer(
 					? "yes"
 					: "no",
 			});
-			const welcomeStatus = client.send(
-				JSON.stringify({ channel: WS_CHANNELS.serverWelcome, data: welcome }),
+			const welcomeFrame = JSON.stringify({ channel: WS_CHANNELS.serverWelcome, data: welcome });
+			announceLargeFrame(
+				client,
+				welcomeFrame,
+				client.data.protocolVersion >= CONNECTION_PING_PROTOCOL_VERSION,
 			);
+			const welcomeStatus = client.send(welcomeFrame);
 			const welcomeDelivery = terminalDeliveryForSendStatus(welcomeStatus);
 			if (welcomeDelivery === "unavailable") {
 				client.close();
@@ -845,6 +857,10 @@ async function startServer(
 				return;
 			}
 			if (typeof req !== "object" || req === null) return;
+			if ("ping" in req) {
+				sendOrQuarantine(client, PONG, "pong", warnSlowConsumer);
+				return;
+			}
 			if ("ack" in req && Array.isArray(req.ack)) {
 				abandonmentReports.record(
 					requestReplays.acknowledge(client.data.clientKey, req.ack.filter(isRequestId)),
@@ -1003,7 +1019,9 @@ async function startServer(
 			await refreshRecentProjectFolders(RECENT_FOLDER_CHECK_BUDGET_MS);
 			const { principal: admitted } = await resolveAccess();
 			if (admitted.kind === "anonymous") return new Response("unauthorized", { status: 401 });
-			return incoming.upgrade({ route: "wire", client: clientDataOf(url.searchParams, admitted) })
+			const data = clientDataOf(url.searchParams, admitted);
+			const pings = data.protocolVersion >= CONNECTION_PING_PROTOCOL_VERSION;
+			return incoming.upgrade({ route: "wire", client: { ...data, pings } })
 				? undefined
 				: new Response("ws upgrade failed", { status: 400 });
 		}
@@ -1389,7 +1407,9 @@ async function startServer(
 		const ws = clients.get(clientKey);
 		if (!ws || ws.data.slowSince !== undefined) return "unavailable";
 		try {
-			const delivery = terminalDeliveryForSendStatus(ws.send(JSON.stringify({ channel, data })));
+			const frame = JSON.stringify({ channel, data });
+			announceLargeFrame(ws, frame);
+			const delivery = terminalDeliveryForSendStatus(ws.send(frame));
 			if (delivery !== "delivered") terminalBackpressured.add(clientKey);
 			return delivery;
 		} catch {

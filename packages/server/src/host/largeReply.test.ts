@@ -7,12 +7,15 @@ import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
+import { loadProjects, saveProjects } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { createServer, type RunningServer } from "./server";
 
 interface Frame {
 	channel?: string;
 	id?: string;
+	data?: unknown;
+	incoming?: number;
 	ok?: boolean;
 	result?: unknown;
 }
@@ -72,11 +75,18 @@ test("replies queued behind one larger than Bun's default 16 MiB buffer still ar
 		`ws://127.0.0.1:${server.port}/ws?client=large-reply&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
 	);
 	const replies = new Map<string, Frame>();
+	const arrived: string[] = [];
+	let welcome: unknown;
 	let closed = false;
 	const welcomed = new Promise<void>((resolve) => {
 		socket.addEventListener("message", (event) => {
 			const frame = JSON.parse(String(event.data)) as Frame;
-			if (frame.channel === WS_CHANNELS.serverWelcome) resolve();
+			if (frame.channel === WS_CHANNELS.serverWelcome) {
+				welcome = frame.data;
+				resolve();
+			}
+			const size = String(event.data).length;
+			arrived.push(frame.incoming === undefined ? `${size}` : `incoming ${frame.incoming}`);
 			if (frame.id) replies.set(frame.id, frame);
 		});
 	});
@@ -114,5 +124,33 @@ test("replies queued behind one larger than Bun's default 16 MiB buffer still ar
 		expect((frame.result as WsResult<"fs.readFile">).content).toHaveLength(BIG_FILE_BYTES);
 	}
 	expect(small.ok).toBe(true);
+	expect(welcome).toMatchObject({ pings: true });
+	const large = arrived.flatMap((size, index) => (Number(size) > BIG_FILE_BYTES ? [index] : []));
+	expect(large).toHaveLength(2);
+	for (const index of large) expect(arrived[index - 1]).toBe(`incoming ${arrived[index]}`);
+	expect(arrived.filter((size) => size.startsWith("incoming"))).toHaveLength(2);
 	socket.close();
 }, 30_000);
+
+test("a welcome larger than what a slow link carries in time is announced too", async () => {
+	const [project] = loadProjects();
+	if (!project) throw new Error("no project is open");
+	const acknowledgedSkills = Array.from({ length: 10_000 }, (_, index) =>
+		`skill-${index}`.padEnd(40, "x"),
+	);
+	saveProjects([{ ...project, acknowledgedSkills }]);
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${server.port}/ws?client=large-welcome&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
+	);
+	const arrived: string[] = [];
+	await new Promise<void>((resolve) => {
+		socket.addEventListener("message", (event) => {
+			arrived.push(String(event.data));
+			if (arrived.length === 2) resolve();
+		});
+	});
+	const [size = "", welcome = ""] = arrived;
+	expect(JSON.parse(size)).toEqual({ incoming: Buffer.byteLength(welcome) });
+	expect(JSON.parse(welcome)).toMatchObject({ channel: WS_CHANNELS.serverWelcome });
+	socket.close();
+});

@@ -1651,7 +1651,13 @@ version, since a browser never opens it:
   still considers unresolved, so the host can release everything else. `resume` exists because a receipt is only
   as reliable as the socket carrying it and nothing would ever re-send a lost one: restating the live set beats
   confirming the confirmations. This behavior is protocol-versioned — a replaying UI must never run against a
-  pre-dedup host. **`WS_MAX_FRAME_BYTES`** (16 MiB, UTF-8 bytes) is the largest client→host frame: the
+  pre-dedup host. From **`CONNECTION_PING_PROTOCOL_VERSION`** (155) `ServerWelcome.pings` says that nothing
+  below the wire tells this client when its connection died (a browser's WebSocket cannot ping), so it may
+  send **`WsPing`** (`{ ping: true }`) and gets **`WsPong`** (`{ pong: true }`). On such a connection the host
+  puts **`WsIncoming`** (`{ incoming: bytes }`) ahead of a large message, and every client from 155 gets it ahead of a large welcome, since the client sees no part of it
+  until all of it is there. The two answers are `WsLivenessMessage`, outside `WsServerMessage`: they carry
+  nothing and are never acked or replayed. A connection over the channel gets no `pings`: the channel has its
+  own ([[module-channel]]). **`WS_MAX_FRAME_BYTES`** (16 MiB, UTF-8 bytes) is the largest client→host frame: the
   host's `maxPayloadLength` and the size above which `WsTransport.request` refuses to send. A frame over it
   would close the socket and be replayed on every reconnect, so a message's `REQUEST_IMAGE_BASE64_BUDGET`
   (12 MiB) stays under it with room for the text. It equals Bun's default, which every earlier host

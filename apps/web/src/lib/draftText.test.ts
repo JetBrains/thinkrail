@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { withoutSentDraft, withRestoredDraft, withReturnedText } from "./index";
+import { stillReturned, withoutSentDraft, withRestoredDraft, withReturnedText } from "./index";
 
 describe("a draft held by an upload", () => {
 	test("text restored meanwhile goes above the held draft", () => {
@@ -25,4 +25,11 @@ test("a message put on top leaves the draft below it exactly as typed", () => {
 	const typed = "\n\nship build";
 	const { draft } = withReturnedText(typed, [], { text: "earlier", sentAt: 1 });
 	expect(withoutSentDraft(draft, typed)).toBe("earlier");
+});
+
+test("a message sent again or cleared is not looked for in the next draft", () => {
+	const returned = [{ text: "yes", sentAt: 1 }];
+	expect(stillReturned("yes\n\nand more", returned)).toEqual(returned);
+	expect(stillReturned("", returned)).toEqual([]);
+	expect(stillReturned("yes, all of it", returned)).toEqual([]);
 });

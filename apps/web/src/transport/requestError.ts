@@ -3,12 +3,15 @@ import type { WsErrorCode, WsErrorDetail } from "@thinkrail/contracts";
 export class RequestError extends Error {
 	readonly code: WsErrorCode;
 	readonly detail: WsErrorDetail | undefined;
+	/** It answers a request sent again over a new connection, so the first try may have run. */
+	readonly resent: boolean;
 
-	constructor(code: WsErrorCode, message: string, detail?: WsErrorDetail) {
+	constructor(code: WsErrorCode, message: string, detail?: WsErrorDetail, resent = false) {
 		super(message);
 		this.name = "RequestError";
 		this.code = code;
 		this.detail = detail;
+		this.resent = resent;
 	}
 }
 

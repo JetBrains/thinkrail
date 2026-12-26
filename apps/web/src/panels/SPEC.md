@@ -2267,7 +2267,8 @@ a project picker, the prompt hero, and the reused
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
   mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
-  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  (`appendUserMessage`) and not awaited; one that fails is settled by the chat's own rule (`settleRefusedSend`,
+  [[submodule-web-chat]]): an error under it, or the text back in the **chat's** composer with a notice.
   Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
   awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
   draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not

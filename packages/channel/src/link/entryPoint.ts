@@ -200,7 +200,7 @@ function receive(stream: ChannelStream, method: string, cut: () => void): Promis
 async function forward(link: HostLink, req: Request, url: URL, cut: () => void): Promise<Response> {
 	let stream: ChannelStream;
 	try {
-		const channel = await link.channel();
+		const channel = await link.channel(req.signal);
 		if (req.signal.aborted) return unavailable();
 		stream = channel.openStream(
 			HTTP_STREAM_KIND,
@@ -229,7 +229,7 @@ async function upgrade(
 ): Promise<Response | undefined> {
 	let channel: SecureChannel;
 	try {
-		channel = await link.channel();
+		channel = await link.channel(req.signal);
 	} catch {
 		return unavailable();
 	}

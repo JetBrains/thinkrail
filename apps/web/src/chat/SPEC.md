@@ -2724,10 +2724,10 @@ Unknown custom messages retain their existing behavior.
   message goes back **with no error turn, but a notice above the composer** (`SendNoticeCard`) when that read
   is due or already dropped its bubble (`selectErrorTurnWouldVanish`: around every reconnect), and when the
   host never answered it. The notice names the case: **`SEND_ALREADY_RECEIVED`** (resent over a host restart)
-  and a sent message with no answer in time may have run, so they ask the person to check the chat first, also
+  a sent message with no answer in time, and one that is refused by access only when it is resent, may have run, so they ask the person to check the chat first, also
   when a message that surely did not run comes back beside it; one
   that never left the page, or was refused, says that and why. It stays until they dismiss it or the composer
-  sends that draft (a suggestion or Try again leaves both; a resend that comes back brings a may-have-run
+  sends that draft, and it takes the focus only when nothing outside that chat has it (a suggestion or Try again leaves both; a resend that comes back brings a may-have-run
   notice along). The bubble goes with it unless the host echoed it. `refusedSend.ts` (`settleRefusedSend`) is
   this one rule for `ChatView` and the other senders of a chat message (Plan, New workspace, Ask, new chats).
 

@@ -629,6 +629,10 @@ export function initTransport(): WsTransport {
 		useAppStore.getState().applyConfig(data as AppConfig);
 	});
 
+	const probe = () => transport?.probe();
+	for (const change of ["online", "offline"]) globalThis.addEventListener?.(change, probe);
+	globalThis.document?.addEventListener("visibilitychange", probe);
+
 	transport.connect();
 	return transport;
 }

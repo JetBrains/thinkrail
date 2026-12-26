@@ -643,7 +643,7 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   handler, since a response's size is unknowable at admission (`fs.readFile` returns a whole file) and in-flight
   work weighs nothing, so an admission-time byte check would bound the count and nothing else. A result that
   would breach the byte budget is not retained: the entry stays as proof the work ran, so its replay fails
-  (`RequestReplayUnretainedError`) rather than re-executing, and the response the caller was already sent is
+  (`RequestReplayUnretainedError`, `REQUEST_REPLY_NOT_KEPT`) rather than re-executing, and the response the caller was already sent is
   unaffected. Neither limit can cost exactly-once — one refuses work that has not started, the other keeps the
   record of work that finished and drops only its answer. A refusal is `CodedError("REQUEST_REPLAY_OVERFLOW")`
   in the reply's `errorCode`, its message free of the client key because it reaches the page's toast. The
@@ -1338,7 +1338,7 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   `recentProjects` (all known records, with closed records whose folder is definitively
   gone omitted). The `/ws` upgrade first awaits `refreshRecentProjectFolders` for at most
   250 ms, so an unresponsive mount delays a connect by that budget at most and an unfinished check leaves
-  its record at its last completed result; `open` itself never yields, so `server.welcome` stays the socket's first frame and
+  its record at its last completed result; `open` itself never yields, so `server.welcome` stays the socket's first message (only its size, `incoming`, may go ahead of a large one) and
   both views are read from the current registry in the same tick they are sent. The one full-snapshot
   channel is idempotent and avoids separate opened/closed streams replaying out of order. Every client
   converges its rail + Recents from it; only
@@ -1894,6 +1894,11 @@ enabled/confirmed choice before entering analytics attribution.
   conflicts are accepted rather than serialized by the host.
 - `shutdown()` is safe under concurrent signal/native-quit calls: callers receive one promise, lifecycle
   work runs once, and resource disposal remains ordered after session settling and turn-receipt draining.
+- **A client learns that its connection died** (v155, [[submodule-web-transport]]). The upgrade of `/ws`, directly
+  or through a relay, marks the client `pings`: its welcome says so, a `ping` frame is answered with `pong`
+  before any request handling, and a frame over 256 KB (its bytes, not its length), terminal output too, is announced with `incoming`. A wire
+  stream of a paired device's channel is not marked, because the channel pings itself; only a large welcome is announced there too, since every page bounds the wait for its first message. `thinkrail attach`
+  uses WebSocket pings on `/ws` and ignores both.
 - **A message is run at most once, over a host restart too** (`receivedSends.ts`). The replay cache dies with
   the process, while a client resends every request that has no reply yet: after a crash the same prompt
   would run again. So `session.prompt` / `steer` / `followUp` record a hash of client, request id and

@@ -34,6 +34,7 @@ import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
 import { mintClaimToken, OWNER_TOKEN_ENV, ownerSignIn, peopleState } from "../people";
+import { saveProjects } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { createServer, type RunningServer } from "./server";
 import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
@@ -275,7 +276,23 @@ test("a claimed device gets no cookie and runs the web app's wire and byte route
 	const [welcome] = tab.frames();
 	expect(welcome?.channel).toBe(WS_CHANNELS.serverWelcome);
 	expect((welcome?.data as ServerWelcome | undefined)?.access?.principal.name).toBe("Olya");
+	expect(welcome?.data).not.toHaveProperty("pings");
 	const projects = await tab.request("p1", "project.list");
+	saveProjects([
+		{
+			id: "large",
+			path: root,
+			slug: "large",
+			name: "large",
+			lastOpened: 1,
+			acknowledgedSkills: Array.from({ length: 10_000 }, (_, index) => `${index}`.padEnd(40, "x")),
+		},
+	]);
+	const later = await socket(entry.port, `/ws?client=tab-2&protocol=${PROTOCOL_VERSION}`, headers);
+	await until(() => later.frames().length > 1, "the large welcome");
+	expect(later.frames()[0]).toEqual({ incoming: expect.any(Number) });
+	expect(later.frames()[1]).toMatchObject({ channel: WS_CHANNELS.serverWelcome });
+	saveProjects([]);
 	expect(projects.ok).toBe(true);
 
 	const body = "x".repeat(300_000);

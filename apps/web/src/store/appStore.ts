@@ -117,6 +117,7 @@ import {
 	randomUuid,
 	readLayoutNavigationClock,
 	shallowEqualArrays,
+	stillReturned,
 	tupleKey,
 	userText,
 	withRestoredDraft,
@@ -707,7 +708,7 @@ export interface SessionRuntime {
 	/** Why the draft holds a message that was sent and came back. A new one each time. */
 	sendNotice: SendNotice | null;
 	/** The messages back in the draft, in its order; one no longer found there is dropped with the next return. */
-	returnedTexts: ReturnedText[];
+	returnedTexts: readonly ReturnedText[];
 	readingAnchor: ChatReadingAnchor | null;
 	composerFocusWonOver: string | null;
 	pendingExtUi: ExtUiDialogRequest | null;
@@ -5500,7 +5501,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
 	setChatDraft: (sessionId, draft) =>
-		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({
+				...rt,
+				draft,
+				returnedTexts: stillReturned(draft, rt.returnedTexts),
+			})),
+		),
 	consumeComposerEdit: (sessionId, editId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>

@@ -1,7 +1,10 @@
 import type {
+	ServerWelcome,
 	WsErrorCode,
+	WsLivenessMessage,
 	WsMethodName,
 	WsParams,
+	WsPing,
 	WsResult,
 	WsServerMessage,
 } from "@thinkrail/contracts";
@@ -9,6 +12,7 @@ import { PROTOCOL_VERSION, WS_CHANNELS, WS_MAX_FRAME_BYTES } from "@thinkrail/co
 import type { MessageKey } from "@thinkrail/locales";
 import { t } from "@thinkrail/locales/react";
 import { randomId } from "../lib";
+import { ConnectionWatch, WATCH_TIMINGS, type WatchTimings } from "./connectionWatch";
 import { RequestError, RequestTimeoutError } from "./requestError";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
@@ -17,11 +21,14 @@ type PushHandler = (data: unknown) => void;
 export interface TransportOptions {
 	url?: string;
 	onStatus?: (status: ConnectionStatus) => void;
+	watch?: WatchTimings;
 }
 
 interface TransportDispatchHooks {
 	beforeDispatch?: (message: WsServerMessage) => void;
 }
+
+const PING = JSON.stringify({ ping: true } satisfies WsPing);
 
 const REFUSALS: { readonly [C in WsErrorCode]?: MessageKey } = {
 	ACCESS_DENIED: "access.denied",
@@ -119,6 +126,8 @@ export interface RequestOptions {
 
 export class WsTransport {
 	private ws: WebSocket | null = null;
+	private watch: ConnectionWatch | null = null;
+	private readonly watchTimings: WatchTimings;
 	private readonly url: string;
 	private readonly onStatus: ((status: ConnectionStatus) => void) | undefined;
 	private readonly beforeDispatch: ((message: WsServerMessage) => void) | undefined;
@@ -132,6 +141,7 @@ export class WsTransport {
 			lane: RequestLane;
 			canBeOvertaken: boolean;
 			sent: boolean;
+			resent: boolean;
 			resolve: (v: unknown) => void;
 			reject: (e: Error) => void;
 			timer: ReturnType<typeof setTimeout>;
@@ -147,6 +157,7 @@ export class WsTransport {
 	constructor(opts: TransportOptions = {}, dispatchHooks: TransportDispatchHooks = {}) {
 		this.url = opts.url ?? inferUrl();
 		this.onStatus = opts.onStatus;
+		this.watchTimings = opts.watch ?? WATCH_TIMINGS;
 		this.beforeDispatch = dispatchHooks.beforeDispatch;
 	}
 
@@ -161,25 +172,8 @@ export class WsTransport {
 		const ws = new WebSocket(withClientId(this.url));
 		this.ws = ws;
 		let openedAt: number | null = null;
-		ws.onopen = () => {
-			if (this.ws !== ws) {
-				ws.close();
-				return;
-			}
-			openedAt = Date.now();
-			this.ackQueue = [];
-			for (const [id, entry] of this.pending) {
-				if (!entry.sent && performance.now() >= entry.deadline) this.expirePending(id);
-			}
-			this.sendFrame(JSON.stringify({ resume: [...this.pending.keys()] }));
-			for (const entry of this.pending.values()) {
-				if (entry.sent) this.sendFrame(entry.frame);
-			}
-			this.drainRequests();
-			if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.onStatus?.("connected");
-		};
-		ws.onmessage = (ev) => this.handleMessage(ev.data);
-		ws.onclose = () => {
+		const ended = () => {
+			watch.stop();
 			if (this.ws !== ws) return;
 			this.ws = null;
 			this.onStatus?.("disconnected");
@@ -190,7 +184,50 @@ export class WsTransport {
 			setTimeout(() => this.connect(), waitMs);
 			this.backoff = nextMs;
 		};
+		const watch = new ConnectionWatch(
+			{
+				ping: () => this.sendFrame(PING),
+				bufferedAmount: () => ws.bufferedAmount,
+				dead: () => {
+					ended();
+					ws.close();
+				},
+			},
+			this.watchTimings,
+		);
+		this.watch = watch;
+		ws.onopen = () => {
+			if (this.ws !== ws) {
+				ws.close();
+				return;
+			}
+			openedAt = Date.now();
+			watch.opened();
+			this.ackQueue = [];
+			for (const [id, entry] of this.pending) {
+				if (!entry.sent && performance.now() >= entry.deadline) this.expirePending(id);
+			}
+			this.sendFrame(JSON.stringify({ resume: [...this.pending.keys()] }));
+			for (const entry of this.pending.values()) {
+				if (!entry.sent) continue;
+				entry.resent = true;
+				this.sendFrame(entry.frame);
+			}
+			this.drainRequests();
+			if (this.ws === ws && ws.readyState === WebSocket.OPEN) this.onStatus?.("connected");
+		};
+		ws.onmessage = (ev) => {
+			if (this.ws !== ws) return;
+			watch.heard();
+			this.handleMessage(ev.data);
+		};
+		ws.onclose = ended;
 		ws.onerror = () => ws.close();
+	}
+
+	/** Checks the connection now: the page woke, or its network changed. */
+	probe(): void {
+		this.watch?.probe();
 	}
 
 	request<M extends WsMethodName>(
@@ -220,12 +257,17 @@ export class WsTransport {
 				lane,
 				canBeOvertaken: OVERTAKABLE_READS.has(method),
 				sent: false,
+				resent: false,
 				resolve: resolve as (v: unknown) => void,
 				reject,
 				timer,
 			});
 			if (this.active[lane] < REQUEST_WINDOWS[lane]) this.drainRequests();
 		});
+	}
+
+	private offeredPings(welcome: unknown): void {
+		if ((welcome as Partial<ServerWelcome> | null)?.pings === true) this.watch?.begin();
 	}
 
 	private takePending(id: string) {
@@ -309,14 +351,20 @@ export class WsTransport {
 
 	private handleMessage(raw: unknown): void {
 		if (typeof raw !== "string") return;
-		let msg: WsServerMessage;
+		let msg: WsServerMessage | WsLivenessMessage;
 		try {
-			msg = JSON.parse(raw) as WsServerMessage;
+			msg = JSON.parse(raw) as WsServerMessage | WsLivenessMessage;
 		} catch {
+			return;
+		}
+		if ("pong" in msg) return;
+		if ("incoming" in msg) {
+			this.watch?.expect(msg.incoming);
 			return;
 		}
 		this.beforeDispatch?.(msg);
 		if ("channel" in msg) {
+			if (msg.channel === WS_CHANNELS.serverWelcome) this.offeredPings(msg.data);
 			if (!NON_REPLAYABLE_CHANNELS.has(msg.channel)) this.latest.set(msg.channel, msg.data);
 			const set = this.subscribers.get(msg.channel);
 			if (set) for (const handler of set) handler(msg.data);
@@ -333,7 +381,7 @@ export class WsTransport {
 		const message = refusal ? t(refusal) : (msg.error ?? t("app.transport.requestFailed"));
 		entry.reject(
 			msg.errorCode
-				? new RequestError(msg.errorCode, message, msg.errorDetail)
+				? new RequestError(msg.errorCode, message, msg.errorDetail, entry.resent)
 				: new Error(message),
 		);
 	}

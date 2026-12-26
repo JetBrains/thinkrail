@@ -7,6 +7,16 @@ export interface ReturnedText {
 	sentAt: number;
 }
 
+/** The returned messages a changed draft still holds, each as a paragraph of its own; none once it was sent or cleared. */
+export function stillReturned(
+	draft: string,
+	returned: readonly ReturnedText[],
+): readonly ReturnedText[] {
+	if (returned.length === 0) return returned;
+	const framed = `\n\n${draft}\n\n`;
+	return returned.filter(({ text }) => framed.includes(`\n\n${text}\n\n`));
+}
+
 /** Puts a message that came back among those already back in the draft, by when each was sent, else on top. */
 export function withReturnedText(
 	draft: string,

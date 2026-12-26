@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { useAppStore } from "../store";
 import { RequestError, RequestTimeoutError } from "../transport";
-import { settleRefusedSend } from "./refusedSend";
+import { failedBeforeSend, settleRefusedSend } from "./refusedSend";
 
 const initial = useAppStore.getInitialState();
 const image = {
@@ -40,6 +40,7 @@ test.each([
 	["unconfirmed", new RequestError("SEND_ALREADY_RECEIVED", "check the chat")],
 	["unanswered", new RequestTimeoutError("timed out")],
 	["unanswered", new RequestError("REQUEST_REPLY_NOT_KEPT", "already executed")],
+	["unanswered", new RequestError("ACCESS_DENIED", "no access", undefined, true)],
 	["unreachable", new RequestTimeoutError("timed out", false)],
 ] as const)("a message that ends %s goes back whole to its chat's composer", (kind, error) => {
 	expect(settleRefusedSend("s1", error, message(send()))).toBe(true);
@@ -53,6 +54,21 @@ test("a refusal the chat keeps is shown under the message", () => {
 	expect(chat()).toMatchObject({ draft: "", sendNotice: null });
 	expect(chat()?.turns).toMatchObject([{ id: sent }, { kind: "error", text: "No API key" }]);
 	expect(chat()?.turns[0]).not.toHaveProperty("optimistic");
+});
+
+test.each([
+	["unreachable", new RequestError("REQUEST_REPLY_NOT_KEPT", "already executed")],
+	["unreachable", new RequestTimeoutError("timed out")],
+	["refused", new RequestError("ACCESS_DENIED", "no access", undefined, true)],
+] as const)("a message whose stop failed first was not sent: %s", (kind, error) => {
+	reconnect();
+	settleRefusedSend("s1", failedBeforeSend(error), message("gone"));
+	expect(chat()).toMatchObject({ draft: "deploy", sendNotice: { kind } });
+});
+
+test("a refusal by access of a message sent only once says that, not that it may have run", () => {
+	settleRefusedSend("s1", new RequestError("ACCESS_DENIED", "no access"), message(send()));
+	expect(chat()?.turns).toMatchObject([{}, { kind: "error", text: "no access" }]);
 });
 
 test("a refusal the transcript's next read would drop goes back with its reason", () => {

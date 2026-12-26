@@ -302,6 +302,9 @@ test("the owner link signs a browser in through the relay with a Secure cookie n
 	const [welcome] = frames();
 	expect(welcome?.channel).toBe(WS_CHANNELS.serverWelcome);
 	expect((welcome?.data as ServerWelcome | undefined)?.access?.principal.kind).toBe("owner");
+	expect(welcome?.data).toMatchObject({ pings: true });
+	sendTextFrame(tab.socket, JSON.stringify({ ping: true }));
+	await until(() => frames().some((frame) => "pong" in frame), "a pong through the relay");
 	sendTextFrame(tab.socket, JSON.stringify({ id: "p1", method: "project.list", params: {} }));
 	await until(() => frames().some((frame) => frame.id === "p1"), "a reply through the relay");
 	expect(frames().find((frame) => frame.id === "p1")?.ok).toBe(true);

@@ -194,7 +194,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 154;
+export const PROTOCOL_VERSION = 155;
+export const CONNECTION_PING_PROTOCOL_VERSION = 155;
 export const RELAY_UNPAIR_PROTOCOL_VERSION = 154;
 export const SHARE_PROTOCOL_VERSION = 153;
 export const PUSH_PROTOCOL_VERSION = 152;
@@ -327,6 +328,8 @@ export interface ServerWelcome {
 	speech?: SpeechStatus;
 	/** Who this connection acts as, from `ACCESS_PROTOCOL_VERSION`. */
 	access?: ServerWelcomeAccess;
+	/** From `CONNECTION_PING_PROTOCOL_VERSION`: this connection cannot tell on its own that it died, so the client asks with `WsPing`. */
+	pings?: true;
 }
 
 /** A projectless chat: its `kind: "chat"` workspace in the Chats container plus the one session it owns. */
@@ -1859,7 +1862,12 @@ export interface WsResume {
 	resume: string[];
 }
 
-export type WsClientMessage = WsRequest | WsAck | WsResume;
+/** Asks for a `WsPong`, on a connection whose welcome offered `pings`. */
+export interface WsPing {
+	ping: true;
+}
+
+export type WsClientMessage = WsRequest | WsAck | WsResume | WsPing;
 
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
@@ -2010,3 +2018,15 @@ export interface WsPush {
 }
 
 export type WsServerMessage = WsResponse | WsPush;
+
+export interface WsPong {
+	pong: true;
+}
+
+/** Sent ahead of a large message on a `pings` connection: the bytes to wait for before anything else can arrive. */
+export interface WsIncoming {
+	incoming: number;
+}
+
+/** What tells a client only that its connection lives; none of it is an answer or a push. */
+export type WsLivenessMessage = WsPong | WsIncoming;
