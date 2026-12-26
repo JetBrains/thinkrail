@@ -167,8 +167,11 @@ async function offlineEntry() {
 	const link: HostLink = {
 		state: { kind: "connecting", attempt: 0 },
 		onState: () => () => {},
-		channel: () => {
+		channel: (signal) => {
 			waiting += 1;
+			signal?.addEventListener("abort", () => {
+				waiting -= 1;
+			});
 			return back.promise;
 		},
 		close() {},
@@ -183,7 +186,7 @@ async function offlineEntry() {
 		opened,
 		page: () => new ClientWebSocket(`${offline.origin.replace("http", "ws")}/ws`, { headers }),
 		async waits(count: number) {
-			while (waiting < count) await Bun.sleep(5);
+			while (waiting !== count) await Bun.sleep(5);
 		},
 		restore: () => back.resolve(channel),
 		stopped: () => back.reject(new Error("stopped")),
@@ -202,6 +205,16 @@ test("a page's socket opens only once the link is back, so nothing it sends wait
 	entry.restore();
 	expect(await first).toBe("host");
 	page.close();
+});
+
+test("a socket the page gives up on no longer waits for the link", async () => {
+	const entry = await offlineEntry();
+	const page = entry.page();
+	await entry.waits(1);
+	page.close();
+	await entry.waits(0);
+	entry.restore();
+	expect(entry.opened).toEqual([]);
 });
 
 test("a page's socket is refused once the link stopped", async () => {

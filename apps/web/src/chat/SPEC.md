@@ -2666,6 +2666,7 @@ Unknown custom messages retain their existing behavior.
   **`useSessionStats.ts`** (generation/revision-fenced authoritative telemetry reads),
   **`compaction.ts`** (`compactChat`: the manual-compaction request and failure path `/compact` shares with
   `panels`' Context pane),
+  **`refusedSend.ts`** (`settleRefusedSend`: a failed send goes back to the composer or gets its error turn),
   **`useTranscriptSync.ts`** (successful-compaction + connection-generation canonical transcript
   reconciliation), `SkillsDialog.tsx`, **`useProjectTrustSummary.ts`** (the trust-summary read the Skills
   dialog shares with `panels/ProjectTrustNotice` and New Workspace; its pure derivation and copy live in the
@@ -2718,12 +2719,17 @@ Unknown custom messages retain their existing behavior.
   events instead. A send the transport refused as **`FRAME_TOO_LARGE`** never left the page, and one the
   host refused as **`WORKSPACE_REMOVING`** never reached the agent (a settled removal has the checkout
   staged; the error turn says so in the user's language), so their text and images also go back to the
-  composer, to be trimmed, or resent once the removal is undone. One refused as **`SEND_ALREADY_RECEIVED`**
-  (resent over a host restart) goes back too, with no error turn, since the transcript read after the reconnect
-  would drop it: `SendUnconfirmedNotice` above the composer asks the person to check the chat first, until they
-  dismiss it or the composer sends that draft (a suggestion or Try again leaves both; a resend that comes back brings it along). The
-  other senders of a chat message (`panels/refusedSend.ts`: Plan, New workspace, Ask) do the same. A refused
-  message that was to be queued has no bubble, so its text and images return too.
+  composer, to be trimmed, or resent once the removal is undone. A refused message that was to be queued has
+  no bubble, so its text and images return too. An error turn lives only until the next transcript read, so a
+  message goes back **with no error turn, but a notice above the composer** (`SendNoticeCard`) when that read
+  is due or already dropped its bubble (`selectErrorTurnWouldVanish`: around every reconnect), and when the
+  host never answered it. The notice names the case: **`SEND_ALREADY_RECEIVED`** (resent over a host restart)
+  a sent message with no answer in time, and one that is refused by access only when it is resent, may have run, so they ask the person to check the chat first, also
+  when a message that surely did not run comes back beside it; one
+  that never left the page, or was refused, says that and why. It stays until they dismiss it or the composer
+  sends that draft, and it takes the focus only when nothing outside that chat has it (a suggestion or Try again leaves both; a resend that comes back brings a may-have-run
+  notice along). The bubble goes with it unless the host echoed it. `refusedSend.ts` (`settleRefusedSend`) is
+  this one rule for `ChatView` and the other senders of a chat message (Plan, New workspace, Ask, new chats).
 
 ## Streaming model
 

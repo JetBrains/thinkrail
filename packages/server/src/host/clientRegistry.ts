@@ -8,6 +8,8 @@ export interface ClientData {
 	readonly clientKey: string;
 	readonly protocolVersion: number;
 	readonly principal: Principal;
+	/** Its connection cannot tell on its own that it died: it is offered pings. */
+	readonly pings?: boolean;
 	slowSince?: number;
 	held?: HeldSnapshots;
 	/** The chats whose `pi.event` it asked for (`client.subscribe`); absent, every chat. */

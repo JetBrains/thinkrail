@@ -590,7 +590,7 @@ test("a message that may have run returns whole, and its warning outlives the tr
 	store.returnPromptToComposer("unconfirmed", {
 		text: "deploy",
 		attachments: [{ name: "a.png", content }],
-		unconfirmed: true,
+		notice: { kind: "unconfirmed" },
 	});
 	expect(
 		store.reconcileSession(
@@ -613,19 +613,19 @@ test("a message that may have run returns whole, and its warning outlives the tr
 	expect(rt("unconfirmed").draft).toBe("deploy\n\nnext");
 	expect(rt("unconfirmed").promptImages.images).toMatchObject([{ name: "a.png", content }]);
 	store.returnPromptToComposer("unconfirmed", { text: "", attachments: [] });
-	const warning = rt("unconfirmed").sendUnconfirmed;
+	const warning = rt("unconfirmed").sendNotice;
 	expect(warning).not.toBeNull();
-	store.dismissSendUnconfirmed("unconfirmed", null);
-	expect(rt("unconfirmed").sendUnconfirmed).toBe(warning);
+	store.dismissSendNotice("unconfirmed", null);
+	expect(rt("unconfirmed").sendNotice).toBe(warning);
 	store.returnPromptToComposer("unconfirmed", {
 		text: "again",
 		attachments: [],
-		unconfirmed: true,
+		notice: { kind: "unconfirmed" },
 	});
-	store.dismissSendUnconfirmed("unconfirmed", warning);
-	expect(rt("unconfirmed").sendUnconfirmed).not.toBeNull();
-	store.dismissSendUnconfirmed("unconfirmed", rt("unconfirmed").sendUnconfirmed);
-	expect(rt("unconfirmed").sendUnconfirmed).toBeNull();
+	store.dismissSendNotice("unconfirmed", warning);
+	expect(rt("unconfirmed").sendNotice).not.toBeNull();
+	store.dismissSendNotice("unconfirmed", rt("unconfirmed").sendNotice);
+	expect(rt("unconfirmed").sendNotice).toBeNull();
 });
 
 test("queue_update folds pi's queue into the runtime; the canonical echo lands the turn at its true position", () => {

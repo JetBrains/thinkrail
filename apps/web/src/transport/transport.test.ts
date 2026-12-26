@@ -46,6 +46,12 @@ class TestWebSocket {
 }
 
 const originalWebSocket = globalThis.WebSocket;
+const transports: WsTransport[] = [];
+function newTransport(...options: ConstructorParameters<typeof WsTransport>): WsTransport {
+	const transport = new WsTransport(...options);
+	transports.push(transport);
+	return transport;
+}
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 interface ClientFrame {
@@ -68,11 +74,13 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	for (const transport of transports.splice(0)) transport.connect = () => {};
+	for (const socket of TestWebSocket.instances) socket.close();
 	globalThis.WebSocket = originalWebSocket;
 });
 
 test("advertises the client protocol version in the WebSocket handshake", () => {
-	const transport = new WsTransport({ url: "ws://localhost:24242/ws?existing=value" });
+	const transport = newTransport({ url: "ws://localhost:24242/ws?existing=value" });
 	transport.connect();
 	const socketUrl = new URL(TestWebSocket.instances[0]?.url ?? "");
 	expect(socketUrl.searchParams.get("existing")).toBe("value");
@@ -81,7 +89,7 @@ test("advertises the client protocol version in the WebSocket handshake", () => 
 });
 
 test("a coded rejection keeps the host's reason, and an older host's reply simply has none", async () => {
-	const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+	const transport = newTransport({ url: "ws://localhost:24242/ws" });
 	transport.connect();
 	const socket = TestWebSocket.instances[0];
 	socket?.open();
@@ -120,7 +128,7 @@ test("a coded rejection keeps the host's reason, and an older host's reply simpl
 });
 
 test("a refused request says why in the page's own words", async () => {
-	const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+	const transport = newTransport({ url: "ws://localhost:24242/ws" });
 	transport.connect();
 	const socket = TestWebSocket.instances[0];
 	socket?.open();
@@ -173,7 +181,7 @@ describe("WsTransport channel replay", () => {
 			{ seq: 1, files: [], done: { reason: "complete", files: 0, lines: 0 } },
 		],
 	])("%s", (_name, channel, data) => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = TestWebSocket.instances[0];
 		socket?.open();
@@ -190,7 +198,7 @@ describe("WsTransport channel replay", () => {
 describe("WsTransport dispatch barriers", () => {
 	test("runs the barrier before channel subscribers and response settlement", async () => {
 		const order: string[] = [];
-		const transport = new WsTransport(
+		const transport = newTransport(
 			{ url: "ws://localhost:24242/ws" },
 			{ beforeDispatch: () => order.push("barrier") },
 		);
@@ -217,7 +225,7 @@ describe("WsTransport dispatch barriers", () => {
 describe("WsTransport reconnect delivery", () => {
 	test("replays an unresolved frame under the same id and resolves from the replacement socket", async () => {
 		const statuses: string[] = [];
-		const transport = new WsTransport({
+		const transport = newTransport({
 			url: "ws://localhost:24242/ws",
 			onStatus: (status) => statuses.push(status),
 		});
@@ -264,7 +272,7 @@ describe("WsTransport reconnect delivery", () => {
 
 describe("WsTransport response receipts", () => {
 	test("acknowledges each response, batching a burst into one frame", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = TestWebSocket.instances[0];
 		socket?.open();
@@ -285,7 +293,7 @@ describe("WsTransport response receipts", () => {
 	});
 
 	test("a receipt lost with its socket is repaired by the reconnect reconciliation", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = TestWebSocket.instances[0];
 		first?.open();
@@ -307,7 +315,7 @@ describe("WsTransport response receipts", () => {
 	});
 
 	test("the reconciliation names every unresolved id, including ones queued while offline", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = TestWebSocket.instances[0];
 		first?.open();
@@ -334,7 +342,7 @@ describe("WsTransport response receipts", () => {
 	});
 
 	test("re-acknowledges a duplicate reply, whose first receipt may be what went missing", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = TestWebSocket.instances[0];
 		socket?.open();
@@ -351,7 +359,7 @@ describe("WsTransport response receipts", () => {
 	});
 
 	test("a request that times out is released to the host and left out of the next reconciliation", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = TestWebSocket.instances[0];
 		first?.open();
@@ -380,7 +388,7 @@ describe("WsTransport frame cap", () => {
 	const utf8Bytes = (frame: string) => new TextEncoder().encode(frame).byteLength;
 
 	test("sends a frame exactly at the cap", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = TestWebSocket.instances[0];
 		socket?.open();
@@ -402,7 +410,7 @@ describe("WsTransport frame cap", () => {
 			"ж".repeat(Math.floor((WS_MAX_FRAME_BYTES - envelopeBytes) / 2) + 1),
 		],
 	])("rejects a frame %s without sending or replaying it", async (_name, text) => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = TestWebSocket.instances[0];
 		first?.open();
@@ -484,6 +492,32 @@ function trackHostOccupancy(socket: TestWebSocket): () => number {
 	return () => peak;
 }
 
+test("a refusal tells whether the message had been sent before, on the connection that was lost", async () => {
+	const transport = newTransport({ url: "ws://localhost:24242/ws" });
+	transport.connect();
+	const [first] = TestWebSocket.instances;
+	first?.open();
+	const refusal = (socket: TestWebSocket | undefined, message: string) => {
+		const sent = transport
+			.request("session.prompt", { sessionId: "a", text: message })
+			.catch((error: unknown) => error);
+		const id = requestsIn(socket?.sent ?? []).at(-1)?.id;
+		const refuse = (by: TestWebSocket | undefined) =>
+			by?.message(JSON.stringify({ id, ok: false, errorCode: "ACCESS_DENIED" }));
+		return { sent, refuse };
+	};
+	const again = refusal(first, "one");
+	first?.close();
+	await tick(520);
+	const second = TestWebSocket.instances[1];
+	second?.open();
+	again.refuse(second);
+	expect(await again.sent).toMatchObject({ code: "ACCESS_DENIED", resent: true });
+	const once = refusal(second, "two");
+	once.refuse(second);
+	expect(await once.sent).toMatchObject({ code: "ACCESS_DENIED", resent: false });
+});
+
 describe("WsTransport admission", () => {
 	test.each(["ordinary", "control"] as const)(
 		"late timers cannot admit an expired queued %s request",
@@ -503,10 +537,11 @@ describe("WsTransport admission", () => {
 			);
 			const clock = spyOn(performance, "now").mockReturnValue(1_000);
 			try {
-				const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+				const transport = newTransport({ url: "ws://localhost:24242/ws" });
 				transport.connect();
 				const socket = testSocket();
 				socket.open();
+				callbacks.length = 0;
 				const count = lane === "ordinary" ? 256 : 32;
 				const held = Array.from({ length: count }, () =>
 					lane === "ordinary"
@@ -547,7 +582,7 @@ describe("WsTransport admission", () => {
 	test("reconnect discards overdue unsent work before reconciliation and admission", async () => {
 		const clock = spyOn(performance, "now").mockReturnValue(1_000);
 		try {
-			const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+			const transport = newTransport({ url: "ws://localhost:24242/ws" });
 			transport.connect();
 			const first = testSocket();
 			first.open();
@@ -568,6 +603,7 @@ describe("WsTransport admission", () => {
 			await answerQueuedRequests(replacement);
 			expect(await current).toEqual([]);
 			expect(await expiredResult).toBeInstanceOf(RequestTimeoutError);
+			expect(await expiredResult).toMatchObject({ sent: false });
 			expect(reconciled).toEqual([["trpi_2"]]);
 			expect(admitted.map((frame) => frame.id)).toEqual(["trpi_2"]);
 			expect(acksIn(replacement.sent)).toEqual(["trpi_2"]);
@@ -577,7 +613,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("a burst stays below the host replay ceiling and every caller receives its result", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -593,7 +629,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("Stop has its own bounded window while ordinary requests are held", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -613,7 +649,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("Stop passes queued file reads behind a full ordinary window of git reads", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -636,7 +672,7 @@ describe("WsTransport admission", () => {
 	test.each(["clone", "follow-up", "steer"] as const)(
 		"control traffic preserves queued %s initiation order",
 		async (kind) => {
-			const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+			const transport = newTransport({ url: "ws://localhost:24242/ws" });
 			transport.connect();
 			const socket = testSocket();
 			socket.open();
@@ -674,7 +710,7 @@ describe("WsTransport admission", () => {
 	);
 
 	test("a full control window cannot move a later follow-up ahead of Stop", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -693,7 +729,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("reconnect preserves a queued clone and cancellation behind replayed reads", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = testSocket();
 		first.open();
@@ -722,7 +758,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("a queued mutation deadline removes the ordering barrier for later Stop", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -746,7 +782,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("a queued deadline expires without sending the request or acknowledging unstarted work", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -764,7 +800,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("a sent deadline releases a slot only after its abandonment receipt", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const socket = testSocket();
 		socket.open();
@@ -790,7 +826,7 @@ describe("WsTransport admission", () => {
 	});
 
 	test("reconnect replays admitted IDs and keeps unsent requests behind the same window", async () => {
-		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		const transport = newTransport({ url: "ws://localhost:24242/ws" });
 		transport.connect();
 		const first = testSocket();
 		first.open();
@@ -813,7 +849,7 @@ describe("WsTransport admission", () => {
 
 	test("a failed send retains one slot and retries that same ID after reconnect", async () => {
 		const statuses: string[] = [];
-		const transport = new WsTransport({
+		const transport = newTransport({
 			url: "ws://localhost:24242/ws",
 			onStatus: (status) => statuses.push(status),
 		});

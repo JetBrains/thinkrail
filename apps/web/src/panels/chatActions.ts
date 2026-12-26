@@ -6,6 +6,7 @@ import {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { requestContinuation } from "../chat/continuations";
+import { settleRefusedSend } from "../chat/refusedSend";
 import type { ChatAttachment } from "../chat/types";
 import {
 	selectAllows,
@@ -15,7 +16,6 @@ import {
 	useAppStore,
 } from "../store";
 import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
-import { showRefusedSend } from "./refusedSend";
 import { loadProjectWorkspaces } from "./workspaceActions";
 
 export interface ProjectlessChatStart {
@@ -80,13 +80,16 @@ async function runProjectlessChatStart(start: ProjectlessChatStart): Promise<Wor
 			text,
 			attachments.length > 0 ? [...attachments] : undefined,
 		);
+		const sentAt = performance.now();
 		getTransport()
 			.request("session.prompt", {
 				sessionId: created.sessionId,
 				text,
 				...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
 			})
-			.catch((err) => showRefusedSend(created.sessionId, err, sentTurnId, text, attachments));
+			.catch((err) =>
+				settleRefusedSend(created.sessionId, err, { text, attachments, sentAt, sentTurnId }),
+			);
 	}
 	return workspace;
 }

@@ -46,9 +46,12 @@ export class AbandonmentReportBudget {
 	}
 }
 
-export class RequestReplayUnretainedError extends Error {
+export class RequestReplayUnretainedError extends CodedError {
 	constructor(id: string) {
-		super(`request id "${id}" already executed; its response exceeded the retention budget`);
+		super(
+			"REQUEST_REPLY_NOT_KEPT",
+			`request id "${id}" already executed; its response exceeded the retention budget`,
+		);
 		this.name = "RequestReplayUnretainedError";
 	}
 }

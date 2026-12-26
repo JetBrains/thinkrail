@@ -210,6 +210,7 @@ describe("request replay cache", () => {
 
 		expect(await cache.run("page", "huge", "same", huge)).toBe("123456789");
 		expect(() => cache.run("page", "huge", "same", huge)).toThrow(RequestReplayUnretainedError);
+		expect(errorCodeOf(new RequestReplayUnretainedError("huge"))).toBe("REQUEST_REPLY_NOT_KEPT");
 		expect(executions).toBe(1);
 
 		expect(await cache.run("page", "small", "other", () => "ok")).toBe("ok");

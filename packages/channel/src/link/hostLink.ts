@@ -38,7 +38,7 @@ export interface HostLink {
 	/** Calls `listener` on every change; returns the unsubscribe. */
 	onState(listener: (state: HostLinkState) => void): () => void;
 	/** The open channel, or the next one; rejects once the link has stopped. */
-	channel(): Promise<SecureChannel>;
+	channel(signal?: AbortSignal): Promise<SecureChannel>;
 	close(): void;
 }
 
@@ -114,11 +114,21 @@ export function openHostLink(options: HostLinkOptions): HostLink {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
 		},
-		channel() {
+		channel(signal) {
 			if (state.kind === "open") return Promise.resolve(state.channel);
 			if (state.kind === "stopped") return Promise.reject(new HostLinkStoppedError(state.stop));
+			if (signal?.aborted) return Promise.reject(signal.reason);
 			return new Promise((resolve, reject) => {
-				waiters.push({ resolve, reject });
+				const waiter = { resolve, reject };
+				waiters.push(waiter);
+				signal?.addEventListener(
+					"abort",
+					() => {
+						waiters = waiters.filter((other) => other !== waiter);
+						reject(signal.reason);
+					},
+					{ once: true },
+				);
 			});
 		},
 		close: kept.close,
