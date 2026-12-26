@@ -2,6 +2,32 @@ import { expect, test } from "bun:test";
 import type { Project, Workspace } from "@thinkrail/contracts";
 import { buildHistoryScope } from "./historyScope";
 
+const p1: Project = {
+	id: "p1",
+	name: "project",
+	path: "/proj",
+	slug: "project",
+	lastOpened: 0,
+};
+
+const ws1: Workspace = {
+	id: "ws1",
+	projectId: "p1",
+	name: "ws1",
+	branch: "ws1",
+	worktreePath: "/proj/worktrees/ws1",
+	baseBranch: "main",
+};
+
+const ws2: Workspace = {
+	id: "ws2",
+	projectId: "p1",
+	name: "ws2",
+	branch: "ws2",
+	worktreePath: "/proj/worktrees/ws2",
+	baseBranch: "main",
+};
+
 test("all scope: filter matches any cwd + sessionId", () => {
 	const { filter } = buildHistoryScope({ kind: "all" }, [], () => []);
 
@@ -19,30 +45,6 @@ test("chat scope: filter matches only the exact sessionId", () => {
 });
 
 test("workspace scope: filter matches the worktreePath of a known workspace", () => {
-	const p1: Project = {
-		id: "p1",
-		name: "project",
-		path: "/proj",
-		slug: "project",
-		lastOpened: 0,
-	};
-	const ws1: Workspace = {
-		id: "ws1",
-		projectId: "p1",
-		name: "ws1",
-		branch: "ws1",
-		worktreePath: "/proj/worktrees/ws1",
-		baseBranch: "main",
-	};
-	const ws2: Workspace = {
-		id: "ws2",
-		projectId: "p1",
-		name: "ws2",
-		branch: "ws2",
-		worktreePath: "/proj/worktrees/ws2",
-		baseBranch: "main",
-	};
-
 	const { filter } = buildHistoryScope(
 		{ kind: "workspace", workspaceId: "ws1" },
 		[p1],
@@ -55,30 +57,6 @@ test("workspace scope: filter matches the worktreePath of a known workspace", ()
 });
 
 test("workspace scope with unknown workspaceId: filter always returns false, even with other workspaces in registry", () => {
-	const p1: Project = {
-		id: "p1",
-		name: "project",
-		path: "/proj",
-		slug: "project",
-		lastOpened: 0,
-	};
-	const ws1: Workspace = {
-		id: "ws1",
-		projectId: "p1",
-		name: "ws1",
-		branch: "ws1",
-		worktreePath: "/proj/worktrees/ws1",
-		baseBranch: "main",
-	};
-	const ws2: Workspace = {
-		id: "ws2",
-		projectId: "p1",
-		name: "ws2",
-		branch: "ws2",
-		worktreePath: "/proj/worktrees/ws2",
-		baseBranch: "main",
-	};
-
 	const { filter } = buildHistoryScope(
 		{ kind: "workspace", workspaceId: "unknown-ws" },
 		[p1],
@@ -92,23 +70,6 @@ test("workspace scope with unknown workspaceId: filter always returns false, eve
 });
 
 test("project scope: filter matches cwds of any workspace in the project", () => {
-	const ws1: Workspace = {
-		id: "ws1",
-		projectId: "p1",
-		name: "ws1",
-		branch: "ws1",
-		worktreePath: "/proj/worktrees/ws1",
-		baseBranch: "main",
-	};
-	const ws2: Workspace = {
-		id: "ws2",
-		projectId: "p1",
-		name: "ws2",
-		branch: "ws2",
-		worktreePath: "/proj/worktrees/ws2",
-		baseBranch: "main",
-	};
-
 	const { filter } = buildHistoryScope(
 		{ kind: "project", projectId: "p1" },
 		[{ id: "p1", name: "project", path: "/proj", slug: "project", lastOpened: 0 }],

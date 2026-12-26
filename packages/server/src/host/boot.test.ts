@@ -37,6 +37,7 @@ const booted: BootedHost[] = [];
 const tmpDirs: string[] = [];
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
 let testRuntime: ModelRuntime;
+let dir: string;
 
 interface Deferred<T> {
 	promise: Promise<T>;
@@ -147,7 +148,7 @@ beforeEach(async () => {
 	await resetJbcentralStateForTests();
 	configurePiRuntime(null);
 	configurePiRuntimeFactory(async () => testRuntime);
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-boot-data-"));
+	dir = mkdtempSync(join(tmpdir(), "thinkrail-boot-data-"));
 	tmpDirs.push(dir);
 	process.env.THINKRAIL_DATA_DIR = dir;
 });
@@ -172,23 +173,7 @@ function grabFreePort(): number {
 	return port;
 }
 
-async function boot(options: Parameters<typeof bootHost>[0]): Promise<BootedHost> {
-	const b = await bootHost(options);
-	booted.push(b);
-	return b;
-}
-
-test("confirming consent observes current setup without another client read or provider refresh", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
-	writeFileSync(join(dir, "config.json"), JSON.stringify({ analyticsEnabled: true }));
-	writeFileSync(
-		join(dir, "projects.json"),
-		JSON.stringify([
-			{ id: "existing", name: "private", path: dir, slug: "existing", lastOpened: 1 },
-		]),
-	);
-	await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
+function captureAnalytics(): { event: string; properties: Record<string, unknown> }[] {
 	const events: { event: string; properties: Record<string, unknown> }[] = [];
 	initializeAnalytics({
 		posthogApiKey: TEST_KEY,
@@ -199,6 +184,70 @@ test("confirming consent observes current setup without another client read or p
 			return new Response("{}");
 		}) as typeof fetch,
 	});
+	return events;
+}
+
+function attributionAnalytics(
+	build: "binary" | "desktop",
+	scheduled: Array<() => void>,
+	openExternal: () => void = () => {},
+): NonNullable<Parameters<typeof bootHost>[0]["analytics"]> {
+	return {
+		posthogApiKey: TEST_KEY,
+		build,
+		env: {},
+		fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch,
+		attributionEndpoint: "http://127.0.0.1:4567",
+		attributionFetch: (async () => {
+			throw new Error("scheduled attribution must not run in this host test");
+		}) as unknown as typeof fetch,
+		openExternal,
+		attributionSchedule: (run) => scheduled.push(run),
+	};
+}
+
+function hostUpdateFrame(
+	match: Partial<Pick<HostUpdateNotice, "status" | "availableVersion">>,
+): (frame: SocketFrame) => boolean {
+	return (frame) =>
+		frame.channel === WS_CHANNELS.hostUpdateAvailable &&
+		Object.entries(match).every(
+			([key, value]) => (frame.data as HostUpdateNotice)[key as keyof HostUpdateNotice] === value,
+		);
+}
+
+async function watchWorkspace(worktree: string, id: string): Promise<SocketCollector> {
+	writeFileSync(
+		join(dir, "workspaces.json"),
+		JSON.stringify([
+			{ id, projectId: "p", name: id, branch: "main", worktreePath: worktree, baseBranch: "main" },
+		]),
+	);
+	const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
+	const collector = await collectSocket(b.port, id);
+	collector.socket.send(
+		JSON.stringify({ id: "ready", method: "workspace.watchReady", params: { workspaceId: id } }),
+	);
+	expect((await collector.waitForFrame((frame) => frame.id === "ready")).ok).toBe(true);
+	return collector;
+}
+
+async function boot(options: Parameters<typeof bootHost>[0]): Promise<BootedHost> {
+	const b = await bootHost(options);
+	booted.push(b);
+	return b;
+}
+
+test("confirming consent observes current setup without another client read or provider refresh", async () => {
+	writeFileSync(join(dir, "config.json"), JSON.stringify({ analyticsEnabled: true }));
+	writeFileSync(
+		join(dir, "projects.json"),
+		JSON.stringify([
+			{ id: "existing", name: "private", path: dir, slug: "existing", lastOpened: 1 },
+		]),
+	);
+	await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
+	const events = captureAnalytics();
 	const refresh = spyOn(testRuntime, "refresh");
 	try {
 		updateConfig({ analyticsEnabled: true, analyticsConsentConfirmed: true });
@@ -227,18 +276,7 @@ test("the dialog prime enables ordinary additional events but schedules attribut
 		port: 0,
 		host: "127.0.0.1",
 		portMode: "exact",
-		analytics: {
-			posthogApiKey: TEST_KEY,
-			build: "binary",
-			env: {},
-			fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch,
-			attributionEndpoint: "http://127.0.0.1:4567",
-			attributionFetch: (async () => {
-				throw new Error("scheduled attribution must not run in this host test");
-			}) as unknown as typeof fetch,
-			openExternal: () => {},
-			attributionSchedule: (run) => scheduled.push(run),
-		},
+		analytics: attributionAnalytics("binary", scheduled),
 	});
 
 	updateConfig({ analyticsEnabled: true });
@@ -252,8 +290,6 @@ test("the dialog prime enables ordinary additional events but schedules attribut
 });
 
 test("a saved confirmed-on choice waits beyond one second for explicit launcher readiness", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	writeFileSync(
 		join(dir, "config.json"),
 		JSON.stringify({ analyticsEnabled: true, analyticsConsentConfirmed: true }),
@@ -264,20 +300,9 @@ test("a saved confirmed-on choice waits beyond one second for explicit launcher 
 		port: 0,
 		host: "127.0.0.1",
 		portMode: "exact",
-		analytics: {
-			posthogApiKey: TEST_KEY,
-			build: "desktop",
-			env: {},
-			fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch,
-			attributionEndpoint: "http://127.0.0.1:4567",
-			attributionFetch: (async () => {
-				throw new Error("scheduled attribution must not run in this host test");
-			}) as unknown as typeof fetch,
-			openExternal: () => {
-				opens++;
-			},
-			attributionSchedule: (run) => scheduled.push(run),
-		},
+		analytics: attributionAnalytics("desktop", scheduled, () => {
+			opens++;
+		}),
 	});
 	await Bun.sleep(1_100);
 	expect(scheduled).toEqual([]);
@@ -290,8 +315,6 @@ test("a saved confirmed-on choice waits beyond one second for explicit launcher 
 });
 
 test("launcher readiness cannot start attribution before an unconfirmed prime is resolved", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	writeFileSync(
 		join(dir, "config.json"),
 		JSON.stringify({ analyticsEnabled: true, analyticsConsentConfirmed: false }),
@@ -301,18 +324,7 @@ test("launcher readiness cannot start attribution before an unconfirmed prime is
 		port: 0,
 		host: "127.0.0.1",
 		portMode: "exact",
-		analytics: {
-			posthogApiKey: TEST_KEY,
-			build: "desktop",
-			env: {},
-			fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch,
-			attributionEndpoint: "http://127.0.0.1:4567",
-			attributionFetch: (async () => {
-				throw new Error("scheduled attribution must not run in this host test");
-			}) as unknown as typeof fetch,
-			openExternal: () => {},
-			attributionSchedule: (run) => scheduled.push(run),
-		},
+		analytics: attributionAnalytics("desktop", scheduled),
 	});
 
 	host.server.startAttributionClaim();
@@ -323,16 +335,7 @@ test("launcher readiness cannot start attribution before an unconfirmed prime is
 
 test("the host forwards successful login generation metadata into the basic event", async () => {
 	await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
-	const events: { event: string; properties: Record<string, unknown> }[] = [];
-	initializeAnalytics({
-		posthogApiKey: TEST_KEY,
-		additionalEnabled: false,
-		env: {},
-		fetchImpl: (async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-			events.push(...JSON.parse(String(init?.body)).batch);
-			return new Response("{}");
-		}) as typeof fetch,
-	});
+	const events = captureAnalytics();
 	const login = spyOn(testRuntime, "login").mockResolvedValue({
 		type: "oauth",
 		access: "private-token",
@@ -363,16 +366,7 @@ test("the host forwards successful login generation metadata into the basic even
 
 test("failed wire requests and logged host errors become sanitized exception reports", async () => {
 	const b = await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
-	const events: { event: string; properties: Record<string, unknown> }[] = [];
-	initializeAnalytics({
-		posthogApiKey: TEST_KEY,
-		additionalEnabled: false,
-		env: {},
-		fetchImpl: (async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
-			events.push(...JSON.parse(String(init?.body)).batch);
-			return new Response("{}");
-		}) as typeof fetch,
-	});
+	const events = captureAnalytics();
 	const missing = join(process.env.THINKRAIL_DATA_DIR ?? tmpdir(), "private-client-project");
 	const collector = await collectSocket(b.port, "error-reports");
 	try {
@@ -403,8 +397,6 @@ test("failed wire requests and logged host errors become sanitized exception rep
 });
 
 test("boot applies the stored environment before serving, and launch variables win", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	const agentDir = mkdtempSync(join(tmpdir(), "thinkrail-boot-agent-"));
 	tmpDirs.push(agentDir);
 	const priorAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -443,8 +435,6 @@ test("boot applies the stored environment before serving, and launch variables w
 });
 
 test("the persisted package switch is in force before boot prepares the first runtime", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	writeFileSync(
 		join(dir, "config.json"),
 		JSON.stringify({ disabledPackages: ["npm:@fixture/switched-off"] }),
@@ -514,8 +504,6 @@ test("stop() releases the port", async () => {
 });
 
 test("stop() returns the resolvers createServer installed to their defaults", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	writeFileSync(join(dir, "config.json"), JSON.stringify({ subagentMaxConcurrent: 16 }));
 	const b = await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
 	const workspaceId = "boot-stopped-limit";
@@ -547,8 +535,6 @@ test("boot permits two hosts for the same data directory", async () => {
 });
 
 test("welcome omits closed projects whose folders are gone", async () => {
-	const dir = process.env.THINKRAIL_DATA_DIR;
-	if (!dir) throw new Error("missing fixture data directory");
 	writeFileSync(
 		join(dir, "projects.json"),
 		JSON.stringify([
@@ -581,8 +567,6 @@ test("welcome omits closed projects whose folders are gone", async () => {
 test.if(process.platform === "linux")(
 	"on Linux a project skill under a git-ignored folder still reports a skill change",
 	async () => {
-		const dir = process.env.THINKRAIL_DATA_DIR;
-		if (!dir) throw new Error("missing fixture data directory");
 		const worktree = join(dir, "repo");
 		const skill = join(worktree, ".claude", "skills", "demo", "SKILL.md");
 		const venv = join(worktree, ".claude", "skills", "demo", ".venv");
@@ -591,29 +575,7 @@ test.if(process.platform === "linux")(
 		writeFileSync(join(worktree, ".gitignore"), ".claude/\ntmp/\n");
 		mkdirSync(join(worktree, "tmp"));
 		writeFileSync(skill, "v1\n");
-		writeFileSync(
-			join(dir, "workspaces.json"),
-			JSON.stringify([
-				{
-					id: "skills",
-					projectId: "p",
-					name: "skills",
-					branch: "main",
-					worktreePath: worktree,
-					baseBranch: "main",
-				},
-			]),
-		);
-		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-		const collector = await collectSocket(b.port, "skills");
-		collector.socket.send(
-			JSON.stringify({
-				id: "ready",
-				method: "workspace.watchReady",
-				params: { workspaceId: "skills" },
-			}),
-		);
-		expect((await collector.waitForFrame((frame) => frame.id === "ready")).ok).toBe(true);
+		const collector = await watchWorkspace(worktree, "skills");
 		writeFileSync(join(worktree, "tmp", "out.txt"), "x\n");
 		writeFileSync(join(venv, "out.txt"), "x\n");
 		writeFileSync(skill, "v2\n");
@@ -634,8 +596,6 @@ test.if(process.platform === "linux")(
 test.if(process.platform === "linux")(
 	"on Linux a doc in a subfolder of the git-ignored scratch dir still sends an event",
 	async () => {
-		const dir = process.env.THINKRAIL_DATA_DIR;
-		if (!dir) throw new Error("missing fixture data directory");
 		const worktree = join(dir, "repo");
 		const scratch = join(worktree, ".thinkrail", "context");
 		mkdirSync(join(scratch, "topic"), { recursive: true });
@@ -643,29 +603,7 @@ test.if(process.platform === "linux")(
 		writeFileSync(join(worktree, ".gitignore"), ".thinkrail/\n");
 		writeFileSync(join(scratch, ".gitignore"), "*\n");
 		writeFileSync(join(scratch, "topic", "doc.md"), "v1\n");
-		writeFileSync(
-			join(dir, "workspaces.json"),
-			JSON.stringify([
-				{
-					id: "scratch",
-					projectId: "p",
-					name: "scratch",
-					branch: "main",
-					worktreePath: worktree,
-					baseBranch: "main",
-				},
-			]),
-		);
-		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
-		const collector = await collectSocket(b.port, "scratch");
-		collector.socket.send(
-			JSON.stringify({
-				id: "ready",
-				method: "workspace.watchReady",
-				params: { workspaceId: "scratch" },
-			}),
-		);
-		expect((await collector.waitForFrame((frame) => frame.id === "ready")).ok).toBe(true);
+		const collector = await watchWorkspace(worktree, "scratch");
 		writeFileSync(join(scratch, "topic", "doc.md"), "v2\n");
 		mkdirSync(join(scratch, "fresh"));
 		writeFileSync(join(scratch, "fresh", "new.md"), "x\n");
@@ -732,11 +670,7 @@ test("publishes only changed host update notices after welcome and on fixed repe
 	};
 	firstCheck.resolve(firstNotice);
 	const availableFirstNotice: HostUpdateNotice = { ...firstNotice, status: "available" };
-	const firstPush = await collector.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).availableVersion === "1.1.0",
-	);
+	const firstPush = await collector.waitForFrame(hostUpdateFrame({ availableVersion: "1.1.0" }));
 	expect(firstPush.data).toEqual(availableFirstNotice);
 
 	const retained = await collectSocket(b.port, "updates-retained");
@@ -753,11 +687,7 @@ test("publishes only changed host update notices after welcome and on fixed repe
 		channel: "stable",
 	};
 	secondCheck.resolve(newerNotice);
-	await collector.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).availableVersion === "1.2.0",
-	);
+	await collector.waitForFrame(hostUpdateFrame({ availableVersion: "1.2.0" }));
 
 	const duplicateCheck = await checks.waitForCheck(2);
 	duplicateCheck.resolve({ ...newerNotice });
@@ -816,11 +746,7 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 	});
 	await Promise.all(
 		[firstClient, secondClient].map((client) =>
-			client.waitForFrame(
-				(frame) =>
-					frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-					(frame.data as HostUpdateNotice).status === "available",
-			),
+			client.waitForFrame(hostUpdateFrame({ status: "available" })),
 		),
 	);
 
@@ -829,11 +755,7 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 	const [runAck] = await Promise.all([
 		firstClient.waitForFrame((frame) => frame.id === "run-first"),
 		...([firstClient, secondClient].map((client) =>
-			client.waitForFrame(
-				(frame) =>
-					frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-					(frame.data as HostUpdateNotice).status === "running",
-			),
+			client.waitForFrame(hostUpdateFrame({ status: "running" })),
 		) as [Promise<SocketFrame>, Promise<SocketFrame>]),
 	]);
 	expect(runAck.ok).toBe(true);
@@ -848,11 +770,7 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 	firstRun.reject(new Error("private child diagnostic"));
 	await Promise.all(
 		[firstClient, secondClient].map((client) =>
-			client.waitForFrame(
-				(frame) =>
-					frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-					(frame.data as HostUpdateNotice).status === "failed",
-			),
+			client.waitForFrame(hostUpdateFrame({ status: "failed" })),
 		),
 	);
 	expect(JSON.stringify(firstClient.frames)).not.toContain("private child diagnostic");
@@ -878,30 +796,17 @@ test("host update runs are detached, single-flight, retryable, and success-latch
 		channel: "stable",
 	});
 	await firstClient.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).availableVersion === "1.2.0" &&
-			(frame.data as HostUpdateNotice).status === "available",
+		hostUpdateFrame({ availableVersion: "1.2.0", status: "available" }),
 	);
 
 	firstClient.socket.send(JSON.stringify({ id: "run-retry", method: "host.update", params: {} }));
 	const retryRun = await runs.waitForCheck(1);
-	await firstClient.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).availableVersion === "1.2.0" &&
-			(frame.data as HostUpdateNotice).status === "running",
-	);
+	await firstClient.waitForFrame(hostUpdateFrame({ availableVersion: "1.2.0", status: "running" }));
 	expect((await firstClient.waitForFrame((frame) => frame.id === "run-retry")).ok).toBe(true);
 	retryRun.resolve(undefined);
 	await Promise.all(
 		[firstClient, secondClient].map((client) =>
-			client.waitForFrame(
-				(frame) =>
-					frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-					(frame.data as HostUpdateNotice).availableVersion === "1.2.0" &&
-					(frame.data as HostUpdateNotice).status === "succeeded",
-			),
+			client.waitForFrame(hostUpdateFrame({ availableVersion: "1.2.0", status: "succeeded" })),
 		),
 	);
 
@@ -936,33 +841,19 @@ test("shutdown makes a late host update run result inert", async () => {
 		availableVersion: "1.1.0",
 		channel: "stable",
 	});
-	await collector.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).status === "available",
-	);
+	await collector.waitForFrame(hostUpdateFrame({ status: "available" }));
 	collector.socket.send(
 		JSON.stringify({ id: "run-before-stop", method: "host.update", params: {} }),
 	);
 	const run = await runs.waitForCheck(0);
-	await collector.waitForFrame(
-		(frame) =>
-			frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-			(frame.data as HostUpdateNotice).status === "running",
-	);
+	await collector.waitForFrame(hostUpdateFrame({ status: "running" }));
 
 	await b.server.shutdown();
 	run.resolve(undefined);
 	await run.promise;
 	await Bun.sleep(10);
 
-	expect(
-		collector.frames.filter(
-			(frame) =>
-				frame.channel === WS_CHANNELS.hostUpdateAvailable &&
-				(frame.data as HostUpdateNotice).status === "succeeded",
-		),
-	).toHaveLength(0);
+	expect(collector.frames.filter(hostUpdateFrame({ status: "succeeded" }))).toHaveLength(0);
 });
 
 test("shutdown clears periodic checks and makes a late result inert", async () => {
