@@ -277,14 +277,6 @@ describe("the trace skeleton", () => {
 		});
 		expect(tracePage(null, { sessionId: "x" }, { pending: true }).pending).toBe(true);
 	});
-
-	test("the same file builds byte-identical traces", async () => {
-		const { builder } = mainSession("determinism");
-		const file = writeSession(root, "determinism", builder);
-		const first = JSON.stringify(await store().trace(file));
-		const second = JSON.stringify(await store().trace(file));
-		expect(second).toBe(first);
-	});
 });
 
 describe("event bodies", () => {

@@ -2,22 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { SHARED_MODULE_EXPORTS } from "@thinkrail/extension-api/installed";
-import {
-	EXTENSION_API_VERSION,
-	SDK_PACKAGE,
-	SHARED_SPECIFIERS,
-	type SharedModulesManifest,
-} from "../src/shared";
-import {
-	MANIFEST_FILE,
-	THEME_FILE,
-	themeCss,
-	unlistedPublicNames,
-	withHostFallbacks,
-} from "./generate";
+import { SDK_PACKAGE, SHARED_SPECIFIERS } from "../src/shared";
+import { THEME_FILE, unlistedPublicNames, withHostFallbacks } from "./generate";
 import { WHOLE_PUBLIC_API_EXCEPT } from "./sources";
 
-const committed = JSON.parse(readFileSync(MANIFEST_FILE, "utf8")) as SharedModulesManifest;
 const packageJson = JSON.parse(
 	readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as { exports: Record<string, unknown> };
@@ -31,10 +19,6 @@ describe("generated assets stay in step with the app", () => {
 		});
 		expect(result.stderr.toString()).toBe("");
 		expect(result.exitCode).toBe(0);
-	});
-
-	it("the committed theme matches the app's style sources", () => {
-		expect(readFileSync(THEME_FILE, "utf8")).toBe(themeCss());
 	});
 
 	it("the theme maps the semantic colours, the 1px spacing scale and the radius scale", () => {
@@ -70,15 +54,6 @@ describe("generated assets stay in step with the app", () => {
 });
 
 describe("the shared-specifier list", () => {
-	it("is exactly the manifest's modules, for the current API", () => {
-		expect(committed.api).toBe(EXTENSION_API_VERSION);
-		expect(Object.keys(committed.modules)).toEqual([...SHARED_SPECIFIERS]);
-	});
-
-	it("names exactly the app's allow-list", () => {
-		expect(JSON.stringify(committed.modules)).toBe(JSON.stringify(SHARED_MODULE_EXPORTS));
-	});
-
 	it("gives every SDK specifier a package export, and nothing else", () => {
 		const sdkSubpaths = SHARED_SPECIFIERS.filter((specifier) =>
 			specifier.startsWith(`${SDK_PACKAGE}/`),

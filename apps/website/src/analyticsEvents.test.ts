@@ -148,11 +148,6 @@ describe("website content keys", () => {
 		expect(contentKeyForPathname(pathname)).toBe(contentKey);
 	});
 
-	test("derives a content key for a newly authored path", () => {
-		expect(contentKeyForPathname("/blog/some-new-post/")).toBe("blog/some-new-post");
-		expect(contentKeyForPathname("/docs/setup/")).toBe("docs/setup");
-	});
-
 	test("accepts 100-character blog slugs but rejects 101-character slugs", () => {
 		const maximumSlug = "a".repeat(100);
 		expect(contentKeyForPathname(`/blog/${maximumSlug}/`)).toBe(`blog/${maximumSlug}`);

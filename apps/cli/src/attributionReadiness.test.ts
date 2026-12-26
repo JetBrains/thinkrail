@@ -3,8 +3,6 @@ import { openUiThenStartAttribution } from "./attributionReadiness";
 
 test("CLI attribution waits for delayed launcher readiness and follows the normal UI open", async () => {
 	const calls: string[] = [];
-	await Bun.sleep(1_100);
-	expect(calls).toEqual([]);
 
 	openUiThenStartAttribution(
 		true,

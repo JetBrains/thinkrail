@@ -69,12 +69,11 @@ test("geometry payloads accept only finite non-negative bounded insets", () => {
 		{ insetLeft: Number.POSITIVE_INFINITY, insetRight: 0 },
 		{ insetLeft: MAX_WINDOW_CHROME_INSET + 1, insetRight: 0 },
 		{ insetLeft: "64", insetRight: 0 },
-		{ insetLeft: 64, insetRight: 0, extra: true, __proto__: { polluted: true } },
 	]) {
-		const read = readWindowChromeGeometry(malformed);
-		if (read) expect(Object.keys(read)).toEqual(["insetLeft", "insetRight"]);
-		else expect(read).toBeNull();
+		expect(readWindowChromeGeometry(malformed)).toBeNull();
 	}
+	const extra = { insetLeft: 64, insetRight: 0, extra: true, __proto__: { polluted: true } };
+	expect(Object.keys(readWindowChromeGeometry(extra) ?? {})).toEqual(["insetLeft", "insetRight"]);
 });
 
 test("drag-region payloads accept only boolean fields", () => {
@@ -82,7 +81,6 @@ test("drag-region payloads accept only boolean fields", () => {
 		readWindowChromeFlag({ insetLeft: 64, insetRight: 0, dragRegion: true }, "dragRegion"),
 	).toBe(true);
 	expect(readWindowChromeFlag({ windowControls: true }, "windowControls")).toBe(true);
-	expect(readWindowChromeFlag({ dragRegion: false }, "dragRegion")).toBe(false);
 	expect(readWindowChromeFlag({ dragRegion: false }, "dragRegion")).toBe(false);
 	for (const malformed of [null, [], "drag", {}, { dragRegion: "drag" }]) {
 		expect(readWindowChromeFlag(malformed, "dragRegion")).toBeNull();

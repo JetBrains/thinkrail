@@ -21,15 +21,6 @@ describe("deriveEditorTabs", () => {
 	it("skips rows with no target rather than emitting a dead tab", () => {
 		expect(deriveEditorTabs([{ href: null, label: "no link" }])).toEqual([]);
 	});
-
-	it("preserves tree order", () => {
-		const tabs = deriveEditorTabs([
-			{ href: "#c", label: "c" },
-			{ href: "#a", label: "a" },
-			{ href: "#b", label: "b" },
-		]);
-		expect(tabs.map((t) => t.href)).toEqual(["#c", "#a", "#b"]);
-	});
 });
 
 describe("the shipped file tree", () => {

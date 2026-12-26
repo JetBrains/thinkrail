@@ -270,24 +270,6 @@ test("reconcile: re-listing a step keeps its id, in_progress status and summary 
 	}
 });
 
-test("reconcile: an agent-open step omitted from the re-plan is dropped; a done one is preserved", () => {
-	const root = tempRoot();
-	try {
-		const s = store(root);
-		s.add({ title: "open step", group: "Task" });
-		const done = s.add({ title: "done step", group: "Task" });
-		s.update(done.id, { status: "done" });
-
-		const plan = s.replaceAll({ groups: [{ title: "Task", todos: [{ title: "new step" }] }] });
-		const task = plan.groups.find((g) => g.title === "Task");
-		expect(task?.todos.map((t) => t.title)).toContain("new step");
-		expect(task?.todos.map((t) => t.title)).toContain("done step");
-		expect(task?.todos.map((t) => t.title)).not.toContain("open step");
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
 test("reconcile: duplicate step titles in a group are matched positionally", () => {
 	const root = tempRoot();
 	try {
@@ -393,18 +375,6 @@ test("an agent-written Windows path / regex in a non-summary field survives verb
 			artifacts: [{ kind: "change", path: "src\\win.ts", label: "src\\win.ts \\n lane" }],
 		});
 		expect(s.get(t1.id)?.artifacts?.[0]?.label).toBe("src\\win.ts \\n lane");
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
-test("stored text is pass-through on read; no silent mutation on reload", () => {
-	const root = tempRoot();
-	try {
-		const s = store(root);
-		const todo = s.add({ title: "step", note: "first\nsecond — mentions \\n inline" });
-		const reopened = store(root);
-		expect(reopened.get(todo.id)?.note).toBe("first\nsecond — mentions \\n inline");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

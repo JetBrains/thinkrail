@@ -22,7 +22,6 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
   `packageManager` Bun, and `buildConfig.test.ts` asserts that. A framework bump never moves it. If the
   new Electrobun's default Bun differs from the pin, say so in the PR: Electrobun's own suite ran on its
   default, so desktop smoke and e2e are the gate for our runtime.
-- **`buildConfig.test.ts`** also asserts the Electrobun pin, so update it with the bump.
 
 ## Scope
 
@@ -47,7 +46,8 @@ Covers the `electrobun` npm bootstrap and the Hutch toolchain and SDK it pairs w
    `.github/scripts/prepare-electrobun.sh`, which retries. The installed SDK lands in
    `~/.hutch/releases/electrobun/<version>/<platform>/`, and registry paths such as
    `api/sdks/main/proc/native.ts` are relative to it.
-3. Update `buildConfig.test.ts` and run it (`bun run --cwd apps/desktop test src/buildConfig.test.ts`).
+3. Check that `apps/desktop/package.json` and `bun.lock` name the same new Electrobun version, then run
+   `bun run --cwd apps/desktop test src/buildConfig.test.ts`, which checks the packaged Bun.
 
 ## Re-check
 

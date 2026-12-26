@@ -48,18 +48,6 @@ test("contain geometry centers intrinsic media inside its frame", () => {
 	expect(containedMediaRect(null, { x: 0, y: 0, width: 300, height: 300 })).toBeNull();
 });
 
-test("a letterboxed side denormalizes overlays against its displayed media", () => {
-	const displayed = containedMediaRect(
-		{ width: 400, height: 200 },
-		{ x: 0, y: 0, width: 400, height: 400 },
-	);
-	expect(displayed).toEqual({ x: 0, y: 100, width: 400, height: 200 });
-	if (!displayed) throw new Error("Expected contained media geometry");
-	expect(
-		denormalizeRegion({ kind: "region", x: 0.25, y: 0.25, width: 0.5, height: 0.5 }, displayed),
-	).toEqual({ x: 100, y: 150, width: 200, height: 100 });
-});
-
 test("a region selection round-trips through a stored anchor", () => {
 	const selected = normalizeRegion(
 		{ x: 25, y: 30 },

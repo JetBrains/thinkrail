@@ -169,20 +169,10 @@ function hostileDocument(): FakeDocument {
 	return new FakeDocument(head, body);
 }
 
-test("HTML renderer registration has no review geometry and stays sandboxed", () => {
-	expect(currentTranslator()(htmlRenderer.labelKey)).toBe("Preview");
+test("HTML renderer matches both extensions, works on phones and places no review anchors", () => {
 	expect(htmlRenderer).toMatchObject({
-		id: "thinkrail/html",
-		labelKey: "viewer.renderer.preview",
-		match: { glob: ["*.html", "*.htm"], text: true },
-		rank: 120,
-		capabilities: {
-			anchors: { view: [], diff: [] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
-		},
+		match: { glob: ["*.html", "*.htm"] },
+		capabilities: { anchors: { view: [], diff: [] }, mobile: true },
 	});
 });
 

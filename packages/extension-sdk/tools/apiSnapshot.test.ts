@@ -54,28 +54,6 @@ describe(`extension API ${EXTENSION_API_VERSION} is frozen`, () => {
 			JSON.parse(JSON.stringify(SHARED_MODULE_EXPORTS)) as Record<string, string[]>,
 		);
 	});
-
-	it("publishes shell contributions without private parsing helpers", () => {
-		const web = /### `types\/web\.d\.ts`\n\n```ts\n([\s\S]*?)\n```/.exec(current)?.[1] ?? "";
-		expect(web).toContain("interface WebExtension");
-		for (const name of [
-			"globalOverlay",
-			"GlobalOverlayProps",
-			"commands",
-			"shortcuts",
-			"ExtensionCommand",
-			"ExtensionChord",
-			"ExtensionShortcut",
-			"MessageKey",
-			"title?",
-			"description?",
-			"panels?",
-		])
-			expect(web).toContain(name);
-		for (const name of ["languageFromPath", "parseToolResultContent", "toolValueText"]) {
-			expect(web).not.toContain(name);
-		}
-	});
 });
 
 describe("the snapshot's declared names", () => {

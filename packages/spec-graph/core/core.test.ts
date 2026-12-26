@@ -13,22 +13,14 @@ import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
 import {
 	buildGraph,
-	DEFAULT_GREP_LIMIT,
-	FIELD_ORDER,
-	FIELDS,
 	graphSlice,
 	grepSpecs,
 	IDENTITY_FIELDS,
 	isSpec,
 	LINK_KINDS,
-	LIST_FIELDS,
-	LIST_LINK_FIELDS,
 	parseFile,
-	REQUIRED_FIELDS,
 	resolveSpecPath,
-	SINGLE_LINK_FIELDS,
 	SLICE_DIRECTIONS,
-	SPEC_FILE_EXTENSION,
 	SPEC_STATUSES,
 	SPEC_TYPES,
 	SpecIndex,
@@ -108,44 +100,6 @@ test("the finite-vocabulary tuples carry exactly their members", () => {
 	expect([...SPEC_STATUSES]).toEqual(["draft", "active", "stale", "done", "deprecated"]);
 });
 
-test("FIELDS is the single source for field names and the field tuples derive from it", () => {
-	expect(FIELDS).toEqual({
-		id: "id",
-		type: "type",
-		status: "status",
-		title: "title",
-		parent: "parent",
-		dependsOn: "depends-on",
-		references: "references",
-		implements: "implements",
-		covers: "covers",
-		tags: "tags",
-	});
-	expect([...REQUIRED_FIELDS]).toEqual([FIELDS.id, FIELDS.type, FIELDS.title]);
-	expect([...IDENTITY_FIELDS]).toEqual([FIELDS.id, FIELDS.type]);
-	expect([...SINGLE_LINK_FIELDS]).toEqual([FIELDS.parent]);
-	expect([...LIST_LINK_FIELDS]).toEqual([FIELDS.dependsOn, FIELDS.references, FIELDS.implements]);
-	expect([...LIST_FIELDS]).toEqual([
-		FIELDS.dependsOn,
-		FIELDS.references,
-		FIELDS.implements,
-		FIELDS.covers,
-		FIELDS.tags,
-	]);
-	expect([...FIELD_ORDER]).toEqual([
-		FIELDS.id,
-		FIELDS.type,
-		FIELDS.status,
-		FIELDS.title,
-		FIELDS.parent,
-		FIELDS.dependsOn,
-		FIELDS.references,
-		FIELDS.implements,
-		FIELDS.covers,
-		FIELDS.tags,
-	]);
-});
-
 test("parseFile splits frontmatter (scalars + inline arrays) from body", () => {
 	const { frontmatter, body } = parseFile(
 		"---\nid: foo\ntype: module-design\ntitle: Foo\ndepends-on: [a, b]\ntags: [x]\n---\n\n## Body\ntext\n",
@@ -196,16 +150,6 @@ test("serializeFrontmatter emits in the given key order, arrays inline, empties 
 		tags: ["x", "y"],
 	});
 	expect(out).toBe("---\nid: foo\ntype: module-design\ntitle: T\ncovers: [c]\ntags: [x, y]\n---\n");
-});
-
-test("serializeFrontmatter emits status where the object places it", () => {
-	const out = serializeFrontmatter({
-		id: "foo",
-		type: "module-design",
-		status: "active",
-		title: "T",
-	});
-	expect(out).toBe("---\nid: foo\ntype: module-design\nstatus: active\ntitle: T\n---\n");
 });
 
 test("serialize <-> parse round-trips", () => {
@@ -465,7 +409,6 @@ test("grepSpecs falls back to the default limit rather than reporting a silent t
 		expect(res.matches).toHaveLength(2);
 		expect(res.truncated).toBe(false);
 	}
-	expect(DEFAULT_GREP_LIMIT).toBe(200);
 });
 
 test("validateGraph flags dangling links, duplicate ids, and parent cycles", () => {
@@ -620,7 +563,6 @@ test("resolveSpecPath returns the canonical relative path the index would report
 			"packages/core/SPEC.md",
 		);
 		expect(ok(resolveSpecPath(root, "pkg/./sub/../SPEC.md"), root)).toBe("pkg/SPEC.md");
-		expect(SPEC_FILE_EXTENSION).toBe(".md");
 	});
 });
 

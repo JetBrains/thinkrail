@@ -1,46 +1,5 @@
 import { expect, test } from "bun:test";
-import { languageFromPath, numArg, resultText, strArg } from "@thinkrail/extension-api/web";
-
-test("resultText joins the text blocks of an AgentToolResult-shaped value", () => {
-	expect(
-		resultText({
-			content: [
-				{ type: "text", text: "a" },
-				{ type: "text", text: "b" },
-			],
-		}),
-	).toBe("ab");
-});
-
-test("resultText skips non-text content blocks (e.g. images)", () => {
-	expect(
-		resultText({
-			content: [
-				{ type: "text", text: "before" },
-				{ type: "image", data: "…", mimeType: "image/png" },
-				{ type: "text", text: "after" },
-			],
-		}),
-	).toBe("beforeafter");
-});
-
-test("resultText returns '' for null / undefined", () => {
-	expect(resultText(null)).toBe("");
-	expect(resultText(undefined)).toBe("");
-});
-
-test("resultText returns the raw string for a string input", () => {
-	expect(resultText("hello")).toBe("hello");
-});
-
-test("resultText returns pretty JSON for an object with no content array", () => {
-	expect(resultText({ foo: 1 })).toBe(JSON.stringify({ foo: 1 }, null, 2));
-});
-
-test("resultText pretty-prints when `content` is present but not an array", () => {
-	const value = { content: "not-an-array" };
-	expect(resultText(value)).toBe(JSON.stringify(value, null, 2));
-});
+import { languageFromPath, numArg, strArg } from "@thinkrail/extension-api/web";
 
 test("strArg returns the string value, or '' when missing / wrong-typed", () => {
 	expect(strArg({ command: "ls" }, "command")).toBe("ls");

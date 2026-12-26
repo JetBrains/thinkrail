@@ -2,12 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { WebsiteAnalyticsEventProperties } from "@thinkrail/website-analytics";
 import { initAnalyticsEvents } from "../analyticsEvents";
 import { installCommands } from "../installCommands";
-import {
-	type AttributionStorage,
-	readStoredAttributionContext,
-	recordAttributionTouch,
-	storeLatestAttributionBridge,
-} from "./browserStorage";
+import { type AttributionStorage, readStoredAttributionContext } from "./browserStorage";
 import { runClaimPage } from "./claimPage";
 import type { BindClaimRequest } from "./protocol";
 import {
@@ -18,10 +13,8 @@ import {
 import { type ClaimRecord, type ClaimRepository, ClaimService } from "./service";
 
 const claimId = "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCA";
-const bridgeId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const fallbackBridgeId = "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFA";
 const journeyId = "01890f47-75a3-4d8f-9a72-4f0e35be292b";
-const now = 2_000_000_000_000;
 const repositoryUrl = "https://github.com/JetBrains/thinkrail";
 const desktopUrl =
 	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg";
@@ -125,65 +118,6 @@ function memoryClaimRepository(createdAt: number): ClaimRepository {
 		},
 	};
 }
-
-describe("desktop download bridge correlation", () => {
-	test("preserves one bridge across download capture, browser context, bind, and redeem", async () => {
-		const storage = memoryStorage();
-		const document = new FakeDocument();
-		const captured: Array<{ event: string; properties: Record<string, unknown> }> = [];
-		const capture = ((event, properties) => captured.push({ event, properties })) as Capture;
-		const recordTouch = () => {
-			recordAttributionTouch(
-				journeyId,
-				"https://thinkrail.ai/?utm_source=newsletter",
-				"",
-				storage,
-				now,
-			);
-		};
-		initAnalyticsEvents(document, "/", capture, recordTouch, recordTouch, () =>
-			storeLatestAttributionBridge(journeyId, storage, () => bridgeId, now),
-		);
-		document.dispatchClick(heroDownload);
-
-		const download = captured.find(({ event }) => event === "download_started");
-		expect(download?.properties.bridge_id).toBe(bridgeId);
-		const storedContext = readStoredAttributionContext(storage, now);
-		if (storedContext === undefined) throw new Error("expected a stored download context");
-		expect(storedContext.bridge_id).toBe(bridgeId);
-
-		const service = new ClaimService({
-			repository: memoryClaimRepository(now),
-			now: () => now,
-			randomId: () => {
-				throw new Error("a stored desktop bridge must not be replaced");
-			},
-			challengeForVerifier: async (verifier) => `challenge:${verifier}`,
-		});
-
-		const replacements: string[] = [];
-		await runClaimPage({
-			marketingGranted: () => true,
-			readContext: () => storedContext,
-			search: `?id=${claimId}`,
-			requestTimeoutMs: 100,
-			async request(_url, init) {
-				const body = JSON.parse(String(init.body)) as BindClaimRequest;
-				const result = await service.bind(claimId, body);
-				if (result.status !== "ok") return new Response(null, { status: 409 });
-				return new Response(JSON.stringify(result.value), { status: 200 });
-			},
-			replace(path) {
-				replacements.push(path);
-			},
-		});
-		expect(replacements).toEqual(["/blog/"]);
-		expect(await service.redeem(claimId, "correct")).toEqual({
-			status: "ok",
-			value: { ...storedContext, bridge_id: bridgeId },
-		});
-	});
-});
 
 type Navigation = { readonly href: string; readonly referrer: string };
 

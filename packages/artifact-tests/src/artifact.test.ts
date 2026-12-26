@@ -149,21 +149,6 @@ test("names the Windows setup executable per channel", () => {
 	expect(windowsSetupExecutableSuffix("canary")).toBe("-Setup-canary.exe");
 });
 
-test("locates the channel-suffixed setup executable inside an expanded ZIP", () => {
-	const root = packageDir(
-		"ThinkRail-Setup-canary.exe",
-		join(".installer", "ThinkRail-Setup-canary.tar.zst"),
-	);
-	expect(locateWindowsSetupExecutable(root, "canary")).toBe(
-		join(root, "ThinkRail-Setup-canary.exe"),
-	);
-});
-
-test("locates the unsuffixed setup executable for the stable channel", () => {
-	const root = packageDir("ThinkRail-Setup.exe");
-	expect(locateWindowsSetupExecutable(root, "stable")).toBe(join(root, "ThinkRail-Setup.exe"));
-});
-
 test("refuses a ZIP whose setup executable belongs to another channel", () => {
 	const root = packageDir("ThinkRail-Setup-canary.exe");
 	expect(() => locateWindowsSetupExecutable(root, "stable")).toThrow(

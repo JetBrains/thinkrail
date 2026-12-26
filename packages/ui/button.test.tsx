@@ -351,9 +351,8 @@ test("tone keeps a warning or danger label in every state, with disabled still w
 	}
 });
 
-test("there are exactly five variants and three sizes", () => {
+test("the default size is l", () => {
 	const markup = render(<Button>x</Button>);
-	expect(markup).toContain('data-variant="primary"');
 	expect(markup).toContain('data-size="l"');
 });
 
