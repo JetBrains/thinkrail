@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Workspace } from "@thinkrail/contracts";
+import { initRepo } from "../git/testFixtures";
 import {
 	createWorkspace,
 	getWorkspace,
@@ -24,10 +25,7 @@ beforeEach(() => {
 	dataDir = makeDataDir("trpi-title-test-", { resolve: true });
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");

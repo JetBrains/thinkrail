@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ClonePlan } from "../agent";
+import { initRepo } from "../git/testFixtures";
 import { closeProject, listProjects, openProject, setProjectPublisher } from "../projects";
 import { getConfig, resetConfigCache, updateConfig } from "../settings";
 import {
@@ -34,10 +35,7 @@ function git(cwd: string, ...args: string[]): string {
 
 function repo(path: string): string {
 	mkdirSync(path, { recursive: true });
-	git(path, "init", "-b", "main");
-	git(path, "config", "user.name", "Test");
-	git(path, "config", "user.email", "test@example.invalid");
-	git(path, "config", "commit.gpgsign", "false");
+	initRepo(path);
 	writeFileSync(join(path, "README.md"), "hello\n");
 	git(path, "add", ".");
 	git(path, "commit", "-m", "first");

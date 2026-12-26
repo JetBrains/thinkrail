@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTLE_IDLE_DAYS, type SessionStateRecord, type Workspace } from "@thinkrail/contracts";
+import { initRepo } from "../git/testFixtures";
 import { onBaseBranch } from "../pr";
 import { resetConfigCache, updateConfig } from "../settings";
 import {
@@ -48,10 +49,7 @@ beforeEach(() => {
 	resetConfigCache();
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");

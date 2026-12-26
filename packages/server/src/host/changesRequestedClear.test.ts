@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { gitCommitPaths } from "../git";
+import { initRepo } from "../git/testFixtures";
 import {
 	addComment,
 	deleteComment,
@@ -39,10 +40,7 @@ beforeEach(() => {
 	dataDir = makeDataDir("trpi-cr-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	sh(repo, "init", "-b", "main");
-	sh(repo, "config", "user.email", "t@thinkrail.test");
-	sh(repo, "config", "user.name", "test");
-	sh(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	sh(repo, "add", "-A");
 	sh(repo, "commit", "-m", "init");

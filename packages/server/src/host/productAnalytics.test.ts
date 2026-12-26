@@ -19,6 +19,7 @@ import {
 	shutdownAnalytics,
 } from "../analytics";
 import { gitHeadSha } from "../git";
+import { initRepo } from "../git/testFixtures";
 import { resetConfigCache } from "../settings";
 import { maybeAttachChangeArtifacts, settleChangeArtifacts } from "../todos";
 import { handleRequest } from "./handlers";
@@ -416,10 +417,7 @@ function git(root: string, ...args: string[]): void {
 async function taskFixture() {
 	const root = join(dataDir, "repo");
 	mkdirSync(root);
-	git(root, "init", "-b", "main");
-	git(root, "config", "user.name", "test");
-	git(root, "config", "user.email", "test@example.invalid");
-	git(root, "config", "commit.gpgsign", "false");
+	initRepo(root);
 	writeFileSync(join(root, "README.md"), "initial\n");
 	git(root, "add", "README.md");
 	git(root, "commit", "-m", "initial");

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { configurePiRuntime, configurePiRuntimeFactory } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
+import { initRepo } from "../git/testFixtures";
 import { resetConfigCache } from "../settings";
 import {
 	BLOB_SIZE_LIMIT,
@@ -31,10 +32,7 @@ beforeEach(() => {
 	dataDir = makeDataDir("trpi-routes-test-");
 	repo = join(dataDir, "repo");
 	mkdirSync(join(repo, "docs"), { recursive: true });
-	git("init", "-b", "main");
-	git("config", "user.email", "t@thinkrail.test");
-	git("config", "user.name", "test");
-	git("config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "docs", "shot.png"), PNG);
 	writeFileSync(join(repo, "notes.md"), "# notes\n");
 	writeFileSync(join(repo, "page.html"), "<script>globalThis.pwned = true</script>\n");
