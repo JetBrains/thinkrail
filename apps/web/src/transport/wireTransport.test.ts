@@ -6,7 +6,6 @@ import {
 	KEYBINDINGS_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
-	type Project,
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	type SessionStateRecord,
@@ -15,6 +14,7 @@ import {
 	type Workspace,
 } from "@thinkrail/contracts";
 import type { LoginState } from "../auth";
+import { project, workspace as workspaceRow } from "../shell/paletteFixtures.test";
 import { useAppStore } from "../store";
 import * as wireTransport from "./wireTransport";
 import {
@@ -161,21 +161,7 @@ test("buffered state replaces its stale snapshot row before activation binding",
 });
 
 describe("the reconnect workspace list refresh", () => {
-	const project = (id: string): Project => ({
-		id,
-		name: id,
-		path: `/repos/${id}`,
-		slug: id,
-		lastOpened: 0,
-	});
-	const workspace = (id: string, name = id): Workspace => ({
-		id,
-		projectId: "p1",
-		name,
-		branch: id,
-		baseBranch: "main",
-		worktreePath: `/worktrees/${id}`,
-	});
+	const workspace = (id: string, name = id) => workspaceRow(id, "p1", name);
 	const initial = useAppStore.getInitialState();
 	beforeEach(() => useAppStore.setState(initial, true));
 	afterEach(() => useAppStore.setState(initial, true));

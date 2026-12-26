@@ -22,17 +22,41 @@ import {
 import { WsTransport } from "./transport";
 import * as wireTransport from "./wireTransport";
 
-function harness(options: { starting: boolean; failRead?: boolean }) {
-	let starting = options.starting;
-	let listener: () => void = () => {};
+function fakeClock() {
 	const timers: { run: () => void; ms: number; cleared: boolean }[] = [];
 	const reads: { resolve: () => void; reject: (error: Error) => void }[] = [];
-	const results: unknown[] = [];
-	const deps: McpWatchDeps = {
+	return {
+		timers,
+		reads,
 		read: () =>
 			new Promise<void>((resolve, reject) => {
 				reads.push({ resolve, reject });
 			}),
+		setTimer: (run: () => void, ms: number) => {
+			timers.push({ run, ms, cleared: false });
+			return timers.length as unknown as ReturnType<typeof setTimeout>;
+		},
+		clearTimer: (handle: ReturnType<typeof setTimeout>) => {
+			const timer = timers[(handle as unknown as number) - 1];
+			if (timer) timer.cleared = true;
+		},
+		settleRead: async (fail = false) => {
+			const read = reads.at(-1);
+			if (fail) read?.reject(new Error("offline"));
+			else read?.resolve();
+			await Promise.resolve();
+			await Promise.resolve();
+		},
+	};
+}
+
+function harness(options: { starting: boolean; failRead?: boolean }) {
+	let starting = options.starting;
+	let listener: () => void = () => {};
+	const { timers, reads, read, setTimer, clearTimer, settleRead } = fakeClock();
+	const results: unknown[] = [];
+	const deps: McpWatchDeps = {
+		read,
 		starting: () => starting,
 		subscribe: (next) => {
 			listener = next;
@@ -40,15 +64,8 @@ function harness(options: { starting: boolean; failRead?: boolean }) {
 				listener = () => {};
 			};
 		},
-		setTimer: (run, ms) => {
-			const timer = { run, ms, cleared: false };
-			timers.push(timer);
-			return timers.length as unknown as ReturnType<typeof setTimeout>;
-		},
-		clearTimer: (handle) => {
-			const timer = timers[(handle as unknown as number) - 1];
-			if (timer) timer.cleared = true;
-		},
+		setTimer,
+		clearTimer,
 		onRead: (error) => results.push(error),
 	};
 	return {
@@ -60,13 +77,7 @@ function harness(options: { starting: boolean; failRead?: boolean }) {
 			starting = value;
 			listener();
 		},
-		settleRead: async (fail = false) => {
-			const read = reads.at(-1);
-			if (fail) read?.reject(new Error("offline"));
-			else read?.resolve();
-			await Promise.resolve();
-			await Promise.resolve();
-		},
+		settleRead,
 		fire: () => {
 			const timer = timers.at(-1);
 			if (timer && !timer.cleared) timer.run();
@@ -129,13 +140,9 @@ function reloadHarness(initialOwners: string[] = []) {
 	let owners = initialOwners;
 	let storeListener: () => void = () => {};
 	let resourcesListener: (sessionId: string) => void = () => {};
-	const timers: { run: () => void; ms: number; cleared: boolean }[] = [];
-	const reads: { resolve: () => void; reject: (error: Error) => void }[] = [];
+	const { timers, reads, read, setTimer, clearTimer, settleRead } = fakeClock();
 	const deps: McpChatReloadDeps = {
-		read: () =>
-			new Promise<void>((resolve, reject) => {
-				reads.push({ resolve, reject });
-			}),
+		read,
 		owners: () => owners,
 		subscribeStore: (next) => {
 			storeListener = next;
@@ -149,14 +156,8 @@ function reloadHarness(initialOwners: string[] = []) {
 				resourcesListener = () => {};
 			};
 		},
-		setTimer: (run, ms) => {
-			timers.push({ run, ms, cleared: false });
-			return timers.length as unknown as ReturnType<typeof setTimeout>;
-		},
-		clearTimer: (handle) => {
-			const timer = timers[(handle as unknown as number) - 1];
-			if (timer) timer.cleared = true;
-		},
+		setTimer,
+		clearTimer,
 	};
 	const live = () => timers.filter((timer) => !timer.cleared);
 	return {
@@ -169,13 +170,7 @@ function reloadHarness(initialOwners: string[] = []) {
 		},
 		storeChanged: () => storeListener(),
 		resourcesChanged: (sessionId: string) => resourcesListener(sessionId),
-		settleRead: async (fail = false) => {
-			const read = reads.at(-1);
-			if (fail) read?.reject(new Error("offline"));
-			else read?.resolve();
-			await Promise.resolve();
-			await Promise.resolve();
-		},
+		settleRead,
 		fire: () => {
 			const timer = timers.at(-1);
 			if (timer && !timer.cleared) {
@@ -362,31 +357,37 @@ const remove = () =>
 	});
 const read = (workspace = workspaceId) => requestMcpList("mcp.list", { workspaceId: workspace });
 
+function setUpMcpStore(protocolVersion: number) {
+	const previousState = state();
+	useAppStore.setState({
+		mcpByWorkspace: {},
+		mcpRevision: 0,
+		removedWorkspaceIds: {},
+		deletedSessionsByWorkspace: {},
+		status: "connected",
+		connectionGeneration: 3,
+		protocolVersion,
+	});
+	const transport = new DeferredTransport({ url: "ws://localhost:24242/ws" });
+	const spy = spyOn(wireTransport, "getTransport").mockReturnValue(transport);
+	return {
+		transport,
+		restore: () => {
+			spy.mockRestore();
+			useAppStore.setState(previousState, true);
+		},
+	};
+}
+
 describe("MCP list request ordering", () => {
 	let transport: DeferredTransport;
-	let restoreTransport: () => void;
-	let previousState: ReturnType<typeof state>;
+	let restore: () => void;
 
 	beforeEach(() => {
-		previousState = state();
-		useAppStore.setState({
-			mcpByWorkspace: {},
-			mcpRevision: 0,
-			removedWorkspaceIds: {},
-			deletedSessionsByWorkspace: {},
-			status: "connected",
-			connectionGeneration: 3,
-			protocolVersion: MCP_PROTOCOL_VERSION,
-		});
-		transport = new DeferredTransport({ url: "ws://localhost:24242/ws" });
-		const spy = spyOn(wireTransport, "getTransport").mockReturnValue(transport);
-		restoreTransport = () => spy.mockRestore();
+		({ transport, restore } = setUpMcpStore(MCP_PROTOCOL_VERSION));
 	});
 
-	afterEach(() => {
-		restoreTransport();
-		useAppStore.setState(previousState, true);
-	});
+	afterEach(() => restore());
 
 	test.each(mutations)("a pending read installs before dispatching %s", async (method, mutate) => {
 		const reading = read();
@@ -702,8 +703,7 @@ test("user-level MCP management needs a host at its protocol version", () => {
 
 describe("user-level MCP list without a workspace", () => {
 	let transport: DeferredTransport;
-	let restoreTransport: () => void;
-	let previousState: ReturnType<typeof state>;
+	let restore: () => void;
 	const readUser = () => requestUserMcpList("mcp.list", {});
 	const toggle = () =>
 		requestUserMcpList("mcp.setUserServer", {
@@ -713,25 +713,10 @@ describe("user-level MCP list without a workspace", () => {
 		});
 
 	beforeEach(() => {
-		previousState = state();
-		useAppStore.setState({
-			mcpByWorkspace: {},
-			mcpRevision: 0,
-			removedWorkspaceIds: {},
-			deletedSessionsByWorkspace: {},
-			status: "connected",
-			connectionGeneration: 3,
-			protocolVersion: MCP_USER_SERVERS_PROTOCOL_VERSION,
-		});
-		transport = new DeferredTransport({ url: "ws://localhost:24242/ws" });
-		const spy = spyOn(wireTransport, "getTransport").mockReturnValue(transport);
-		restoreTransport = () => spy.mockRestore();
+		({ transport, restore } = setUpMcpStore(MCP_USER_SERVERS_PROTOCOL_VERSION));
 	});
 
-	afterEach(() => {
-		restoreTransport();
-		useAppStore.setState(previousState, true);
-	});
+	afterEach(() => restore());
 
 	test("its tail serializes reads and mutations and never installs into a workspace's MCP state", async () => {
 		const first = readUser();

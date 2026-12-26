@@ -1,12 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
 import { designSourceFiles, designSourceLabel } from "../../scripts/designSources";
-import { normalizeEol } from "../../scripts/generatedFiles";
+import { code } from "./sourceText.test";
 
-const code = (path: string) =>
-	normalizeEol(readFileSync(path, "utf8"))
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/^[ \t]*\/\/.*$/gm, "");
 const FILES = designSourceFiles();
 const lineOf = (src: string, index: number) => src.slice(0, index).split("\n").length;
 

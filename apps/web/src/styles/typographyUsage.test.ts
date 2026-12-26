@@ -12,6 +12,7 @@ import {
 	resolveStyle,
 	styleClassName,
 } from "../../scripts/typography";
+import { code } from "./sourceText.test";
 
 const typography = loadTypography();
 const SRC = fileURLToPath(new URL("..", import.meta.url));
@@ -21,10 +22,6 @@ const RENDERERS = fileURLToPath(
 
 const FILES = designSourceFiles();
 const read = (p: string) => normalizeEol(readFileSync(p, "utf8"));
-const code = (p: string) =>
-	read(p)
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/^[ \t]*\/\/.*$/gm, "");
 const rel = designSourceLabel;
 
 const PRIMITIVE_ALLOWLIST = new Set([
