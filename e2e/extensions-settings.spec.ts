@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import type {
 	AskUserQuestionArgs,
 	AskUserQuestionResult,
@@ -15,6 +15,7 @@ import {
 	extensionRow,
 	openExtensionDetails,
 	openExtensionsSettings,
+	setExtension,
 } from "./fixtures/extensionsPage";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -28,15 +29,6 @@ const EXTENSIONS = [
 	{ name: "next-steps", title: "Next-step suggestions", tool: "suggest_next_steps" },
 	{ name: "outputs", title: "Outputs", tool: "present_files" },
 ] as const;
-
-async function setExtension(page: Page, name: string, enabled: boolean): Promise<void> {
-	await closeSettings(page);
-	await openExtensionsSettings(page);
-	const toggle = page.getByTestId(`extension-toggle-${name}`);
-	if ((await toggle.getAttribute("data-active")) !== String(enabled)) await toggle.click();
-	await expect(toggle).toHaveAttribute("data-active", String(enabled));
-	await closeSettings(page);
-}
 
 const RICH_PREVIEWS = "extension-setting-toggle-ask-user-question-richPreviews";
 

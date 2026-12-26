@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import type { ExtUiRequest, SessionStateRecord } from "@thinkrail/contracts";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
+import { boxOf } from "./fixtures/box";
 import { moveMouseToChatViewport, waitForScrollStability } from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
@@ -519,11 +520,9 @@ test("in newest first a dialog tied to no tool call docks on the composer side, 
 	const dock = page.getByTestId("ext-ui-dock");
 	await expect(dock.getByTestId("ext-ui-prompt")).toBeVisible();
 	const [dockBox, transcriptBox] = await Promise.all([
-		dock.boundingBox(),
-		page.getByTestId("chat-transcript-scroll").filter({ visible: true }).boundingBox(),
+		boxOf(dock),
+		boxOf(page.getByTestId("chat-transcript-scroll").filter({ visible: true })),
 	]);
-	if (!dockBox || !transcriptBox)
-		throw new Error("the dock and the transcript were not measurable");
 	expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(transcriptBox.y + 1);
 	wire.dismiss({ id: "extui-top", sessionId, kind: "confirm", title: "Run it?", message: "Sure?" });
 	await expect(dock).toHaveCount(0);

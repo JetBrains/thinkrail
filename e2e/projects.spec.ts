@@ -10,6 +10,7 @@ import {
 	stagePlainFolder,
 	worktreeRows,
 } from "./fixtures/app";
+import { parseFrame, signal } from "./fixtures/channelHold";
 import { git } from "./fixtures/git";
 import {
 	E2E_DATA_DIR,
@@ -17,24 +18,6 @@ import {
 	E2E_PICK_DIR_POINTER,
 	E2E_PLAIN_DIR,
 } from "./fixtures/paths";
-
-function parseWsFrame(message: unknown): Record<string, unknown> | null {
-	if (typeof message !== "string") return null;
-	try {
-		const frame: unknown = JSON.parse(message);
-		return frame !== null && typeof frame === "object" ? (frame as Record<string, unknown>) : null;
-	} catch {
-		return null;
-	}
-}
-
-function signal() {
-	let send = () => {};
-	const received = new Promise<void>((resolve) => {
-		send = resolve;
-	});
-	return { received, send };
-}
 
 async function holdNextPickerReply(page: Page, pickerPath: string) {
 	const held = signal();
@@ -47,7 +30,7 @@ async function holdNextPickerReply(page: Page, pickerPath: string) {
 	await page.routeWebSocket(/\/ws(?:\?|$)/, (browserSocket) => {
 		const serverSocket = browserSocket.connectToServer();
 		browserSocket.onMessage((message) => {
-			const frame = parseWsFrame(message);
+			const frame = parseFrame(message);
 			if (frame?.method === "dialog.selectDirectory" && typeof frame.id === "string") {
 				pickerRequestId = frame.id;
 			}
@@ -69,7 +52,7 @@ async function holdNextPickerReply(page: Page, pickerPath: string) {
 			serverSocket.send(message);
 		});
 		serverSocket.onMessage((message) => {
-			const frame = parseWsFrame(message);
+			const frame = parseFrame(message);
 			if (pickerRequestId !== null && frame?.id === pickerRequestId) {
 				held.send();
 				void release.received.then(() => browserSocket.send(message));
@@ -232,11 +215,11 @@ test("a host before the project order protocol ignores Alt+Shift+arrows on a pro
 	await page.routeWebSocket(/\/ws(?:\?|$)/, (browserSocket) => {
 		const serverSocket = browserSocket.connectToServer();
 		browserSocket.onMessage((message) => {
-			methods.push(parseWsFrame(message)?.method);
+			methods.push(parseFrame(message)?.method);
 			serverSocket.send(message);
 		});
 		serverSocket.onMessage((message) => {
-			const frame = parseWsFrame(message);
+			const frame = parseFrame(message);
 			if (frame?.channel !== "server.welcome") {
 				browserSocket.send(message);
 				return;
@@ -706,7 +689,7 @@ async function routeWorkspaceLists(
 		const serverSocket = browserSocket.connectToServer();
 		sockets.push(browserSocket);
 		browserSocket.onMessage((message) => {
-			const frame = parseWsFrame(message);
+			const frame = parseFrame(message);
 			const params = (frame?.params ?? {}) as { projectId?: string; includeDiffStats?: boolean };
 			const verdict = frame?.method === "workspace.list" ? answer(params) : "pass";
 			if (verdict === "fail") {

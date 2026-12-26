@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openAppFresh,
@@ -9,6 +9,7 @@ import {
 	revealWorkbenchTool,
 	worktreeRows,
 } from "./fixtures/app";
+import { containsFocus } from "./fixtures/focus";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 
 const filesTree = (page: Page) => page.getByRole("tree", { name: "Files" });
@@ -18,10 +19,6 @@ const fileRow = (page: Page, name: string) =>
 		.filter({ hasText: new RegExp(`^${name}[MAUR]?$`) });
 const editorTab = (page: Page, name: string) =>
 	page.getByTestId("editor-tab").filter({ hasText: name });
-
-function containsFocus(container: Locator): Promise<boolean> {
-	return container.evaluate((element) => element.contains(document.activeElement));
-}
 
 async function openKeyboardFolder(page: Page): Promise<string> {
 	await openFixtureProject(page);

@@ -31,6 +31,7 @@ import {
 	writeE2eAgentSettings,
 } from "./fixtures/centralAgent";
 import { resolveBunExecutable } from "./fixtures/executables";
+import { pidAlive } from "./fixtures/portBlock";
 import { countSelectedPlaywrightTests, selectFocusedFullRunPhases } from "./fullRunPlan";
 import { e2eProcessDetached, signalExitCode } from "./processRunner";
 
@@ -204,15 +205,6 @@ test("managed E2E roots preserve hidden Windows consoles and POSIX process group
 	expect(e2eProcessDetached("darwin")).toBe(true);
 });
 
-function processExists(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
 function forceKillFixtureProcess(pid: number): void {
 	for (const target of [-pid, pid]) {
 		try {
@@ -247,9 +239,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 			await expect.poll(() => existsSync(statePath), { timeout: 3_000 }).toBe(true);
 			const runningState = JSON.parse(readFileSync(statePath, "utf8")) as SignalTreeState;
 			state = runningState;
-			expect(processExists(runningState.innerRunner)).toBe(true);
-			expect(processExists(runningState.child)).toBe(true);
-			expect(processExists(runningState.grandchild)).toBe(true);
+			expect(pidAlive(runningState.innerRunner)).toBe(true);
+			expect(pidAlive(runningState.child)).toBe(true);
+			expect(pidAlive(runningState.grandchild)).toBe(true);
 			const startedAt = Date.now();
 			const exited = new Promise<number>((resolve, reject) => {
 				runner.once("error", reject);
@@ -262,9 +254,9 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 			await expect
 				.poll(
 					() =>
-						!processExists(runningState.innerRunner) &&
-						!processExists(runningState.child) &&
-						!processExists(runningState.grandchild),
+						!pidAlive(runningState.innerRunner) &&
+						!pidAlive(runningState.child) &&
+						!pidAlive(runningState.grandchild),
 					{ timeout: 3_000 },
 				)
 				.toBe(true);

@@ -1,6 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
@@ -10,13 +8,8 @@ import {
 	settingsDialog,
 } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
-import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
+import { MCP_STDIO_SERVER, USER_MCP_CONFIG, writeUserMcpServers } from "./fixtures/mcp";
 import { E2eWire } from "./fixtures/wire";
-
-const USER_MCP_CONFIG = join(E2E_PI_AGENT_DIR, "mcp.json");
-const STDIO_SERVER = fileURLToPath(
-	new URL("../packages/server/src/agent/mcp/fixtures/stdioServer.ts", import.meta.url),
-);
 
 const tab = (page: Page, id: string) => page.getByTestId(`settings-nav-${id}`);
 const searchField = (page: Page) => page.getByTestId("settings-search");
@@ -256,13 +249,8 @@ test("one ↑/↓ walk crosses a switch row, a field row, a tree and a row witho
 test("a list walks row by row; → reaches its buttons, Delete asks first and focus lands on the neighbour row, Enter opens it; Shift+F10 opens the row menu", async ({
 	page,
 }) => {
-	const entry = { command: resolveBunExecutable(), args: [STDIO_SERVER], enabled: false };
-	writeFileSync(
-		USER_MCP_CONFIG,
-		JSON.stringify({
-			mcpServers: { "walk-alpha": entry, "walk-beta": entry, "walk-gamma": entry },
-		}),
-	);
+	const entry = { command: resolveBunExecutable(), args: [MCP_STDIO_SERVER], enabled: false };
+	writeUserMcpServers({ "walk-alpha": entry, "walk-beta": entry, "walk-gamma": entry });
 	try {
 		await openFixtureProject(page);
 		await enterDefaultWorkspace(page);

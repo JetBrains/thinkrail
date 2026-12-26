@@ -17,6 +17,7 @@ import {
 	openInstallFromLink,
 	packageRows,
 } from "./fixtures/extensionsPage";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { piExtensionSource, writePiPackageFixture } from "./fixtures/piPackage";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -115,12 +116,9 @@ test.afterEach(async ({ page }) => {
 	clearPackageSettings();
 	rmSync(FIXTURE_PACKAGE, { recursive: true, force: true });
 	if (page.isClosed()) return;
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("settings.update", { config: { disabledPackages: [] } });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) =>
+		wire.request("settings.update", { config: { disabledPackages: [] } }),
+	);
 });
 
 test("a pi package installed from Settings reaches a chat, switches off and on, and is removed", async ({

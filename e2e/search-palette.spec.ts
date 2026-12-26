@@ -24,6 +24,7 @@ import {
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { recordSentFrames } from "./fixtures/sentFrames";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
@@ -1073,13 +1074,7 @@ test("start from the typed text: the Start work row and Mod+Enter open the Creat
 test("a held Enter or Mod+Enter opens the Create-workspace dialog once and never submits it", async ({
 	page,
 }) => {
-	const creates: string[] = [];
-	page.on("websocket", (socket) =>
-		socket.on("framesent", ({ payload }) => {
-			const frame = JSON.parse(String(payload)) as { method?: string; id?: string };
-			if (frame.method === "workspace.create") creates.push(frame.id ?? "");
-		}),
-	);
+	const creates = recordSentFrames(page, "workspace.create");
 	const repeat = (key: string, mod = false) =>
 		page.evaluate(
 			({ key: name, mod: withMod }) => {

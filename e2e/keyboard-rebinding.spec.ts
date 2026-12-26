@@ -1,4 +1,4 @@
-import { realpathSync, rmSync, utimesSync } from "node:fs";
+import { realpathSync, utimesSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
@@ -10,9 +10,10 @@ import {
 	revealWorkbenchTool,
 	useLinuxKeyboard,
 } from "./fixtures/app";
+import { setExtension } from "./fixtures/extensionsPage";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
-import { E2eWire } from "./fixtures/wire";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 test.beforeEach(({ page }) => useLinuxKeyboard(page));
@@ -28,18 +29,9 @@ const message = (page: Page, command: string) =>
 	row(page, command).getByTestId("keybinding-message");
 const settings = (page: Page) => page.getByTestId("settings-dialog");
 
-async function withHostWire<T>(page: Page, run: (wire: E2eWire) => Promise<T>): Promise<T> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		return await run(wire);
-	} finally {
-		wire.close();
-	}
-}
-
 test.afterEach(async ({ page }) => {
 	if (page.isClosed() || !page.url().startsWith("http")) return;
-	await withHostWire(page, async (wire) => {
+	await withWire(page, async (wire) => {
 		const { disabledExtensions } = await wire.request("settings.update", { config: {} });
 		await wire.request("settings.update", {
 			config: {
@@ -76,13 +68,6 @@ async function record(page: Page, command: string, keys: string): Promise<void> 
 	await button.click();
 	await expect(button).toContainText("Press a new shortcut… Esc cancels");
 	await pressPlatformShortcut(page, keys);
-}
-
-async function setHintMode(page: Page, enabled: boolean): Promise<void> {
-	await openSettingsSection(page, "extensions");
-	const toggle = page.getByTestId("extension-toggle-hint-mode");
-	if ((await toggle.getAttribute("aria-checked")) !== String(enabled)) await toggle.click();
-	await expect(toggle).toHaveAttribute("aria-checked", String(enabled));
 }
 
 async function openCheatsheet(page: Page): Promise<Locator> {
@@ -166,7 +151,7 @@ test("the shortcut tree starts collapsed, opens with the arrows and the filter, 
 	page,
 }) => {
 	await openFixtureProject(page);
-	await withHostWire(page, (wire) =>
+	await withWire(page, (wire) =>
 		wire.request("settings.update", {
 			config: {
 				keybindings: { "group.splitRight": ["Mod+Alt+KeyS"], "tab.close": ["Mod+Alt+KeyQ"] },
@@ -470,7 +455,7 @@ test("a switched-off extension's command records Ctrl+K without a warning, and s
 	page,
 }) => {
 	await openFixtureProject(page);
-	await setHintMode(page, false);
+	await setExtension(page, "hint-mode", false);
 	await openKeyboardSettings(page, "general", "hint-mode");
 
 	await record(page, "hint-mode.show", "k");
@@ -488,7 +473,7 @@ test("a ThinkRail chord over an extension's marks the extension's chord inactive
 	page,
 }) => {
 	await openFixtureProject(page);
-	await setHintMode(page, false);
+	await setExtension(page, "hint-mode", false);
 	await openKeyboardSettings(page, "general", "hint-mode");
 	const hintSection = editor(page).locator(
 		'[data-testid="keybinding-section"][data-section="hint-mode"]',
@@ -503,7 +488,7 @@ test("a ThinkRail chord over an extension's marks the extension's chord inactive
 	await expect(message(page, "search.open")).toHaveCount(0);
 	await expect(chord(page, "search.open").locator("kbd")).toHaveText(["Ctrl", ";"]);
 
-	await setHintMode(page, true);
+	await setExtension(page, "hint-mode", true);
 	await openKeyboardSettings(page, "hint-mode");
 	const conflict = row(page, "hint-mode.show").getByTestId("keybinding-conflict");
 	await expect(conflict).toHaveText("Ctrl+; is taken by Open the search palette — inactive");
@@ -656,46 +641,42 @@ test("Replace on a shared twin's key clears every element holding it, so it move
 		],
 	});
 	utimesSync(session.path, new Date(at + 50_000), new Date(at + 50_000));
-	try {
-		await enterDefaultWorkspace(page);
-		const transcriptRow = (text: string) =>
-			page.locator("[data-chat-row-id]").filter({ hasText: text });
-		await expect(transcriptRow("First twin answer.")).toBeVisible();
-		await withHostWire(page, (wire) =>
-			wire.request("settings.update", {
-				config: { keybindings: { "trees.search": ["KeyX"], "transcript.copy": ["KeyX"] } },
-			}),
-		);
-		await openKeyboardSettings(page, "trees", "transcript");
-		await expect(chord(page, "trees.search").locator("kbd")).toHaveText(["X"]);
+	await enterDefaultWorkspace(page);
+	const transcriptRow = (text: string) =>
+		page.locator("[data-chat-row-id]").filter({ hasText: text });
+	await expect(transcriptRow("First twin answer.")).toBeVisible();
+	await withWire(page, (wire) =>
+		wire.request("settings.update", {
+			config: { keybindings: { "trees.search": ["KeyX"], "transcript.copy": ["KeyX"] } },
+		}),
+	);
+	await openKeyboardSettings(page, "trees", "transcript");
+	await expect(chord(page, "trees.search").locator("kbd")).toHaveText(["X"]);
 
-		const down = chord(page, "trees.down");
-		await down.click();
-		await expect(down).toContainText("Press a new key for the alias… Esc cancels");
-		await page.keyboard.press("x");
-		await expect(message(page, "trees.down")).toHaveAttribute("data-kind", "takenInScope");
-		await expect(message(page, "trees.down")).toContainText(
-			"X is already used by Search the visible rows inside sidebar trees and Copy the message, thought or tool output inside the chat transcript",
-		);
-		await message(page, "trees.down").getByTestId("keybinding-replace").click();
-		await expect(down.locator("kbd")).toHaveText(["X"]);
-		await expect(chord(page, "trees.search")).toHaveText("Not assigned");
-		await expect(chord(page, "transcript.copy")).toHaveText("Not assigned");
-		await expect(chord(page, "transcript.down").locator("kbd")).toHaveText(["X"]);
-		await closeSettings(page);
+	const down = chord(page, "trees.down");
+	await down.click();
+	await expect(down).toContainText("Press a new key for the alias… Esc cancels");
+	await page.keyboard.press("x");
+	await expect(message(page, "trees.down")).toHaveAttribute("data-kind", "takenInScope");
+	await expect(message(page, "trees.down")).toContainText(
+		"X is already used by Search the visible rows inside sidebar trees and Copy the message, thought or tool output inside the chat transcript",
+	);
+	await message(page, "trees.down").getByTestId("keybinding-replace").click();
+	await expect(down.locator("kbd")).toHaveText(["X"]);
+	await expect(chord(page, "trees.search")).toHaveText("Not assigned");
+	await expect(chord(page, "transcript.copy")).toHaveText("Not assigned");
+	await expect(chord(page, "transcript.down").locator("kbd")).toHaveText(["X"]);
+	await closeSettings(page);
 
-		const item = await focusFilesTree(page);
-		await page.keyboard.press("x");
-		await expect(item).not.toBeFocused();
-		await expect(page.getByTestId("tree-search")).toHaveCount(0);
+	const item = await focusFilesTree(page);
+	await page.keyboard.press("x");
+	await expect(item).not.toBeFocused();
+	await expect(page.getByTestId("tree-search")).toHaveCount(0);
 
-		await page.getByTestId("chat-input").focus();
-		await pressPlatformShortcut(page, "ArrowUp");
-		await page.keyboard.press("Home");
-		await expect(transcriptRow("First twin question.")).toBeFocused();
-		await page.keyboard.press("x");
-		await expect(transcriptRow("First twin answer.")).toBeFocused();
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await page.getByTestId("chat-input").focus();
+	await pressPlatformShortcut(page, "ArrowUp");
+	await page.keyboard.press("Home");
+	await expect(transcriptRow("First twin question.")).toBeFocused();
+	await page.keyboard.press("x");
+	await expect(transcriptRow("First twin answer.")).toBeFocused();
 });

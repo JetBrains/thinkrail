@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
-import { TodoStore } from "pi-todos/core";
 import {
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
@@ -17,6 +16,7 @@ import {
 } from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { seedOpenTodo } from "./fixtures/todos";
 import { E2eWire } from "./fixtures/wire";
 
 const BASE_TS = 1_700_200_000_000;
@@ -25,13 +25,6 @@ const repoCwd = () => realpathSync(E2E_FIXTURE_REPO);
 
 function setMtime(path: string, ms: number): void {
 	utimesSync(path, new Date(ms), new Date(ms));
-}
-
-function seedOpenTodo(sessionId: string, title: string): void {
-	const contextDir = join(repoCwd(), ".thinkrail", "context");
-	mkdirSync(contextDir, { recursive: true });
-	writeFileSync(join(contextDir, ".gitignore"), "*\n");
-	new TodoStore(repoCwd(), sessionId).add({ title });
 }
 
 test.afterEach(() => {

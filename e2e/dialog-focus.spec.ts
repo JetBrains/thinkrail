@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
 import { commitFile } from "./fixtures/git";
-import { E2eWire } from "./fixtures/wire";
+import { withWire } from "./fixtures/installedExtensions";
 
 test("Settings opened from the keyboard returns focus to its gear after Escape", async ({
 	page,
@@ -29,12 +29,9 @@ test("a changed file returns focus from its stale review composer to the review 
 	const workspace = await createWorkspaceViaDialog(page);
 	const file = "focus.ts";
 	commitFile(workspace.worktreePath, file, "export const value = 1;\n", "seed focus review");
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("workspace.setDiffBase", { id: workspace.id, ref: "HEAD" });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) =>
+		wire.request("workspace.setDiffBase", { id: workspace.id, ref: "HEAD" }),
+	);
 	writeFileSync(join(workspace.worktreePath, file), "export const value = 2;\n");
 	await revealWorkbenchTool(page, "changes");
 	await page.getByTestId("change-item").filter({ hasText: file }).dblclick();

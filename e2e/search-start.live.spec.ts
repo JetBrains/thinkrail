@@ -5,21 +5,13 @@ import {
 	pressPlatformShortcut,
 	worktreeRows,
 } from "./fixtures/app";
+import { recordSentFrames } from "./fixtures/sentFrames";
 
 test("a start from the palette's typed text reaches the Create-workspace dialog prefilled, and Create sends exactly that prompt to the new workspace", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(150_000);
-	const prompts: { sessionId?: string; text?: string }[] = [];
-	page.on("websocket", (socket) =>
-		socket.on("framesent", ({ payload }) => {
-			const frame = JSON.parse(String(payload)) as {
-				method?: string;
-				params?: { sessionId?: string; text?: string };
-			};
-			if (frame.method === "session.prompt" && frame.params) prompts.push(frame.params);
-		}),
-	);
+	const prompts = recordSentFrames<{ sessionId?: string; text?: string }>(page, "session.prompt");
 	await openFixtureProject(page);
 	await expect(worktreeRows(page)).toHaveCount(0);
 
@@ -41,7 +33,7 @@ test("a start from the palette's typed text reaches the Create-workspace dialog 
 		.poll(() => loadPersistedWorkspaces().filter((workspace) => !known.has(workspace.id)).length)
 		.toBe(1);
 	await expect.poll(() => prompts.length, { timeout: 30_000 }).toBe(1);
-	expect(prompts[0]?.text).toBe(prompt);
+	expect(prompts[0]?.params?.text).toBe(prompt);
 	await expect(
 		page.locator('[data-testid="chat-message"][data-role="user"]').first(),
 	).toContainText("one-line description");

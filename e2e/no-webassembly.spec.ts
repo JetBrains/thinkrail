@@ -10,9 +10,9 @@ import {
 	PHONE_VIEWPORT,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
-import { E2eWire } from "./fixtures/wire";
 
 test.use({ launchOptions: { args: ["--js-flags=--jitless"] } });
 
@@ -121,9 +121,8 @@ test("without WebAssembly a line thread on a plain diff or phone file is listed 
 	page,
 }) => {
 	const workspace = await openWorkspaceWithScript(page);
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("review.commentAdd", {
+	await withWire(page, (wire) =>
+		wire.request("review.commentAdd", {
 			workspaceId: workspace.id,
 			kind: "inline",
 			anchor: {
@@ -132,10 +131,8 @@ test("without WebAssembly a line thread on a plain diff or phone file is listed 
 				selectors: [{ kind: "lineRange", startLine: 2, endLine: 2 }],
 			},
 			body: "A remark on a plain line.",
-		});
-	} finally {
-		wire.close();
-	}
+		}),
+	);
 	const strip = page.getByTestId("review-unplaced-strip");
 
 	await revealWorkbenchTool(page, "changes");

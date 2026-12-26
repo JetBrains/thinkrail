@@ -1,4 +1,4 @@
-import { realpathSync, rmSync, utimesSync } from "node:fs";
+import { realpathSync, utimesSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
@@ -10,6 +10,7 @@ import {
 	visibleTerminal,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { expectFocusInside } from "./fixtures/focus";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -59,61 +60,53 @@ async function openSeededChat(page: Page) {
 test("Esc leaves the composer for the message feed: the draft stays, F shows hints, arrows walk", async ({
 	page,
 }) => {
-	const session = await openSeededChat(page);
-	try {
-		const input = page.getByTestId("chat-input");
-		const region = regionOf(page, input);
-		await input.fill("draft text");
-		await input.press("Home");
-		for (let step = 0; step < 3; step += 1) await input.press("ArrowRight");
+	await openSeededChat(page);
+	const input = page.getByTestId("chat-input");
+	const region = regionOf(page, input);
+	await input.fill("draft text");
+	await input.press("Home");
+	for (let step = 0; step < 3; step += 1) await input.press("ArrowRight");
 
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
-		await expect(feed(page)).toHaveCSS("outline-style", "none");
-		await expect(region).toHaveAttribute("data-region-active", "");
-		await expect(input).toHaveValue("draft text");
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
+	await expect(feed(page)).toHaveCSS("outline-style", "none");
+	await expect(region).toHaveAttribute("data-region-active", "");
+	await expect(input).toHaveValue("draft text");
 
-		await page.keyboard.press("f");
-		await expect(hints(page)).toBeVisible();
-		await expect(page.getByTestId("hint-label").first()).toBeVisible();
-		await page.screenshot({ path: test.info().outputPath("esc-hints.png") });
-		await page.keyboard.press("Escape");
-		await expect(hints(page)).toHaveCount(0);
-		await expect(feed(page)).toBeFocused();
+	await page.keyboard.press("f");
+	await expect(hints(page)).toBeVisible();
+	await expect(page.getByTestId("hint-label").first()).toBeVisible();
+	await page.screenshot({ path: test.info().outputPath("esc-hints.png") });
+	await page.keyboard.press("Escape");
+	await expect(hints(page)).toHaveCount(0);
+	await expect(feed(page)).toBeFocused();
 
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
-		await expect(input).not.toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
+	await expect(input).not.toBeFocused();
 
-		await page.keyboard.press("ArrowDown");
-		const current = page.locator("[data-transcript-current]");
-		await expect(current).toBeFocused();
-		await page.keyboard.press("Escape");
-		await expect(input).toBeFocused();
-		await expect(input).toHaveValue("draft text");
-		expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(3);
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await page.keyboard.press("ArrowDown");
+	const current = page.locator("[data-transcript-current]");
+	await expect(current).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(input).toBeFocused();
+	await expect(input).toHaveValue("draft text");
+	expect(await input.evaluate((element: HTMLTextAreaElement) => element.selectionStart)).toBe(3);
 });
 
 test("the @ menu takes the first Esc and the second one leaves the composer", async ({ page }) => {
-	const session = await openSeededChat(page);
-	try {
-		const input = page.getByTestId("chat-input");
-		await input.focus();
-		await input.pressSequentially("@READ");
-		const mentions = page.getByTestId("mention-menu");
-		await expect(mentions).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(mentions).toHaveCount(0);
-		await expect(input).toBeFocused();
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
-		await expect(input).toHaveValue("@READ");
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await openSeededChat(page);
+	const input = page.getByTestId("chat-input");
+	await input.focus();
+	await input.pressSequentially("@READ");
+	const mentions = page.getByTestId("mention-menu");
+	await expect(mentions).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(mentions).toHaveCount(0);
+	await expect(input).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
+	await expect(input).toHaveValue("@READ");
 });
 
 test("Esc leaves a panel's text field for the panel, which keeps its accent line", async ({
@@ -142,9 +135,7 @@ test("Esc leaves a panel's text field for the panel, which keeps its accent line
 	await pressPlatformShortcut(page, "1");
 	await expect(center).toHaveAttribute("data-region-active", "");
 	await expect(region).not.toHaveAttribute("data-region-active", "");
-	await expect
-		.poll(() => center.evaluate((root) => root.contains(document.activeElement)))
-		.toBe(true);
+	await expectFocusInside(center);
 });
 
 test("Esc in a Settings filter clears it, then returns to its row, then goes to the section list, then closes Settings", async ({
@@ -187,60 +178,52 @@ test("Esc in the terminal reaches the shell and keeps focus there", async ({ pag
 test("Esc climbs from a panel's field to the panel, then to the chat feed, from a tree, a tab and the top bar too", async ({
 	page,
 }) => {
-	const session = await openSeededChat(page);
-	try {
-		await revealWorkbenchTool(page, "plan");
-		const input = page.getByTestId("plan-rail-pane").getByTestId("todo-add-input");
-		const panel = regionOf(page, input);
-		await input.fill("half a task");
-		await page.keyboard.press("Escape");
-		await expect(panel).toBeFocused();
+	await openSeededChat(page);
+	await revealWorkbenchTool(page, "plan");
+	const input = page.getByTestId("plan-rail-pane").getByTestId("todo-add-input");
+	const panel = regionOf(page, input);
+	await input.fill("half a task");
+	await page.keyboard.press("Escape");
+	await expect(panel).toBeFocused();
 
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
-		await expect(feed(page)).toHaveCSS("outline-style", "none");
-		await expect(regionOf(page, feed(page))).toHaveAttribute("data-region-active", "");
-		await expect(input).toHaveValue("half a task");
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
+	await expect(feed(page)).toHaveCSS("outline-style", "none");
+	await expect(regionOf(page, feed(page))).toHaveAttribute("data-region-active", "");
+	await expect(input).toHaveValue("half a task");
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
 
-		await pressPlatformShortcut(page, "Shift+E");
-		const row = page.locator('[data-testid="file-node"]:focus');
-		await expect(row).toHaveCount(1);
-		await page.keyboard.press("ArrowDown");
-		await expect(row).toHaveCount(1);
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
+	await pressPlatformShortcut(page, "Shift+E");
+	const row = page.locator('[data-testid="file-node"]:focus');
+	await expect(row).toHaveCount(1);
+	await page.keyboard.press("ArrowDown");
+	await expect(row).toHaveCount(1);
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
 
-		await page.locator('[data-testid="editor-tab"][data-kind="chat"]').getByRole("tab").focus();
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
+	await page.locator('[data-testid="editor-tab"][data-kind="chat"]').getByRole("tab").focus();
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
 
-		await page.getByTestId("open-settings").focus();
-		await page.keyboard.press("Escape");
-		await expect(feed(page)).toBeFocused();
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await page.getByTestId("open-settings").focus();
+	await page.keyboard.press("Escape");
+	await expect(feed(page)).toBeFocused();
 });
 
 test("Esc on a side or bottom rail's tool button climbs to the chat feed", async ({ page }) => {
-	const session = await openSeededChat(page);
-	try {
-		const rails = [
-			page.getByTestId("left-layout-rail"),
-			page.getByTestId("right-layout-rail"),
-			page.getByTestId("bottom-tool-rail"),
-		];
-		for (const rail of rails) {
-			const control = rail.locator("[data-rail-entry], [data-rail-action]").first();
-			await control.focus();
-			await expect(control).toBeFocused();
-			await page.keyboard.press("Escape");
-			await expect(feed(page)).toBeFocused();
-		}
-	} finally {
-		rmSync(session.path, { force: true });
+	await openSeededChat(page);
+	const rails = [
+		page.getByTestId("left-layout-rail"),
+		page.getByTestId("right-layout-rail"),
+		page.getByTestId("bottom-tool-rail"),
+	];
+	for (const rail of rails) {
+		const control = rail.locator("[data-rail-entry], [data-rail-action]").first();
+		await control.focus();
+		await expect(control).toBeFocused();
+		await page.keyboard.press("Escape");
+		await expect(feed(page)).toBeFocused();
 	}
 });
 
@@ -286,27 +269,21 @@ test("Esc on a Files row or a tab lands in the editor of the file the center sho
 });
 
 test("Esc on a dialog's button closes the dialog and climbs no further", async ({ page }) => {
-	const session = await openSeededChat(page);
-	try {
-		await page.getByTestId("open-settings").click();
-		const dialog = page.getByTestId("settings-dialog");
-		await expect(dialog).toBeVisible();
-		await page.getByTestId("settings-nav-keyboard").focus();
-		await page.keyboard.press("Escape");
-		await expect(dialog).toBeHidden();
-		await expect(feed(page)).not.toBeFocused();
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await openSeededChat(page);
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	await expect(dialog).toBeVisible();
+	await page.getByTestId("settings-nav-keyboard").focus();
+	await page.keyboard.press("Escape");
+	await expect(dialog).toBeHidden();
+	await expect(feed(page)).not.toBeFocused();
 });
 
 test("on Project Home, Esc on the Projects tree lands in the main pane", async ({ page }) => {
 	await openFixtureProject(page);
 	await pressPlatformShortcut(page, "0");
 	const projects = page.locator('[data-region-kind="home"]');
-	await expect
-		.poll(() => projects.evaluate((region) => region.contains(document.activeElement)))
-		.toBe(true);
+	await expectFocusInside(projects);
 	await page.keyboard.press("Escape");
 	await expect
 		.poll(() => page.evaluate(() => document.activeElement?.closest("[data-main-area]") != null))

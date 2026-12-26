@@ -53,9 +53,7 @@ test("provider settings control quota polling and validate the shared interval",
 	await expect(toggle).toHaveAttribute("aria-checked", "true");
 	await expect(interval).toHaveValue("30");
 
-	await interval.fill("1");
-	await interval.press("Enter");
-	await expect(interval).toHaveValue("1");
+	await setIntervalSeconds(page, 1);
 	await connectCentral(page);
 	await waitForCentralState(page, "configured");
 	await expect(quota(page)).toHaveAttribute("data-state", "available");

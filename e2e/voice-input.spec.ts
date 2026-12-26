@@ -16,7 +16,7 @@ import {
 	SLOW_MODEL_PATH,
 	slowModelBytes,
 } from "./fixtures/speech";
-import { E2eWire } from "./fixtures/wire";
+import { E2eWire, withWireAt } from "./fixtures/wire";
 
 test.skip(process.platform === "win32", "the fake speech runtime is a POSIX shell wrapper");
 test.skip(
@@ -38,12 +38,7 @@ async function hostWire(baseURL: string | undefined): Promise<E2eWire> {
 }
 
 async function removeVoiceInput(baseURL: string | undefined): Promise<void> {
-	const wire = await hostWire(baseURL);
-	try {
-		await wire.request("speech.remove", {});
-	} finally {
-		wire.close();
-	}
+	await withWireAt(baseURL, (wire) => wire.request("speech.remove", {}));
 }
 
 async function serveSlowModel(): Promise<() => Promise<void>> {
@@ -415,12 +410,9 @@ async function setVoiceInput(
 	baseURL: string | undefined,
 	voiceInputEnabled: boolean,
 ): Promise<void> {
-	const wire = await hostWire(baseURL);
-	try {
-		await wire.request("settings.update", { config: { voiceInputEnabled } });
-	} finally {
-		wire.close();
-	}
+	await withWireAt(baseURL, (wire) =>
+		wire.request("settings.update", { config: { voiceInputEnabled } }),
+	);
 }
 
 test("turning voice input off stops a dictation, hides every mic and frees the chord", async ({

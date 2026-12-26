@@ -7,7 +7,7 @@ import { seedAnalyticsConsent } from "./fixtures/analyticsConsent";
 import { closeSettings, openAppFresh, resetApp } from "./fixtures/app";
 import { openProviders } from "./fixtures/jbcentral";
 import { E2E_DATA_DIR, E2E_HOME_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
+import { type E2eWire, withWireAt } from "./fixtures/wire";
 
 const PROJECTS_PARENT = join(E2E_HOME_DIR, "thinkrail");
 const CONFIG_PATH = join(E2E_DATA_DIR, "config.json");
@@ -21,24 +21,11 @@ function readConfig(): AppConfig | undefined {
 	}
 }
 
-async function withWire<T>(
-	baseURL: string | undefined,
-	run: (wire: E2eWire) => Promise<T>,
-): Promise<T> {
-	if (!baseURL) throw new Error("Onboarding fixtures require the isolated host URL");
-	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
-	try {
-		return await run(wire);
-	} finally {
-		wire.close();
-	}
-}
-
 function setOnboardingDismissed(
 	baseURL: string | undefined,
 	onboardingDismissed: boolean,
 ): Promise<AppConfig> {
-	return withWire(baseURL, (wire) =>
+	return withWireAt(baseURL, (wire) =>
 		wire.request("settings.update", { config: { onboardingDismissed } }),
 	);
 }
@@ -52,7 +39,7 @@ async function signOutEveryProvider(wire: E2eWire): Promise<void> {
 
 async function openColdStart(page: Page, baseURL: string | undefined): Promise<void> {
 	await resetApp();
-	const report = await withWire(baseURL, async (wire) => {
+	const report = await withWireAt(baseURL, async (wire) => {
 		await expect
 			.poll(async () => (await wire.request("provider.status", {})).jbcentral.state, {
 				timeout: 15_000,
@@ -145,7 +132,7 @@ function signInOutsideThinkRail(providerId: string): void {
 
 test.afterEach(async ({ baseURL }) => {
 	const cleanup = await Promise.allSettled([
-		withWire(baseURL, signOutEveryProvider),
+		withWireAt(baseURL, signOutEveryProvider),
 		setOnboardingDismissed(baseURL, true),
 	]);
 	removeTree(PROJECTS_PARENT);

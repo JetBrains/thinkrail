@@ -1,7 +1,6 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
@@ -14,40 +13,14 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
+import { expectFocusInside } from "./fixtures/focus";
+import { settleFrames } from "./fixtures/frames";
 import { commitFile } from "./fixtures/git";
-import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
-
-const USER_MCP_CONFIG = join(E2E_PI_AGENT_DIR, "mcp.json");
-const STDIO_SERVER = fileURLToPath(
-	new URL("../packages/server/src/agent/mcp/fixtures/stdioServer.ts", import.meta.url),
-);
+import { MCP_STDIO_SERVER, USER_MCP_CONFIG, writeUserMcpServers } from "./fixtures/mcp";
+import { chatSessionId, openPlanPage, writePlan } from "./fixtures/plan";
 
 const fileRow = (page: Page, name: string) =>
 	page.getByTestId("file-node").filter({ hasText: new RegExp(`^${name}[MAUR]?$`) });
-
-async function sessionIdOfFirstChat(page: Page): Promise<string> {
-	const sessionId = await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.first()
-		.getAttribute("data-session-id");
-	if (!sessionId) throw new Error("chat tab exposes no session id");
-	return sessionId;
-}
-
-function settleFrames(page: Page): Promise<void> {
-	return page.evaluate(
-		() =>
-			new Promise<void>((resolve) =>
-				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-			),
-	);
-}
-
-async function expectFocusInside(container: Locator): Promise<void> {
-	await expect
-		.poll(() => container.evaluate((element) => element.contains(document.activeElement)))
-		.toBe(true);
-}
 
 test("deleting a file from the Files tree focuses the next file in its folder", async ({
 	page,
@@ -79,11 +52,8 @@ test("deleting a file from the Files tree focuses the next file in its folder", 
 test("removing an MCP server in Settings focuses the next server's row inside the dialog", async ({
 	page,
 }) => {
-	const entry = { command: resolveBunExecutable(), args: [STDIO_SERVER], enabled: false };
-	writeFileSync(
-		USER_MCP_CONFIG,
-		JSON.stringify({ mcpServers: { "focus-alpha": entry, "focus-beta": entry } }),
-	);
+	const entry = { command: resolveBunExecutable(), args: [MCP_STDIO_SERVER], enabled: false };
+	writeUserMcpServers({ "focus-alpha": entry, "focus-beta": entry });
 	try {
 		await openFixtureProject(page);
 		await enterDefaultWorkspace(page);
@@ -131,40 +101,35 @@ test("Plan's Show step focuses the step and Escape in add-task returns to its bu
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const sessionId = await sessionIdOfFirstChat(page);
+	const sessionId = await chatSessionId(page);
 	const flagged = commitFile(workspace.worktreePath, "parse.ts", "export const a = 1;\n", "parser");
 	const fixed = commitFile(workspace.worktreePath, "parse.ts", "export const a = 2;\n", "fix");
-	const todosDir = join(workspace.worktreePath, ".thinkrail", "context", "todos");
-	mkdirSync(todosDir, { recursive: true });
 	const at = "2026-01-01T00:00:00Z";
-	writeFileSync(
-		join(todosDir, `${sessionId}.json`),
-		JSON.stringify({
-			version: 6,
-			todos: [],
-			groups: [
-				{
-					id: "g_1",
-					title: "Ship the parser",
-					todos: [
-						{
-							id: "t_flagged",
-							title: "Implement parser",
-							status: "done",
-							origin: "agent",
-							summary: "Recursive descent parser.",
-							artifacts: [
-								{ kind: "commit", sha: flagged, label: "Implement parser" },
-								{ kind: "commit", sha: fixed, label: "Fix parser" },
-							],
-							createdAt: at,
-							updatedAt: at,
-						},
-					],
-				},
-			],
-		}),
-	);
+	const todosDir = writePlan(workspace.worktreePath, sessionId, {
+		version: 6,
+		todos: [],
+		groups: [
+			{
+				id: "g_1",
+				title: "Ship the parser",
+				todos: [
+					{
+						id: "t_flagged",
+						title: "Implement parser",
+						status: "done",
+						origin: "agent",
+						summary: "Recursive descent parser.",
+						artifacts: [
+							{ kind: "commit", sha: flagged, label: "Implement parser" },
+							{ kind: "commit", sha: fixed, label: "Fix parser" },
+						],
+						createdAt: at,
+						updatedAt: at,
+					},
+				],
+			},
+		],
+	});
 	writeFileSync(
 		join(todosDir, `${sessionId}.reviews.json`),
 		JSON.stringify({
@@ -179,9 +144,7 @@ test("Plan's Show step focuses the step and Escape in add-task returns to its bu
 			},
 		}),
 	);
-	await revealWorkbenchTool(page, "plan");
-	await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-	const pane = page.getByTestId("plan-pane");
+	const pane = await openPlanPage(page);
 	await expect(pane.getByTestId("plan-next-action")).toHaveAttribute("data-kind", "fix");
 
 	await pane.getByTestId("plan-next-action-go").click();

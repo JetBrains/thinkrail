@@ -1,21 +1,14 @@
-import { mkdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { realpathSync, rmSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { TodoStore } from "pi-todos/core";
 import { defaultWorkspaceRow, enterDefaultWorkspace, openFixtureProject } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import { seedOpenTodo } from "./fixtures/todos";
 
 const BASE_TS = 1_700_400_000_000;
 
 const repoCwd = () => realpathSync(E2E_FIXTURE_REPO);
-
-function seedOpenTodo(sessionId: string, title: string): void {
-	const contextDir = join(repoCwd(), ".thinkrail", "context");
-	mkdirSync(contextDir, { recursive: true });
-	writeFileSync(join(contextDir, ".gitignore"), "*\n");
-	new TodoStore(repoCwd(), sessionId).add({ title });
-}
 
 async function failGetMessagesFor(page: Page, sessionId: () => string): Promise<void> {
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {

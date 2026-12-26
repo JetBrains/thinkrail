@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import type { AppConfig, ModelDefault } from "@thinkrail/contracts";
 import {
@@ -9,11 +9,11 @@ import {
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
-import { E2E_PI_AGENT_DIR, E2E_SCREENSHOT_DIR } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
+import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 
-const SCREENSHOT_PATH = join(E2E_SCREENSHOT_DIR, "models-settings", "default-model.png");
 const MODELS_PATH = join(E2E_PI_AGENT_DIR, "models.json");
 const LONG_MODEL_PREFIX = "accounts/e2e/models";
 const LONG_CATALOG = {
@@ -32,19 +32,8 @@ const LONG_CATALOG = {
 
 type SavedDefaults = Pick<AppConfig, "defaultModel" | "defaultEffort">;
 
-async function withHostWire<T>(page: Page, run: (wire: E2eWire) => Promise<T>): Promise<T> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		return await run(wire);
-	} finally {
-		wire.close();
-	}
-}
-
 async function readDefaults(page: Page): Promise<SavedDefaults> {
-	const config = await withHostWire(page, (wire) =>
-		wire.request("settings.update", { config: {} }),
-	);
+	const config = await withWire(page, (wire) => wire.request("settings.update", { config: {} }));
 	return {
 		...(config.defaultModel ? { defaultModel: config.defaultModel } : {}),
 		...(config.defaultEffort ? { defaultEffort: config.defaultEffort } : {}),
@@ -52,7 +41,7 @@ async function readDefaults(page: Page): Promise<SavedDefaults> {
 }
 
 async function restoreDefaults(page: Page, defaults: SavedDefaults): Promise<void> {
-	await withHostWire(page, (wire) =>
+	await withWire(page, (wire) =>
 		wire.request("settings.update", {
 			config: {
 				defaultModel: defaults.defaultModel ?? null,
@@ -197,13 +186,12 @@ test("Models settings save host defaults through the chat's model and effort pic
 				defaultModel: { provider: "e2e-central", id: modelId },
 				defaultEffort: "high",
 			});
-		expect(await withHostWire(page, (wire) => wire.request("model.default", {}))).toMatchObject({
+		expect(await withWire(page, (wire) => wire.request("model.default", {}))).toMatchObject({
 			model: { provider: "e2e-central", id: modelId },
 			thinkingLevel: "high",
 		});
 
-		mkdirSync(dirname(SCREENSHOT_PATH), { recursive: true });
-		await section.screenshot({ path: SCREENSHOT_PATH, animations: "disabled" });
+		await shot(section, "models-settings", "default-model");
 
 		await closeSettings(page);
 		await openFreshChat(page);
@@ -234,7 +222,7 @@ test("without saved defaults, Settings and a fresh chat use the first available 
 	try {
 		await connectFixtureProvider(page);
 		await closeSettings(page);
-		const resolved = await withHostWire(page, async (wire): Promise<ModelDefault> => {
+		const resolved = await withWire(page, async (wire): Promise<ModelDefault> => {
 			const config = await wire.request("settings.update", {
 				config: { defaultModel: null, defaultEffort: null },
 			});
@@ -321,7 +309,7 @@ test("the Settings model pickers open inside the dialog, and the model list scro
 		}
 	} finally {
 		writeFileSync(MODELS_PATH, JSON.stringify({ providers: {} }));
-		await withHostWire(page, (wire) => wire.request("provider.jbcentralDisconnect", {}));
+		await withWire(page, (wire) => wire.request("provider.jbcentralDisconnect", {}));
 	}
 });
 
@@ -332,19 +320,17 @@ test("Settings and composer open on the current model and copy its full ID witho
 	await keepComposerFull(page);
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	await openWorkspaceChat(page);
-	const before = await withHostWire(page, (wire) =>
-		wire.request("settings.update", { config: {} }),
-	);
+	const before = await withWire(page, (wire) => wire.request("settings.update", { config: {} }));
 	writeFileSync(MODELS_PATH, JSON.stringify(LONG_CATALOG));
 
 	try {
 		await connectFixtureProvider(page);
-		const models = await withHostWire(page, (wire) => wire.request("model.list", {}));
+		const models = await withWire(page, (wire) => wire.request("model.list", {}));
 		const current = models.find((model) => model.id === `${LONG_MODEL_PREFIX}/long-model-39`);
 		const other = models.find((model) => model.id === `${LONG_MODEL_PREFIX}/long-model-00`);
 		if (!current || !other) throw new Error("The long catalog fixture was not loaded");
 		const modelRef = { provider: current.provider, id: current.id };
-		await withHostWire(page, (wire) =>
+		await withWire(page, (wire) =>
 			wire.request("settings.update", {
 				config: {
 					defaultModel: current,
@@ -378,7 +364,7 @@ test("Settings and composer open on the current model and copy its full ID witho
 			await expect(trigger).toHaveAttribute("data-open", "true");
 			expect(await readDefaults(page)).toMatchObject({ defaultModel: modelRef });
 			expect(
-				await withHostWire(page, (wire) => wire.request("settings.update", { config: {} })),
+				await withWire(page, (wire) => wire.request("settings.update", { config: {} })),
 			).toMatchObject({ reviewModel: modelRef });
 			await page.keyboard.press("Escape");
 		}
@@ -397,7 +383,7 @@ test("Settings and composer open on the current model and copy its full ID witho
 		await page.keyboard.press("Escape");
 	} finally {
 		writeFileSync(MODELS_PATH, JSON.stringify({ providers: {} }));
-		await withHostWire(page, async (wire) => {
+		await withWire(page, async (wire) => {
 			try {
 				await wire.request("settings.update", {
 					config: {

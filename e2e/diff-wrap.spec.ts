@@ -3,9 +3,8 @@ import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
 import { commitFile } from "./fixtures/git";
-import { E2E_DATA_DIR } from "./fixtures/paths";
+import { withWire } from "./fixtures/installedExtensions";
 import { pierreLineLayout, pierreLines, selectPierreLine } from "./fixtures/pierre";
-import { E2eWire } from "./fixtures/wire";
 
 const LONG_LINE = `export const payload = "${"abcdefghij".repeat(60)}";`;
 
@@ -23,8 +22,7 @@ for (const lineCount of [3, 1_500]) {
 		page,
 	}) => {
 		await openFixtureProject(page);
-		await createWorkspaceViaDialog(page);
-		const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+		const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 		const before = Array.from(
 			{ length: lineCount },
 			(_, index) => `export const v${index} = ${index};`,
@@ -125,16 +123,13 @@ test("in Split, wrapping inside an inserted block keeps the inserted line it sho
 }) => {
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const worktree = workspace.worktreePath;
 	const head = Array.from({ length: 20 }, (_, index) => `export const head${index} = ${index};`);
 	const tail = Array.from({ length: 20 }, (_, index) => `export const tail${index} = ${index};`);
 	commitFile(worktree, "insert.ts", `${[...head, ...tail].join("\n")}\n`, "seed an insertion");
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("workspace.setDiffBase", { id: workspace.id, ref: "HEAD" });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) =>
+		wire.request("workspace.setDiffBase", { id: workspace.id, ref: "HEAD" }),
+	);
 	writeFileSync(
 		join(worktree, "insert.ts"),
 		`${[...head, ...insertedBlock(240), ...tail].join("\n")}\n`,
@@ -154,8 +149,7 @@ test("in the stacked review, wrapping keeps the line at the top of the list in p
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	writeFileSync(join(worktree, "stacked.ts"), `${insertedBlock(240).join("\n")}\n`);
 	await revealWorkbenchTool(page, "changes");
 	await page.getByTestId("change-item").filter({ hasText: "stacked.ts" }).click();
@@ -169,8 +163,7 @@ test("in the stacked review, wrapping keeps the line at the top of the list in p
 
 test("toggling wrap mid-file keeps the first visible line where it was", async ({ page }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	const lines = Array.from({ length: 300 }, (_, index) =>
 		index % 3 === 0
 			? `export const long${index} = "${"x".repeat(400)}";`

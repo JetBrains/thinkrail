@@ -2,14 +2,12 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
 
 test("the Changes review tab uses the custom file-diff glyph; Review uses the discuss glyph", async ({
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	writeFileSync(join(worktree, "README.md"), "# sample-project\n\nedited by e2e\n");
 	await revealWorkbenchTool(page, "changes");
 	await page.getByTestId("change-item").filter({ hasText: "README.md" }).click();

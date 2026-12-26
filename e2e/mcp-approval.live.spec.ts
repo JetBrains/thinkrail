@@ -1,16 +1,10 @@
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { rmSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { expandAllRoutineGroups, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
-import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
+import { MCP_STDIO_SERVER, USER_MCP_CONFIG, writeUserMcpServers } from "./fixtures/mcp";
 import { shot } from "./fixtures/screenshots";
 
-const STDIO_SERVER = fileURLToPath(
-	new URL("../packages/server/src/agent/mcp/fixtures/stdioServer.ts", import.meta.url),
-);
-const USER_CONFIG = join(E2E_PI_AGENT_DIR, "mcp.json");
 const TOOL = "mcp__fixture__write_note";
 
 async function send(page: Page, prompt: string) {
@@ -22,14 +16,9 @@ test("an MCP call asks on its card; Always allow runs it unasked from then on un
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
-	writeFileSync(
-		USER_CONFIG,
-		JSON.stringify({
-			mcpServers: {
-				fixture: { command: resolveBunExecutable(), args: [STDIO_SERVER], exposure: "direct" },
-			},
-		}),
-	);
+	writeUserMcpServers({
+		fixture: { command: resolveBunExecutable(), args: [MCP_STDIO_SERVER], exposure: "direct" },
+	});
 	try {
 		await openWorkspaceChat(page);
 		await send(
@@ -77,6 +66,6 @@ test("an MCP call asks on its card; Always allow runs it unasked from then on un
 		await row.getByTestId("mcp-always-allowed-revoke").click();
 		await expect(row.getByTestId("mcp-always-allowed")).toHaveCount(0);
 	} finally {
-		rmSync(USER_CONFIG, { force: true });
+		rmSync(USER_MCP_CONFIG, { force: true });
 	}
 });

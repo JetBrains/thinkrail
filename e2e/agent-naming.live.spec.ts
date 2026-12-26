@@ -1,14 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { Workspace } from "@thinkrail/contracts";
-import { createWorkspaceViaDialog, expandActivityStep, openWorkspaceChat } from "./fixtures/app";
+import {
+	createWorkspaceViaDialog,
+	expandActivityStep,
+	loadPersistedWorkspaces,
+	openWorkspaceChat,
+} from "./fixtures/app";
 import { gitQuiet, gitText } from "./fixtures/git";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
-
-function persistedWorkspaces(): Workspace[] {
-	return JSON.parse(readFileSync(join(E2E_DATA_DIR, "workspaces.json"), "utf8")) as Workspace[];
-}
 
 test("the agent names the workspace once via set_title: name, ASCII branch, lock, live push", {
 	tag: "@agent",
@@ -21,7 +21,7 @@ test("the agent names the workspace once via set_title: name, ASCII branch, lock
 	const branchLine = activeRow.getByTestId("workspace-branch");
 	const initialName = (await name.textContent()) ?? "";
 	expect(initialName).toMatch(/^workspace-\d+$/);
-	const before = persistedWorkspaces().find((w) => w.name === initialName);
+	const before = loadPersistedWorkspaces().find((w) => w.name === initialName);
 	if (!before) throw new Error(`no persisted workspace named ${initialName}`);
 
 	await page
@@ -33,10 +33,10 @@ test("the agent names the workspace once via set_title: name, ASCII branch, lock
 	await expect(done).toBeVisible({ timeout: 80_000 });
 
 	const isFlagged = (): boolean =>
-		persistedWorkspaces().find((w) => w.id === before.id)?.renamed === true;
+		loadPersistedWorkspaces().find((w) => w.id === before.id)?.renamed === true;
 	await expect.poll(isFlagged, { timeout: 20_000 }).toBe(true);
 
-	const renamed = persistedWorkspaces().find((w) => w.id === before.id);
+	const renamed = loadPersistedWorkspaces().find((w) => w.id === before.id);
 	const displayName = renamed?.name ?? "";
 	const branch = renamed?.branch ?? "";
 	expect(displayName.length).toBeGreaterThan(0);
@@ -86,7 +86,7 @@ test("the agent names a published workspace while keeping its branch and upstrea
 			`branch ${workspace.branch} unchanged: it has an upstream or is already published`,
 		);
 
-		const named = persistedWorkspaces().find((row) => row.id === workspace.id);
+		const named = loadPersistedWorkspaces().find((row) => row.id === workspace.id);
 		expect(named).toMatchObject({
 			branch: workspace.branch,
 			worktreePath: workspace.worktreePath,
