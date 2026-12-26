@@ -76,3 +76,42 @@ export async function stalledClient(
 	socket.pause();
 	return { socket, received };
 }
+
+export interface ClientFrame {
+	channel?: string;
+	id?: string;
+	ok?: boolean;
+	result?: unknown;
+	error?: string;
+	errorCode?: string;
+	errorDetail?: unknown;
+}
+
+export async function connectClient(port: number, clientKey: string) {
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${port}/ws?client=${clientKey}&protocol=${PROTOCOL_VERSION}`,
+	);
+	const replies = new Map<string, ClientFrame>();
+	let closed = false;
+	const welcomed = new Promise<void>((resolve) => {
+		socket.addEventListener("message", (event) => {
+			const frame = JSON.parse(String(event.data)) as ClientFrame;
+			if (frame.channel === WS_CHANNELS.serverWelcome) resolve();
+			if (frame.id) replies.set(frame.id, frame);
+		});
+	});
+	socket.addEventListener("close", () => {
+		closed = true;
+	});
+	await welcomed;
+	const send = (id: string, method: string, params: unknown) =>
+		socket.send(JSON.stringify({ id, method, params }));
+	const reply = async (id: string): Promise<ClientFrame> => {
+		const deadline = Date.now() + 10_000;
+		while (!replies.has(id) && !closed && Date.now() < deadline) await Bun.sleep(10);
+		const frame = replies.get(id);
+		if (!frame) throw new Error(`no reply to ${id} (socket ${closed ? "closed" : "open"})`);
+		return frame;
+	};
+	return { socket, send, reply, isClosed: () => closed };
+}
