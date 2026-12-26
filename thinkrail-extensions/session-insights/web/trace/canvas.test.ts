@@ -1,3 +1,4 @@
+import type { GanttText } from "./gantt";
 import type { Palette } from "./palette";
 
 /** A straight piece of a stroked path, with whether a dash pattern was set. */
@@ -178,3 +179,23 @@ export const PALETTE: Palette = {
 	selected: "#eeeeff",
 	focus: "#0000ff",
 };
+
+export const GANTT_TEXT: GanttText = {
+	font: "12px sans-serif",
+	time: () => "10:00",
+	date: () => "Nov 1",
+	breakLabel: () => "",
+	hover: () => "call",
+	band: () => "",
+	hidden: () => "",
+};
+
+export function timed(run: () => void): number {
+	let elapsed = Number.POSITIVE_INFINITY;
+	for (let attempt = 0; attempt < 3; attempt += 1) {
+		const started = performance.now();
+		run();
+		elapsed = Math.min(elapsed, performance.now() - started);
+	}
+	return elapsed;
+}

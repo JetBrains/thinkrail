@@ -6,6 +6,7 @@ export const model = { provider: "dag-faux", id: "worker" };
 export const faux = createFauxCore({
 	provider: model.provider,
 	api: "dag-faux",
+	models: [{ id: model.id }],
 	tokensPerSecond: 100_000,
 });
 
@@ -23,17 +24,7 @@ export async function createTestRuntime(prompts?: string[]): Promise<ModelRuntim
 			prompts?.push(JSON.stringify(context.messages));
 			return faux.streamSimple(model, context, options);
 		},
-		models: [
-			{
-				id: model.id,
-				name: "Worker",
-				reasoning: false,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 100_000,
-				maxTokens: 4096,
-			},
-		],
+		models: faux.models,
 	});
 	return runtime;
 }

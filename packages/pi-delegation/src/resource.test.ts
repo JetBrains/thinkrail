@@ -76,6 +76,31 @@ let serial = 0;
 function service() {
 	return createDelegationService({ delegationRoot: root, scope: `scope-${serial++}` });
 }
+function holdInput() {
+	const entered = gate();
+	const resume = gate();
+	const extension: ExtensionFactory = (pi) => {
+		pi.on("input", async (event) => {
+			if (event.text === "held") {
+				entered.resolve();
+				await resume.promise;
+			}
+		});
+	};
+	return { entered, resume, extension };
+}
+function captureAt(
+	core: ReturnType<typeof service>,
+	manager: SessionManager,
+	entryId = manager.getLeafId(),
+) {
+	return core.captureHistory({
+		kind: "session",
+		sessionId: manager.getSessionId(),
+		sessionManager: manager,
+		cut: { kind: "at-entry", entryId },
+	});
+}
 function context() {
 	return { kind: "runtime" as const, modelRuntime: runtime, cwd, model };
 }
@@ -292,12 +317,7 @@ test("capture fork fan-out is source-independent and persists independent effect
 		content: "prior",
 		timestamp: Date.now(),
 	});
-	const configuredHistory = await core.captureHistory({
-		kind: "session",
-		sessionId: sourceManager.getSessionId(),
-		sessionManager: sourceManager,
-		cut: { kind: "at-entry", entryId: sourceCut },
-	});
+	const configuredHistory = await captureAt(core, sourceManager, sourceCut);
 	for (const seed of [history, history, configuredHistory]) {
 		const child = await owner.createChild({
 			...spec,
@@ -348,12 +368,7 @@ test("captured forks hide Anthropic-bound thinking while retaining immutable sou
 			{ type: "text", text: "second answer" },
 		],
 	});
-	const history = await core.captureHistory({
-		kind: "session",
-		sessionId: source.getSessionId(),
-		sessionManager: source,
-		cut: { kind: "at-entry", entryId: source.getLeafId() },
-	});
+	const history = await captureAt(core, source);
 	const owner = await core.registerResource("signed-thinking", context());
 	const child = await owner.createChild({
 		...spec,
@@ -580,21 +595,11 @@ test("a resource worker tool wins over an installed child factory registering th
 });
 
 test("a prompt cancelled while an installed child's input hook awaits never enters history", async () => {
-	const entered = gate();
-	const resume = gate();
+	const { entered, resume, extension: holdExtension } = holdInput();
 	const core = createDelegationService({
 		delegationRoot: root,
 		scope: `scope-${serial++}`,
-		childInstalledExtensionFactories: [
-			(pi) => {
-				pi.on("input", async (event) => {
-					if (event.text === "held") {
-						entered.resolve();
-						await resume.promise;
-					}
-				});
-			},
-		],
+		childInstalledExtensionFactories: [holdExtension],
 	});
 	const resource = await core.registerResource("installed-cancel", context(), {});
 	const child = await resource.createChild(extensionSpec);
@@ -667,20 +672,10 @@ test("resource prompts and active steering are literal; idle/preflight steering 
 
 test("abort covers asynchronous preflight and queued work, settles before successor admission", async () => {
 	const core = service();
-	const entered = gate();
-	const resume = gate();
+	const { entered, resume, extension: holdExtension } = holdInput();
 	const owner = await core.registerResource("cancel", context(), {
 		maxConcurrent: 1,
-		childExtensionFactories: [
-			(pi) => {
-				pi.on("input", async (event) => {
-					if (event.text === "held") {
-						entered.resolve();
-						await resume.promise;
-					}
-				});
-			},
-		],
+		childExtensionFactories: [holdExtension],
 	});
 	const first = await owner.createChild(extensionSpec);
 	const second = await owner.createChild(spec);
@@ -756,20 +751,14 @@ test("release closes pending assembly, awaits child extension shutdown, then per
 
 test("resource-local pacing and factories do not contaminate other resource owners", async () => {
 	const core = service();
-	const entered = gate();
-	const resume = gate();
+	const { entered, resume, extension: holdExtension } = holdInput();
 	let localLoads = 0;
 	const first = await core.registerResource("one", context(), {
 		maxConcurrent: 1,
 		childExtensionFactories: [
 			(pi) => {
 				localLoads++;
-				pi.on("input", async (event) => {
-					if (event.text === "held") {
-						entered.resolve();
-						await resume.promise;
-					}
-				});
+				holdExtension(pi);
 			},
 		],
 	});
@@ -811,12 +800,7 @@ test("finalized invocation evidence survives a shrinking compaction context and 
 	const source = SessionManager.inMemory(compactCwd);
 	for (let index = 0; index < 20; index++)
 		source.appendMessage({ role: "user", content: `History ${index}`, timestamp: Date.now() });
-	const history = await core.captureHistory({
-		kind: "session",
-		sessionId: source.getSessionId(),
-		sessionManager: source,
-		cut: { kind: "at-entry", entryId: source.getLeafId() },
-	});
+	const history = await captureAt(core, source);
 	let compacted = 0;
 	const owner = await core.registerResource(
 		"compaction",
@@ -949,12 +933,7 @@ test("fork admission revalidates canonical bytes, identity, boundary, digest and
 	const manager = SessionManager.inMemory(cwd);
 	const first = manager.appendMessage({ role: "user", content: "first", timestamp: Date.now() });
 	manager.appendMessage({ role: "user", content: "second", timestamp: Date.now() });
-	const history = await core.captureHistory({
-		kind: "session",
-		sessionId: manager.getSessionId(),
-		sessionManager: manager,
-		cut: { kind: "at-entry", entryId: manager.getLeafId() },
-	});
+	const history = await captureAt(core, manager);
 	for (const invalid of [
 		{ ...history, entryId: first },
 		{ ...history, entryId: null },
@@ -990,12 +969,7 @@ test("fork admission revalidates canonical bytes, identity, boundary, digest and
 			expected,
 		);
 	}
-	const empty = await core.captureHistory({
-		kind: "session",
-		sessionId: manager.getSessionId(),
-		sessionManager: manager,
-		cut: { kind: "at-entry", entryId: null },
-	});
+	const empty = await captureAt(core, manager, null);
 	const child = await fork(empty);
 	expect(child.record.originKind).toBe("fork");
 	expect("entryId" in child.record).toBe(false);
