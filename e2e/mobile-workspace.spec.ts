@@ -543,6 +543,38 @@ test("a suggestion leaves the warning on a returned message that may have run", 
 	await expect(warning).toBeVisible();
 });
 
+test("a message refused after the connection came back returns to the message box with the reason", async ({
+	page,
+}) => {
+	seedChat("Alpha", 1);
+	let connections = 0;
+	let dropConnection = () => {};
+	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
+		connections += 1;
+		const server = browser.connectToServer();
+		dropConnection = () => void browser.close();
+		browser.onMessage((message) => {
+			const frame = JSON.parse(message.toString()) as WsClientMessage;
+			if (!("method" in frame) || frame.method !== "session.prompt") server.send(message);
+			else if (connections === 1) dropConnection();
+			else browser.send(JSON.stringify({ id: frame.id, ok: false, error: "The chat is gone" }));
+		});
+	});
+	await openWorkspace(page);
+	const input = page.getByTestId("chat-input");
+	await input.fill("deploy");
+	await page.getByTestId("chat-send").tap();
+	const notice = page.getByTestId("send-undelivered");
+	await expect(notice).toContainText("The chat is gone");
+	await expect(input).toHaveValue("deploy");
+	await expect(page.getByTestId("connection-status")).toHaveCount(0);
+	await expect(page.getByTestId("user-message-body").filter({ hasText: "deploy" })).toHaveCount(0);
+	await expect(notice).toBeVisible();
+	await notice.getByTestId("send-unconfirmed-dismiss").tap();
+	await expect(notice).toHaveCount(0);
+	await expect(input).toHaveValue("deploy");
+});
+
 test("a warning that comes back while a file uploads stays with the message it came with", async ({
 	page,
 }) => {

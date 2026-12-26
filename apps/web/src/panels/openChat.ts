@@ -1,5 +1,6 @@
 import { t } from "@thinkrail/locales/react";
 import { messagesToRuntime } from "../chat/hydrate";
+import { settleRefusedSend } from "../chat/refusedSend";
 import {
 	type CenterNavigationStamp,
 	type ChatRequest,
@@ -18,16 +19,16 @@ import {
 	wsErrorCode,
 } from "../transport";
 import { startProjectlessChat } from "./chatActions";
-import { showRefusedSend } from "./refusedSend";
 
 function sendPrompt(sessionId: string, text: string): void {
 	const store = useAppStore.getState();
 	const sentTurnId = selectPromptMayQueue(store, sessionId)
 		? undefined
 		: store.appendUserMessage(sessionId, text);
+	const sentAt = performance.now();
 	void getTransport()
 		.request("session.prompt", { sessionId, text })
-		.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
+		.catch((err) => settleRefusedSend(sessionId, err, { text, sentAt, sentTurnId }));
 }
 
 /** One chat = one folder: a second conversation in a chat without a project is a new chat, not a tab. */

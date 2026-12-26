@@ -66,6 +66,7 @@ import {
 	reviewSettled,
 	sessionGlance,
 } from "../chat/planView";
+import { settleRefusedSend } from "../chat/refusedSend";
 import { StatusIcon } from "../chat/TodoList";
 import { ToolRendererBoundary } from "../chat/ToolRendererBoundary";
 import { useToolInteraction } from "../chat/toolInteraction";
@@ -89,7 +90,6 @@ import { openChatInTab } from "./openChat";
 import { openDiffInTab, openFileInTab } from "./openTabs";
 import { PlanCommitsMenu } from "./PlanCommitsMenu";
 import { FileRow } from "./planFileRow";
-import { showRefusedSend } from "./refusedSend";
 import {
 	isOpenBranchReview,
 	openReviewLabel,
@@ -1171,9 +1171,10 @@ export default function PlanPane({
 				await getTransport().request("session.prompt", { sessionId, text });
 			} else {
 				const sentTurnId = store.appendUserMessage(sessionId, text);
+				const sentAt = performance.now();
 				void getTransport()
 					.request("session.prompt", { sessionId, text })
-					.catch((err) => showRefusedSend(sessionId, err, sentTurnId, text));
+					.catch((err) => settleRefusedSend(sessionId, err, { text, sentAt, sentTurnId }));
 			}
 		};
 		await send().catch((err: unknown) => {

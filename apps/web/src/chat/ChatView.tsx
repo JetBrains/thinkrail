@@ -31,7 +31,9 @@ import {
 import {
 	EMPTY_RUNTIME,
 	isChatWorkspace,
+	mayHaveRun,
 	type PromptFile,
+	type SendNotice,
 	SettingsSection,
 	selectAllows,
 	selectCanRenameChat,
@@ -57,6 +59,7 @@ import {
 	errorText,
 	getTransport,
 	hostUrl,
+	RequestTimeoutError,
 	supportsChatAttachments,
 	uploadPromptFiles,
 	wsErrorCode,
@@ -101,8 +104,9 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
+import { settleRefusedSend } from "./refusedSend";
 import { openResourceTab } from "./resourceTabs";
-import { SendUnconfirmedNotice } from "./SendUnconfirmedNotice";
+import { SendNoticeCard } from "./SendNoticeCard";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import {
@@ -224,7 +228,7 @@ export default function ChatView({
 		(s) => s.sessions[sessionId]?.extUiWidget ?? EMPTY_RUNTIME.extUiWidget,
 	);
 	const notice = useAppStore((s) => s.sessions[sessionId]?.notice ?? null);
-	const sendUnconfirmed = useAppStore((s) => s.sessions[sessionId]?.sendUnconfirmed ?? null);
+	const sendNotice = useAppStore((s) => s.sessions[sessionId]?.sendNotice ?? null);
 	const [disablingNotice, setDisablingNotice] = useState(false);
 	const commands = useAppStore((s) => s.sessions[sessionId]?.commands ?? EMPTY_RUNTIME.commands);
 	const stats = useAppStore((s) => s.sessions[sessionId]?.stats ?? null);
@@ -622,12 +626,8 @@ export default function ChatView({
 
 	const readDraft = () => useAppStore.getState().sessions[sessionId]?.draft ?? "";
 
-	const returnToComposer = (
-		text: string,
-		attachments: readonly ChatAttachment[],
-		unconfirmed = false,
-	) => {
-		useAppStore.getState().returnPromptToComposer(sessionId, { text, attachments, unconfirmed });
+	const returnToComposer = (text: string, attachments: readonly ChatAttachment[]) => {
+		useAppStore.getState().returnPromptToComposer(sessionId, { text, attachments });
 		if (text.trim() || attachments.length > 0) composerRef.current?.refocus();
 	};
 
@@ -660,14 +660,15 @@ export default function ChatView({
 			.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
 	};
 
-	const dismissWarning = (warning: object | null) =>
-		useAppStore.getState().dismissSendUnconfirmed(sessionId, warning);
+	const dismissNotice = (notice: SendNotice | null) =>
+		useAppStore.getState().dismissSendNotice(sessionId, notice);
 
 	const performSend = (
 		text: string,
 		attachments: ChatAttachment[],
 		behavior: SubmitBehavior,
-		mayHaveRun = false,
+		previous: SendNotice | null = null,
+		sentAt = performance.now(),
 	) => {
 		const store = useAppStore.getState();
 		const queued = behavior !== "send" || selectPromptMayQueue(store, sessionId);
@@ -687,20 +688,11 @@ export default function ChatView({
 		getTransport()
 			.request(method, params)
 			.catch((err) => {
-				const code = wsErrorCode(err);
-				const removing = code === "WORKSPACE_REMOVING";
-				const unconfirmed = code === "SEND_ALREADY_RECEIVED";
-				if (!unconfirmed) {
-					useAppStore
-						.getState()
-						.appendErrorTurn(
-							sessionId,
-							removing ? translate("chat.view.workspaceRemoving") : errorText(err),
-							sentTurnId,
-						);
+				if (
+					settleRefusedSend(sessionId, err, { text, attachments, sentAt, sentTurnId, previous })
+				) {
+					composerRef.current?.refocus();
 				}
-				const returned = removing || unconfirmed || code === "FRAME_TOO_LARGE";
-				if (queued || returned) returnToComposer(text, attachments, unconfirmed || mayHaveRun);
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
 					transcriptRef.current?.cancelImmediateTurn(streaming);
@@ -708,13 +700,20 @@ export default function ChatView({
 			});
 	};
 
-	const abortThenSend = (text: string, attachments: ChatAttachment[], mayHaveRun: boolean) => {
+	const abortThenSend = (
+		text: string,
+		attachments: ChatAttachment[],
+		previous: SendNotice | null,
+	) => {
+		const sentAt = performance.now();
 		getTransport()
 			.request("session.abort", { sessionId })
-			.then(() => performSend(text, attachments, "interrupt", mayHaveRun))
+			.then(() => performSend(text, attachments, "interrupt", previous, sentAt))
 			.catch((err) => {
-				useAppStore.getState().appendErrorTurn(sessionId, errorText(err));
-				returnToComposer(text, attachments, mayHaveRun);
+				const unsent = err instanceof RequestTimeoutError;
+				const error = unsent ? new RequestTimeoutError(err.message, false) : err;
+				settleRefusedSend(sessionId, error, { text, attachments, sentAt, previous });
+				composerRef.current?.refocus();
 			});
 	};
 
@@ -724,14 +723,14 @@ export default function ChatView({
 		behavior: SubmitBehavior,
 		files: PromptFile[],
 		upload: ComposerUpload,
-		warning: object | null,
+		warning: SendNotice | null,
 	): Promise<ComposerSubmitDisposition> =>
 		uploadPromptFiles(workspaceId, files, upload).then(
 			(paths): ComposerSubmitDisposition => {
 				const full = withAttachedFiles(text, paths);
-				dismissWarning(warning);
-				if (behavior === "interrupt") abortThenSend(full, attachments, warning !== null);
-				else performSend(full, attachments, behavior, warning !== null);
+				dismissNotice(warning);
+				if (behavior === "interrupt") abortThenSend(full, attachments, warning);
+				else performSend(full, attachments, behavior, warning);
 				return { accepted: true };
 			},
 			(error: unknown): ComposerSubmitDisposition => ({
@@ -747,7 +746,7 @@ export default function ChatView({
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
-		const warning = useAppStore.getState().sessions[sessionId]?.sendUnconfirmed ?? null;
+		const warning = useAppStore.getState().sessions[sessionId]?.sendNotice ?? null;
 		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
@@ -756,7 +755,7 @@ export default function ChatView({
 				files.length > 0,
 			);
 			if (submissionError) return { accepted: false, reason: submissionError };
-			dismissWarning(warning);
+			dismissNotice(warning);
 			performCompact(nativeCommand.instructions);
 			return { accepted: true };
 		}
@@ -767,7 +766,7 @@ export default function ChatView({
 				files.length > 0,
 			);
 			if ("reason" in prepared) return { accepted: false, reason: prepared.reason };
-			dismissWarning(warning);
+			dismissNotice(warning);
 			performRename(prepared.title);
 			return { accepted: true };
 		}
@@ -780,12 +779,12 @@ export default function ChatView({
 				},
 			);
 		noteSent();
-		dismissWarning(warning);
+		dismissNotice(warning);
 		if (behavior !== "interrupt") {
-			performSend(text, attachments, behavior, warning !== null);
+			performSend(text, attachments, behavior, warning);
 			return { accepted: true };
 		}
-		abortThenSend(text, attachments, warning !== null);
+		abortThenSend(text, attachments, warning);
 		return { accepted: true };
 	};
 
@@ -1099,11 +1098,13 @@ export default function ChatView({
 				disabling={disablingNotice}
 			/>
 		) : null,
-		sendUnconfirmed ? (
-			<SendUnconfirmedNotice
-				key="send-unconfirmed"
+		sendNotice ? (
+			<SendNoticeCard
+				key="send-notice"
+				notice={sendNotice}
+				mayHaveRun={mayHaveRun(sendNotice)}
 				className={cn("mx-12 shrink-0", composerAtTop ? "mt-8" : "mb-8")}
-				onDismiss={() => dismissWarning(sendUnconfirmed)}
+				onDismiss={() => dismissNotice(sendNotice)}
 			/>
 		) : null,
 		<RepeatHintSlot

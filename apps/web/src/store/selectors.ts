@@ -88,6 +88,7 @@ import type {
 	LayoutToolId,
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
+import type { ConnectionStatus } from "../transport";
 import type {
 	ArtifactsView,
 	ChangesTabSection,
@@ -1061,6 +1062,28 @@ export function selectPromptMayQueue(
 			runtime.hostState?.settleBusy === true ||
 			runtime.queue.steering.length > 0 ||
 			runtime.queue.followUp.length > 0)
+	);
+}
+
+/** Whether an error turn added to the chat now would go with its next transcript read, or its message already went. */
+export function selectErrorTurnWouldVanish(
+	state: {
+		status: ConnectionStatus;
+		connectionGeneration: number;
+		sessions: Record<string, SessionRuntime>;
+	},
+	sessionId: string,
+	sentTurnId: string | undefined,
+): boolean {
+	const runtime = state.sessions[sessionId];
+	if (!runtime) return false;
+	const read = runtime.isStreaming
+		? Math.max(runtime.syncedConnectionGeneration, runtime.runningSnapshotGeneration)
+		: runtime.syncedConnectionGeneration;
+	return (
+		state.status !== "connected" ||
+		read < state.connectionGeneration ||
+		(sentTurnId !== undefined && !runtime.turns.some((turn) => turn.id === sentTurnId))
 	);
 }
 

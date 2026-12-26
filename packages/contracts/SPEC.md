@@ -74,7 +74,8 @@ table (§ Method access), kept here so a client can hide what its principal may 
   — a sync git killed at its deadline ([[submodule-server-git]]); an older client wraps it like any unknown
   code, so it needs no protocol bump. **`SEND_ALREADY_RECEIVED`** answers a message resent over a host
   restart that the host already took and will not run again ([[submodule-server-host]]): a client gives the
-  text back. Two codes are only ever logged by the host, never sent:
+  text back. **`REQUEST_REPLY_NOT_KEPT`** answers a request resent over a reconnect that already ran, but whose
+  reply was too large to keep: a client treats a message like one the host never confirmed. Two codes are only ever logged by the host, never sent:
   **`SPEECH_MODEL_ALIAS_FAILED`**, no ASCII alias could be made for a non-ASCII Windows speech model path
   ([[submodule-server-speech]]), which Error Tracking must tell apart from the engine failure that follows.
   It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. **`TLS_ACME_FAILED`**, the built-in

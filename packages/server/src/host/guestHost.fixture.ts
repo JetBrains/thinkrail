@@ -143,12 +143,17 @@ export async function startGuestHost() {
 			name: "Laptop",
 			publicKey: randomBytes(32).toString("base64url"),
 		});
-		const session = state.sessions.create(person.id, device.id);
-		const cookie = { Cookie: `${accessCookieNames(server.port).session}=${session.value}` };
+		const signIn = () => {
+			const session = peopleState().sessions.create(person.id, device.id);
+			return { Cookie: `${accessCookieNames(server.port).session}=${session.value}` };
+		};
+		const cookie = signIn();
 		return {
 			id: person.id,
 			cookie,
 			connect: (clientKey?: string) => connect(cookie, "", clientKey),
+			/** The same device signing in again, as it does to a restarted host. */
+			connectAgain: (clientKey?: string) => connect(signIn(), "", clientKey),
 		};
 	}
 

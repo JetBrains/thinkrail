@@ -568,6 +568,7 @@ describe("WsTransport admission", () => {
 			await answerQueuedRequests(replacement);
 			expect(await current).toEqual([]);
 			expect(await expiredResult).toBeInstanceOf(RequestTimeoutError);
+			expect(await expiredResult).toMatchObject({ sent: false });
 			expect(reconciled).toEqual([["trpi_2"]]);
 			expect(admitted.map((frame) => frame.id)).toEqual(["trpi_2"]);
 			expect(acksIn(replacement.sent)).toEqual(["trpi_2"]);
