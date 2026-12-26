@@ -382,6 +382,11 @@ export function validate(t: Typography): string[] {
 	}
 	if (errors.length > 0) return errors;
 
+	const seen = new Set<string>();
+	for (const { id } of allStyles(t)) {
+		if (seen.has(id)) fail(`duplicate style id: ${id}`);
+		seen.add(id);
+	}
 	const classes = new Map<string, string>();
 	for (const { id, group, name, prose } of allStyles(t)) {
 		if (prose) continue;
