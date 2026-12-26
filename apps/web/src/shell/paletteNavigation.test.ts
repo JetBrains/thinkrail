@@ -1,24 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Project, Workspace } from "@thinkrail/contracts";
+import type { Workspace } from "@thinkrail/contracts";
 import { useAppStore } from "../store";
+import { project, workspace } from "./paletteFixtures.test";
 import { createPaletteNavigator } from "./paletteNavigation";
-
-const project = (id: string): Project => ({
-	id,
-	name: id,
-	path: `/repos/${id}`,
-	slug: id,
-	lastOpened: 0,
-});
-
-const workspace = (id: string, projectId: string): Workspace => ({
-	id,
-	projectId,
-	name: id,
-	branch: id,
-	baseBranch: "main",
-	worktreePath: `/worktrees/${id}`,
-});
 
 const initial = useAppStore.getInitialState();
 

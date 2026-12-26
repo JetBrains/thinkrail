@@ -1,19 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { SessionState } from "@thinkrail/contracts";
+import { state } from "./attentionFixtures.test";
 import { type AttentionCandidate, attentionReason, diffAttention, isLit } from "./detectAttention";
-
-function state(overrides: Partial<SessionState> = {}): SessionState {
-	return {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-		...overrides,
-	};
-}
 
 function candidate(overrides: Partial<AttentionCandidate> = {}): AttentionCandidate {
 	return {

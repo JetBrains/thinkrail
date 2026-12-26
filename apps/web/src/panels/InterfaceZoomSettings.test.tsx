@@ -10,6 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { SettingsRow } from "@/settingsKit";
 import { findProps } from "../settingsKit/settingsFakeDom.test";
 import { InterfaceZoomGroup, InterfaceZoomRow } from "./InterfaceZoomSettings";
+import { tag } from "./markupTag.test";
 
 type Request = [NativePageZoomAction, NativePageZoomRequestSource | undefined];
 type Clickable = { "data-testid"?: string; onClick?: (event: unknown) => void };
@@ -30,10 +31,6 @@ function render(value: NativePageZoomBridge | null): string {
 			<InterfaceZoomGroup bridge={value} />
 		</TooltipProvider>,
 	);
-}
-
-function tag(html: string, testId: string): string {
-	return html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
 }
 
 function value(html: string): string {

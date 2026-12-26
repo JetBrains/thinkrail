@@ -131,6 +131,21 @@ function selectChatPlacement(workspaceId: string, sessionId: string): void {
 
 let stop: (() => void) | null = null;
 
+function enterW1WithChat() {
+	const store = useAppStore.getState();
+	store.setWorkspaces("p1", [workspace("w1")]);
+	store.activateWorkspace(workspace("w1"));
+	store.openChatSession("w1", "s1", null, "medium");
+	return store;
+}
+
+function start(fragment: string) {
+	const d = fakeDriver(fragment);
+	const { calls, listWorkspaces } = fakeLists();
+	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	return { d, calls };
+}
+
 beforeEach(() => {
 	useAppStore.setState({
 		status: "connecting",
@@ -169,9 +184,7 @@ afterEach(() => {
 });
 
 test("no restore runs before the atomic welcome generation", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1/chats/s1");
 	await settle();
 	useAppStore.getState().setStatus("connected");
 	await settle();
@@ -199,9 +212,7 @@ test("no restore runs before the atomic welcome generation", async () => {
 });
 
 test("duplicate welcome delivery starts at most one active restore read", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { calls } = start("#/v1/projects/p1/workspaces/w1");
 	installWelcome([project("p1")]);
 	installWelcome([project("p1")]);
 	await settle();
@@ -215,9 +226,7 @@ test("duplicate welcome delivery starts at most one active restore read", async 
 });
 
 test("a malformed initial fragment canonicalizes to #/v1 and restores nothing", async () => {
-	const d = fakeDriver("#/v2/projects/p1/bogus");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v2/projects/p1/bogus");
 	installWelcome([project("p1")]);
 	await settle();
 	expect(d.fragment).toBe("#/v1");
@@ -226,9 +235,7 @@ test("a malformed initial fragment canonicalizes to #/v1 and restores nothing", 
 });
 
 test("a newer incoming fragment cancels the older restore's landing", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1");
 	installWelcome([project("p1")]);
 	await settle();
 	d.incoming("#/v1/projects/p1/workspaces/w2");
@@ -243,9 +250,7 @@ test("a newer incoming fragment cancels the older restore's landing", async () =
 });
 
 test("fresh user navigation wins over a delayed workspace response", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1/chats/s1");
 	installWelcome([project("p1")]);
 	await settle();
 	useAppStore.getState().setWorkspaces("p1", [workspace("w1"), workspace("w2")]);
@@ -261,9 +266,7 @@ test("fresh user navigation wins over a delayed workspace response", async () =>
 });
 
 test("an outside intent supersedes a pending route: its late read lands nothing and the URL follows the store", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1");
 	installWelcome([project("p1")]);
 	await settle();
 	supersedePendingRoute();
@@ -276,14 +279,9 @@ test("an outside intent supersedes a pending route: its late read lands nothing 
 });
 
 test("same-workspace center navigation wins over a delayed route response", async () => {
-	const d = fakeDriver("");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	const store = enterW1WithChat();
 
 	d.incoming("#/v1/projects/p1/workspaces/w1/chats/s1");
 	await settle();
@@ -310,9 +308,7 @@ test("same-workspace center navigation wins over a delayed route response", asyn
 });
 
 test("user navigation past an installed exact-chat target cancels it and resumes URL sync", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1/chats/s1");
 	installWelcome([project("p1")]);
 	await settle();
 	calls[0]?.resolve([workspace("w1")]);
@@ -325,9 +321,7 @@ test("user navigation past an installed exact-chat target cancels it and resumes
 });
 
 test("a completed welcome lacking the project canonicalizes to Welcome", async () => {
-	const d = fakeDriver("#/v1/projects/p-gone/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p-gone/workspaces/w1/chats/s1");
 	installWelcome([project("p1")]);
 	await settle();
 	expect(calls).toHaveLength(0);
@@ -336,9 +330,7 @@ test("a completed welcome lacking the project canonicalizes to Welcome", async (
 });
 
 test("a successful list lacking the workspace falls back to its Project Home", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w-gone");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w-gone");
 	installWelcome([project("p1")]);
 	await settle();
 	calls[0]?.resolve([workspace("w1")]);
@@ -350,9 +342,7 @@ test("a successful list lacking the workspace falls back to its Project Home", a
 });
 
 test("a failed workspace read is not deletion: URL and intent survive, the next welcome retries", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1/chats/s1");
 	installWelcome([project("p1")]);
 	await settle();
 	calls[0]?.reject(new Error("socket died"));
@@ -369,9 +359,7 @@ test("a failed workspace read is not deletion: URL and intent survive, the next 
 });
 
 test("user navigation pushes one history entry per location; unchanged locations write nothing", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	expect(d.fragment).toBe("#/v1");
 	installWelcome([project("p1")]);
 	await settle();
@@ -396,14 +384,9 @@ test("user navigation pushes one history entry per location; unchanged locations
 });
 
 test("streaming pi events cause zero History writes while the location is unchanged", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	enterW1WithChat();
 	selectChatPlacement("w1", "s1");
 	await settle();
 
@@ -424,9 +407,7 @@ test("streaming pi events cause zero History writes while the location is unchan
 });
 
 test("an unresolved exact-chat target pauses URL sync until it is consumed", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1/chats/s1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1/chats/s1");
 	installWelcome([project("p1")]);
 	await settle();
 	calls[0]?.resolve([workspace("w1")]);
@@ -451,14 +432,9 @@ test("an unresolved exact-chat target pauses URL sync until it is consumed", asy
 });
 
 test("an incoming main fragment is applied even when the client is already inside a chat", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	enterW1WithChat();
 	selectChatPlacement("w1", "s1");
 	expect(d.fragment).toContain("/chats/s1");
 
@@ -470,14 +446,9 @@ test("an incoming main fragment is applied even when the client is already insid
 });
 
 test("a missing incoming project falls back to main instead of the previous live location", async () => {
-	const d = fakeDriver("");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	enterW1WithChat();
 
 	d.incoming("#/v1/projects/gone/workspaces/w/chats/s");
 	await settle();
@@ -488,14 +459,9 @@ test("a missing incoming project falls back to main instead of the previous live
 });
 
 test("a workspace-level route retains existing local attention and canonicalizes to its selected chat", async () => {
-	const d = fakeDriver("");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	enterW1WithChat();
 	selectChatPlacement("w1", "s1");
 
 	const pushesBefore = d.pushes.length;
@@ -512,9 +478,7 @@ test("a workspace-level route retains existing local attention and canonicalizes
 });
 
 test("an older response cannot unmark a newer generation's in-flight read", async () => {
-	const d = fakeDriver("#/v1/projects/p1/workspaces/w1");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("#/v1/projects/p1/workspaces/w1");
 	installWelcome([project("p1")]);
 	await settle();
 	d.incoming("#/v1/projects/p1/workspaces/w2");
@@ -544,14 +508,9 @@ test("teardown detaches the coordinator from driver and store", async () => {
 });
 
 test("a user chat-tab switch (attention clock advance) pushes exactly one entry", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	const store = enterW1WithChat();
 	store.openChatSession("w1", "s2", null, "medium");
 	placeChats("w1", ["s1", "s2"], "s1", 1);
 	await settle();
@@ -565,9 +524,7 @@ test("a user chat-tab switch (attention clock advance) pushes exactly one entry"
 });
 
 test("passive auto-open coalesces: the activation pushed, the auto-opened chat replaces in place", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
 	const store = useAppStore.getState();
 	store.setWorkspaces("p1", [workspace("w1")]);
@@ -581,9 +538,7 @@ test("passive auto-open coalesces: the activation pushed, the auto-opened chat r
 });
 
 test("Back/Forward arrives as an incoming fragment: adopted and applied, never re-pushed", async () => {
-	const d = fakeDriver("");
-	const { calls, listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d, calls } = start("");
 	installWelcome([project("p1")]);
 	const store = useAppStore.getState();
 	store.setWorkspaces("p1", [workspace("w1"), workspace("w2")]);
@@ -602,9 +557,7 @@ test("Back/Forward arrives as an incoming fragment: adopted and applied, never r
 });
 
 test("an armed push survives a momentarily underivable location and lands on its write", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
 	const store = useAppStore.getState();
 	store.activateWorkspace(workspace("w1"));
@@ -614,14 +567,9 @@ test("an armed push survives a momentarily underivable location and lands on its
 });
 
 test("a chat OPEN pushes once even though attention lands before the document commit", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	const store = enterW1WithChat();
 	placeChats("w1", ["s1"], "s1", 1);
 	const pushesBefore = d.pushes.length;
 
@@ -662,14 +610,9 @@ test("a chat OPEN pushes once even though attention lands before the document co
 });
 
 test("removing the selected chat's placement (a close) pushes the neighbor location", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	const store = enterW1WithChat();
 	store.openChatSession("w1", "s2", null, "medium");
 	placeChats("w1", ["s1", "s2"], "s2", 1);
 	expect(d.fragment).toBe("#/v1/projects/p1/workspaces/w1/chats/s2");
@@ -696,14 +639,9 @@ test("removing the selected chat's placement (a close) pushes the neighbor locat
 });
 
 test("a deferred stamped open pushes its click's entry after the async round trip", async () => {
-	const d = fakeDriver("");
-	const { listWorkspaces } = fakeLists();
-	stop = startNavigation({ driver: d.driver, listWorkspaces });
+	const { d } = start("");
 	installWelcome([project("p1")]);
-	const store = useAppStore.getState();
-	store.setWorkspaces("p1", [workspace("w1")]);
-	store.activateWorkspace(workspace("w1"));
-	store.openChatSession("w1", "s1", null, "medium");
+	enterW1WithChat();
 	placeChats("w1", ["s1"], "s1", 1);
 	const pushesBefore = d.pushes.length;
 

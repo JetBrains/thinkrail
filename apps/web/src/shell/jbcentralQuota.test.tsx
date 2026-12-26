@@ -12,14 +12,6 @@ import {
 	type TimerHandle,
 } from "./jbcentralQuota";
 
-function deferred<T>() {
-	let resolve: (value: T) => void = () => {};
-	const promise = new Promise<T>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 function scheduler() {
 	let nextId = 1;
 	const timers = new Map<number, { callback: () => void; delay: number }>();
@@ -64,8 +56,8 @@ function render(snapshot: JbcentralQuotaViewSnapshot): string {
 }
 
 test("quota polling starts immediately, never overlaps, and stops after a hidden result", async () => {
-	const first = deferred<JbcentralQuotaSnapshot>();
-	const second = deferred<JbcentralQuotaSnapshot>();
+	const first = Promise.withResolvers<JbcentralQuotaSnapshot>();
+	const second = Promise.withResolvers<JbcentralQuotaSnapshot>();
 	const pending = [first, second];
 	const forces: boolean[] = [];
 	const snapshots: JbcentralQuotaSnapshot[] = [];
@@ -133,7 +125,7 @@ test("Retry cancels the pending timer and forces one immediate read", async () =
 });
 
 test("stopping polling discards a late response and schedules nothing", async () => {
-	const read = deferred<JbcentralQuotaSnapshot>();
+	const read = Promise.withResolvers<JbcentralQuotaSnapshot>();
 	const snapshots: JbcentralQuotaSnapshot[] = [];
 	const clock = scheduler();
 	const polling = startJbcentralQuotaPolling({

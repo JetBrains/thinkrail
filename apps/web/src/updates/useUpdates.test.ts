@@ -39,14 +39,6 @@ function hostNotice(): HostUpdateNotice {
 	};
 }
 
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 function nativeBridge(state = nativeState(1, "idle")): NativeUpdateBridge {
 	return {
 		getState: async () => state,
@@ -60,7 +52,7 @@ function nativeBridge(state = nativeState(1, "idle")): NativeUpdateBridge {
 
 describe("native update shell subscription", () => {
 	test("subscribes before reading and keeps a newer push over the initial read", async () => {
-		const initial = deferred<NativeUpdateState>();
+		const initial = Promise.withResolvers<NativeUpdateState>();
 		const order: string[] = [];
 		const observed: NativeUpdateState[] = [];
 		let push: ((next: NativeUpdateState) => void) | undefined;

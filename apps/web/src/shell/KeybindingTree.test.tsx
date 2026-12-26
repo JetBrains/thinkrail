@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { keybindingList, resolveKeybindings } from "../keybindings";
 import { Tree } from "../panels/treeNavigation";
@@ -20,6 +21,24 @@ const locked = list.entries.find((entry) => entry.id === "trees.firstLast");
 if (!tabs || !split || !locked) throw new Error("fixture rows are missing");
 
 const noop = () => {};
+const shortcutRow = (
+	entry: ComponentProps<typeof KeybindingShortcutRow>["entry"],
+	{ changeable, recording = false }: { changeable: boolean; recording?: boolean },
+) => (
+	<KeybindingShortcutRow
+		entry={entry}
+		platform={LINUX}
+		winner={(command) => command}
+		changeable={changeable}
+		recording={recording}
+		dimmed={false}
+		message={null}
+		onRecord={noop}
+		onReset={noop}
+		onKeyDown={noop}
+		onBlur={noop}
+	/>
+);
 const markup = renderToStaticMarkup(
 	<Tree label="Shortcuts" focusList="keybindings" className="flex flex-col" leaveAtEdges>
 		<li role="none">
@@ -34,32 +53,8 @@ const markup = renderToStaticMarkup(
 				onReset={noop}
 			/>
 			<ul role="none">
-				<KeybindingShortcutRow
-					entry={split}
-					platform={LINUX}
-					winner={(command) => command}
-					changeable
-					recording={false}
-					dimmed={false}
-					message={null}
-					onRecord={noop}
-					onReset={noop}
-					onKeyDown={noop}
-					onBlur={noop}
-				/>
-				<KeybindingShortcutRow
-					entry={locked}
-					platform={LINUX}
-					winner={(command) => command}
-					changeable={false}
-					recording={false}
-					dimmed={false}
-					message={null}
-					onRecord={noop}
-					onReset={noop}
-					onKeyDown={noop}
-					onBlur={noop}
-				/>
+				{shortcutRow(split, { changeable: true })}
+				{shortcutRow(locked, { changeable: false })}
 			</ul>
 		</li>
 	</Tree>,
@@ -113,19 +108,7 @@ test("a locked shortcut has no sides and reads as disabled", () => {
 test("a recording row frames its chord slot with the editing frame, so it reads apart from a focused row", () => {
 	const recording = renderToStaticMarkup(
 		<Tree label="Shortcuts" focusList="keybindings" className="flex flex-col" leaveAtEdges>
-			<KeybindingShortcutRow
-				entry={split}
-				platform={LINUX}
-				winner={(command) => command}
-				changeable
-				recording
-				dimmed={false}
-				message={null}
-				onRecord={noop}
-				onReset={noop}
-				onKeyDown={noop}
-				onBlur={noop}
-			/>
+			{shortcutRow(split, { changeable: true, recording: true })}
 		</Tree>,
 	);
 	const slot = (html: string) =>

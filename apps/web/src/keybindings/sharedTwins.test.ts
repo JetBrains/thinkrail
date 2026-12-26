@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { assignChord, keybindingList, matchLocal, planImport, resolveKeybindings } from ".";
+import { press } from "./keyPress.test";
 
 type Overrides = Record<string, string[]>;
 
@@ -12,14 +13,7 @@ const list = (overrides: Overrides) =>
 const file = (bindings: unknown[]) => ({ format: "thinkrail-keybindings", version: 1, bindings });
 
 const actsOn = (overrides: Overrides, scope: string, code: string) =>
-	matchLocal(resolved(overrides), [scope], {
-		code,
-		key: "",
-		ctrlKey: false,
-		metaKey: false,
-		altKey: false,
-		shiftKey: false,
-	});
+	matchLocal(resolved(overrides), [scope], press(code));
 
 const OTHER_ELEMENTS = ["tabs", "rails", "review.surface", "transcript"];
 
