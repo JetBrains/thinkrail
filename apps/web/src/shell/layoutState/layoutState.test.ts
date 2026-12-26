@@ -217,7 +217,10 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a ready layout installs a new workspace view", async () => {
-		openSurface();
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
 		await initializeLocalLayoutState();
 
 		const state = useAppStore.getState();
@@ -612,11 +615,16 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("reload restores the same surface without another host read", async () => {
-		const { local, session } = openSurface();
+		const local = new MemoryStorage();
+		const session = new MemoryStorage();
+		session.setItem("thinkrail:layout-surface-id", "surface-a");
+		setLayoutStateStorageForTests({ local, session }, endpoint);
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		await commitWorkspaceLayout("workspace", resizeSideRegion(initial, "left", 0.31));
 
-		reopen({ local, session });
+		resetLayoutStateForTests();
+		resetStore();
+		setLayoutStateStorageForTests({ local, session }, endpoint);
 
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.left.width).toBe(0.31);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import type { SessionState } from "@thinkrail/contracts";
-import { scheduler, state } from "./attentionFixtures.test";
+import { state as idle, scheduler } from "./attentionFixtures.test";
 import {
 	type AttentionNotificationEngine,
 	createAttentionNotificationEngine,
@@ -11,11 +11,11 @@ import type { NotificationSpec } from "./formatNotification";
 import type { NotificationPermissionState } from "./webNotifications";
 
 const question: SessionState = {
-	...state(),
+	...idle(),
 	needsInput: { interactionId: "tool:i", kind: "tool-response", toolCallId: "i" },
 };
 const finished: SessionState = {
-	...state(),
+	...idle(),
 	completion: { completionId: "c", outcome: "succeeded" },
 	completionUnread: true,
 };
@@ -73,7 +73,7 @@ describe("observer + engine pipeline", () => {
 	});
 
 	test("prime then a rising edge yields one chat notification", () => {
-		candidates = [cand("s1", state())];
+		candidates = [cand("s1", idle())];
 		observe(); // prime
 		candidates = [cand("s1", question)];
 		observe(); // rising edge → enqueue
@@ -99,7 +99,7 @@ describe("observer + engine pipeline", () => {
 		observe(); // prime empty
 		candidates = [cand("s1", question)];
 		observe(); // enqueue s1
-		candidates = [cand("s1", state())]; // user answered before flush
+		candidates = [cand("s1", idle())]; // user answered before flush
 		observe();
 		clock.run();
 		expect(emitted).toHaveLength(0);
@@ -155,7 +155,7 @@ describe("observer + engine pipeline", () => {
 		clock.run();
 		expect(emitted).toHaveLength(1);
 		// s1 answered, s2 lights later
-		candidates = [cand("s1", state()), cand("s2", question)];
+		candidates = [cand("s1", idle()), cand("s2", question)];
 		observe();
 		clock.run();
 		expect(emitted).toHaveLength(2);
