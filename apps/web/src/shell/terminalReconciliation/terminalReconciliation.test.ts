@@ -46,9 +46,6 @@ describe("recovered terminal placement", () => {
 		});
 		expect(result.document.bottom.visible).toBe(false);
 		const preferred = document();
-		const first = preferred.bottom.groups[0];
-		if (!first) throw new Error("missing bottom pane");
-		first.tabs = [];
 		const second = preferred.bottom.groups[1];
 		if (!second) throw new Error("missing bottom pane");
 		second.tabs = [];

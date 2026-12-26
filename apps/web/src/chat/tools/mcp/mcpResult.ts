@@ -37,11 +37,9 @@ export function parseMcpToolName(toolName: string): McpCallTitle | null {
 export function readMcpToolDetails(result: unknown): McpToolDetails | null {
 	const details = detailsOf(result);
 	if (typeof details?.server !== "string" || typeof details.tool !== "string") return null;
-	const fullOutputPath = stringOf(details.fullOutputPath);
 	return {
 		server: details.server,
 		tool: details.tool,
-		...(fullOutputPath ? { fullOutputPath } : {}),
 	};
 }
 

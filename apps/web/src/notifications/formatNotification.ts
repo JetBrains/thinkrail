@@ -6,7 +6,6 @@ export type AttentionReason =
 	| { kind: "needs-input" }
 	| { kind: "completed"; completion: SessionCompletion };
 
-/** One worktree that transitioned into needs-attention. */
 export interface AttentionEvent {
 	sessionId: string;
 	workspaceId: string;

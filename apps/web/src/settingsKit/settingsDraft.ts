@@ -41,7 +41,6 @@ export interface SettingsDraftOptions {
 	isValid: (draft: string) => boolean;
 	normalize?: (draft: string) => string;
 	commit: (draft: string) => undefined | Promise<boolean>;
-	onEdit?: () => void;
 }
 
 export interface SettingsDraft {
@@ -66,7 +65,6 @@ export function useSettingsDraft({
 	isValid,
 	normalize,
 	commit,
-	onEdit,
 }: SettingsDraftOptions): SettingsDraft {
 	const [draft, setDraftState] = useState(saved);
 	const savedRef = useRef(saved);
@@ -90,7 +88,6 @@ export function useSettingsDraft({
 		editingRef.current = true;
 		submittedRef.current = null;
 		setDraftState(next);
-		onEdit?.();
 	};
 	const submit = (next: string) => {
 		editingRef.current = false;
@@ -159,7 +156,6 @@ export function useSettingsDraft({
 				event.preventDefault();
 				editingRef.current = false;
 				setDraftState(step.next);
-				onEdit?.();
 			},
 		},
 	};

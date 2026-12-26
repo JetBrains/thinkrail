@@ -12,13 +12,11 @@ export interface AttentionNotificationEngineDeps {
 	windowMs: number;
 	/** Master toggle (Settings → Notifications). */
 	isEnabled: () => boolean;
-	/** Current browser permission. */
 	permission: () => NotificationPermissionState;
 	/** Window focus — the sole suppression signal; focused ⇒ never notify. */
 	isWindowFocused: () => boolean;
 	/** Whether a session is still in needs-attention at flush time (dot still lit). */
 	isStillLit: (sessionId: string) => boolean;
-	/** Show the composed notification. */
 	emit: (spec: NotificationSpec) => void;
 	/**
 	 * A batch passed every gate except browser permission — prompt the user (in-app preface) once the
@@ -32,8 +30,6 @@ export interface AttentionNotificationEngineDeps {
 export interface AttentionNotificationEngine {
 	/** Record one green-dot rising edge; starts the collection window if idle. */
 	enqueue: (event: AttentionEvent) => void;
-	/** Flush immediately (used by tests and teardown). */
-	flushNow: () => void;
 	dispose: () => void;
 }
 
@@ -60,11 +56,9 @@ export function createAttentionNotificationEngine(
 
 	const flush = () => {
 		clearTimer();
-		if (disposed) return;
 		const events = [...pending.values()].filter((event) => deps.isStillLit(event.sessionId));
 		pending.clear();
 		if (events.length === 0) return;
-		// Window focused ⇒ the user is in the app and sees the dot; never notify.
 		if (deps.isWindowFocused()) return;
 		if (!deps.isEnabled()) return;
 		if (deps.permission() !== "granted") {
@@ -80,9 +74,6 @@ export function createAttentionNotificationEngine(
 			if (disposed) return;
 			pending.set(event.sessionId, event);
 			if (timer === null) timer = schedule(flush, deps.windowMs);
-		},
-		flushNow() {
-			flush();
 		},
 		dispose() {
 			disposed = true;

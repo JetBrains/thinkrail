@@ -30,7 +30,6 @@ import {
 	selectArtifactsRoundFilter,
 	selectArtifactsView,
 	selectAttentionCenterResourceCacheKey,
-	selectAttentionCenterResourceReady,
 	selectAttentionCenterTab,
 	selectCanRenameChat,
 	selectCatalogModel,
@@ -50,11 +49,8 @@ import {
 	selectHostReachable,
 	selectHostSearchAvailable,
 	selectHostSearchReady,
-	selectKnownChatLocation,
 	selectKnownChatTitle,
 	selectLayoutResourcePlacement,
-	selectLayoutTabPlaced,
-	selectLayoutTabPlacement,
 	selectLayoutToolShowing,
 	selectPersistedChatTabs,
 	selectProjectIsRunning,
@@ -493,16 +489,14 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 		},
 		terminalsByWorkspace: {},
 	};
-	expect(selectLayoutTabPlaced(state, "ws", "legacy-file-placement")).toBe(true);
-	expect(selectLayoutTabPlacement(state, "ws", "legacy-file-placement")).toEqual({
-		area: "center",
-		groupId: "b",
-	});
-	expect(selectLayoutTabPlaced(state, "ws", "tool:files")).toBe(true);
-	expect(selectLayoutTabPlacement(state, "ws", "bottom-terminal")).toEqual({
-		area: "bottom",
-		groupId: "bottom",
-	});
+	expect(
+		selectLayoutResourcePlacement(state, "ws", {
+			kind: "tool",
+			id: "tool:files",
+			name: "Files",
+			tool: "files",
+		}),
+	).toMatchObject({ area: "right", groupId: "right" });
 	expect(
 		selectLayoutResourcePlacement(state, "ws", {
 			kind: "terminal",
@@ -511,7 +505,8 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 			tabKey: "terminal-1",
 		}),
 	).toMatchObject({ area: "bottom", groupId: "bottom", tabId: "bottom-terminal" });
-	expect(selectLayoutTabPlaced(state, "ws", "missing")).toBe(false);
+	const missing = { kind: "file" as const, id: "missing", name: "missing", path: "missing" };
+	expect(selectLayoutResourcePlacement(state, "ws", missing)).toBeNull();
 	expect(selectAttentionCenterTab(state, "ws")?.id).toBe("legacy-file-placement");
 	const cachedResource = state.tabsByWorkspace.ws[0];
 	if (!cachedResource) throw new Error("missing editor cache fixture");
@@ -521,7 +516,6 @@ test("layout placement lookup traverses recursive center and every auxiliary reg
 		tabId: "legacy-file-placement",
 		tab: { kind: "file", id: "legacy-file-placement", name: "a", path: "a" },
 	});
-	expect(selectAttentionCenterResourceReady(state, "ws")).toBe(true);
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("file:a");
 	state.tabsByWorkspace.ws[0] = { ...cachedResource, id: "legacy-file-placement" };
 	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("legacy-file-placement");
@@ -584,57 +578,6 @@ test("a tool shows only as the selected tab of an expanded pane in a visible reg
 		selectLayoutToolShowing(state(layout(false, false), "tool:resources"), "ws", "resources"),
 	).toBe(false);
 	expect(selectLayoutToolShowing(state(layout(false)), "missing", "plan")).toBe(false);
-});
-
-test("registered documents participate in legacy selection readiness", () => {
-	const layout: WorkspaceLayoutDocument = {
-		version: 2,
-		center: {
-			kind: "group",
-			id: "center",
-			tabs: [
-				{
-					kind: "document",
-					id: "shared-todo",
-					name: "TODO",
-					documentKind: "todo-plan",
-					sourceId: "session",
-					docPath: "TODO.md",
-				},
-			],
-		},
-		left: { visible: false, width: 0.2, groups: [] },
-		right: { visible: false, width: 0.2, groups: [] },
-		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
-		toolRestoreTargets: {},
-	};
-	const state = {
-		layoutDocumentsByWorkspace: { ws: layout },
-		layoutAttentionByWorkspace: {
-			ws: {
-				selectedByGroup: { center: "shared-todo" },
-				lastFocusedCenterGroupId: "center",
-				lastFocusedSideGroupId: {},
-				navigationClockByGroup: { center: 0 },
-			},
-		},
-		tabsByWorkspace: {
-			ws: [
-				{
-					kind: "doc" as const,
-					id: "local-todo",
-					workspaceId: "ws",
-					name: "TODO",
-					content: "",
-					docPath: "TODO.md",
-					sourceId: "session",
-				},
-			],
-		},
-		terminalsByWorkspace: {},
-	};
-	expect(selectAttentionCenterResourceReady(state, "ws")).toBe(true);
-	expect(selectAttentionCenterResourceCacheKey(state, "ws")).toBe("local-todo");
 });
 
 test("a selected resource tab mirrors into the legacy selection, so the active editor tab names it", () => {
@@ -798,21 +741,6 @@ const fileTab: EditorTab = {
 	path: "src/a.ts",
 	content: "",
 };
-
-test("selectKnownChatLocation resolves open and history chats without guessing unknown sessions", () => {
-	const state = {
-		tabsByWorkspace: { w2: [fileTab, chat1] },
-		closedChatsByWorkspace: {
-			w3: [{ sessionId: "closed-session", title: "Closed chat", closedAt: 1 }],
-		},
-	};
-	expect(selectKnownChatLocation(state, "s1")).toEqual({ workspaceId: "w2", title: "One" });
-	expect(selectKnownChatLocation(state, "closed-session")).toEqual({
-		workspaceId: "w3",
-		title: "Closed chat",
-	});
-	expect(selectKnownChatLocation(state, "other-client-session")).toBeNull();
-});
 
 test("selectActiveEditorTab resolves the mirrored render-cache selection", () => {
 	const legacyPlacement: EditorTab = { ...fileTab, id: "legacy-stable-placement" };

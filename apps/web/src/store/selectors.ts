@@ -917,12 +917,9 @@ interface ProjectContextState extends ActiveWorkspaceState {
 	projects: Project[];
 }
 
-export interface LayoutTabPlacement {
+export interface LayoutResourcePlacement {
 	area: "center" | LayoutAuxiliaryRegion;
 	groupId: string;
-}
-
-export interface LayoutResourcePlacement extends LayoutTabPlacement {
 	tabId: string;
 	tab: LayoutTab;
 }
@@ -945,17 +942,6 @@ function findLayoutPlacement(
 		}
 	}
 	return null;
-}
-
-export function selectLayoutTabPlacement(
-	state: LayoutDocumentState,
-	workspaceId: string,
-	tabId: string,
-): LayoutTabPlacement | null {
-	const document = state.layoutDocumentsByWorkspace[workspaceId];
-	if (!document) return null;
-	const placement = findLayoutPlacement(document, (tab) => tab.id === tabId);
-	return placement ? { area: placement.area, groupId: placement.groupId } : null;
 }
 
 export function selectLayoutResourcePlacement(
@@ -988,14 +974,6 @@ export function selectLayoutTabPreview(
 			? visit(node.children[0]) || visit(node.children[1])
 			: node.previewTabId === tabId;
 	return visit(document.center);
-}
-
-export function selectLayoutTabPlaced(
-	state: LayoutDocumentState,
-	workspaceId: string,
-	tabId: string,
-): boolean {
-	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
 }
 
 export function selectLayoutToolShowing(
@@ -1150,19 +1128,10 @@ export function selectAttentionCenterResourceCacheKey(
 			case "chat":
 			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
-			case "doc":
-				return selected.kind === "document" && tab.sourceId === selected.sourceId;
 		}
 		return false;
 	});
 	return cache?.id ?? null;
-}
-
-export function selectAttentionCenterResourceReady(
-	state: CenterResourceCacheState,
-	workspaceId: string,
-): boolean {
-	return selectAttentionCenterResourceCacheKey(state, workspaceId) !== null;
 }
 
 export function isDefaultWorkspace(workspace: Pick<Workspace, "kind">): boolean {
@@ -1323,31 +1292,6 @@ export function selectRailPlanSessionId(
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }
 
-export interface KnownChatLocation {
-	workspaceId: string;
-	title: string;
-}
-
-export function selectKnownChatLocation(
-	state: {
-		tabsByWorkspace: Record<string, EditorTab[]>;
-		closedChatsByWorkspace: Record<string, ClosedChat[]>;
-	},
-	sessionId: string,
-): KnownChatLocation | null {
-	for (const [workspaceId, tabs] of Object.entries(state.tabsByWorkspace)) {
-		const tab = tabs.find(
-			(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
-		);
-		if (tab?.kind === "chat") return { workspaceId, title: tab.name };
-	}
-	for (const [workspaceId, chats] of Object.entries(state.closedChatsByWorkspace)) {
-		const chat = chats.find((candidate) => candidate.sessionId === sessionId);
-		if (chat) return { workspaceId, title: chat.title };
-	}
-	return null;
-}
-
 export function selectWorkspaceSessionIds(
 	state: {
 		tabsByWorkspace: Record<string, EditorTab[]>;
@@ -1358,11 +1302,7 @@ export function selectWorkspaceSessionIds(
 ): string[] {
 	const sessionIds = new Set(
 		(state.tabsByWorkspace[workspaceId] ?? []).flatMap((tab) =>
-			tab.kind === "chat" || tab.kind === "plan"
-				? [tab.sessionId]
-				: tab.kind === "doc"
-					? [tab.sourceId]
-					: [],
+			tab.kind === "chat" || tab.kind === "plan" ? [tab.sessionId] : [],
 		),
 	);
 	for (const chat of state.closedChatsByWorkspace[workspaceId] ?? []) {
@@ -1853,24 +1793,6 @@ export function selectSkillsStale(
 		(state.skillChangeTickByWorkspace[workspaceId] ?? 0) >
 		(state.skillsSyncedTickBySession[sessionId] ?? 0)
 	);
-}
-
-export interface TerminalState {
-	activeWorkspaceId: string | null;
-	terminalsByWorkspace: Record<string, TerminalTab[]>;
-	activeTerminalByWorkspace: Record<string, string | null>;
-}
-
-const NO_TERMINALS: TerminalTab[] = [];
-
-export function selectWorkspaceTerminals(state: TerminalState): TerminalTab[] {
-	if (!state.activeWorkspaceId) return NO_TERMINALS;
-	return state.terminalsByWorkspace[state.activeWorkspaceId] ?? NO_TERMINALS;
-}
-
-export function selectActiveTerminalId(state: TerminalState): string | null {
-	if (!state.activeWorkspaceId) return null;
-	return state.activeTerminalByWorkspace[state.activeWorkspaceId] ?? null;
 }
 
 export function selectReviewDraftCount(

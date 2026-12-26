@@ -47,7 +47,6 @@ export {
 	keybindingAria,
 	keybindingKeys,
 	keybindingLabel,
-	keybindingLabels,
 	keybindingShortcut,
 	keybindingShortcuts,
 	type LocalCommandSet,

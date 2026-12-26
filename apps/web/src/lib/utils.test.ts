@@ -18,7 +18,6 @@ import {
 	isTextEntryTarget,
 	layoutResourceIdentity,
 	normalizePath,
-	parseTupleKey,
 	pathWithinRoot,
 	platformFamily,
 	platformShortcutLabel,
@@ -92,13 +91,10 @@ test("cssColorToHex reads unparseable values as unset", () => {
 	expect(cssColorToHex("not-a-color")).toBe("");
 });
 
-test("tuple keys keep delimiter-bearing identity tuples distinct and parse only their namespace", () => {
+test("tuple keys keep delimiter-bearing identity tuples distinct", () => {
 	const first = tupleKey("resource", "a:b", "c");
 	const second = tupleKey("resource", "a", "b:c");
 	expect(first).not.toBe(second);
-	expect(parseTupleKey(first, "resource")).toEqual(["a:b", "c"]);
-	expect(parseTupleKey(first, "other")).toBeNull();
-	expect(parseTupleKey("resource:not-json", "resource")).toBeNull();
 });
 
 test("layout resource identity ignores placement ids and separates delimiter-bearing diff tuples", () => {

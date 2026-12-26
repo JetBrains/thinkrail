@@ -11,7 +11,6 @@ import { shallowEqualArrays } from "../lib";
 const CHUNK_ERROR_PATTERNS = [
 	"dynamically imported module", // "Failed to fetch dynamically imported module: …"
 	"importing a module script failed", // Safari
-	"error loading dynamically imported module",
 	"outdated optimize dep", // Vite dev: pre-bundled deps went stale
 ];
 

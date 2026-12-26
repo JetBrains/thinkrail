@@ -169,12 +169,6 @@ describe("createAttentionNotificationEngine", () => {
 		expect(emitted[0]?.subtitle).toBe("new");
 	});
 
-	test("flushNow with nothing pending emits nothing", () => {
-		engine.flushNow();
-		expect(emitted).toHaveLength(0);
-		expect(permissionNeeded).toBe(0);
-	});
-
 	test("focused and disabled batches never ask for permission", () => {
 		permission = "default";
 		focused = true;

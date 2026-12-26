@@ -11,7 +11,6 @@ import { messagesToRuntime } from "./hydrate";
 export interface TranscriptSyncNeed {
 	connectionGeneration: number | null;
 	compactionTurnId: string | null;
-	reason: "compaction" | "reconnect";
 }
 
 interface TranscriptSyncInput {
@@ -19,7 +18,6 @@ interface TranscriptSyncInput {
 	sessionId: string;
 	expectedEventRevision: number;
 	connectionGeneration: number;
-	reason: "compaction" | "reconnect";
 }
 
 interface TranscriptSyncDependencies {
@@ -73,7 +71,6 @@ export function sharedSynchronizeTranscript(
 		input.sessionId,
 		input.connectionGeneration,
 		input.expectedEventRevision,
-		input.reason,
 	].join("\u0000");
 	const running = inFlightSyncs.get(key);
 	if (running) return running;
@@ -101,7 +98,6 @@ export function transcriptSyncNeed(
 	return {
 		connectionGeneration: generation,
 		compactionTurnId: compaction?.id ?? null,
-		reason: generation !== null ? "reconnect" : "compaction",
 	};
 }
 
@@ -148,7 +144,6 @@ export function useTranscriptSync({
 			sessionId,
 			expectedEventRevision,
 			connectionGeneration,
-			reason: need?.reason ?? "reconnect",
 		})
 			.then((outcome) => {
 				if (!current || outcome === "stale") return;

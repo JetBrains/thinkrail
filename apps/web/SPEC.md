@@ -60,7 +60,7 @@ convention; their boundary is held by convention + spec. Sibling edges live here
 | `speech` | local voice dictation for every text field: one page-level layer, mic capture → `/speech` socket → the focused field | yes | [speech/SPEC.md](src/speech/SPEC.md) |
 | `settingsKit` | every Settings building block (page, group, row with Changed/Reset, choice, slider, number field, disclosure, list row, draft) and the markup-driven keyboard walk, jump and flash | yes | [settingsKit/SPEC.md](src/settingsKit/SPEC.md) |
 
-Leaf utilities without their own spec: `constants/` (branding — the product name, storage/event prefixes, and the one
+Leaf utilities without their own spec: `constants/` (branding — the product name, the storage prefix, and the one
 `BRAND_MARK_SEGMENTS` monogram regions, joined into the `BRAND_MARK_PATH` the shell logo fills and clipped to by the components' working badge), `clientPreferences.ts` (feature-neutral
 access to the optional native stable string adapter, and `firstPaintPreferenceStorage` — that adapter, else
 `localStorage` — which the theme and font first-paint hints share), and `styles/` — which holds the three

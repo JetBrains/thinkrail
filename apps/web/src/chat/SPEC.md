@@ -657,9 +657,9 @@ load starts (host-list order, independent of which bundle finishes first),
 `setInstalledToolRenderers(owner, toolRenderers)` replaces that owner's set atomically in its slot, and
 `removeInstalledToolRenderers(owner)` drops it and its slot, revealing the next owner of the same name (a
 failed load instead keeps an empty set in its slot).
-Every change publishes a new immutable `ToolRegistry` snapshot (with a `revision`). Readers take it through
+Every change publishes a new immutable `ToolRegistry` snapshot. Readers take it through
 `useSyncExternalStore` hooks — `useToolRegistry()` for derivations, `useToolRenderer(name)` for the
-renderer itself, `useToolRegistryRevision()` — and pass the snapshot as the optional trailing `registry`
+renderer itself — and pass the snapshot as the optional trailing `registry`
 argument of every resolver and derivation (`deriveRows`, `deriveInteractionStates`,
 `latestPendingInteraction` / `dockedInteraction` / `pendingInteraction`, `sessionGlance`,
 `estimateChatRowHeights`, `deriveMessageActions`, `deriveComposerSuggestions`, summaries, chrome, width,
@@ -2225,7 +2225,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   `planSummary`, `planGlance`/`sessionGlance` (memoized on its inputs' identities, so a store selector can
   return it as a primitive without re-deriving ask states on unrelated updates), `planSections`,
   `shouldNudgeOnAdd`, and the review-trail
-  set — `itemRevisions` (the commit history, 1 TODO = N commits), `reviewableItems`/`reviewProgress`
+  set — `itemRevisions` (the commit history, 1 TODO = N commits), `reviewableItems`
   (host-gated by `TodoItem.review` presence — the reviewable rule has ONE home, server-side; the set
   spans the plan's items **and** `TodoPlan.adoptedCommits`, so the Review stage/Review All cover
   committed-outside-the-plan work, while `planSummary`'s build `done/total` counts planned items only),
@@ -2291,7 +2291,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   host-drafted note in — re-armed if the plan re-opens or its summary clears, never overwriting an
   existing note) is the side-effect-only hook `useAutoPlanSummary(workspaceId, sessionId)`, mounted by
   `shell/WorkspaceWorkbench` through one `PlanSummaryAutoDraft` anchor per unique sessionId of any open
-  session-backed tab (chat, the live Plan page, the markdown plan `doc` export) via
+  session-backed tab (chat, the live Plan page) via
   `editorSessionId(tab)` — never a resource tab, whose session id only ties it to its chat for pruning, so
   inspecting a resource never triggers model work (review finding, 2026-12) — so it fires regardless of which tab is selected or which plan surface is
   open. Plan writes signal other mounted `useChatTodos` instances for the same chat to refetch.

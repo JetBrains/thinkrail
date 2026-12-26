@@ -48,7 +48,6 @@ export {
 	supportsPlanSummaryGeneration,
 	supportsPullRequestReview,
 	supportsRichAnchors,
-	supportsSpeech,
 	supportsTextSearch,
 	supportsToolResponses,
 	supportsTurnChanges,

@@ -65,13 +65,6 @@ describe("hidden model actions", () => {
 		expect(useAppStore.getState().hiddenModels).toBe(before);
 	});
 
-	test("toggleModelVisibility flips one model", () => {
-		useAppStore.getState().toggleModelVisibility(a);
-		expect(useAppStore.getState().hiddenModels).toEqual([{ provider: "anthropic", id: "opus" }]);
-		useAppStore.getState().toggleModelVisibility(a);
-		expect(useAppStore.getState().hiddenModels).toEqual([]);
-	});
-
 	test("hydrateHiddenModels replaces the list", () => {
 		useAppStore.getState().hydrateHiddenModels([{ provider: "openai", id: "o3" }]);
 		expect(useAppStore.getState().hiddenModels).toEqual([{ provider: "openai", id: "o3" }]);

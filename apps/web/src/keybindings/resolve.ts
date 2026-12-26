@@ -505,9 +505,3 @@ export function keybindingAria(
 	const chords = ids.flatMap((id) => activeChords(keybindings, id));
 	return chords.length === 0 ? undefined : ariaKeyShortcuts(chords, keybindings.platform);
 }
-
-export function keybindingLabels(keybindings: ResolvedKeybindings, id: string): string[] {
-	return activeChords(keybindings, id).map((chord) =>
-		keysLabel(shortcutKeys(displayShortcut(chord), keybindings.platform), keybindings.platform),
-	);
-}

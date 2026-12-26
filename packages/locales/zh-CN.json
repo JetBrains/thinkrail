@@ -2544,8 +2544,6 @@
 	"shell.location.checks.passed_other": "{{count}} 项检查通过",
 	"shell.location.checks.running_one": "{{count}} 项检查中 {{pending}} 项运行中",
 	"shell.location.checks.running_other": "{{count}} 项检查中 {{pending}} 项运行中",
-	"shell.location.commits_one": "{{count}} 个 commit",
-	"shell.location.commits_other": "{{count}} 个 commit",
 	"shell.location.decision.approved": "已批准",
 	"shell.location.decision.approvedBy": "由 {{people}} 批准",
 	"shell.location.decision.changesRequested": "要求修改",

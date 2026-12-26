@@ -25,27 +25,6 @@ export function reviewFileSurface(
 	return base ?? { kind: "file" };
 }
 
-export interface ReviewGroup {
-	path: string | null;
-	comments: ReviewComment[];
-}
-
-export function groupComments(comments: ReviewComment[]): ReviewGroup[] {
-	const byPath = new Map<string | null, ReviewComment[]>();
-	for (const comment of comments) {
-		const key = comment.anchor?.path ?? null;
-		const list = byPath.get(key);
-		if (list) list.push(comment);
-		else byPath.set(key, [comment]);
-	}
-	const paths = [...byPath.keys()].filter((p): p is string => p !== null).sort();
-	const groups: ReviewGroup[] = [];
-	const reviewLevel = byPath.get(null);
-	if (reviewLevel) groups.push({ path: null, comments: reviewLevel });
-	for (const path of paths) groups.push({ path, comments: byPath.get(path) ?? [] });
-	return groups;
-}
-
 export function lineRef(comment: ReviewComment): string {
 	return comment.anchor ? anchorLabel(comment.anchor) : "";
 }
