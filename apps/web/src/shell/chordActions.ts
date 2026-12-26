@@ -5,6 +5,7 @@ import {
 	selectActiveFilePath,
 	selectAllows,
 	selectChatAttended,
+	selectHiddenTools,
 	selectHistoryTarget,
 	useAppStore,
 } from "../store";
@@ -104,7 +105,7 @@ const ACTIVE_FILE_ROW = '[role="treeitem"][aria-current="true"]';
 export function showFiles(mode: "all" | "changed", { activeRow = false } = {}): void {
 	const state = useAppStore.getState();
 	const workspaceId = state.activeWorkspaceId;
-	if (!workspaceId) return;
+	if (!workspaceId || selectHiddenTools(state, workspaceId).includes("files")) return;
 	state.setFilesMode(mode);
 	state.enqueueLayoutIntent({ kind: "reveal-tool", workspaceId, tool: "files", focus: false });
 	const activePath = activeRow && mode === "all" ? selectActiveFilePath(state, workspaceId) : null;

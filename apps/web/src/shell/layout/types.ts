@@ -151,4 +151,6 @@ export interface WorkspaceLayoutDocument {
 	right: LayoutSideRegion;
 	bottom: LayoutBottomRegion;
 	toolRestoreTargets: Partial<Record<LayoutToolId, LayoutToolRestoreTarget>>;
+	hiddenTools?: readonly LayoutToolId[];
+	hiddenGroups?: Readonly<Record<LayoutAuxiliaryRegion, readonly LayoutSideGroup[]>>;
 }

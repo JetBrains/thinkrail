@@ -4,7 +4,7 @@ import type {
 	WsParams,
 	WsResult,
 } from "@thinkrail/contracts";
-import { selectWorkspaceTick, useAppStore } from "../store";
+import { selectAllows, selectWorkspaceTick, useAppStore } from "../store";
 import { getTransport } from "./wireTransport";
 
 export interface SkillLoadDependencies {
@@ -76,10 +76,12 @@ export function createSkillLoadRequests(deps: SkillLoadDependencies) {
 
 const skillLoadRequests = createSkillLoadRequests({
 	watchReady: (workspaceId, prewarm) =>
-		getTransport().request(
-			"workspace.watchReady",
-			prewarm ? { workspaceId, prewarm: true } : { workspaceId },
-		),
+		selectAllows(useAppStore.getState(), "workspace.watchReady", { workspaceId })
+			? getTransport().request(
+					"workspace.watchReady",
+					prewarm ? { workspaceId, prewarm: true } : { workspaceId },
+				)
+			: Promise.resolve({ startupNudge: false }),
 	noteFsChanged: (payload) => useAppStore.getState().noteFsChanged(payload),
 	workspaceTick: (workspaceId) => selectWorkspaceTick(useAppStore.getState(), workspaceId),
 	createSession: (params) => getTransport().request("session.create", params),

@@ -113,7 +113,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   workspace (or the host, with no target), from the method's `METHOD_POLICIES` entry, `ROLE_METHOD_ACCESS`
   and the welcome principal — its host role, else a live share on the named resource or what holds it (any
   share for a shared or catalog method naming none); true before v149 or before a welcome names the
-  connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
+  connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectHiddenTools`** the workbench tools that
+  show only what this connection may not read of the workspace (Specs, Files, Review and Artifacts for a guest of one
+  chat in it), **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
   authors name this connection by, and **`selectOtherViewers`** the chat's viewers without this connection's
   person. A host makes its owner person on first need, often just after the welcome of an owner-token
   connection, so `installAccessState` puts that person into its `accessPrincipal`, and for such a connection

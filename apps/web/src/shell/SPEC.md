@@ -159,6 +159,12 @@ connection that may not attach one (a viewer or prompter, or a guest whose share
 `withoutTerminals`, gets no `onNewTerminal`, no `onNewChat` when `session.create` is refused (the tab strip's New chat, the empty workspace's Start chat and the palette's New chat go with it; a refused `workspace.create` also hides the palette's New workspace and Start work; Ask the agent follows `session.create` on the workspace it asks in, on Project Home the Default, and `workspace.create` only while no Default is loaded), center New terminal, palette command, `` Ctrl+` `` terminal or
 mobile Terminal chip, and reads no terminal catalog; "Open in" editors (`editor.list` and
 `workspace.openIn`) and a binary file's Open externally (`fs.openExternally`) follow the same selector.
+A guest whose share is a chat may not read its workspace, so `selectHiddenTools` takes Specs, Files, Review
+and Artifacts off that page (`withoutTools`), with their palette commands, their chords and the mobile Files and
+Changes chips; the Plan and TODO List offer no commit or review comment to open, nor a turn's summary a file, spec or review; a `reveal-tool` intent for one does nothing. What remains (TODO List, Context, Resources) reads
+the chat. As it starts and as it opens these panels, the page asks for nothing its role is sure to be refused: a read that
+is not tied to a panel checks `selectAllows` too, and one that starts with the page waits for the welcome, which
+names the role.
 
 **Where focus goes on an open** (user, 2026-11-20; VS Code's rule). An open asks the layout to focus
 the opened tab's button by default. A keyboard open from a tree — Enter on a row (its click has

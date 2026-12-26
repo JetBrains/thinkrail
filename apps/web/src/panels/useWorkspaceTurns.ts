@@ -2,6 +2,7 @@ import type { TurnChangeSet } from "@thinkrail/contracts";
 import { useEffect } from "react";
 import { isConnectedGeneration, useAppStore } from "../store";
 import { getTransport, supportsTurnChanges } from "../transport";
+import { useReadableWorkspace } from "./useWorkspaceRead";
 
 const EMPTY: readonly TurnChangeSet[] = [];
 
@@ -11,7 +12,8 @@ export function useWorkspaceTurns(workspaceId: string | null): readonly TurnChan
 	);
 }
 
-export function useLoadWorkspaceTurns(workspaceId: string | null): void {
+export function useLoadWorkspaceTurns(id: string | null): void {
+	const workspaceId = useReadableWorkspace(id, "workspace.turns");
 	const supported = useAppStore((state) => supportsTurnChanges(state.protocolVersion));
 	const generation = useAppStore((state) => state.connectionGeneration);
 	useEffect(() => {

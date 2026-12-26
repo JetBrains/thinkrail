@@ -12,6 +12,7 @@ import {
 	resizeSideRegion,
 	selectTab,
 	toolTab,
+	withoutTools,
 } from "../layout";
 import {
 	applyLayoutAttention,
@@ -131,6 +132,18 @@ describe("frontend-local layout state", () => {
 			unsubscribe();
 		}
 		expect(changes).toEqual([{ width: 0.31, selected: tool.id, sibling: tool.id }]);
+	});
+
+	test("two edits from one render of a page with hidden tools both stay", async () => {
+		await ensureWorkspaceLayoutState("A");
+		const base = useAppStore.getState().layoutDocumentsByWorkspace.A;
+		if (!base) throw new Error("Missing fixture");
+		const rendered = withoutTools(base, ["specs", "files", "review", "artifacts"]);
+		const options = { baseDocument: base };
+		await commitWorkspaceLayout("A", resizeSideRegion(rendered, "right", 0.37), options);
+		await commitWorkspaceLayout("A", resizeSideRegion(rendered, "left", 0.31), options);
+		const stored = useAppStore.getState().layoutDocumentsByWorkspace.A;
+		expect([stored?.left.width, stored?.right.width]).toEqual([0.31, 0.37]);
 	});
 
 	test("retired recall and mixed-pane fields in saved state are dropped, and a terminal saved inside a tool pane rehomes", async () => {
