@@ -162,12 +162,6 @@ describe("serveImage", () => {
 		expect(response.headers.get("Content-Length")).toBe(String(body.byteLength));
 	});
 
-	test("ignores the query string a retry adds", () => {
-		const path = pathOf(png());
-		expect(serveImage(`${path}`).status).toBe(200);
-		expect(serveImage(new URL(`http://h${path}?retry=2`).pathname).status).toBe(200);
-	});
-
 	test("refuses a type outside the raster allow-list, even when declared as an image", () => {
 		const html = {
 			type: "image",

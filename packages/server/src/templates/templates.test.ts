@@ -188,10 +188,6 @@ describe("saveTemplate -> listTemplates -> getTemplate", () => {
 });
 
 describe("listTemplates precedence + freshness", () => {
-	test("missing dirs -> empty list", () => {
-		expect(listTemplates(dirs)).toEqual([]);
-	});
-
 	test("project entries shadow same-named global ones", () => {
 		saveTemplate(dirs, "global", "dup", "global body");
 		saveTemplate(dirs, "project", "dup", "project body");

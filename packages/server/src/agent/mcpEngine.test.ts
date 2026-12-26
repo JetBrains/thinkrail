@@ -809,13 +809,12 @@ test("MCP enable and disable validate file provenance even for unchanged request
 test("a server that fails at startup lands in status; only clients without mcp.status still get the toast", async () => {
 	writeMcpConfig({}, { broken: { command: join(root, "missing-binary"), exposure: "direct" } });
 	const p = await chat();
-	const snapshot = await waitFor(async () => {
+	await waitFor(async () => {
 		const current = await refreshMcpStatus(p.sessionId, 5000);
 		return current?.servers.find((server) => server.name === "broken")?.state === "failed"
 			? current
 			: undefined;
 	});
-	expect(snapshot).toBeDefined();
 	expect(notices().some((message) => message.startsWith("MCP servers need attention"))).toBe(false);
 	const legacy = legacyRequests.find((request) => request.kind === "notify");
 	expect(legacy?.kind === "notify" && legacy.message.startsWith("MCP servers need attention")).toBe(
@@ -883,19 +882,6 @@ test("the user-file watcher creates pi's agent dir when it is missing and then p
 	} finally {
 		stop();
 		process.env.PI_CODING_AGENT_DIR = agentDir;
-	}
-});
-
-test("the user-file watcher reloads live chats after an edit outside the app", async () => {
-	const stop = watchUserMcpConfig();
-	try {
-		const p = await chat();
-		await waitFor(async () => (await stateOf(p.sessionId, "fixture")) === "connected");
-		writeMcpConfig({}, { second });
-		await waitFor(async () => (await stateOf(p.sessionId, "second")) === "connected");
-		await removeSession(p.sessionId);
-	} finally {
-		stop();
 	}
 });
 

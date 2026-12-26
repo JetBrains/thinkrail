@@ -213,21 +213,11 @@ test("an untrusted project's native resources stay out until a grant reaches the
 	expect(hasNativeTemplate(sessionId)).toBe(false);
 });
 
-test("every reload applies the project's current trust, and a busy session takes it at settlement", async () => {
+test("every reload applies the project's current trust", async () => {
 	const first = await projectSession();
 	trustedWorkspaces.add(first.workspaceId);
 	await reloadSessionResources(first.sessionId);
 	expect(hasNativeTemplate(first.sessionId)).toBe(true);
-
-	const busy = await projectSession();
-	faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
-	const turn = promptSession(busy.sessionId, "Say many words.");
-	await waitFor(() => getSessionState(busy.sessionId).execution === "running");
-	trustedWorkspaces.add(busy.workspaceId);
-	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "deferred" });
-	expect(hasNativeTemplate(busy.sessionId)).toBe(false);
-	await turn;
-	await waitFor(() => hasNativeTemplate(busy.sessionId));
 });
 
 test("a session whose trust changed while it was opening reloads into the new trust before it is returned", async () => {
@@ -258,6 +248,7 @@ test("a child derives no more trust than its parent has loaded or the project re
 	trustedWorkspaces.add(busy.workspaceId);
 	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "deferred" });
 	expect(childTrust(busy.sessionId)).toBe(false);
+	expect(hasNativeTemplate(busy.sessionId)).toBe(false);
 	await turn;
 	await waitFor(() => hasNativeTemplate(busy.sessionId));
 	expect(childTrust(busy.sessionId)).toBe(true);

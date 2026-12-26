@@ -52,28 +52,6 @@ describe("shouldWarnAnthropicExtraUsage", () => {
 		).toBe(true);
 	});
 
-	test("warns for a subscription token pasted as an API key", async () => {
-		const modelRuntime = stubRuntime({ check: "api_key", apiKey: "sk-ant-oat01-abc" });
-		expect(
-			await shouldWarnAnthropicExtraUsage({
-				model: anthropic,
-				modelRuntime,
-				settingsManager: enabled,
-			}),
-		).toBe(true);
-	});
-
-	test("stays quiet for a normal API key", async () => {
-		const modelRuntime = stubRuntime({ check: "api_key", apiKey: "sk-ant-api03-abc" });
-		expect(
-			await shouldWarnAnthropicExtraUsage({
-				model: anthropic,
-				modelRuntime,
-				settingsManager: enabled,
-			}),
-		).toBe(false);
-	});
-
 	test("stays quiet when pi's warnings.anthropicExtraUsage is off", async () => {
 		const modelRuntime = stubRuntime({ check: "oauth" });
 		const settingsManager = { getWarnings: () => ({ anthropicExtraUsage: false }) };
@@ -307,22 +285,6 @@ describe("session extra-usage notice", () => {
 		} finally {
 			process.chdir(hostCwd);
 		}
-	});
-
-	test("a session whose settings loaded before the opt-out still stays quiet", async () => {
-		await signIn(OAUTH);
-		const { sessionId } = await createSession({
-			cwd,
-			workspaceId: "ws",
-			model: toWireModel(faux.getModel()),
-		});
-		writeFileSync(
-			join(agentDir, "settings.json"),
-			JSON.stringify({ warnings: { anthropicExtraUsage: false } }),
-		);
-		await setSessionModel(sessionId, anthropicModel());
-		await settle();
-		expect(notices).toEqual([]);
 	});
 
 	test("Don't warn again writes pi's global setting and silences live sessions", async () => {

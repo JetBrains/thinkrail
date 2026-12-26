@@ -207,7 +207,6 @@ describe("guardOversizedImages", () => {
 	test("always strips an image over the 8000px hard cap", () => {
 		const messages = [user([image(pngBytes(9000, 100))])];
 		const guarded = guardOversizedImages(messages);
-		expect(guarded).toBeDefined();
 		const content = guardedContent(guarded, 0);
 		expect(content).toHaveLength(1);
 		expect(content[0]?.type).toBe("text");
@@ -223,7 +222,6 @@ describe("guardOversizedImages", () => {
 			user([big]),
 		];
 		const guarded = guardOversizedImages(messages);
-		expect(guarded).toBeDefined();
 		const tr = guardedContent(guarded, 0);
 		expect(tr.every((b) => b.type === "image")).toBe(true);
 		const u = guardedContent(guarded, 1);
@@ -272,7 +270,6 @@ describe("guardOversizedImages", () => {
 			Buffer.alloc(6 * 1024 * 1024, 0xcd),
 		]);
 		const guarded = guardOversizedImages([user([image(hugeGif, "image/gif"), image(hugeMystery)])]);
-		expect(guarded).toBeDefined();
 		const content = guardedContent(guarded, 0);
 		expect(content.every((b) => b.type === "text")).toBe(true);
 		expect(content[0]?.text).toContain("4.5MB image payload limit");
@@ -298,7 +295,6 @@ describe("guardOversizedImages", () => {
 				image(gifBytes(100, 100), "image/gif"),
 			]),
 		]);
-		expect(guarded).toBeDefined();
 		const content = guardedContent(guarded, 0);
 		expect(content[0]?.type).toBe("text");
 		expect(content[0]?.text).toContain("media type image/heic is not supported");
@@ -323,7 +319,6 @@ describe("guardOversizedImages", () => {
 			);
 		const blocks = [3.1, 3.1, 3.1, 3.1, 3.1, 3.2, 3.3].map((m) => gif(Math.round(m * mib)));
 		const guarded = guardOversizedImages([user(blocks)]);
-		expect(guarded).toBeDefined();
 		const content = guardedContent(guarded, 0);
 		const stripped = content.filter((b) => b.type === "text");
 		const kept = content.filter((b) => b.type === "image");
@@ -360,7 +355,6 @@ describe("guardOversizedImages", () => {
 			user([image(pngBytes(2600, 100)), image(pngBytes(2500, 100)), image(pngBytes(2400, 100))]),
 		];
 		const guarded = guardOversizedImages(messages);
-		expect(guarded).toBeDefined();
 		const tr = guardedContent(guarded, 0);
 		expect(tr.every((b) => b.type === "image")).toBe(true);
 		const u = guardedContent(guarded, 1);

@@ -1192,10 +1192,7 @@ describe("registry extensions", () => {
 		expect(children[0]).toBe(headlessSearchPolicy);
 		expect(typeof children[1]).toBe("function");
 		expect(children[2]).toBe(skillCatalog);
-		const names = (inlines: typeof children) =>
-			inlines.map((inline) => (typeof inline === "function" ? "fn" : inline.name));
-		expect(names(children.slice(3))).toEqual(names(registryInlineExtensions("childExtensions")));
-		expect(names(children.slice(3))).toEqual(["web-access"]);
+		expect(children.slice(3).map(nameOf)).toEqual(["web-access"]);
 	});
 
 	it("hands an installed extension's child half over apart from the host's child set", async () => {

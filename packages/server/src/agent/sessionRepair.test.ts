@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@thinkrail/contracts";
-import { type InteractiveTools, interactiveTools } from "../extensions";
+import type { InteractiveTools } from "../extensions";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { TOOL_RESPONSE_PENDING_TEXT } from "./toolResponses";
 
@@ -114,22 +114,6 @@ test("a dangling call whose tool is not in the interactive map is repaired as an
 		assistantWithCalls([{ id: "q-foreign", name: "ask_user_question", args: QUESTION }]),
 	);
 	repairDanglingToolCalls(sm, new Map());
-	const repaired = sm.buildSessionContext().messages.find((m) => m.role === "toolResult");
-	if (repaired?.role !== "toolResult") throw new Error("unreachable");
-	expect(repaired.isError).toBe(true);
-	expect(repaired.details).toBeUndefined();
-	expect((repaired.content[0] as { text?: string }).text).toContain("host restarted");
-});
-
-test("a disabled extension's tool is not interactive and gets the interrupted repair", () => {
-	const sm = SessionManager.inMemory("/tmp/repair-test");
-	sm.appendMessage(user("decide"));
-	sm.appendMessage(
-		assistantWithCalls([{ id: "q-off", name: "ask_user_question", args: QUESTION }]),
-	);
-	const disabled = interactiveTools((name) => name === "ask-user-question");
-	expect(disabled.has("ask_user_question")).toBe(false);
-	repairDanglingToolCalls(sm, disabled);
 	const repaired = sm.buildSessionContext().messages.find((m) => m.role === "toolResult");
 	if (repaired?.role !== "toolResult") throw new Error("unreachable");
 	expect(repaired.isError).toBe(true);

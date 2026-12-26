@@ -14,6 +14,14 @@ function failure(bytes: Uint8Array): FontFormatError {
 	throw new Error("the font parsed");
 }
 
+test.each(["woff", "woff2"] as const)(
+	"a %s collection flavor is an unsupported collection",
+	(format) => {
+		const font = buildTestFont(format, { collectionFlavor: true });
+		expect(failure(font).code).toBe("unsupported-collection");
+	},
+);
+
 describe.each(FORMATS)("%s", (format) => {
 	test("reads the typographic family, weight and style", () => {
 		const face = readFontFace(
@@ -48,13 +56,6 @@ describe.each(FORMATS)("%s", (format) => {
 	test("italic and monospace come from the OS/2 and post tables", () => {
 		expect(readFontFace(buildTestFont(format, { fsSelection: 0x01 })).style).toBe("italic");
 		expect(readFontFace(buildTestFont(format, { fixedPitch: true })).monospace).toBe(true);
-	});
-
-	test("a collection flavor is reported as an unsupported collection", () => {
-		if (format === "ttf" || format === "otf") return;
-		expect(failure(buildTestFont(format, { collectionFlavor: true })).code).toBe(
-			"unsupported-collection",
-		);
 	});
 
 	test("every truncation either still reads the same face or is an invalid font", () => {

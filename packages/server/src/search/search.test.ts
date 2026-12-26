@@ -393,7 +393,8 @@ describe("FileListCache", () => {
 				limit: 2,
 				deadline: { expired: () => false },
 			},
-			(_root, path) => (path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3),
+			(root, path) =>
+				root !== "/r" || path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3,
 		);
 		expect(group.hits.map((hit) => [pathOf(hit), sizeOf(hit)])).toEqual([
 			["b-here.ts", 3],
@@ -446,32 +447,6 @@ describe("FileListCache", () => {
 		);
 		expect(group).toMatchObject({ state: "ready", cut: { time: true } });
 		expect(group.hits).toHaveLength(20);
-	});
-
-	test("a file hit carries the size the injected stat reports for its root and path, so the client can decline to preview a large one", async () => {
-		const files = new FileListCache(async () => ({
-			paths: ["big.log", "outside-link.log"],
-			truncated: false,
-		}));
-		await files.load("/r", true);
-		const asked: string[] = [];
-		const group = searchFiles(
-			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
-			files,
-			{
-				text: "log",
-				terms: [{ text: "log", literal: false }],
-				limit: 20,
-				deadline: { expired: () => false },
-			},
-			(root, path) => {
-				asked.push(`${root}|${path}`);
-				return path === "big.log" ? 4096 : "missing";
-			},
-		);
-		expect(asked).toEqual(["/r|big.log", "/r|outside-link.log"]);
-		expect(group.hits.map((hit) => [pathOf(hit), sizeOf(hit)])).toEqual([["big.log", 4096]]);
-		expect(group.total).toBe(1);
 	});
 
 	test("a chat's root is walked on every load, a refresh after the TTL included, and a repository's is asked of git", async () => {
