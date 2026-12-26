@@ -127,6 +127,59 @@ Body.`,
 	expect(parsed?.tools).toEqual(["grep", "read"]);
 });
 
+test("quoted block-sequence items keep their name when a comment follows the quote", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - "read" # inspect files
+  - 'grep' # search
+skills:
+  - 'alpha' # helper
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha"]);
+});
+
+test("indented tools examples and nested mappings never grant tools", () => {
+	const inDescription = parseAgentDefinition(
+		`---
+name: reader
+description: |
+  Example of a forbidden pattern:
+  tools:
+    - write
+tools:
+  - read
+---
+
+Body.`,
+		"project",
+	);
+	expect(inDescription?.tools).toEqual(["read"]);
+	const nested = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+metadata:
+  disallowed:
+    tools:
+      - write
+---
+
+Body.`,
+		"project",
+	);
+	expect(nested?.tools).toEqual(["read"]);
+});
+
 test("a blank model field leaves the definition unpinned", () => {
 	for (const extra of ["model:\n", 'model: ""\n', "model: '  '\n"]) {
 		const parsed = parseAgentDefinition(definitionFile("blank", extra), "personal");
