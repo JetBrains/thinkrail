@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
@@ -13,10 +12,10 @@ import {
 	type AgentSessionEvent,
 	createAgentSession,
 	DefaultResourceLoader,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { emptyModelRuntime } from "./testSupport";
 
 const MODEL = {
 	id: "length-probe",
@@ -41,11 +40,7 @@ async function runRecoveryScenario(
 		models: [MODEL],
 		tokensPerSecond: 100_000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("length-probe", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

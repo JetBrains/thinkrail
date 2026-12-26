@@ -2,13 +2,12 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { type ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { CHAT_HANDOFF_CUSTOM_TYPE } from "@thinkrail/contracts";
 import { recordResource, resourceHistoryRoot } from "../resourceHistory";
 import {
@@ -32,7 +31,7 @@ import {
 import { getSessionResources } from "./chatResources";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
-import { fauxModel, overrideEnv } from "./testSupport";
+import { emptyModelRuntime, fauxModel, overrideEnv } from "./testSupport";
 
 const noticeType = "thinkrail/resource-interruptions";
 const model = fauxModel("interruptions");
@@ -54,11 +53,7 @@ beforeAll(async () => {
 		THINKRAIL_DATA_DIR: join(root, "data"),
 		PI_OFFLINE: "1",
 	});
-	runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	runtime = await emptyModelRuntime();
 	runtime.registerProvider("interruptions", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

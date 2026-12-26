@@ -11,13 +11,11 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
 import {
 	createAgentSession,
 	DefaultPackageManager,
 	type InlineExtension,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -64,6 +62,7 @@ import { writeFixturePiPackage } from "./packages/testFixtures";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { skillCarryover } from "./skillCarryover";
 import { skillCatalog } from "./skillCatalog";
+import { emptyModelRuntime } from "./testSupport";
 
 function ctx(trusted: boolean, acknowledged: string[] = []): SkillAdmissionContext {
 	return {
@@ -682,11 +681,7 @@ describe("buildResourceLoader", () => {
 		const restore = stubSkillEnv(fixtureHome, agentDir);
 		try {
 			const faux = createFauxCore({ provider: "plugin-reload-probe", api: "plugin-reload-probe" });
-			const runtime = await ModelRuntime.create({
-				credentials: new InMemoryCredentialStore(),
-				modelsPath: null,
-				allowModelNetwork: false,
-			});
+			const runtime = await emptyModelRuntime();
 			runtime.registerProvider(faux.provider, {
 				api: faux.api,
 				baseUrl: "http://faux.local",

@@ -53,7 +53,7 @@ import {
 } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { childFileUsage } from "./subagentUsage";
-import { waitFor } from "./testSupport";
+import { emptyModelRuntime, waitFor } from "./testSupport";
 
 const faux = createFauxCore({
 	provider: "faux",
@@ -92,11 +92,7 @@ beforeAll(async () => {
 	priorOffline = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
 
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	baseRuntime = runtime;
 	runtime.registerProvider("faux", {
 		api: faux.api,
@@ -1160,11 +1156,7 @@ test("children follow their parent's retained runtime generation across a flip",
 		models: [{ ...faux.getModel(), id: "fauxg2", name: "fauxg2" }],
 		tokensPerSecond: 4000,
 	});
-	const gen2 = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const gen2 = await emptyModelRuntime();
 	gen2.registerProvider("fauxg2", {
 		api: gen2Faux.api,
 		baseUrl: "http://faux.local",

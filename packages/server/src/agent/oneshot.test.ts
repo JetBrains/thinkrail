@@ -1,21 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { completeOnce, pickModel } from "./oneshot";
 import { configurePiRuntime } from "./piRuntime";
-
-function modelDef(id: string, cost = 0) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: cost, output: cost, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
+import { emptyModelRuntime, fauxModel } from "./testSupport";
 
 function stubAvailable(models: ReturnType<typeof withProvider>[]): void {
 	configurePiRuntime({
@@ -26,7 +14,12 @@ function stubAvailable(models: ReturnType<typeof withProvider>[]): void {
 }
 
 function withProvider(provider: string, id: string, cost = 0) {
-	return { ...modelDef(id, cost), api: `faux-${provider}`, provider, baseUrl: "http://faux.local" };
+	return {
+		...fauxModel(id, cost),
+		api: `faux-${provider}`,
+		provider,
+		baseUrl: "http://faux.local",
+	};
 }
 
 afterEach(() => {
@@ -70,20 +63,16 @@ test("completeOnce dispatches a single request on the picked model and returns i
 	const faux = createFauxCore({
 		provider: "anthropic",
 		api: "faux-anthropic",
-		models: [modelDef("claude-haiku-faux")],
+		models: [fauxModel("claude-haiku-faux")],
 		tokensPerSecond: 5000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("anthropic", {
 		api: "faux-anthropic",
 		baseUrl: "http://faux.local",
 		apiKey: "faux",
 		streamSimple: faux.streamSimple,
-		models: [{ ...modelDef("claude-haiku-faux"), api: "faux-anthropic" }],
+		models: [{ ...fauxModel("claude-haiku-faux"), api: "faux-anthropic" }],
 	});
 	configurePiRuntime(runtime);
 	faux.setResponses([fauxAssistantMessage("add-login-flow")]);

@@ -34,46 +34,31 @@ import {
 	configurePiRuntimeFactory,
 	preparePiRuntimeGeneration,
 } from "./piRuntime";
-
-function modelDef(id: string) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
+import { emptyModelRuntime, fauxModel } from "./testSupport";
 
 const faux = createFauxCore({
 	provider: "generation-faux",
 	api: "generation-faux",
-	models: [modelDef("generation-model")],
+	models: [fauxModel("generation-model")],
 	tokensPerSecond: 2_000,
 });
 
 const replacementFaux = createFauxCore({
 	provider: "replacement-faux",
 	api: "replacement-faux",
-	models: [modelDef("other-model"), modelDef("replacement-model")],
+	models: [fauxModel("other-model"), fauxModel("replacement-model")],
 	tokensPerSecond: 2_000,
 });
 
 async function runtimeWithFaux(includeModel = true): Promise<ModelRuntime> {
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	if (includeModel) {
 		runtime.registerProvider("generation-faux", {
 			api: faux.api,
 			baseUrl: "http://generation-faux.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...modelDef("generation-model"), api: faux.api }],
+			models: [{ ...fauxModel("generation-model"), api: faux.api }],
 		});
 	}
 	return runtime;
@@ -87,7 +72,7 @@ async function runtimeWithReplacement(includeOriginal = false): Promise<ModelRun
 		apiKey: "faux",
 		streamSimple: replacementFaux.streamSimple,
 		models: ["other-model", "replacement-model"].map((id) => ({
-			...modelDef(id),
+			...fauxModel(id),
 			api: replacementFaux.api,
 		})),
 	});
@@ -266,7 +251,7 @@ describe("PI runtime generations", () => {
 			baseUrl: "http://visible.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...modelDef("visible-model"), api: faux.api }],
+			models: [{ ...fauxModel("visible-model"), api: faux.api }],
 		});
 		const visible = runtime.getModel("visible-faux", "visible-model");
 		if (!visible) throw new Error("registered visible model missing");
@@ -593,7 +578,7 @@ describe("PI runtime generations", () => {
 		const listed = createFauxCore({
 			provider: "listed-faux",
 			api: "openai-responses",
-			models: [modelDef("dropped-model"), modelDef("kept-model")],
+			models: [fauxModel("dropped-model"), fauxModel("kept-model")],
 			tokensPerSecond: 2_000,
 		});
 		const proxy = Bun.serve({
@@ -608,7 +593,7 @@ describe("PI runtime generations", () => {
 				apiKey: "faux",
 				streamSimple: listed.streamSimple,
 				models: ["dropped-model", "kept-model"].map((id) => ({
-					...modelDef(id),
+					...fauxModel(id),
 					api: "openai-responses",
 				})),
 			});
@@ -652,17 +637,13 @@ describe("PI runtime generations", () => {
 	});
 
 	test("a transcript saved under a provider pi renamed reattaches to the renamed provider", async () => {
-		const runtime = await ModelRuntime.create({
-			credentials: new InMemoryCredentialStore(),
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
+		const runtime = await emptyModelRuntime();
 		runtime.registerProvider("azure", {
 			api: faux.api,
 			baseUrl: "http://azure.test",
 			apiKey: "faux",
 			streamSimple: faux.streamSimple,
-			models: [{ ...modelDef("azure-deployment"), api: faux.api }],
+			models: [{ ...fauxModel("azure-deployment"), api: faux.api }],
 		});
 		configurePiRuntime(runtime);
 		const sessionId = `sess-${crypto.randomUUID()}`;

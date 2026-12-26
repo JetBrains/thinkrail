@@ -17,7 +17,6 @@ import { dirname, join } from "node:path";
 import {
 	getCurrentSystemPrompt,
 	getCurrentTools,
-	InMemoryCredentialStore,
 	type Model,
 	type ModelsRefreshResult,
 	type TranscriptContext,
@@ -29,7 +28,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import {
 	AgentSession,
-	ModelRuntime,
+	type ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -111,39 +110,28 @@ import { writeCacheWarmingMode } from "./cacheWarming";
 import { setDisabledExtensionsResolver } from "./extensions";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
+import { emptyModelRuntime, fauxModel } from "./testSupport";
 import { assessRespondability, TOOL_RESPONSE_STOPPED_ERROR } from "./toolResponses";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
 const ALL_INTERACTIVE = interactiveTools(() => false);
 
-function modelDef(id: string) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
-
 const fauxA = createFauxCore({
 	provider: "fauxa",
 	api: "fauxa",
-	models: [modelDef("fauxa")],
+	models: [fauxModel("fauxa")],
 	tokensPerSecond: 2000,
 });
 const fauxB = createFauxCore({
 	provider: "fauxb",
 	api: "fauxb",
-	models: [modelDef("fauxb")],
+	models: [fauxModel("fauxb")],
 	tokensPerSecond: 2000,
 });
 const fauxC = createFauxCore({
 	provider: "fauxc",
 	api: "fauxc",
-	models: [modelDef("fauxc")],
+	models: [fauxModel("fauxc")],
 	tokensPerSecond: 2000,
 });
 
@@ -152,7 +140,7 @@ const cfg = (faux: typeof fauxA, id: string) => ({
 	baseUrl: "http://faux.local",
 	apiKey: "faux",
 	streamSimple: faux.streamSimple,
-	models: [{ ...modelDef(id), api: faux.api }],
+	models: [{ ...fauxModel(id), api: faux.api }],
 });
 
 const events = new Map<string, unknown[]>();
@@ -392,11 +380,7 @@ beforeAll(async () => {
 	priorOffline = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
 
-	runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	runtime = await emptyModelRuntime();
 	runtime.registerProvider("fauxa", cfg(fauxA, "fauxa"));
 	runtime.registerProvider("fauxb", cfg(fauxB, "fauxb"));
 
@@ -433,11 +417,7 @@ test("host shutdown settles credential writes on a live chat's retained runtime,
 		workspaceId: "ws-settle-creds",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const retained = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const retained = await emptyModelRuntime();
 	const liveSettle = jest.spyOn(runtime, "settleCredentialWrites");
 	const activeSettle = jest.spyOn(retained, "settleCredentialWrites");
 	configurePiRuntime(retained);
@@ -1882,7 +1862,7 @@ test("a streaming chat defers its tool-set change until agent_settled", async ()
 	const slow = createFauxCore({
 		provider: "faux-subagent-policy",
 		api: "faux-subagent-policy",
-		models: [modelDef("faux-subagent-policy")],
+		models: [fauxModel("faux-subagent-policy")],
 		tokensPerSecond: 2000,
 	});
 	runtime.registerProvider("faux-subagent-policy", cfg(slow, "faux-subagent-policy"));
@@ -2259,7 +2239,7 @@ test.each([false, true])(
 		const slow = createFauxCore({
 			provider: "faux-extension-policy",
 			api: "faux-extension-policy",
-			models: [modelDef("faux-extension-policy")],
+			models: [fauxModel("faux-extension-policy")],
 			tokensPerSecond: 2000,
 		});
 		runtime.registerProvider("faux-extension-policy", cfg(slow, "faux-extension-policy"));
@@ -2414,7 +2394,7 @@ test("repeated streaming policy changes resolve only the latest value at settlem
 	const slow = createFauxCore({
 		provider: "faux-subagent-policy-latest",
 		api: "faux-subagent-policy-latest",
-		models: [modelDef("faux-subagent-policy-latest")],
+		models: [fauxModel("faux-subagent-policy-latest")],
 		tokensPerSecond: 2000,
 	});
 	runtime.registerProvider("faux-subagent-policy-latest", cfg(slow, "faux-subagent-policy-latest"));
@@ -2717,7 +2697,7 @@ test("wire models expose only the allowlisted fields (no baseUrl/headers/other M
 
 test("thinkingLevels is pi's per-model support truth, not a reasoning boolean widened to all seven", () => {
 	const reasoner: Model<string> = {
-		...modelDef("reasoner"),
+		...fauxModel("reasoner"),
 		provider: "fauxa",
 		api: "fauxa",
 		baseUrl: "http://faux.local",
@@ -2740,7 +2720,7 @@ test("thinkingLevels is pi's per-model support truth, not a reasoning boolean wi
 test("model.clampThinking answers with pi's clamp, not a plausible client-side policy", async () => {
 	const reasoning = (id: string, map: Record<string, string | null>) => ({
 		...cfg(fauxA, id),
-		models: [{ ...modelDef(id), api: fauxA.api, reasoning: true, thinkingLevelMap: map }],
+		models: [{ ...fauxModel(id), api: fauxA.api, reasoning: true, thinkingLevelMap: map }],
 	});
 
 	runtime.registerProvider("clamp5", reasoning("clamp5", { xhigh: "xhigh" }));
@@ -5425,7 +5405,7 @@ test("stop losslessly restores an image-bearing queue before aborting", async ()
 	const slow = createFauxCore({
 		provider: "fauxq",
 		api: "fauxq",
-		models: [modelDef("fauxq")],
+		models: [fauxModel("fauxq")],
 		tokensPerSecond: 40,
 	});
 	runtime.registerProvider("fauxq", cfg(slow, "fauxq"));
@@ -5510,7 +5490,7 @@ test("a delivered image-only steer clears its queue chip (pi #8612)", async () =
 	const slow = createFauxCore({
 		provider: "faux-steer-image",
 		api: "faux-steer-image",
-		models: [modelDef("faux-steer-image")],
+		models: [fauxModel("faux-steer-image")],
 		tokensPerSecond: 2000,
 	});
 	runtime.registerProvider("faux-steer-image", cfg(slow, "faux-steer-image"));
@@ -5582,7 +5562,7 @@ test("a delivered image-only follow-up clears its queue chip (pi #8612)", async 
 	const slow = createFauxCore({
 		provider: "faux-followup-image",
 		api: "faux-followup-image",
-		models: [modelDef("faux-followup-image")],
+		models: [fauxModel("faux-followup-image")],
 		tokensPerSecond: 2000,
 	});
 	runtime.registerProvider("faux-followup-image", cfg(slow, "faux-followup-image"));
@@ -5653,7 +5633,7 @@ test("an idle image-only prompt leaves a later image-only steer's queue chip int
 	const slow = createFauxCore({
 		provider: "faux-prompt-image",
 		api: "faux-prompt-image",
-		models: [modelDef("faux-prompt-image")],
+		models: [fauxModel("faux-prompt-image")],
 		tokensPerSecond: 2000,
 	});
 	runtime.registerProvider("faux-prompt-image", cfg(slow, "faux-prompt-image"));
@@ -5783,7 +5763,7 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 	const slow = createFauxCore({
 		provider: "faux-compact-lock",
 		api: "faux-compact-lock",
-		models: [modelDef("faux-compact-lock")],
+		models: [fauxModel("faux-compact-lock")],
 		tokensPerSecond: 1000,
 	});
 	runtime.registerProvider("faux-compact-lock", cfg(slow, "faux-compact-lock"));
