@@ -217,6 +217,13 @@ stays the list of what it re-checks.
   800x300 of its window. The tag's `size-full!` is important for that reason alone. **Removal gate:** the default
   size is in a cascade layer, or gone. Verify the "fills the window" case of
   `e2e/host-shell.spec.ts` against the rule the new SDK injects (`api/preload/webviewTag.ts`).
+- **A surface resized while hidden (Linux).** Owner [[submodule-web-host-shell]], `SurfaceFrame.tsx`. On Linux a
+  hidden view's new size never reaches its page, and asking again for the same size after it is shown changes
+  nothing. So after the first server was added, the Hosts column appeared and this computer's page stayed as wide as
+  the window, its right side cut off. A view whose area changed while hidden is made one pixel shorter for 100 ms
+  once shown, which is a real size change. Seen and fixed in the real app on Debian 13 (Electrobun 2.0.8).
+  **Removal gate:** a view resized while hidden has its new size when shown. Verify in the Linux app: add a
+  first server, then go back to this computer.
 - **The shell page's `viewsRoot`.** Owner [[module-desktop]], `index.ts`. Electrobun 2.0.5 resolves
   `views://` against the process cwd, which startup leaves for the user's home (§ Leaving the bundle
   directory), so the shell window passes `viewsRoot: PATHS.VIEWS_FOLDER`; without it `views://web/shell.html`

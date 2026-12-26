@@ -53,7 +53,8 @@ browser suite) it is a frame. The preload carries the host's saved preferences, 
 surface URL and kept with that surface alone: a later read differs and would make the open page anew. A surface that has told the shell nothing
 when its host drops never loaded, so it is made again when the host is connected again. A native view lies above the page, so every surface is hidden while a shell
 dialog is open. The shell tells the desktop which surface is shown (`surfaceShown`, null behind a dialog or a status
-card), so a menu command never reaches a page nobody sees; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
+card), so a menu command never reaches a page nobody sees; a view's visibility is applied once Electrobun has created it. A view whose area changed while it was hidden is made one
+pixel shorter for a moment when it is shown, because Linux keeps its old size otherwise ([[electrobun-compatibility]]). Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
 (a frame's `event.origin`, the native view's current URL); `navigate` goes out addressed to it
 (`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
 entry point changed after a host update — opens on the route it last reported.
