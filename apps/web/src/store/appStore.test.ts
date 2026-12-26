@@ -4765,6 +4765,7 @@ test("skills badge: a skill change mid-reload stays flagged (baseline is capture
 });
 
 test("skills badge: closing a chat runtime drops its sync baseline (no leak)", () => {
+	const s = () => useAppStore.getState();
 	s().openChatSession("ws1", "a", null, "medium");
 	s().noteFsChanged(skillFs("ws1", [".claude/skills/foo/SKILL.md"]));
 	s().markSkillsSynced("a", selectWorkspaceTick(s(), "ws1"));

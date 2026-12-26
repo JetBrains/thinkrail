@@ -598,10 +598,12 @@ test("a tool shows only as the selected tab of an expanded pane in a visible reg
 });
 
 test("registered documents participate in legacy selection readiness", () => {
-	const state = {
-		...centered(
-			"ws",
-			[
+	const layout: WorkspaceLayoutDocument = {
+		version: 2,
+		center: {
+			kind: "group",
+			id: "center",
+			tabs: [
 				{
 					kind: "document",
 					id: "shared-todo",
@@ -611,8 +613,22 @@ test("registered documents participate in legacy selection readiness", () => {
 					docPath: "TODO.md",
 				},
 			],
-			"shared-todo",
-		),
+		},
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	const state = {
+		layoutDocumentsByWorkspace: { ws: layout },
+		layoutAttentionByWorkspace: {
+			ws: {
+				selectedByGroup: { center: "shared-todo" },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
 		tabsByWorkspace: {
 			ws: [
 				{

@@ -77,6 +77,10 @@ test("resource loads share startup, fold the replay fallback before the baseline
 			tick += 1;
 			return { sessionId: "created", model: null, thinkingLevel: "medium" };
 		},
+		getSessionMessages: async (params) => {
+			order.push("messages");
+			return reply(params);
+		},
 		reloadSessionResources: async () => {
 			order.push("reload");
 			return { ok: true };

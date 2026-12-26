@@ -243,7 +243,7 @@ describe("WsTransport response receipts", () => {
 		const second = transport.request("workspace.list", { projectId: "p1" });
 		const ids = requestsIn(socket.sent).map((frame) => frame.id ?? "");
 		expect(ids).toHaveLength(2);
-		const before = socket.sent.length ?? 0;
+		const before = socket.sent.length;
 
 		socket.message(JSON.stringify({ id: ids[0], ok: true, result: [] }));
 		socket.message(JSON.stringify({ id: ids[1], ok: true, result: [] }));
@@ -251,7 +251,7 @@ describe("WsTransport response receipts", () => {
 		await tick(0);
 
 		expect(acksIn(socket.sent)).toEqual(ids);
-		expect((socket.sent.length ?? 0) - before).toBe(1);
+		expect(socket.sent.length - before).toBe(1);
 	});
 
 	test("a receipt lost with its socket is repaired by the reconnect reconciliation", async () => {

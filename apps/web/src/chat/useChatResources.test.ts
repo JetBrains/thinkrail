@@ -51,6 +51,7 @@ const flush = async () => {
 	await Promise.resolve();
 	await Promise.resolve();
 };
+
 test("only a known older protocol retires resource-only UI", () => {
 	expect(isChatResourcesKnownUnsupported(null)).toBe(false);
 	expect(isChatResourcesKnownUnsupported(CHAT_RESOURCES_PROTOCOL_VERSION)).toBe(false);

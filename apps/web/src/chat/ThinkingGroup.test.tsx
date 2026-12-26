@@ -82,9 +82,7 @@ describe("ThinkingGroup", () => {
 	test("does not treat mixed prose and bold runs as a standalone heading", () => {
 		const markup = renderThought(
 			"**Planning** then reconsidering **\n\nThe plan is still changing.",
-			{
-				live: true,
-			},
+			{ live: true },
 		);
 
 		expect(markup).not.toContain("Planning** then reconsidering");
