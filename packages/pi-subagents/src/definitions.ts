@@ -30,7 +30,20 @@ function unquote(value: string): string {
 // A YAML comment starts at a `#` preceded by whitespace (or at the start of
 // the value) in an unquoted scalar; words inside it are not part of the value.
 function stripYamlComment(value: string): string {
-	if (value.startsWith('"') || value.startsWith("'")) return value;
+	const quote = value[0];
+	if (quote === '"' || quote === "'") {
+		// A comment may follow the closing quote (`- "read" # inspect`);
+		// a `#` inside the quotes is part of the value.
+		for (let i = 1; i < value.length; i++) {
+			if (quote === '"' && value[i] === "\\") i++;
+			else if (value[i] === quote && quote === "'" && value[i + 1] === "'") i++;
+			else if (value[i] === quote) {
+				const rest = value.slice(i + 1).trim();
+				return rest === "" || rest.startsWith("#") ? value.slice(0, i + 1) : value;
+			}
+		}
+		return value;
+	}
 	const hash = value.search(/(^|\s)#/);
 	return (hash === -1 ? value : value.slice(0, hash)).trim();
 }
@@ -58,6 +71,14 @@ export function parseAgentDefinition(
 		// Blank and comment-only lines neither end a block sequence nor carry
 		// a value; skipping them keeps the items after them registered.
 		if (!line.trim() || line.trim().startsWith("#")) continue;
+		// Only root-level keys register fields. An indented key is nested
+		// mapping or block-scalar text (e.g. an example inside
+		// `description: |`, or `metadata.disallowed.tools`), and its items
+		// must never grant tools or skills; it also ends any open sequence.
+		if (/^\s/.test(line) && !/^\s*-\s+/.test(line)) {
+			listKey = undefined;
+			continue;
+		}
 		const item = listKey !== undefined ? line.match(/^\s*-\s+(.+?)\s*$/) : null;
 		if (item && listKey !== undefined) {
 			const name = unquote(stripYamlComment(item[1] ?? ""));
