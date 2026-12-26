@@ -125,7 +125,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `requestError.ts` (**`RequestError`** + **`wsErrorCode(err)`** / module-internal `wsErrorDetail(err)` — a
   rejection that carries the host's named `WsResponse.errorCode` and optional `errorDetail`. A coded
   response rejects with a `RequestError`, a request that outlives its
-  `timeoutMs` with a **`RequestTimeoutError`** (a sent request may still finish on the host — a long install dialog says
+  `timeoutMs` with a **`RequestTimeoutError`** (its `sent` tells whether it ever left the page; a sent request may still finish on the host — a long install dialog says
   "check the list" rather than "nothing happened"), a frame over the cap with a `RequestError` coded
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"). A welcome to an admin

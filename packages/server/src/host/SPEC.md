@@ -1434,7 +1434,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
   `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops — they attach a persisted
-  parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  parent — `terminal.reserve`, `terminal.attach`; `session.prompt` / `steer` / `followUp` / `abort` name only a
+  session, so `withOpenSession` finds its chat and refuses, again after the chat opened), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,
@@ -1901,6 +1902,14 @@ enabled/confirmed choice before entering analytics attribution.
   record cannot tell whether the crash came before the message reached the transcript, so the sender gets
   the text back and is asked to look, instead of a prompt that vanished in silence. A record that cannot be
   written is logged and the message still runs.
+- **A message reaches a chat this process has not opened yet** (`reopenSession.ts`). A client resends its
+  waiting message right after the reconnect, before any transcript read has opened the chat, so a restarted
+  host used to refuse it as an unknown session and the message was gone. `session.prompt` / `steer` /
+  `followUp` / `abort` (Interrupt stops before it sends) first open the chat from disk; requests that wait
+  for the same chat share one opening and continue in arrival order, and an open chat is never waited for: Stop
+  must reach its run before the request after it. The access check has already passed by
+  then, on the chat's place on disk, so a guest of the chat gets the same. A chat that is not on disk (a new
+  one that never got an answer) or was deleted is still refused.
 - **A send (prompt/steer/followUp/respondToTool) is acked when ACCEPTED, not when the turn ends**
   (`ackSend`): pi's send methods resolve only at turn end, and a turn can outlive the client's request
   timeout (long tool rounds and multi-minute reasoning turns are routine) — awaiting completion would

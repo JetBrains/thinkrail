@@ -63,6 +63,7 @@ import {
 import { isPullRequestArgumentComplete, pullRequestReferenceOf } from "@/chat/pullRequestArguments";
 import { usePullRequestCompletion } from "@/chat/pullRequestCompletion";
 import { RepeatHintSlot } from "@/chat/RepeatHintSlot";
+import { settleRefusedSend } from "@/chat/refusedSend";
 import { SkillsButton } from "@/chat/SkillsButton";
 import { SkillsDialog } from "@/chat/SkillsDialog";
 import { useModelCatalog } from "@/chat/useModelCatalog";
@@ -111,7 +112,6 @@ import { BranchPicker } from "./BranchPicker";
 import { useBranchList } from "./branches";
 import { canStartProjectlessChat, startProjectlessChat } from "./chatActions";
 import { enterDefaultWorkspace } from "./defaultWorkspace";
-import { showRefusedSend } from "./refusedSend";
 
 type WorkspaceTarget = "worktree" | "default" | "chat";
 
@@ -624,13 +624,16 @@ export function NewWorkspaceDialog({
 				text,
 				attachments.length > 0 ? attachments : undefined,
 			);
+			const sentAt = performance.now();
 			getTransport()
 				.request("session.prompt", {
 					sessionId: session.sessionId,
 					text,
 					...(attachments.length > 0 ? { images: attachments.map((a) => a.content) } : {}),
 				})
-				.catch((err) => showRefusedSend(session.sessionId, err, sentTurnId, text, attachments));
+				.catch((err) =>
+					settleRefusedSend(session.sessionId, err, { text, attachments, sentAt, sentTurnId }),
+				);
 		};
 		await startChat()
 			.catch((err: unknown) =>

@@ -97,3 +97,73 @@ test("a prompt sent again to the restarted host does not run a second time", asy
 		await host.stop();
 	}
 }, 30_000);
+
+test("a message sent to a chat the restarted host has not opened yet runs once, from a guest too", async () => {
+	const host = await startGuestHost();
+	try {
+		host.faux.setResponses(Array.from({ length: 8 }, () => fauxAssistantMessage("done")));
+		const first = await host.owner("page");
+		const project = await host.project(first, "repo");
+		const [workspace] = await first.request<Workspace[]>("workspace.list", {
+			projectId: project.id,
+		});
+		const workspaceId = workspace?.id;
+		const chat = async (text: string) => {
+			const { sessionId } = await first.request<{ sessionId: string }>("session.create", {
+				workspaceId,
+			});
+			await first.request("session.prompt", { sessionId, text });
+			await until(() => host.settled(first, sessionId) === 1, "the first turn");
+			return sessionId;
+		};
+		const [prompted, steered, followed, shared, gone] = [
+			await chat("one"),
+			await chat("two"),
+			await chat("three"),
+			await chat("four"),
+			await chat("five"),
+		];
+		const sam = host.person("prompter", { kind: "session", id: shared });
+		await host.restart();
+
+		const again = await host.owner("page");
+		const guest = await sam.connectAgain("sam-page");
+		const stopped = await again.call("session.abort", { sessionId: prompted });
+		expect(stopped).toMatchObject({ ok: true });
+		const sends = [
+			again.call("session.prompt", { sessionId: prompted, text: "queued a" }, "p1"),
+			again.call("session.prompt", { sessionId: prompted, text: "queued a" }, "p1"),
+			again.call("session.steer", { sessionId: steered, text: "queued b" }, "p2"),
+			again.call("session.followUp", { sessionId: followed, text: "queued c" }, "p3"),
+			guest.call("session.prompt", { sessionId: shared, text: "queued d" }, "p4"),
+		];
+		expect((await Promise.all(sends)).map((reply) => reply.error)).toEqual(
+			sends.map(() => undefined),
+		);
+		for (const [client, sessionId, text] of [
+			[again, prompted, "queued a"],
+			[again, steered, "queued b"],
+			[again, followed, "queued c"],
+			[guest, shared, "queued d"],
+		] as const) {
+			await until(() => host.settled(client, sessionId) === 1, `the answer to ${text}`);
+			const { messages } = await client.request<{ messages: TranscriptMessage[] }>(
+				"session.getMessages",
+				{ sessionId, workspaceId },
+			);
+			const asked = messages.filter((message) => message.role === "user");
+			expect(asked).toHaveLength(2);
+			expect(JSON.stringify(asked.at(-1))).toContain(text);
+		}
+		expect(await guest.call("session.prompt", { sessionId: gone, text: "x" })).toMatchObject({
+			ok: false,
+			errorCode: "ACCESS_DENIED",
+		});
+		expect(await again.call("session.prompt", { sessionId: "missing", text: "x" })).toMatchObject({
+			ok: false,
+			error: "Unknown session: missing",
+		});
+	} finally {
+		await host.stop();
+	}
+}, 60_000);

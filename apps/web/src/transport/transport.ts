@@ -241,7 +241,9 @@ export class WsTransport {
 		const entry = this.takePending(id);
 		if (!entry) return false;
 		if (entry.sent && this.ws?.readyState === WebSocket.OPEN) this.queueAck(id);
-		entry.reject(new RequestTimeoutError(t("app.transport.timedOut", { method: entry.method })));
+		entry.reject(
+			new RequestTimeoutError(t("app.transport.timedOut", { method: entry.method }), entry.sent),
+		);
 		return true;
 	}
 
