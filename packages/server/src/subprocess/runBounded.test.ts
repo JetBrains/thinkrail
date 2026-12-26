@@ -120,7 +120,7 @@ test("abort retains output and returns only after the direct child exits", async
 		const pending =
 			stdout === "bytes" ? runBounded(argv, { ...options, stdout }) : runBounded(argv, options);
 		try {
-			await until(() => existsSync(ready), "the child to start");
+			await until(() => existsSync(ready), "the child to start", 3_000);
 			controller.abort();
 			const result = await pending;
 			expect(result).toMatchObject({
@@ -151,7 +151,7 @@ test("abort kills the process tree", async () => {
 		{ timeoutMs: 10_000, signal: controller.signal },
 	);
 	try {
-		await until(() => existsSync(ready), "the child to start");
+		await until(() => existsSync(ready), "the child to start", 3_000);
 		controller.abort();
 		expect((await pending).aborted).toBe(true);
 		expect(await gone(Number(readFileSync(ready, "utf8")))).toBe(true);
@@ -175,7 +175,7 @@ posix("abort after natural exit cannot cancel the drain or kill healthy descenda
 	);
 	let descendant: number | undefined;
 	try {
-		await until(() => existsSync(ready), "the child to start");
+		await until(() => existsSync(ready), "the child to start", 3_000);
 		const [parent, child] = JSON.parse(readFileSync(ready, "utf8")) as [number, number];
 		descendant = child;
 		expect(await gone(parent)).toBe(true);

@@ -23,7 +23,6 @@ export function runGit(cwd: string, ...args: string[]): void {
 	if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
 }
 
-/** Registers hooks that isolate git from the host's config and remove each repo; returns the repo builder. */
 export function isolatedRepos(
 	forget: (dir: string) => void = () => {},
 ): (remotes: Record<string, string>) => string {

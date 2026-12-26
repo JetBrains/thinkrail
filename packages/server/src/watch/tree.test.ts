@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { waitFor } from "../../test/waitFor";
+import { waitFor } from "../../test/until";
 import { type TreeWatcher, watchTree } from "./tree";
 
 const quietOptions = {

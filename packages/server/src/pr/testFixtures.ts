@@ -13,7 +13,6 @@ const ISOLATED_GIT_ENV = {
 
 const saved = new Map<string, string | undefined>();
 
-/** Sets the isolated git config and `extra`; `restoreEnv()` puts every touched variable back. */
 export function isolateGitEnv(extra: Record<string, string> = {}): void {
 	const next = { ...ISOLATED_GIT_ENV, ...extra };
 	for (const key of Object.keys(next)) saved.set(key, process.env[key]);

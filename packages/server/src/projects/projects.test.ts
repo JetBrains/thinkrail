@@ -12,12 +12,11 @@ import { join, resolve } from "node:path";
 import type { Project } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { until } from "../../test/until";
-import { withEnv } from "../../test/withEnv";
 import { setSyncGitTimeoutForTests } from "../git";
 import {
 	runGit as git,
-	initCommittedRepo,
 	installFakeGit,
+	initCommittedRepo as makeRepo,
 	realGit,
 	restorePath,
 } from "../git/gitFixtures";
@@ -56,8 +55,23 @@ mock.module("node:fs/promises", () => ({
 	},
 }));
 
-function makeRepo(path: string): void {
-	initCommittedRepo(path);
+async function withEnv<T>(
+	vars: Record<string, string | undefined>,
+	run: () => T | Promise<T>,
+): Promise<Awaited<T>> {
+	const saved = Object.keys(vars).map((key) => [key, process.env[key]] as const);
+	const apply = (entries: ReadonlyArray<readonly [string, string | undefined]>) => {
+		for (const [key, value] of entries) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	};
+	apply(Object.entries(vars));
+	try {
+		return await run();
+	} finally {
+		apply(saved);
+	}
 }
 
 async function withoutUserGitConfig<T>(run: () => T | Promise<T>): Promise<Awaited<T>> {
@@ -490,7 +504,7 @@ posix(
 			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
 				const settled: string[] = [];
 				const first = initProject(dir).finally(() => settled.push("first"));
-				await until(() => existsSync(join(dir, ".git", "HEAD")), "the clone to start");
+				await until(() => existsSync(join(dir, ".git", "HEAD")), "git init to run");
 				expect(() => openProject(dir)).toThrow(
 					expect.objectContaining({ code: "PROJECT_BOOTSTRAPPING" }),
 				);
@@ -517,7 +531,7 @@ posix(
 		await withoutUserGitConfig(() =>
 			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
 				const first = createProject(parent, "app");
-				await until(() => existsSync(join(dir, ".git", "HEAD")), "the clone to start");
+				await until(() => existsSync(join(dir, ".git", "HEAD")), "git init to run");
 				expect(() => openProject(dir)).toThrow(
 					expect.objectContaining({ code: "PROJECT_BOOTSTRAPPING" }),
 				);

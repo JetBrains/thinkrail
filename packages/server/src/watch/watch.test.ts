@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload, WorkspaceSkillChange } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
-import { waitFor } from "../../test/waitFor";
+import { waitFor } from "../../test/until";
 import { runGit as git } from "../git/gitFixtures";
 import { createCoalescer } from "./coalesce";
 import {
@@ -722,7 +722,7 @@ function seedWorkspaces(ids: string[]): Map<string, string> {
 		mkdirSync(root, { recursive: true });
 		roots.set(id, root);
 	}
-	saveWorkspaces(Object.fromEntries(ids.map((id) => [id, roots.get(id) as string])));
+	saveWorkspaces(Object.fromEntries(roots));
 	return roots;
 }
 

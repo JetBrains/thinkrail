@@ -4,7 +4,7 @@ import { type FSWatcher, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload } from "@thinkrail/contracts";
-import { waitFor } from "../../test/waitFor";
+import { waitFor } from "../../test/until";
 import { ensureWatch, setWatchPublisher, stopAllWatches, stopWatch } from "./watch";
 
 let dataDir: string;

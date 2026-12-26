@@ -5,12 +5,10 @@ import { initRepo } from "./testFixtures";
 const realGitPath = Bun.which("git");
 if (!realGitPath) throw new Error("git not found");
 
-/** The real git, quoted for a sh script. */
 export const realGit = JSON.stringify(realGitPath);
 
 const pathAtLoad = process.env.PATH;
 
-/** Runs git in `cwd`, throws with git's stderr on failure and returns trimmed stdout. */
 export function runGit(cwd: string, ...args: string[]): string {
 	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
 	if (!result.success) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
