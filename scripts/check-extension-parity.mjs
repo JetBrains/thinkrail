@@ -63,6 +63,7 @@ function render(node) {
 }
 const names = [
 	"ask-user-question",
+	"claude-mem",
 	"hint-mode",
 	"next-steps",
 	"outputs",
@@ -372,7 +373,7 @@ const settings = Object.fromEntries(
 			],
 		),
 );
-assert.equal(Object.keys(settings).length, 6);
+assert.equal(Object.keys(settings).length, 7);
 assert.deepEqual(
 	settings["ask-user-question"].settings.map(({ key, default: value }) => [key, value]),
 	[["richPreviews", true]],

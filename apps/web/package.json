@@ -34,6 +34,7 @@
 		"@pierre/highlights": "catalog:",
 		"@thinkrail/contracts": "workspace:*",
 		"@thinkrail/ext-ask-user-question": "workspace:*",
+		"@thinkrail/ext-claude-mem": "workspace:*",
 		"@thinkrail/ext-hint-mode": "workspace:*",
 		"@thinkrail/ext-next-steps": "workspace:*",
 		"@thinkrail/ext-outputs": "workspace:*",
