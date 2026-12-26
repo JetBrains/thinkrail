@@ -58,6 +58,12 @@ const CONTROL_METHODS: ReadonlySet<WsMethodName> = new Set([
 	"speech.cancelInstall",
 ]);
 
+const MESSAGE_METHODS: ReadonlySet<WsMethodName> = new Set([
+	"session.prompt",
+	"session.steer",
+	"session.followUp",
+]);
+
 const OVERTAKABLE_READS: ReadonlySet<WsMethodName> = new Set([
 	"project.list",
 	"session.list",
@@ -119,9 +125,17 @@ function exceedsFrameCap(frame: string): boolean {
 	);
 }
 
+export interface SentMessage {
+	readonly text: string;
+	readonly sentAt: number;
+	readonly mayHaveRun: boolean;
+	readonly fromPlan?: boolean;
+}
+
 export interface RequestOptions {
 	sessionId?: string;
 	timeoutMs?: number;
+	message?: SentMessage;
 }
 
 export class WsTransport {
@@ -142,6 +156,7 @@ export class WsTransport {
 			canBeOvertaken: boolean;
 			sent: boolean;
 			resent: boolean;
+			message: SentMessage | undefined;
 			resolve: (v: unknown) => void;
 			reject: (e: Error) => void;
 			timer: ReturnType<typeof setTimeout>;
@@ -153,6 +168,7 @@ export class WsTransport {
 	private ackQueue: string[] = [];
 	private ackScheduled = false;
 	private backoff = RECONNECT_INITIAL_MS;
+	private left = false;
 
 	constructor(opts: TransportOptions = {}, dispatchHooks: TransportDispatchHooks = {}) {
 		this.url = opts.url ?? inferUrl();
@@ -168,6 +184,7 @@ export class WsTransport {
 	}
 
 	connect(): void {
+		if (this.left) return;
 		this.onStatus?.("connecting");
 		const ws = new WebSocket(withClientId(this.url));
 		this.ws = ws;
@@ -234,7 +251,7 @@ export class WsTransport {
 		params: WsParams<M>,
 		options: RequestOptions = {},
 	): Promise<WsResult<M>> {
-		const { sessionId, timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+		const { sessionId, timeoutMs = DEFAULT_TIMEOUT_MS, message } = options;
 		const id = `trpi_${++this.seq}`;
 		const frame = JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) });
 		if (exceedsFrameCap(frame)) {
@@ -257,6 +274,7 @@ export class WsTransport {
 				canBeOvertaken: OVERTAKABLE_READS.has(method),
 				sent: false,
 				resent: false,
+				message,
 				resolve: resolve as (v: unknown) => void,
 				reject,
 				timer,
@@ -267,6 +285,28 @@ export class WsTransport {
 
 	private offeredPings(welcome: unknown): void {
 		if ((welcome as Partial<ServerWelcome> | null)?.pings === true) this.watch?.begin();
+	}
+
+	leave(): (SentMessage & { sessionId: string })[] {
+		this.left = true;
+		const { ws } = this;
+		this.ws = null;
+		this.watch?.stop();
+		ws?.close();
+		return [...this.pending.values()].flatMap(({ frame, method, sent, message, deadline }) => {
+			const isMessage = MESSAGE_METHODS.has(method);
+			if (!isMessage && !message) return [];
+			const { params } = JSON.parse(frame) as { params: WsParams<"session.prompt"> };
+			return [
+				{
+					sessionId: params.sessionId,
+					text: message?.text ?? params.text,
+					sentAt: message?.sentAt ?? deadline - DEFAULT_TIMEOUT_MS,
+					mayHaveRun: (isMessage && sent) || message?.mayHaveRun === true,
+					...(message?.fromPlan ? { fromPlan: true } : {}),
+				},
+			];
+		});
 	}
 
 	private takePending(id: string) {

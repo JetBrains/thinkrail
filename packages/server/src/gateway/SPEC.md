@@ -155,8 +155,8 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   (§ Guests): it reads only its own cookie, and an alias of another port is nobody. Without a session a
   navigation goes to the gateway origin's `/gateway/?port=<port>&next=<path>` (which hands the person off
   to that port again; a port nobody holds sends to `/gateway/` alone), `GET /access/whoami` answers the
-  gateway's anonymous whoami — so a host page whose session ended reloads into that — and anything else is
-  401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a host's, so the socket-only
+  gateway's anonymous whoami — so a host page whose session ended, after a gateway restart too, reloads into
+  that by itself ([[submodule-web-access]] § Boot) — and anything else is 401. `/gateway/*` there is the gateway's (`sign-in`; the rest 404), never a host's, so the socket-only
   routes (`/gateway/models`, `/gateway/guest`) stay socket-only.
 - **Forwarding.** HTTP is forwarded with `fetch({ unix })` to the host's socket (`PersonHosts.reach`:
   `spawner.ensure` once, however many requests ask, then the socket it answered: a path the person can

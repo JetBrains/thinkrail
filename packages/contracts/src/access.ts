@@ -270,6 +270,7 @@ export interface AccessWhoami {
 	tailnet?: AccessTailnetWait;
 	/** The request is signed by this host's team gateway for another person: they open an invite through `POST /access/gateway-join`, without a device key. */
 	gatewayGuest?: true;
+	viaGateway?: true;
 	fromTailnet?: true;
 }
 

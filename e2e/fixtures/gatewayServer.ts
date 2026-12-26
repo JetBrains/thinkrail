@@ -10,9 +10,12 @@ type Spawner = GatewayOptions["spawner"];
 
 const PRINCIPAL_HEADER = "x-thinkrail-gateway-principal";
 const HOST_START_MS = 60_000;
-const [root = "", staticDir = "", mode = "pages"] = process.argv.slice(2);
+const [root = "", staticDir = "", mode = "pages", port = "0", firstHostPort] =
+	process.argv.slice(2);
 if (!root || !staticDir) {
-	throw new Error("usage: gatewayServer.ts <state dir> <web dist> [pages|hosts]");
+	throw new Error(
+		"usage: gatewayServer.ts <state dir> <web dist> [pages|hosts] [port] [first host port]",
+	);
 }
 
 function signedPerson(header: string | null): string {
@@ -70,7 +73,7 @@ function realHosts(): Spawner {
 			if (running?.child.exitCode === null) return { socketPath: running.socketPath };
 			const home = dirname(spec.dataDir);
 			mkdirSync(home, { recursive: true });
-			const socketPath = join(root, `h${children.size}.sock`);
+			const socketPath = join(root, `h${process.pid}-${children.size}.sock`);
 			const child = spawn(
 				process.execPath,
 				[join(import.meta.dir, "gatewayHost.ts"), socketPath, spec.gatewaySecretFile, staticDir],
@@ -110,9 +113,11 @@ function realHosts(): Spawner {
 
 const people = join(root, "people");
 const pages = { "os-user": pageHosts("os-user"), container: pageHosts("container") };
-const first = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+const first = firstHostPort
+	? Number(firstHostPort)
+	: await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 const gateway = await createGateway({
-	port: 0,
+	port: Number(port),
 	hostname: "127.0.0.1",
 	llmPort: 0,
 	hostPorts: { first, last: first + 3 },
@@ -138,6 +143,7 @@ const claim = gateway.claimToken;
 console.log(
 	JSON.stringify({
 		origin,
+		firstHostPort: first,
 		claimUrl: claim ? gatewayClaimUrl(origin, claim.token, gateway.linkFingerprint) : null,
 	}),
 );

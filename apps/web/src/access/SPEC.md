@@ -67,6 +67,20 @@ open page sends its cookie to whatever program answers on that port while the ho
 cookie is worthless once the host is back; a stored session would make it a working owner credential. *Why
 not sign loopback in:* other users of the computer reach loopback too.
 
+**A page behind a team gateway** (whoami says `viaGateway`, a guest's too) can be signed in only on the gateway's
+origin, whose device key this origin cannot read. So once the gateway answers again and does not know the page, the
+page loads again: the gateway signs it in and hands it back to the same route ([[submodule-server-gateway]]
+§ Origins). While nothing answers it only keeps reconnecting, so it never loads into an error page or in a loop.
+Whether a page is behind a gateway counts from the answer that signed it in, never from the program that answers
+after the outage. `unsentText.ts` carries the text over: as the page goes (`pagehide`: until then it stays usable and connected, so nothing
+typed meanwhile is lost and a cancelled load costs nothing; one is tried again after 30 s, then after twice as long each time, so a slow load can finish), each chat's draft, what is typed in its Plan page's message box (it returns there), and the messages that
+got no answer, in the order they were sent, go to this tab's `sessionStorage` under the host and person they belong to, and they return to that
+chat's message box when it opens (also on a page that learns who it is only after it connected), with the notice they had, the "may have run" warning when the host may have taken one, or else that it was not sent. Another person
+who signs in to the tab does not get them: the text returns only once the connection itself names the same person as whoami. *Known limit:* attached images and files, and text typed in dialogs, are
+lost with the load, and so is a text too big for the tab's storage; the shorter ones are kept. A new chat without a
+message is not on the host's disk, so when the host restarted too, that chat is gone and its text stays in the tab's
+storage, unused, until the tab closes.
+
 **Other tabs** (`otherTabs.ts`): a page that boots signed in says so on a `BroadcastChannel`; a Locked page of
 the same origin then asks whoami again and opens the app. It costs no polling, which would eat the address's
 budget for claims and joins.
@@ -131,6 +145,6 @@ say so instead of drawing its QR code ([[submodule-web-panels]]).
   gateway page), and `tokenIdOf` (a link token's
   SHA-256, which the gateway page sends as a Share link's `inviteId`).
 - **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status and principal the watch
-  follows), `lib` (`isLoopbackHost`), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
+  follows; the chats' drafts it keeps over a load), `lib` (`isLoopbackHost`, `withRestoredDraft`), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
 - **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin
-  HTTP), `panels`, `shell`, `chat`.
+  HTTP; `main.tsx` hands `watchAccess` the transport's `leave`), `panels`, `shell`, `chat`.

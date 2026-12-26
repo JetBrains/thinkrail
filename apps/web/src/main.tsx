@@ -1,4 +1,5 @@
 import "./index.css";
+import type { AccessWhoami } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { type ReactNode, StrictMode } from "react";
@@ -40,6 +41,7 @@ import { selectInstalledWebHalves, useAppStore } from "./store";
 import { applyThemePreference, initializeThemes, readThemeHint } from "./themes";
 import {
 	clientErrorReport,
+	getTransport,
 	initTransport,
 	installClientErrorReporting,
 	reportClientError,
@@ -97,9 +99,9 @@ function waitWithLink(holdsLink: boolean): Promise<void> | null {
 	return new Promise((resolve) => setTimeout(resolve, LINK_RETRY_MS));
 }
 
-function startApp(hostId: string | null): void {
+function startApp(who: AccessWhoami | null): void {
 	initTransport();
-	watchAccess(hostId);
+	watchAccess(who, { leave: () => getTransport().leave() });
 	installClientErrorReporting();
 	setErrorBoundaryReporter((error, reportId) =>
 		reportClientError(clientErrorReport("render", error, reportId)),
@@ -148,7 +150,7 @@ function startApp(hostId: string | null): void {
 }
 
 const access = await bootAccess(waitWithLink);
-if (access.kind === "app") startApp(access.who?.hostId ?? null);
+if (access.kind === "app") startApp(access.who ?? null);
 else {
 	render(
 		<AccessApp>
