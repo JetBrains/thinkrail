@@ -405,8 +405,10 @@ additions remain visible; the host never rewrites the user's repository or globa
   `.gitignore` that exists only in the index (skip-worktree); its mark is `info/sparse-checkout` in the
   worktree's git dir, which `git sparse-checkout disable` leaves behind, costing only speed. The host uses
   it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
-  timeout adds only what git printed before it stopped, so a path git refuses (inside a submodule, beyond
-  a symlink) drops its whole index batch. Known limit: the index check still reads glob characters, so
+  timeout adds only what git printed before it stopped. When Git refuses a mixed batch and names
+  a `./` path (inside a submodule or beyond a symlink), bisect by directory and retry halves serially
+  within the same slot to preserve the other listings' matches and the four-process limit.
+  Known limit: the index check still reads glob characters, so
   `a*` is not reported while a tracked `ab` exists.
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,

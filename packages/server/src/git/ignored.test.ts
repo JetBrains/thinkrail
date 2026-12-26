@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ignoredPaths } from "./ignored";
@@ -138,7 +138,18 @@ test.skipIf(process.platform === "win32")(
 	},
 );
 
-test("a path git refuses fails only its own batch of the index check", async () => {
+test("a symlink in the rule check does not hide matches in later directories", async () => {
+	const dir = repo();
+	symlinkSync(
+		join(dir, "src"),
+		join(dir, "link"),
+		process.platform === "win32" ? "junction" : "dir",
+	);
+	const ignored = await ignoredPaths(dir, ["link/x.log", "src/x.log"]);
+	expect(ignored.has("src/x.log")).toBe(true);
+});
+
+test("a path git refuses preserves other directories in the same and later index batches", async () => {
 	const dir = repo();
 	const gitlink = Bun.spawnSync([
 		"git",
@@ -157,7 +168,7 @@ test("a path git refuses fails only its own batch of the index check", async () 
 	];
 	const ignored = await ignoredPaths(dir, paths);
 	expect(ignored.has("sub/inside.log")).toBe(false);
-	expect(ignored.has("src/file-0.log")).toBe(false);
+	expect(ignored.has("src/file-0.log")).toBe(true);
 	expect(ignored.has("src/last.log")).toBe(true);
 });
 
