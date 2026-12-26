@@ -6,9 +6,13 @@ const NAME = /^[a-z][a-z0-9-]*\.json$/;
 
 /**
  * Small JSON documents in the embedder's private data folder (hidden findings, the user's labels and
- * notes). A missing or unreadable document reads as `parse(undefined)`; writes to one document are
- * serialized and land atomically (temporary file, then rename). Once `signal` aborts, an update rejects
- * with its reason and writes nothing, the previous document kept. Never holds message text.
+ * notes). A missing or unreadable document reads as `parse(undefined)`, but an update starts from
+ * `parse(undefined)` only when the document does not exist: a document that cannot be read or parsed
+ * rejects the update and is left untouched, never overwritten from an empty start. A cache document
+ * whose contents can always be recomputed may opt out with `resetUnreadable`. Writes to one
+ * document are serialized and land atomically (temporary file, then rename). Once `signal` aborts, an
+ * update rejects with its reason and writes nothing, the previous document kept. Never holds message
+ * text.
  */
 export class JsonStore {
 	private readonly dir: string;
@@ -44,6 +48,7 @@ export class JsonStore {
 		parse: (value: unknown) => T,
 		change: (current: T) => T,
 		serialize: (value: T) => unknown = (value) => value,
+		options: { resetUnreadable?: boolean } = {},
 	): Promise<T> {
 		const path = this.path(name);
 		const previous = this.writes.get(name) ?? Promise.resolve();
@@ -53,7 +58,9 @@ export class JsonStore {
 				let current: T;
 				try {
 					current = parse(JSON.parse(await readFile(path, "utf8")));
-				} catch {
+				} catch (error) {
+					const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+					if (!missing && !options.resetUnreadable) throw error;
 					current = parse(undefined);
 				}
 				const value = change(current);
