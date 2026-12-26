@@ -42,9 +42,12 @@ test("a single click previews into one reusable slot, a double click keeps the t
 	await expect(tabs).toHaveCount(1);
 	await expect(tabs.first()).toContainText("notes.txt");
 	await expect(tabs.first()).toHaveAttribute("data-preview", "true");
+	const tabButton = tabs.first().locator("[data-layout-tab-id]");
+	const previewId = await tabButton.getAttribute("data-layout-tab-id");
 
 	await notes.dblclick();
 	await expect(tabs).toHaveCount(1);
+	await expect(tabButton).toHaveAttribute("data-layout-tab-id", previewId ?? "");
 	await expect(tabs.first()).toHaveAttribute("data-preview", "false");
 	await expect(tabs.first().getByText("notes.txt")).toHaveCSS("font-style", "normal");
 
@@ -247,21 +250,6 @@ test("a single click on an open file selects it without a settle wait", async ({
 	await freezePageTimers(page);
 	await readme.click();
 	await expect(tabs.filter({ hasText: "README.md" })).toHaveAttribute("data-active", "true");
-});
-
-test("a double click after a landed preview keeps that same tab", async ({ page }) => {
-	await openWorkspaceFiles(page);
-	const tabs = page.getByTestId("editor-tab");
-	const notes = page.getByTestId("file-node").filter({ hasText: "notes.txt" });
-
-	await notes.click();
-	await expect(tabs.first().getByText("notes.txt")).toHaveCSS("font-style", "italic");
-	const tabButton = tabs.first().locator("[data-layout-tab-id]");
-	const previewId = await tabButton.getAttribute("data-layout-tab-id");
-	await notes.dblclick();
-	await expect(tabs).toHaveCount(1);
-	await expect(tabs.first()).toHaveAttribute("data-preview", "false");
-	await expect(tabButton).toHaveAttribute("data-layout-tab-id", previewId ?? "");
 });
 
 test("clicking an inactive preview tab selects it at once without keeping it", async ({ page }) => {

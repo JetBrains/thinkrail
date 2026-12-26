@@ -161,7 +161,11 @@ test("j/k walk the results, ↑ on the first goes back to the field, and Enter i
 	expect(resting).not.toBe("rgba(0, 0, 0, 0)");
 });
 
-test("the palette offers a row per setting that opens Settings on it", async ({ page }) => {
+test("the palette offers a row per setting that opens Settings on it", async ({
+	page,
+	browserName,
+}) => {
+	test.skip(browserName !== "webkit", "search-palette.spec.ts covers Chromium");
 	await openFixtureProject(page);
 	await pressPlatformShortcut(page, "k");
 	await page.getByTestId("search-input").fill(">message order");

@@ -211,10 +211,9 @@ test("assistant Markdown opens safe relative files without navigating the browse
 	await expect(local).toHaveAttribute("data-path", "README.md");
 	await expect(local).not.toHaveAttribute("href", "README.md");
 	await expect(local).not.toHaveAttribute("target", "_blank");
-	await expect(message.getByRole("link", { name: "Open docs" })).toHaveAttribute(
-		"target",
-		"_blank",
-	);
+	const docs = message.getByRole("link", { name: "Open docs" });
+	await expect(docs).toHaveAttribute("target", "_blank");
+	await expect(docs).toHaveAttribute("rel", /noopener/);
 	for (const name of ["Outside workspace", "Global rules"]) {
 		await expect(message.getByRole("link", { name })).toHaveCount(0);
 		await expect(message.getByText(name, { exact: true })).toBeVisible();

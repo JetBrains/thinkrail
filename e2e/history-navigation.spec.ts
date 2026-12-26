@@ -94,17 +94,8 @@ test("Back reopens a just-closed local chat without a current-layout wire write"
 	await expect(chatTabs(page).last()).toHaveAttribute("data-active", "true");
 });
 
-test("a closed chat's entry survives Back; a deleted chat's entry falls back", async ({ page }) => {
-	const { chat1Hash, chat2Hash } = await openTwoChats(page);
-
-	await chatTabs(page).last().getByTestId("editor-tab-close").click();
-	await expect(chatTabs(page)).toHaveCount(1);
-	await expect.poll(() => currentHash(page)).toBe(chat1Hash);
-
-	await page.goBack();
-	await expect.poll(() => currentHash(page)).toBe(chat2Hash);
-	await expect(chatTabs(page)).toHaveCount(2);
-	await expect(chatTabs(page).last()).toHaveAttribute("data-active", "true");
+test("a deleted chat's entry falls back on Back", async ({ page }) => {
+	const { chat1Hash } = await openTwoChats(page);
 
 	await chatTabs(page).last().getByTestId("editor-tab-close").click();
 	await expect(chatTabs(page)).toHaveCount(1);

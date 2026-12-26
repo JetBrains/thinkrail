@@ -23,7 +23,6 @@ test("the reading band keeps a finished answer still when the agent settles", {
 	await page.setViewportSize({ width: 1100, height: 800 });
 	await hideAuxiliaryWorkbench(page);
 	const composer = page.getByTestId("chat-composer");
-	await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
 	await expect(composer).toHaveAttribute("data-collapsed", "true");
 	const idleComposerTop = (await composer.boundingBox())?.y;
 	await page

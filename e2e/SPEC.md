@@ -974,7 +974,7 @@ offering it for an HTML file and not for Markdown, and the file tab's toolbar ca
 file too, whose single renderer would otherwise hide the toolbar. Visualize coverage
 (`visualize.spec.ts`) independently seeds short historical tool-call/result transcripts through the
 sanctioned session fixture before workspace entry. It pins completed/default-expanded diagrams,
-inline zoom without viewport growth, fullscreen SVG growth, pan/reset/Escape and claimed WebKit pinch gestures, exact comparison pros/cons
+inline zoom without viewport growth, fullscreen SVG growth, pan/reset/Escape, exact comparison pros/cons
 and recommendation, and assistant mermaid fences alongside tool diagrams re-rendering to the host's
 `--container-elevated-bg` after selecting a discovered opposite appearance in real settings. Malformed
 source is seeded as a successful historical tool result (`isError: false`) so both tool and chat exercise
@@ -992,7 +992,7 @@ and exercises composer replacement, paste and a `custom()` command that catches
 composer. Cancelling that fallback leaves a draft typed while the dialog was open untouched; these
 commands make no provider request. Markdown Mermaid coverage (`markdown-mermaid.spec.ts`) also
 pins a small diagram's natural height with only its corner fullscreen button, the tall-diagram cap at two
-window heights with its toolbar, zoom/pan inside that fixed viewport, ordinary wheel scrolling of the
+window heights with its toolbar, zoom/pan inside that fixed viewport, claimed WebKit pinch gestures in full screen, ordinary wheel scrolling of the
 surrounding Markdown, and the retained fullscreen path.
 Extension on/off coverage (`extensions-settings.spec.ts`) drives the
 real Settings → Extensions switch of every shipped extension (`visualize`, `ask-user-question`,
@@ -1069,7 +1069,7 @@ the single shared image strip, the collapsed JSON tree, Full output through the 
 (a recorded file and an expired one), Sign in deep links into Settings › MCP servers or Providers according
 to pi's reported authentication kind (provider identity remains visible), and the raw-text fallback for a truncated listing; its element shots under `e2e/screenshots/mcp-tool-cards/` are review evidence
 only. Questionnaire coverage uses canonical persisted tool-call/ack fixtures (submitting one exercises the
-restart-repaired response path) to pin six-question rounds beyond four, the docked sheet (stub in the
+restart-repaired response path) to pin eight-question rounds beyond four, the docked sheet (stub in the
 transcript, pinned controls around a scrolling body under the 70% cap, restored page, collapse kept across
 a chat switch, stub expand-and-focus, the
 receipt left in the transcript after answering, the cap following *Question panel height*), coarse-pointer
