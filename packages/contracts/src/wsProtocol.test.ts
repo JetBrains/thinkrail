@@ -31,6 +31,7 @@ import {
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	CLIENT_ERROR_REPORT_PROTOCOL_VERSION,
+	CONNECTION_PING_PROTOCOL_VERSION,
 	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 	CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	CONTINUATION_PROTOCOL_VERSION,
@@ -1016,8 +1017,9 @@ test("settling past attention and coordinated read/unread overrides are pinned t
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });
 
-test("access is pinned to v149, Tailscale mode to v150, the relay link to v151, Web Push to v152, Share to v153 and relay unpairing to v154", () => {
-	expect(PROTOCOL_VERSION).toBe(154);
+test("access is pinned to v149, Tailscale mode to v150, the relay link to v151, Web Push to v152, Share to v153, relay unpairing to v154 and connection pings to v155", () => {
+	expect(PROTOCOL_VERSION).toBe(155);
+	expect(CONNECTION_PING_PROTOCOL_VERSION).toBe(155);
 	expect(RELAY_UNPAIR_PROTOCOL_VERSION).toBe(154);
 	expect(SHARE_PROTOCOL_VERSION).toBe(153);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(149);

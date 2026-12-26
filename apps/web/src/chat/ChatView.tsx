@@ -59,7 +59,6 @@ import {
 	errorText,
 	getTransport,
 	hostUrl,
-	RequestTimeoutError,
 	supportsChatAttachments,
 	uploadPromptFiles,
 	wsErrorCode,
@@ -104,7 +103,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
-import { settleRefusedSend } from "./refusedSend";
+import { failedBeforeSend, settleRefusedSend } from "./refusedSend";
 import { openResourceTab } from "./resourceTabs";
 import { SendNoticeCard } from "./SendNoticeCard";
 import { SkillsDialog } from "./SkillsDialog";
@@ -662,6 +661,12 @@ export default function ChatView({
 	const dismissNotice = (notice: SendNotice | null) =>
 		useAppStore.getState().dismissSendNotice(sessionId, notice);
 
+	const focusReturned = () => {
+		const { activeElement } = document;
+		if (activeElement === document.body || chatRoot?.contains(activeElement))
+			composerRef.current?.refocus();
+	};
+
 	const performSend = (
 		text: string,
 		attachments: ChatAttachment[],
@@ -690,7 +695,7 @@ export default function ChatView({
 				if (
 					settleRefusedSend(sessionId, err, { text, attachments, sentAt, sentTurnId, previous })
 				) {
-					composerRef.current?.refocus();
+					focusReturned();
 				}
 				if (!queued) {
 					const streaming = useAppStore.getState().sessions[sessionId]?.isStreaming ?? false;
@@ -709,10 +714,9 @@ export default function ChatView({
 			.request("session.abort", { sessionId })
 			.then(() => performSend(text, attachments, "interrupt", previous, sentAt))
 			.catch((err) => {
-				const unsent = err instanceof RequestTimeoutError;
-				const error = unsent ? new RequestTimeoutError(err.message, false) : err;
+				const error = failedBeforeSend(err);
 				settleRefusedSend(sessionId, error, { text, attachments, sentAt, previous });
-				composerRef.current?.refocus();
+				focusReturned();
 			});
 	};
 

@@ -123,6 +123,20 @@ test("a dropped channel reconnects after a jittered wait, and failed attempts ba
 	expect(await hostLink.channel()).not.toBe(first);
 });
 
+test("a wait for the channel ends when its signal aborts, and only that one", async () => {
+	const host = await fakeHost((attempt) =>
+		attempt === 1 ? "drop" : { ok: true, payload: encodeChannelAdmission({ release: RELEASE }) },
+	);
+	const { link: hostLink } = await link(host);
+	const giveUp = new AbortController();
+	const given = hostLink.channel(giveUp.signal);
+	const kept = hostLink.channel();
+	giveUp.abort(new Error("gave up"));
+	await expect(given).rejects.toThrow("gave up");
+	expect(await kept).toBeDefined();
+	await expect(hostLink.channel(giveUp.signal)).resolves.toBeDefined();
+});
+
 test("a refusing host, a host of another release and an unpinned host stop the link", async () => {
 	const refused = await link(await fakeHost(() => ({ ok: false, reason: "unknown-device" })));
 	await expect(refused.link.channel()).rejects.toBeInstanceOf(HostLinkStoppedError);

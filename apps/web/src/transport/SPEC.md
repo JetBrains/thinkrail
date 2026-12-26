@@ -44,7 +44,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   and resets only after a connection that stayed open for 5 s. Resetting on every successful open let a
   socket that the host closed seconds after each welcome reconnect at 0.5 s for hours: that was the >16 MiB
   reply loop the host SPEC's outbound-limit bullet records. Any future loop of that shape now degrades to one
-  attempt per 10 s, while a stable connection that drops still retries at once;
+  attempt per 10 s, while a stable connection that drops still retries at once. **Silent death**
+  (`connectionWatch.ts`, § Get right) ends a connection whose socket never closes;
   `inferUrl` defaults to
   same-origin; **`httpBase()`** derives the host's HTTP origin
   from the WS `url` — for building host HTTP URLs like the `/files/<workspaceId>/<path>` worktree-file
@@ -313,6 +314,24 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   an admission slot.
   The host's retention, deduplication, and 2048 tracked-entry ceiling remain authoritative: repeatedly
   abandoned handlers can still reach that ceiling, and admission is not a cancellation mechanism.
+- **A connection that went silent is replaced.** A network that drops everything (a stopped VPN, a laptop that
+  slept, a phone that changed networks) sends no close, and the page used to say Connected for minutes. When the
+  welcome offers `pings` ([[module-contracts]]) and nothing arrived for 25 s, the page sends one `ping`; with
+  still nothing after 20 s it shows the lost connection and reconnects, so in at most 45 s, inside the 60 s a
+  message waits. The same 20 s bound the opening of a socket and
+  the wait for the first message on it (a team gateway accepts a page before it reaches that person's host); a
+  welcome announced as large gets the longer wait below, behind a channel too. Rules of the watch:
+  - Anything that arrives counts, so a busy connection is never asked, and an idle one costs two tiny frames in 25 s.
+  - Before a large message the host says its size, and the wait grows by its time on a 32 KB/s link, until that message is here: otherwise a slow
+    link would lose the connection in the middle, reconnect and ask for the same answer again without end. An
+    upload that moves (`bufferedAmount`) counts too. A host that blocks for longer than 20 s costs one reconnect;
+    replay under the same ids makes that harmless.
+  - The page does not wait for the dead socket's `close`, which can take minutes, and hears nothing more from it.
+  - Two timers per silence, none per message. A background tab's throttled timers only make it slower (up to
+    about 2 minutes), and a frozen page checks when it runs again; `visibilitychange`, `online` and `offline`
+    ask at once.
+  - One ping per link: a page behind a channel is not offered pings, since the channel closes its socket. A
+    page through a relay is, for its own leg to the relay.
 - **`DEFAULT_TIMEOUT_MS` is the ceiling a host-side budget has to fit under, and nothing enforces it.**
   The server bounds network `git` at 55s precisely so its own error — naming the ref, carrying git's
   stderr — wins the race against the causeless `request "…" timed out` this side raises at 60s (issue #209;

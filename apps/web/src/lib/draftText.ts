@@ -7,6 +7,15 @@ export interface ReturnedText {
 	sentAt: number;
 }
 
+export function stillReturned(
+	draft: string,
+	returned: readonly ReturnedText[],
+): readonly ReturnedText[] {
+	if (returned.length === 0) return returned;
+	const framed = `\n\n${draft}\n\n`;
+	return returned.filter(({ text }) => framed.includes(`\n\n${text}\n\n`));
+}
+
 export function withReturnedText(
 	draft: string,
 	returned: readonly ReturnedText[],

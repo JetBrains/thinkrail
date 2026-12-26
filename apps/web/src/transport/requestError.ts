@@ -3,12 +3,14 @@ import type { WsErrorCode, WsErrorDetail } from "@thinkrail/contracts";
 export class RequestError extends Error {
 	readonly code: WsErrorCode;
 	readonly detail: WsErrorDetail | undefined;
+	readonly resent: boolean;
 
-	constructor(code: WsErrorCode, message: string, detail?: WsErrorDetail) {
+	constructor(code: WsErrorCode, message: string, detail?: WsErrorDetail, resent = false) {
 		super(message);
 		this.name = "RequestError";
 		this.code = code;
 		this.detail = detail;
+		this.resent = resent;
 	}
 }
 
