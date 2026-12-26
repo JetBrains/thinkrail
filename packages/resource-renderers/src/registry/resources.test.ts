@@ -16,21 +16,23 @@ afterEach(() => {
 	for (const dispose of disposers.splice(0).reverse()) dispose();
 });
 
+const CAPABILITIES: ResourceRenderer["capabilities"] = {
+	view: true,
+	diff: true,
+	anchors: { view: [], diff: [] },
+	mobile: true,
+	copy: false,
+	layout: false,
+	whitespace: false,
+};
+
 function renderer(id: string, overrides: Partial<ResourceRenderer> = {}): ResourceRenderer {
 	return {
 		id,
 		labelKey: "viewer.renderer.source",
 		match: {},
 		rank: 0,
-		capabilities: {
-			view: true,
-			diff: true,
-			anchors: { view: [], diff: [] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
-		},
+		capabilities: CAPABILITIES,
 		...overrides,
 	};
 }
@@ -92,30 +94,14 @@ test("resolution filters view and diff capabilities independently", () => {
 		renderer("example/view", {
 			match: { glob: ["*.md"] },
 			rank: 200,
-			capabilities: {
-				view: true,
-				diff: false,
-				anchors: { view: ["line"], diff: [] },
-				mobile: true,
-				copy: false,
-				layout: false,
-				whitespace: false,
-			},
+			capabilities: { ...CAPABILITIES, diff: false, anchors: { view: ["line"], diff: [] } },
 		}),
 	);
 	register(
 		renderer("example/diff", {
 			match: { glob: ["*.md"] },
 			rank: 200,
-			capabilities: {
-				view: false,
-				diff: true,
-				anchors: { view: [], diff: ["line"] },
-				mobile: true,
-				copy: false,
-				layout: false,
-				whitespace: false,
-			},
+			capabilities: { ...CAPABILITIES, view: false, anchors: { view: [], diff: ["line"] } },
 		}),
 	);
 
@@ -135,15 +121,7 @@ test("mobile resolution is a hard capability filter", () => {
 		renderer("example/desktop", {
 			match: { glob: ["*.md"] },
 			rank: 200,
-			capabilities: {
-				view: true,
-				diff: true,
-				anchors: { view: ["line"], diff: ["line"] },
-				mobile: false,
-				copy: false,
-				layout: false,
-				whitespace: false,
-			},
+			capabilities: { ...CAPABILITIES, anchors: { view: ["line"], diff: ["line"] }, mobile: false },
 		}),
 	);
 
@@ -244,13 +222,8 @@ test("resource descriptions derive language and mime without overriding host met
 test("placement uses anchor capabilities for the requested intent", () => {
 	const source = renderer("example/source", {
 		capabilities: {
-			view: true,
-			diff: true,
+			...CAPABILITIES,
 			anchors: { view: ["line"], diff: ["structural:json-pointer"] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
 		},
 	});
 	const line: ReviewAnchor = {

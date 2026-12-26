@@ -3,23 +3,11 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ResourceHost, ResourceHostProvider } from "../../host";
 import type { ResourceContent, ResourceDescriptor } from "../../registry";
+import { testHost } from "../../testing/host";
 import BinaryView from "./BinaryView";
 
 const host: ResourceHost = {
-	markdown: () => null,
-	code: {
-		languages: [],
-		languageId: () => null,
-		pierreTheme: { name: "test", appearance: "dark", style: {} },
-		editorTheme: () => ({ rules: [], colors: {} }),
-	},
-	bytesUrl: () => "",
-	openFile: () => {},
-	openComparison: () => {},
-	readFile: async () => ({ content: "" }),
-	subscribeFileChanges: () => () => {},
-	FileReview: () => null,
-	ReviewSend: () => null,
+	...testHost,
 	FileActions: ({ workspaceId, path }) =>
 		createElement("button", { type: "button", "data-actions": `${workspaceId}:${path}` }),
 };
