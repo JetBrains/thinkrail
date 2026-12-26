@@ -213,6 +213,7 @@ function isNodeModules(path: string): boolean {
 
 function spendDays(trace: BuiltTrace, digest: SessionDigest): void {
 	for (const mark of trace.spends) {
+		if (mark.inherited) continue;
 		const day = slot(digest.days, localDay(mark.t), () => ({
 			models: new Map(),
 			subagents: emptySpend(),
@@ -378,7 +379,11 @@ function emptyDigest(
 }
 
 /** Spend by day and model, skills, tools, files, roles and model calls: one pass over the events. */
-function eventFacts(trace: BuiltTrace, digest: SessionDigest): ToolEvent[] {
+function eventFacts(
+	trace: BuiltTrace,
+	digest: SessionDigest,
+	summary: SessionSummary,
+): ToolEvent[] {
 	spendDays(trace, digest);
 	for (const listing of trace.skillLists) {
 		digest.listed ??= new Map();
@@ -399,6 +404,7 @@ function eventFacts(trace: BuiltTrace, digest: SessionDigest): ToolEvent[] {
 	};
 	for (const prompt of trace.promptSkills) load(prompt.name, prompt.eventId, prompt.t);
 	const calls: ToolEvent[] = [];
+	const inheritedSubagents = new Set(summary.rewindUsage?.inheritedSubagents);
 	for (const event of trace.events) {
 		switch (event.kind) {
 			case "tool": {
@@ -451,6 +457,7 @@ function eventFacts(trace: BuiltTrace, digest: SessionDigest): ToolEvent[] {
 				digest.turns += 1;
 				break;
 			case "subagent": {
+				if (inheritedSubagents.has(event.childId)) break;
 				const role = slot(digest.roles, event.role ?? "", () => ({
 					runs: 0,
 					failed: 0,
@@ -530,7 +537,7 @@ function frictionFacts(
 /** The per-session facts of the statistics, from a built trace. Deterministic. */
 export function digestOf(trace: BuiltTrace, summary: SessionSummary): SessionDigest {
 	const digest = emptyDigest(trace, summary, searchColumns(trace));
-	const calls = eventFacts(trace, digest);
+	const calls = eventFacts(trace, digest, summary);
 	commandFacts(trace, digest, calls);
 	missFacts(trace, digest);
 	frictionFacts(trace, digest, calls);
@@ -546,7 +553,7 @@ export async function digestInStages(
 	await sleep(0);
 	const digest = emptyDigest(trace, summary, search);
 	await sleep(0);
-	const calls = eventFacts(trace, digest);
+	const calls = eventFacts(trace, digest, summary);
 	await sleep(0);
 	commandFacts(trace, digest, calls);
 	missFacts(trace, digest);

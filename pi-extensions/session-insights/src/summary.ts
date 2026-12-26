@@ -23,7 +23,7 @@ import {
 	usageSpend,
 } from "./totals.ts";
 
-export const PARSER_VERSION = 2;
+export const PARSER_VERSION = 3;
 export const ACTIVE_GAP_MS = 5 * 60 * 1000;
 
 export interface SessionCounts {
@@ -71,6 +71,13 @@ export interface SessionSummary {
 	spend: SpendTotals;
 	models: Readonly<Record<string, ModelUse>>;
 	subagents: Readonly<Record<string, SubagentRef>>;
+	rewindUsage?: RewindUsage;
+}
+
+interface RewindUsage {
+	spend: SpendTotals;
+	modelCalls: Record<string, number>;
+	inheritedSubagents: string[];
 }
 
 interface HeaderState {
@@ -79,6 +86,7 @@ interface HeaderState {
 	version: number;
 	timestamp: number | null;
 	parentSession: string | null;
+	rewindPrefixEnd: string | null;
 }
 
 interface SubagentState extends SubagentRef {
@@ -101,6 +109,7 @@ export interface SummaryState {
 	spend: SpendTotals;
 	models: Record<string, ModelUse>;
 	subagents: Record<string, SubagentState>;
+	rewindUsage?: RewindUsage;
 }
 
 function emptyState(): SummaryState {
@@ -191,6 +200,7 @@ function headerOf(entry: unknown): HeaderState | null {
 		version: typeof entry.version === "number" ? entry.version : 1,
 		timestamp: timeOf(entry.timestamp),
 		parentSession: text(entry.parentSession),
+		rewindPrefixEnd: text(entry.rewindPrefixEnd),
 	};
 }
 
@@ -274,7 +284,12 @@ function foldAssistant(state: SummaryState, message: Record<string, unknown>, sp
 	const provider = text(message.provider);
 	const model = text(message.responseModel) ?? text(message.model);
 	if (provider === null || model === null) return;
-	const use = slot(state.models, `${provider}/${model}`, () => ({
+	const key = `${provider}/${model}`;
+	if (state.rewindUsage) {
+		const calls = state.rewindUsage.modelCalls;
+		calls[key] = slot(calls, key, () => 0) + 1;
+	}
+	const use = slot(state.models, key, () => ({
 		messages: 0,
 		tokens: 0,
 		cost: 0,
@@ -328,7 +343,30 @@ function foldEntry(state: SummaryState, entry: unknown, range: ByteRange): void 
 	state.counts.entries += 1;
 	foldTime(state, timeOf(entry.timestamp), recordsActivity(entry));
 	const spend = spendOf(entry);
-	if (spend) addSpend(state.spend, spend);
+	if (spend) {
+		addSpend(state.spend, spend);
+		if (state.rewindUsage) addSpend(state.rewindUsage.spend, spend);
+	}
+	foldEntryDetails(state, entry, spend, range);
+	if (
+		!state.rewindUsage &&
+		state.header.rewindPrefixEnd !== null &&
+		entry.id === state.header.rewindPrefixEnd
+	) {
+		state.rewindUsage = {
+			spend: emptySpend(),
+			modelCalls: {},
+			inheritedSubagents: Object.keys(state.subagents),
+		};
+	}
+}
+
+function foldEntryDetails(
+	state: SummaryState,
+	entry: Record<string, unknown>,
+	spend: Spend | null,
+	range: ByteRange,
+): void {
 	switch (entry.type) {
 		case "message":
 			if (isRecord(entry.message)) foldMessage(state, entry.message, spend, range);
@@ -430,6 +468,7 @@ export function toSummary(state: SummaryState, file: string): SessionSummary | n
 		spend: state.spend,
 		models: state.models,
 		subagents: publicRefs(state.subagents),
+		...(state.rewindUsage ? { rewindUsage: state.rewindUsage } : {}),
 	};
 }
 

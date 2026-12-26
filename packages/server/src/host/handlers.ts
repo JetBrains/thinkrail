@@ -56,6 +56,7 @@ import {
 	listCustomEndpoints,
 	listModelContextSettings,
 	listProjectAliasSkillNames,
+	listSessionRewindPoints,
 	listSessionStates,
 	listSessions,
 	listSkillCatalog,
@@ -84,6 +85,7 @@ import {
 	replyMcpProbe,
 	resolveExtUi,
 	respondToTool,
+	rewindSession,
 	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
@@ -1579,6 +1581,20 @@ const handlers: WsHandlers = {
 		}
 		return startChatSession(ws, p, { pick: true });
 	},
+	"session.rewindPoints": (p) => {
+		const workspace = getWorkspace(p.workspaceId);
+		if (isChatWorkspace(workspace)) {
+			throw new CodedError("REWIND_UNAVAILABLE", "Rewind requires a project workspace");
+		}
+		return listSessionRewindPoints(p.sessionId, workspace.id, workspace.worktreePath);
+	},
+	"session.rewind": (p) => {
+		const workspace = getWorkspace(p.workspaceId);
+		if (isChatWorkspace(workspace)) {
+			throw new CodedError("REWIND_UNAVAILABLE", "Rewind requires a project workspace");
+		}
+		return rewindSession(p.sessionId, workspace.id, workspace.worktreePath, p.entryId);
+	},
 	"session.prompt": (p, ctx) => {
 		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
 			promptSession(p.sessionId, p.text, p.images, { stage }),
@@ -2121,6 +2137,8 @@ const CHAT_RESOURCE_DOORS: ReadonlySet<WsMethodName> = new Set<WsMethodName>([
 	"chat.continue",
 	"session.create",
 	"session.getMessages",
+	"session.rewindPoints",
+	"session.rewind",
 	"session.nudge",
 	"session.resources",
 	"backgroundCommand.output",

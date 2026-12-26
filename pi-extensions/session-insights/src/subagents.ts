@@ -34,17 +34,19 @@ function refOf(parent: SessionSummary, childId: string): SubagentRef | undefined
 export function joinSubagents(
 	parent: SessionSummary,
 	children: readonly SessionSummary[],
+	inherited?: readonly string[],
 ): SubagentJoin {
 	const transcripts = new Map<string, SessionSummary>();
 	for (const child of children) {
 		if (child.sessionId !== parent.sessionId && !transcripts.has(child.sessionId))
 			transcripts.set(child.sessionId, child);
 	}
-	const ids = [...new Set([...Object.keys(parent.subagents), ...transcripts.keys()])].sort();
+	const ids = new Set([...Object.keys(parent.subagents), ...transcripts.keys()]);
+	for (const id of inherited ?? []) ids.delete(id);
 	const outside = { cost: 0, tokens: 0 };
 	const perChild: SubagentJoin["children"] = [];
 	let measured = true;
-	for (const childId of ids) {
+	for (const childId of [...ids].sort()) {
 		const ref = refOf(parent, childId);
 		const child = transcripts.get(childId);
 		const transcript = child && child.parentSession === null ? child.spend : null;
@@ -57,5 +59,5 @@ export function joinSubagents(
 		if (missing.cost > 0 || tokensOf(missing) > 0)
 			perChild.push({ childId, cost: missing.cost, tokens: tokensOf(missing) });
 	}
-	return { count: ids.length, measured, outside, children: perChild };
+	return { count: ids.size, measured, outside, children: perChild };
 }

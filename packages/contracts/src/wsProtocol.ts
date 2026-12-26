@@ -168,12 +168,21 @@ export type TerminalPathTarget =
 	| { kind: "file" | "dir"; relPath: string }
 	| { kind: null; relPath: null };
 
+export const REWIND_PREVIEW_LENGTH = 240;
+
+export interface RewindPoint {
+	entryId: string;
+	timestamp: number;
+	preview: string;
+}
+
 export type TemplateReadLocation =
 	| { workspaceId: string; projectId?: never; baseRef?: never }
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const SESSION_REWIND_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -583,6 +592,8 @@ export const WS_METHODS = {
 	speechCancelInstall: "speech.cancelInstall",
 	speechRemove: "speech.remove",
 	sessionCreate: "session.create",
+	sessionRewindPoints: "session.rewindPoints",
+	sessionRewind: "session.rewind",
 	sessionPrompt: "session.prompt",
 	sessionSteer: "session.steer",
 	sessionFollowUp: "session.followUp",
@@ -1432,6 +1443,14 @@ export interface WsMethodMap {
 		params: { workspaceId: string; model?: WireModel; thinkingLevel?: ThinkingLevel };
 		result: { sessionId: string; model: WireModel | null; thinkingLevel: ThinkingLevel };
 	};
+	"session.rewindPoints": {
+		params: { workspaceId: string; sessionId: string };
+		result: RewindPoint[];
+	};
+	"session.rewind": {
+		params: { workspaceId: string; sessionId: string; entryId: string };
+		result: { sessionId: string; text: string };
+	};
 	"session.prompt": {
 		params: { sessionId: string; text: string; images?: ImageContent[] };
 		result: Ack;
@@ -1843,6 +1862,8 @@ export type WsErrorCode =
 	| "CHATS_STORE_UNAVAILABLE"
 	| "NOT_A_CHAT"
 	| "CHAT_HAS_SESSION"
+	| "REWIND_UNAVAILABLE"
+	| "REWIND_POINT_UNKNOWN"
 	| "CHAT_DELETING"
 	| "CHAT_DELETION_PENDING"
 	| "CONTINUATION_UNKNOWN"

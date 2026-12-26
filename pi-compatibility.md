@@ -636,6 +636,17 @@ restart and toggle-reload regressions on upgrades.
   text would make such terms miss, never match wrongly. **Removal gate:** none (pi's record); on every pi
   bump rerun `search.test.ts`, whose prefilter test compares against a full parse and searches a file pi's
   `SessionManager` wrote (quotes, a backslash, Cyrillic and an emoji).
+- **Non-mutating conversation rewind** — [[submodule-server-agent]], `rewindSession`. Persistent
+  `SessionManager.open` can migrate the source in place, and `createBranchedSession` changes its
+  manager's session ID, path, and entries and writes the destination directly. The host uses
+  `parseSessionEntries` and `SessionManager.inMemory` for saved sources, serializes a pi-generated
+  header plus one root-to-parent chain in order (pi reopens with the last entry as leaf), and stages
+  the fork before a no-replace atomic publish. The header retains `parentSession` and the ThinkRail
+  inherited-prefix boundary for Insights. **Removal gate:** an SDK fork-at-entry writer that leaves
+  the source manager and bytes alone, lets the host reserve the destination before publishing,
+  supports atomic no-replace publication and preserves prefix lineage. Re-run the v1/v2/v3 source,
+  fork attachment and edited-prompt regressions in `agentSessionManager.test.ts` and the browser
+  rewind spec on every pi bump.
 - **Fixture cut of a session file** — [[module-pi-session-insights]], `src/fixture.ts`. The e2e fixture
   export writes a loadable session by keeping the header and the `parentId` chain from the root to the
   cut entry, in file order, and relies on pi's load rule that the last entry is the leaf (as the trace
