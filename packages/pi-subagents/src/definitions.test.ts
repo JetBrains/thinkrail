@@ -90,6 +90,43 @@ test("a present-but-empty tools limit fails closed instead of granting every too
 	expect(parsed?.model).toBe("claude-haiku-4-5");
 });
 
+test("words in block-sequence comments never become tool or skill names", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - grep # never enable edit, write, bash
+skills:
+  - alpha # not beta, gamma
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha"]);
+});
+
+test("blank and comment-only lines do not end a block sequence", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+# reader only
+  - grep
+
+  - read
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["grep", "read"]);
+});
+
 test("a blank model field leaves the definition unpinned", () => {
 	for (const extra of ["model:\n", 'model: ""\n', "model: '  '\n"]) {
 		const parsed = parseAgentDefinition(definitionFile("blank", extra), "personal");
