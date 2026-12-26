@@ -4,6 +4,8 @@ import {
 	moveMouseToChatViewport,
 	readChatScrollGeometry,
 	readChatViewportIntersection,
+	readRowTop,
+	readViewportMiddleRow,
 } from "./fixtures/chatScroll";
 
 async function openChatAndSend(
@@ -139,34 +141,13 @@ test("a reader who scrolls away while the answer streams stays put when the agen
 	await expect(chatScroll).toHaveAttribute("data-streaming", "true");
 	const followButton = page.getByTestId("scroll-to-bottom");
 	await expect(followButton).toContainText("Follow response");
-	const anchor = await chatScroll.evaluate((root) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		if (!scroller) throw new Error("missing Virtuoso scroller");
-		const viewport = scroller.getBoundingClientRect();
-		const middle = viewport.top + viewport.height / 2;
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find((candidate) => {
-			const rect = candidate.getBoundingClientRect();
-			return rect.top <= middle && rect.bottom >= middle;
-		});
-		if (!row) throw new Error("no chat row intersects the viewport middle");
-		const id = row.getAttribute("data-chat-row-id");
-		if (!id) throw new Error("viewport row has no chat row id");
-		return { id, top: row.getBoundingClientRect().top - viewport.top };
-	});
+	const anchor = await readViewportMiddleRow(chatScroll);
 
 	await expect(chatScroll).toHaveAttribute("data-streaming", "false", { timeout: 90_000 });
 	await page.waitForTimeout(1_500);
 	await expect(chatScroll).toHaveAttribute("data-follow-state", "detached");
 	await expect(followButton).toHaveText("Latest");
-	const settledTop = await chatScroll.evaluate((root, rowId) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		if (!scroller) throw new Error("missing Virtuoso scroller");
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find(
-			(candidate) => candidate.getAttribute("data-chat-row-id") === rowId,
-		);
-		if (!row) throw new Error(`chat row ${rowId} left the rendered transcript`);
-		return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-	}, anchor.id);
+	const settledTop = await readRowTop(chatScroll, anchor.id);
 	expect(Math.abs(settledTop - anchor.top)).toBeLessThanOrEqual(2);
 });
 

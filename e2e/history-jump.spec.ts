@@ -20,12 +20,12 @@ async function selectMessageOrder(page: Page, order: MessageOrder) {
 	await closeSettings(page);
 }
 
-async function openHistorySearch(page: Page, allScopes = false) {
+async function openHistorySearch(page: Page, scope?: "all") {
 	await page.getByTestId("chat-input").press("Control+r");
 	const overlay = page.getByTestId("history-overlay");
 	await expect(overlay).toBeVisible();
 	const query = page.getByTestId("history-query");
-	if (allScopes) {
+	if (scope === "all") {
 		await query.press("Control+r");
 		await query.press("Control+r");
 		await expect(page.getByTestId("history-scope")).toHaveAttribute("data-scope", "all");
@@ -152,7 +152,7 @@ test("selecting a cross-workspace message hit switches the active workspace and 
 	await expect(worktreeRow(page, workspaceB.name)).toHaveAttribute("data-active", "true");
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
-	const { overlay, query } = await openHistorySearch(page, true);
+	const { overlay, query } = await openHistorySearch(page, "all");
 	await query.fill("migration notes");
 	const hit = page
 		.locator('[data-testid="history-item"][data-kind="message"]')
@@ -182,7 +182,7 @@ test("an unmapped message hit is a no-op — the overlay stays open and the acti
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
-	const { overlay, query } = await openHistorySearch(page, true);
+	const { overlay, query } = await openHistorySearch(page, "all");
 	await query.fill("debounce window overlaps");
 	const hit = page
 		.locator('[data-testid="history-item"][data-kind="message"]')
@@ -290,7 +290,7 @@ test("an unmapped prompt hit shows no jump icon, and Shift+Enter on it is a no-o
 
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 
-	const { overlay, query } = await openHistorySearch(page, true);
+	const { overlay, query } = await openHistorySearch(page, "all");
 	await query.fill("flaky watcher");
 	const hit = page
 		.locator('[data-testid="history-item"][data-kind="prompt"]')

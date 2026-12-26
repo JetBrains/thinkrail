@@ -2,7 +2,12 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
-import { moveMouseToChatViewport, readChatScrollGeometry } from "./fixtures/chatScroll";
+import {
+	moveMouseToChatViewport,
+	readChatScrollGeometry,
+	readRowTop,
+	readViewportMiddleRow,
+} from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import {
@@ -151,32 +156,13 @@ test("a reader who wheels up while the edge is pinned detaches and the text unde
 				requestAnimationFrame(frame);
 			}),
 	);
-	const anchor = await chat.evaluate((root) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		if (!scroller) throw new Error("missing Virtuoso scroller");
-		const viewport = scroller.getBoundingClientRect();
-		const middle = viewport.top + viewport.height / 2;
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find((candidate) => {
-			const rect = candidate.getBoundingClientRect();
-			return rect.top <= middle && rect.bottom >= middle;
-		});
-		const id = row?.getAttribute("data-chat-row-id");
-		if (!row || !id) throw new Error("no chat row intersects the viewport middle");
-		return { id, top: row.getBoundingClientRect().top - viewport.top };
-	});
+	const anchor = await readViewportMiddleRow(chat);
 
 	await streaming;
 	await expect(chat).toContainText(replay.finalTail);
 	await expect(chat).toHaveAttribute("data-streaming", "false");
 	await expect(chat).toHaveAttribute("data-follow-state", "detached");
-	const settledTop = await chat.evaluate((root, rowId) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find(
-			(candidate) => candidate.getAttribute("data-chat-row-id") === rowId,
-		);
-		if (!scroller || !row) throw new Error(`chat row ${rowId} left the rendered transcript`);
-		return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-	}, anchor.id);
+	const settledTop = await readRowTop(chat, anchor.id);
 	expect(Math.abs(settledTop - anchor.top)).toBeLessThanOrEqual(PIN_TOLERANCE_PX);
 });
 

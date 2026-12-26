@@ -32,7 +32,7 @@ const SHORT_TEXT = "Quick question: does the reducer append or replace?";
 
 async function openSeededChat(
 	page: Page,
-	session: Omit<Parameters<typeof seedWorkspaceSession>[1], "cwd">,
+	session: Parameters<typeof seedWorkspaceSession>[1],
 ): Promise<void> {
 	await openFixtureProject(page);
 	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), session);

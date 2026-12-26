@@ -142,10 +142,7 @@ function historyMessages() {
 	]).flat();
 }
 
-function tallMessages(linkFixture = false) {
-	const fixture = linkFixture
-		? "[scrolling fixture](https://example.com/fixture)"
-		: "scrolling fixture";
+function tallMessages(fixture = "scrolling fixture") {
 	return Array.from({ length: 40 }, (_, index) => [
 		{
 			role: "user" as const,
@@ -505,7 +502,11 @@ for (const testCase of orderCases) {
 	test(`${testCase.order} recognizes keyboard and focus-induced transcript scrolling`, async ({
 		page,
 	}) => {
-		const { chatScroll } = await openTallChat(page, testCase.order, tallMessages(true));
+		const { chatScroll } = await openTallChat(
+			page,
+			testCase.order,
+			tallMessages("[scrolling fixture](https://example.com/fixture)"),
+		);
 		const scroller = chatScroll.locator("[data-virtuoso-scroller]");
 		await scroller.dispatchEvent("keydown", {
 			key: testCase.order === "newest-first" ? "PageDown" : "PageUp",
