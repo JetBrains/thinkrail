@@ -2085,12 +2085,18 @@ const handlers: WsHandlers = {
 		});
 	},
 
-	"history.repeat": (p) =>
-		checkRepeat({
-			text: p.text,
-			...(p.sessionId ? { sessionId: p.sessionId } : {}),
-			...authoringCwd(p),
-		}),
+	"history.repeat": (p, ctx) =>
+		checkRepeat(
+			{
+				text: p.text,
+				...(p.sessionId ? { sessionId: p.sessionId } : {}),
+				...authoringCwd(p),
+			},
+			getHistoryIndex(),
+			readsHost(ctx.principal)
+				? undefined
+				: (sessionId) => reads(ctx.principal, { kind: "session", id: sessionId }),
+		),
 	"repeatHint.report": (p) => {
 		reportRepeatHint(p.action, p.fingerprint);
 		return { ok: true } as const;

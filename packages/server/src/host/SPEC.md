@@ -59,7 +59,7 @@ A chat without a project (`isChatWorkspace`) resolves to no save location: `auth
 `skill.create` and `rule.append` offer and accept personal targets only there. `repeatHint.ts` composes the hint's leaves ([[submodule-server-history]], [[submodule-server-authoring]],
 [[submodule-server-templates]]); the handlers resolve `workspaceId` → worktree or `projectId` → the
 project's checkout first. `history.repeat` answers `null` while `repeatHints` is off; otherwise it reads
-the index's `sessions()` (all of them), the muted entries (`repeat-hints.json`) and, as covered bodies,
+the index's `sessions()` (all of them for a person who reads the whole host, else only the chats that person may read, as `history.search`), the muted entries (`repeat-hints.json`) and, as covered bodies,
 every template (global + that location) and every pi-native skill, then `findRepeat`. A match's hashed
 shingles stay in a small in-memory map keyed by fingerprint, so `repeatHint.report` can mute a text by
 similarity while only the fingerprint crosses the wire; `never` and the three saves mute (a host restart

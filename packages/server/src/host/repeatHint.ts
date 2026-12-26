@@ -51,6 +51,7 @@ function templateBodies(cwd: string | undefined): string[] {
 export async function checkRepeat(
 	input: { text: string; sessionId?: string; cwd?: string },
 	index: Pick<HistoryIndex, "sessions"> = getHistoryIndex(),
+	mayRead?: (sessionId: string) => boolean,
 ): Promise<{ match: RepeatMatch | null; indexing?: boolean }> {
 	if (!getConfig().repeatHints) return { match: null };
 	const { sessions, state } = await index.sessions();
@@ -58,6 +59,7 @@ export async function checkRepeat(
 		text: input.text,
 		...(input.sessionId ? { sessionId: input.sessionId } : {}),
 		sessions,
+		...(mayRead ? { mayRead } : {}),
 		muted: loadRepeatHintMuted(),
 		covered: [...templateBodies(input.cwd), ...coveredSkillBodies(input.cwd)],
 	});
