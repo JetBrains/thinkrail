@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Workspace } from "@thinkrail/contracts";
 import {
@@ -10,11 +9,11 @@ import {
 	renameWorkspace,
 	syncWorkspaceBranch,
 } from "../workspaces";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 import { type AgentTitleDeps, applyAgentTitle } from "./titleTool";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function git(cwd: string, ...args: string[]): void {
 	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
@@ -22,8 +21,7 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync(mkdtempSync(join(tmpdir(), "trpi-title-test-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-title-test-", { resolve: true });
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
 	git(repo, "init", "-b", "main");
@@ -40,9 +38,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 function fakeChat(workspaceId: string | undefined, named = false) {

@@ -93,12 +93,12 @@ import {
 	workspaceCreationHandoff,
 } from "./handlers";
 import { withChangeLock } from "./reviewLock";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 const CTX = { clientKey: "test-client" };
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedTestAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 let handlerFaux: ReturnType<typeof createFauxCore> | null = null;
@@ -165,8 +165,7 @@ function withFakeGh(script: string): void {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-handlers-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-handlers-test-");
 	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
 	resetConfigCache();
 	resetFeedbackForTests();
@@ -194,9 +193,7 @@ afterEach(() => {
 	resetFeedbackForTests();
 	resetSurveyForTests();
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 	if (savedTestAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = savedTestAgentDir;
 });

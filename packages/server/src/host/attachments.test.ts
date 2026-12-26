@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -10,7 +9,6 @@ import {
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	CHAT_ATTACHMENT_MAX_BYTES,
@@ -25,14 +23,13 @@ import {
 	saveAttachment,
 	serveChatAttachments,
 } from "./attachments";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 let dataDir: string;
 let worktree: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-attachments-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-attachments-test-");
 	worktree = join(dataDir, "repo");
 	mkdirSync(worktree, { recursive: true });
 	writeFileSync(
@@ -52,9 +49,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 function upload(name: string, body: BodyInit, query = "?workspace=w1", headers = {}) {

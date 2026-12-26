@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import {
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	realpathSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SETTLE_IDLE_DAYS, type SessionStateRecord, type Workspace } from "@thinkrail/contracts";
 import { onBaseBranch } from "../pr";
@@ -27,10 +18,10 @@ import {
 	scheduleLifecyclePass,
 	stampSessionActivity,
 } from "./settledLifecycle";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -52,8 +43,7 @@ function row(overrides: Partial<Workspace>): Workspace {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync(mkdtempSync(join(tmpdir(), "trpi-settled-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-settled-", { resolve: true });
 	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
 	resetConfigCache();
 	repo = join(dataDir, "repo");
@@ -72,10 +62,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
+	removeDataDir(dataDir);
 	resetConfigCache();
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 	if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
 });

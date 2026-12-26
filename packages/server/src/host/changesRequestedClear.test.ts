@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { gitCommitPaths } from "../git";
@@ -20,6 +19,7 @@ import {
 	todoReviewAutoCycles,
 	todoReviewRecord,
 } from "../todos";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 import { clearChangesRequestedIfResolved } from "./todoReview";
 
 // A changes_requested verdict must not outlive its findings: deleting the item's last open finding
@@ -27,7 +27,6 @@ import { clearChangesRequestedIfResolved } from "./todoReview";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const WS = "w1";
 const SESSION = "sess-cr";
 
@@ -37,8 +36,7 @@ function sh(cwd: string, ...args: string[]): void {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-cr-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-cr-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
 	sh(repo, "init", "-b", "main");
@@ -69,9 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 function flaggedItem(store: TodoStore, title: string, file: string): { id: string; sha: string } {

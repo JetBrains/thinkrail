@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
 	OpenPrResult,
@@ -44,11 +43,11 @@ import {
 	setupObservation,
 } from "./productAnalytics";
 import { TaskObservation, taskObservation } from "./taskAnalytics";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 const TEST_KEY = "phc_test";
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 interface SentEvent {
 	event: string;
@@ -57,8 +56,7 @@ interface SentEvent {
 let sent: SentEvent[];
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-host-observation-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("thinkrail-host-observation-");
 	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
 	resetConfigCache();
 	setupObservation.clear();
@@ -81,9 +79,7 @@ afterEach(async () => {
 	resetConfigCache();
 	setupObservation.clear();
 	taskObservation.clear();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 	if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
 });

@@ -1,6 +1,27 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
+
+let outerDataDir: { value: string | undefined } | undefined;
+
+export function makeDataDir(prefix: string, options: { resolve?: boolean } = {}): string {
+	outerDataDir ??= { value: process.env.THINKRAIL_DATA_DIR };
+	const made = mkdtempSync(join(tmpdir(), prefix));
+	const dir = options.resolve ? realpathSync(made) : made;
+	process.env.THINKRAIL_DATA_DIR = dir;
+	return dir;
+}
+
+export function removeDataDir(dir: string): void {
+	rmSync(dir, { recursive: true, force: true });
+	const outer = outerDataDir?.value;
+	outerDataDir = undefined;
+	if (outer === undefined) delete process.env.THINKRAIL_DATA_DIR;
+	else process.env.THINKRAIL_DATA_DIR = outer;
+}
 
 export const CLOSE_OPCODE = 0x8;
 
