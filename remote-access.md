@@ -63,7 +63,8 @@ native mobile app, a WebRTC route, and host clusters beyond the host↔relay lin
    its own client (built: the 0600 `<dataDir>/access/owner-token`, opened as `?owner=` and exchanged for an
    in-memory owner session in an HttpOnly cookie named by the host's port), or, for a gateway-spawned host,
    a principal its gateway signs with a per-person secret, honoured on the host's 0600 unix socket only
-   (built, [[submodule-server-host]] § Gateway; peer-checked local recovery over a socket is not built). A browser shares a hostname's cookies across
+   (built, [[submodule-server-host]] § Gateway; an admin who lost their browser
+   gets a one-time link from the gateway's root-only socket, [[submodule-server-gateway]] § The way back in). A browser shares a hostname's cookies across
    its ports, so another local service the user browses on `127.0.0.1` sees that session until the host
    restarts; see [[submodule-server-host]] § Access.
 4. **One authorization point.** Wire methods are classified by access level and the resources their params

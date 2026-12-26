@@ -1,12 +1,6 @@
-import { join } from "node:path";
-import {
-	ACCESS_LINK_FINGERPRINT_KEY,
-	ACCESS_LINK_TOKEN_KEY,
-	GATEWAY_CLAIM_PATH,
-	type GatewaySpawnerSetting,
-} from "@thinkrail/contracts";
+import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
 import { initLogging } from "../log";
-import { dataDir } from "../persistence";
+import { defaultGatewayDir } from "./adminLink";
 import { requireSharedBinary } from "./binary";
 import { createGateway, type GatewayOptions, type RunningGateway } from "./gateway";
 import { gatewaySpawner, readSpawnerSetting, writeSpawnerSetting } from "./spawnerSetting";
@@ -34,7 +28,7 @@ export async function bootGateway(options: BootGatewayOptions): Promise<RunningG
 		appVersion: _appVersion,
 		...rest
 	} = options;
-	const dir = options.dir ?? join(dataDir(), "gateway");
+	const dir = options.dir ?? defaultGatewayDir();
 	const setting = spawnerSetting ?? readSpawnerSetting(dir);
 	const build = (chosen: GatewaySpawnerSetting) => {
 		if (chosen.kind === "os-user") requireSharedBinary(thinkrailBinary);
@@ -50,13 +44,4 @@ export async function bootGateway(options: BootGatewayOptions): Promise<RunningG
 	process.once("SIGINT", onSignal);
 	process.once("SIGTERM", onSignal);
 	return gateway;
-}
-
-/** The link that makes its opener the gateway's admin; the token and the key fingerprint ride the fragment. */
-export function gatewayClaimUrl(origin: string, token: string, linkFingerprint: string): string {
-	const fragment = new URLSearchParams({
-		[ACCESS_LINK_TOKEN_KEY]: token,
-		[ACCESS_LINK_FINGERPRINT_KEY]: linkFingerprint,
-	});
-	return `${origin}${GATEWAY_CLAIM_PATH}#${fragment}`;
 }

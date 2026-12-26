@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
-import { createGateway, type GatewayOptions, gatewayClaimUrl } from "@thinkrail/server";
+import { createGateway, type GatewayOptions, gatewayLinkUrl } from "@thinkrail/server";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
 
@@ -144,7 +144,13 @@ console.log(
 	JSON.stringify({
 		origin,
 		firstHostPort: first,
-		claimUrl: claim ? gatewayClaimUrl(origin, claim.token, gateway.linkFingerprint) : null,
+		claimUrl: claim
+			? gatewayLinkUrl(origin, {
+					kind: "claim",
+					token: claim.token,
+					linkFingerprint: gateway.linkFingerprint,
+				})
+			: null,
 	}),
 );
 function stopChild(child: ChildProcess): Promise<void> {
