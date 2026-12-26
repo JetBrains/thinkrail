@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
@@ -12,7 +11,6 @@ import {
 	createAgentSession,
 	DefaultResourceLoader,
 	formatSkillsForPrompt,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 	type Skill,
@@ -28,6 +26,7 @@ import {
 	skillCatalog,
 	suggestSkills,
 } from "./skillCatalog";
+import { emptyModelRuntime } from "./testSupport";
 
 const skill = (
 	name: string,
@@ -182,11 +181,7 @@ async function catalogFixture() {
 		],
 		tokensPerSecond: 1_000_000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("catalog-probe", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

@@ -52,6 +52,20 @@ const assistant = (
 		parentId,
 	);
 
+const askEntry = (): SessionEntry =>
+	entry(
+		"a-ask",
+		{
+			role: "assistant",
+			stopReason: "toolUse",
+			timestamp: 2,
+			content: [
+				{ type: "toolCall", id: "q1", name: "ask_user_question", arguments: QUESTION_ARGS },
+			],
+		} as unknown as Message,
+		"u1",
+	);
+
 function inputs(overrides: Partial<SessionStateInputs> = {}) {
 	return {
 		entries: [user(), assistant("a1", "stop")],
@@ -112,23 +126,7 @@ describe.each([false, true])("deriveSessionState (cached projection: %s)", (comp
 	});
 
 	test("an accepted live response suppresses transcript fallback", () => {
-		const ask = entry(
-			"a-ask",
-			{
-				role: "assistant",
-				stopReason: "toolUse",
-				timestamp: 2,
-				content: [
-					{
-						type: "toolCall",
-						id: "q1",
-						name: "ask_user_question",
-						arguments: QUESTION_ARGS,
-					},
-				],
-			} as unknown as Message,
-			"u1",
-		);
+		const ask = askEntry();
 		const state = deriveSessionState(
 			inputs({
 				entries: [user(), ask],
@@ -141,23 +139,7 @@ describe.each([false, true])("deriveSessionState (cached projection: %s)", (comp
 	});
 
 	test("a restart transcript reconstructs an unanswered interactive call without a live registry", () => {
-		const ask = entry(
-			"a-ask",
-			{
-				role: "assistant",
-				stopReason: "toolUse",
-				timestamp: 2,
-				content: [
-					{
-						type: "toolCall",
-						id: "q1",
-						name: "ask_user_question",
-						arguments: QUESTION_ARGS,
-					},
-				],
-			} as unknown as Message,
-			"u1",
-		);
+		const ask = askEntry();
 		expect(deriveSessionState(inputs({ entries: [user(), ask] })).needsInput).toEqual({
 			interactionId: "tool:q1",
 			kind: "tool-response",
@@ -166,23 +148,7 @@ describe.each([false, true])("deriveSessionState (cached projection: %s)", (comp
 	});
 
 	test("an attached session's transcript awaits only a pending-acked interactive call", () => {
-		const ask = entry(
-			"a-ask",
-			{
-				role: "assistant",
-				stopReason: "toolUse",
-				timestamp: 2,
-				content: [
-					{
-						type: "toolCall",
-						id: "q1",
-						name: "ask_user_question",
-						arguments: QUESTION_ARGS,
-					},
-				],
-			} as unknown as Message,
-			"u1",
-		);
+		const ask = askEntry();
 		const ack = entry(
 			"r-ack",
 			{

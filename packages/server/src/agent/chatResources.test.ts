@@ -10,13 +10,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { resourceRecordId, type SessionResources, type SessionState } from "@thinkrail/contracts";
 import type { BackgroundCommandSnapshot, BackgroundCommands } from "pi-background-commands";
 import type { ChildHandle } from "pi-delegation";
@@ -63,47 +62,26 @@ import {
 import { delegationServiceFor, readChildTranscript } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { assessRespondability, TOOL_RESPONSE_PENDING_TEXT } from "./toolResponses";
 
-const model = {
-	id: "resources",
-	name: "resources",
-	reasoning: false,
-	input: ["text"] as ("text" | "image")[],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 4096,
-};
+const model = modelDef("resources");
 const faux = createFauxCore({
 	provider: "resources",
 	api: "resources",
 	models: [model],
 	tokensPerSecond: 10000,
 });
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "chat-resources-"));
 let sequence = 0;
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: join(root, "agent"),
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
 	});
-	runtime.registerProvider("resources", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...model, api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("resources", faux, model);
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 	setSkillAdmissionResolver(() => admissionContextFor({ piResourceTrust: "granted" }));
 });
@@ -113,12 +91,7 @@ afterAll(async () => {
 	disposeAllSessions();
 	configurePiRuntime(null);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = saved.agent;
-	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = saved.data;
-	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
-	else process.env.PI_OFFLINE = saved.offline;
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 async function parent() {
@@ -142,13 +115,6 @@ async function launch(p: Awaited<ReturnType<typeof parent>>, command = "printf r
 	const commandId = resources.commands.find((c) => !known.has(c.id))?.id;
 	if (!commandId) throw new Error("missing command");
 	return commandId;
-}
-async function waitFor(read: () => Promise<boolean>): Promise<void> {
-	const until = Date.now() + 5000;
-	while (!(await read())) {
-		if (Date.now() > until) throw new Error("condition timed out");
-		await Bun.sleep(10);
-	}
 }
 
 test("tool and UI share one command owner across parent abort and resource reload", async () => {

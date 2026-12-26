@@ -34,18 +34,7 @@ import {
 	configurePiRuntimeFactory,
 	preparePiRuntimeGeneration,
 } from "./piRuntime";
-
-function modelDef(id: string) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
+import { emptyModelRuntime, modelDef } from "./testSupport";
 
 const faux = createFauxCore({
 	provider: "generation-faux",
@@ -61,12 +50,19 @@ const replacementFaux = createFauxCore({
 	tokensPerSecond: 2_000,
 });
 
+async function runtimeSignedInToGoogleUltra(): Promise<ModelRuntime> {
+	const credentials = new InMemoryCredentialStore();
+	await credentials.modify("google-ai-ultra", async () => ({
+		type: "oauth",
+		access: "access",
+		refresh: "refresh",
+		expires: Date.now() + 3_600_000,
+	}));
+	return ModelRuntime.create({ credentials, modelsPath: null, allowModelNetwork: false });
+}
+
 async function runtimeWithFaux(includeModel = true): Promise<ModelRuntime> {
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	if (includeModel) {
 		runtime.registerProvider("generation-faux", {
 			api: faux.api,
@@ -226,18 +222,7 @@ describe("PI runtime generations", () => {
 	});
 
 	test("a new chat never runs on a model pi picked that the host does not offer", async () => {
-		const credentials = new InMemoryCredentialStore();
-		await credentials.modify("google-ai-ultra", async () => ({
-			type: "oauth",
-			access: "access",
-			refresh: "refresh",
-			expires: Date.now() + 3_600_000,
-		}));
-		const runtime = await ModelRuntime.create({
-			credentials,
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
+		const runtime = await runtimeSignedInToGoogleUltra();
 		configurePiRuntime(runtime);
 		expect(runtime.getAvailableSnapshot().some((m) => m.provider === "google-ai-ultra")).toBe(true);
 		expect(await listAvailableModels()).toEqual([]);
@@ -281,18 +266,7 @@ describe("PI runtime generations", () => {
 	});
 
 	test("a virtual model routing to a hidden provider is blocked before credential resolution or streaming in parent and delegated sessions", async () => {
-		const credentials = new InMemoryCredentialStore();
-		await credentials.modify("google-ai-ultra", async () => ({
-			type: "oauth",
-			access: "access",
-			refresh: "refresh",
-			expires: Date.now() + 3_600_000,
-		}));
-		const runtime = await ModelRuntime.create({
-			credentials,
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
+		const runtime = await runtimeSignedInToGoogleUltra();
 		const hidden = runtime.getModels("google-ai-ultra")[0];
 		if (!hidden) throw new Error("pi lists no Google AI Ultra model");
 		runtime.registerVirtualModel({
@@ -353,18 +327,7 @@ describe("PI runtime generations", () => {
 
 	test("a restored questionnaire on a chat with an unoffered auto-picked model still persists its answer without starting a turn", async () => {
 		setSessionManagerFactory((sessionCwd) => SessionManager.create(sessionCwd));
-		const credentials = new InMemoryCredentialStore();
-		await credentials.modify("google-ai-ultra", async () => ({
-			type: "oauth",
-			access: "access",
-			refresh: "refresh",
-			expires: Date.now() + 3_600_000,
-		}));
-		const runtime = await ModelRuntime.create({
-			credentials,
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
+		const runtime = await runtimeSignedInToGoogleUltra();
 		configurePiRuntime(runtime);
 
 		const toolCallId = "restored-ask-unoffered";
@@ -652,11 +615,7 @@ describe("PI runtime generations", () => {
 	});
 
 	test("a transcript saved under a provider pi renamed reattaches to the renamed provider", async () => {
-		const runtime = await ModelRuntime.create({
-			credentials: new InMemoryCredentialStore(),
-			modelsPath: null,
-			allowModelNetwork: false,
-		});
+		const runtime = await emptyModelRuntime();
 		runtime.registerProvider("azure", {
 			api: faux.api,
 			baseUrl: "http://azure.test",
@@ -667,31 +626,19 @@ describe("PI runtime generations", () => {
 		configurePiRuntime(runtime);
 		const sessionId = `sess-${crypto.randomUUID()}`;
 		const dir = defaultSessionDirFor(agentDir, cwd);
-		mkdirSync(dir, { recursive: true });
-		const at = new Date(1_700_000_000_000).toISOString();
-		writeFileSync(
-			join(dir, `1700000000000_${sessionId}.jsonl`),
-			`${[
-				{ type: "session", version: 3, id: sessionId, timestamp: at, cwd },
+		writeFixtureSession(dir, {
+			id: sessionId,
+			cwd,
+			messages: [
 				{
-					type: "model_change",
-					id: "model",
-					parentId: null,
-					timestamp: at,
+					role: "modelChange",
 					provider: "azure-openai-responses",
 					modelId: "azure-deployment",
+					timestamp: 1_700_000_000_000,
 				},
-				{
-					type: "message",
-					id: "user",
-					parentId: "model",
-					timestamp: at,
-					message: { role: "user", content: "azure transcript", timestamp: 1_700_000_000_000 },
-				},
-			]
-				.map((line) => JSON.stringify(line))
-				.join("\n")}\n`,
-		);
+				{ role: "user", text: "azure transcript", timestamp: 1_700_000_000_000 },
+			],
+		});
 
 		const hydrated = await getSessionMessages(sessionId, "workspace-generation", cwd);
 		expect(JSON.stringify(hydrated.messages)).toContain("azure transcript");
@@ -764,31 +711,19 @@ describe("providers registered by user extensions (#1351, #365)", () => {
 	test("a restored chat on an extension model opens with that model", async () => {
 		const sessionId = `sess-${crypto.randomUUID()}`;
 		const dir = defaultSessionDirFor(agentDir, cwd);
-		mkdirSync(dir, { recursive: true });
-		const at = new Date(1_700_000_000_000).toISOString();
-		writeFileSync(
-			join(dir, `1700000000000_${sessionId}.jsonl`),
-			`${[
-				{ type: "session", version: 3, id: sessionId, timestamp: at, cwd },
+		writeFixtureSession(dir, {
+			id: sessionId,
+			cwd,
+			messages: [
 				{
-					type: "model_change",
-					id: "model",
-					parentId: null,
-					timestamp: at,
+					role: "modelChange",
 					provider: extensionModel.provider,
 					modelId: extensionModel.id,
+					timestamp: 1_700_000_000_000,
 				},
-				{
-					type: "message",
-					id: "user",
-					parentId: "model",
-					timestamp: at,
-					message: { role: "user", content: "extension transcript", timestamp: 1_700_000_000_000 },
-				},
-			]
-				.map((line) => JSON.stringify(line))
-				.join("\n")}\n`,
-		);
+				{ role: "user", text: "extension transcript", timestamp: 1_700_000_000_000 },
+			],
+		});
 		await bootWithUserExtension();
 
 		const hydrated = await getSessionMessages(sessionId, "workspace-extension", cwd);
