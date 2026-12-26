@@ -61,6 +61,35 @@ Body.`,
 	expect(parsed?.tools).toEqual(["read", "grep"]);
 });
 
+test("block-sequence tools and skills register like the inline forms", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - grep
+skills:
+- alpha
+- beta
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha", "beta"]);
+});
+
+test("a present-but-empty tools limit fails closed instead of granting every tool", () => {
+	const parsed = parseAgentDefinition(
+		definitionFile("reader", "tools:\nmodel: claude-haiku-4-5\n"),
+		"project",
+	);
+	expect(parsed?.tools).toEqual([]);
+	expect(parsed?.model).toBe("claude-haiku-4-5");
+});
+
 test("a blank model field leaves the definition unpinned", () => {
 	for (const extra of ["model:\n", 'model: ""\n', "model: '  '\n"]) {
 		const parsed = parseAgentDefinition(definitionFile("blank", extra), "personal");

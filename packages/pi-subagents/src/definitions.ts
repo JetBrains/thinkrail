@@ -44,12 +44,31 @@ export function parseAgentDefinition(
 	if (!match) return undefined;
 	const [, frontmatter = "", body = ""] = match;
 	const fields = new Map<string, string>();
+	const listFields = new Map<string, string[]>();
+	let listKey: string | undefined;
 	for (const line of frontmatter.split(/\r?\n/)) {
+		const item = listKey !== undefined ? line.match(/^\s*-\s+(.+?)\s*$/) : null;
+		if (item && listKey !== undefined) {
+			listFields.get(listKey)?.push(unquote(item[1] ?? ""));
+			continue;
+		}
 		const separator = line.indexOf(":");
-		if (separator <= 0) continue;
+		if (separator <= 0) {
+			listKey = undefined;
+			continue;
+		}
 		const key = line.slice(0, separator).trim();
 		const value = unquote(line.slice(separator + 1).trim());
-		if (key && value) fields.set(key, value);
+		if (key && value) {
+			fields.set(key, value);
+			listKey = undefined;
+		} else if (key) {
+			// A key with no inline value may introduce a YAML block sequence
+			// (`tools:` followed by `- read` lines). Record its presence so a
+			// present-but-empty limit stays distinguishable from an absent one.
+			if (!listFields.has(key)) listFields.set(key, []);
+			listKey = key;
+		}
 	}
 	const name = fields.get("name");
 	const description = fields.get("description");
@@ -60,8 +79,8 @@ export function parseAgentDefinition(
 	const rawMaxTurns = fields.get("max_turns");
 	const maxTurns =
 		rawMaxTurns !== undefined && /^\d+$/.test(rawMaxTurns) ? Number(rawMaxTurns) : Number.NaN;
-	const tools = fields.get("tools");
-	const skills = fields.get("skills");
+	const tools = fields.get("tools") ?? listFields.get("tools")?.join(",");
+	const skills = fields.get("skills") ?? listFields.get("skills")?.join(",");
 	const model = fields.get("model");
 	return {
 		name,
