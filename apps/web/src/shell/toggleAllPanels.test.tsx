@@ -12,6 +12,7 @@ import {
 	resetLayoutStateForTests,
 	setLayoutStateStorageForTests,
 } from "./layoutState";
+import { MemoryStorage } from "./memoryStorage.test";
 
 type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
 const globals = globalThis as ReactGlobals;
@@ -41,28 +42,6 @@ function headlessContainer(): Element {
 		removeEventListener: noop,
 		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
 	} as unknown as Element;
-}
-
-class MemoryStorage implements Storage {
-	readonly values = new Map<string, string>();
-	get length(): number {
-		return this.values.size;
-	}
-	clear(): void {
-		this.values.clear();
-	}
-	getItem(key: string): string | null {
-		return this.values.get(key) ?? null;
-	}
-	key(index: number): string | null {
-		return [...this.values.keys()][index] ?? null;
-	}
-	removeItem(key: string): void {
-		this.values.delete(key);
-	}
-	setItem(key: string, value: string): void {
-		this.values.set(key, value);
-	}
 }
 
 const WORKSPACE = "workspace";

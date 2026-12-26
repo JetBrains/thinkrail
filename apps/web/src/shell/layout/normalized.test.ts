@@ -302,33 +302,31 @@ describe("normalized workbench layout", () => {
 });
 
 describe("frameMatchesPreset", () => {
-	test("matches a freshly instantiated frame to its preset", () => {
+	const presetAndFrame = () => {
 		const preset = BUILTIN_LAYOUT_PRESETS[0];
 		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		return { preset, frame: instantiateWorkbenchFrame(preset) };
+	};
+
+	test("matches a freshly instantiated frame to its preset", () => {
+		const { preset, frame } = presetAndFrame();
 		expect(frameMatchesPreset(frame, preset)).toBe(true);
 	});
 
 	test("detects width changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const modified = { ...frame, left: { ...frame.left, width: frame.left.width + 0.05 } };
 		expect(frameMatchesPreset(modified, preset)).toBe(false);
 	});
 
 	test("detects visibility changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const modified = { ...frame, left: { ...frame.left, visible: !frame.left.visible } };
 		expect(frameMatchesPreset(modified, preset)).toBe(false);
 	});
 
 	test("detects folded state changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const firstGroup = frame.left.groups[0];
 		if (!firstGroup) throw new Error("missing left group");
 		const modified = {
@@ -342,9 +340,7 @@ describe("frameMatchesPreset", () => {
 	});
 
 	test("detects weight changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const firstGroup = frame.right.groups[0];
 		if (!firstGroup) throw new Error("missing right group");
 		const modified = {
@@ -361,17 +357,13 @@ describe("frameMatchesPreset", () => {
 	});
 
 	test("detects bottom height changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const modified = { ...frame, bottom: { ...frame.bottom, height: frame.bottom.height + 0.1 } };
 		expect(frameMatchesPreset(modified, preset)).toBe(false);
 	});
 
 	test("detects bottom alignment changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const alignment: typeof frame.bottom.alignment =
 			frame.bottom.alignment === "center" ? "full" : "center";
 		const modified = { ...frame, bottom: { ...frame.bottom, alignment } };
@@ -389,17 +381,13 @@ describe("frameMatchesPreset", () => {
 	});
 
 	test("tolerates tiny floating-point differences", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const modified = { ...frame, left: { ...frame.left, width: frame.left.width + 0.0001 } };
 		expect(frameMatchesPreset(modified, preset)).toBe(true);
 	});
 
 	test("detects tool order changes", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame = instantiateWorkbenchFrame(preset);
+		const { preset, frame } = presetAndFrame();
 		const firstGroup = frame.right.groups[0];
 		if (!firstGroup || firstGroup.tools.length < 2)
 			throw new Error("missing multi-tool right group");

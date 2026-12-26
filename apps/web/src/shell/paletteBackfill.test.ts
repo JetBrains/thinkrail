@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { Project, SessionStateRecord, Workspace } from "@thinkrail/contracts";
+import type { SessionStateRecord, Workspace } from "@thinkrail/contracts";
 import { useAppStore } from "../store";
 import {
 	createPaletteBackfill,
@@ -7,23 +7,7 @@ import {
 	projectNeedsWorkspaceList,
 	projectsNeedingWorkspaceLists,
 } from "./paletteBackfill";
-
-const project = (id: string): Project => ({
-	id,
-	name: id,
-	path: `/repos/${id}`,
-	slug: id,
-	lastOpened: 0,
-});
-
-const workspace = (id: string, projectId: string, name = id): Workspace => ({
-	id,
-	projectId,
-	name,
-	branch: name,
-	baseBranch: "main",
-	worktreePath: `/worktrees/${id}`,
-});
+import { project, workspace } from "./paletteFixtures.test";
 
 const record = (sessionId: string, workspaceId: string, projectId: string): SessionStateRecord => ({
 	sessionId,

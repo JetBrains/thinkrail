@@ -13,6 +13,7 @@ import {
 	selectTab,
 	toolTab,
 } from "../layout";
+import { MemoryStorage } from "../memoryStorage.test";
 import {
 	applyLayoutAttention,
 	applyLayoutPresetLocally,
@@ -28,34 +29,6 @@ import {
 	setLayoutStateStorageForTests,
 	workspaceProjectionReference,
 } from "./layoutState";
-
-class MemoryStorage implements Storage {
-	readonly values = new Map<string, string>();
-
-	get length(): number {
-		return this.values.size;
-	}
-
-	clear(): void {
-		this.values.clear();
-	}
-
-	getItem(key: string): string | null {
-		return this.values.get(key) ?? null;
-	}
-
-	key(index: number): string | null {
-		return [...this.values.keys()][index] ?? null;
-	}
-
-	removeItem(key: string): void {
-		this.values.delete(key);
-	}
-
-	setItem(key: string, value: string): void {
-		this.values.set(key, value);
-	}
-}
 
 const endpoint = "http://host.test";
 
@@ -82,6 +55,20 @@ function resetStore(): void {
 	});
 }
 
+function openSurface(surfaceId = "surface-a") {
+	const local = new MemoryStorage();
+	const session = new MemoryStorage();
+	session.setItem("thinkrail:layout-surface-id", surfaceId);
+	setLayoutStateStorageForTests({ local, session }, endpoint);
+	return { local, session };
+}
+
+function reopen(storage: { local: Storage; session: Storage }): void {
+	resetLayoutStateForTests();
+	resetStore();
+	setLayoutStateStorageForTests(storage, endpoint);
+}
+
 beforeEach(() => {
 	resetLayoutStateForTests();
 	resetStore();
@@ -89,10 +76,7 @@ beforeEach(() => {
 
 describe("frontend-local layout state", () => {
 	test("a document and tool selection publish atomically with sibling fan-out", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "atomic-surface");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface("atomic-surface");
 		await ensureWorkspaceLayoutState("A");
 		await ensureWorkspaceLayoutState("B");
 		const before = useAppStore.getState();
@@ -133,10 +117,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("retired recall and mixed-pane fields in saved state are dropped, and a terminal saved inside a tool pane rehomes", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "retired-fields");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface("retired-fields");
 		const doc = await ensureWorkspaceLayoutState("A");
 		await commitWorkspaceLayout("A", resizeSideRegion(doc, "left", 0.33));
 		const key = localLayoutStorageKey(endpoint, "retired-fields");
@@ -161,9 +142,7 @@ describe("frontend-local layout state", () => {
 			},
 		};
 		local.setItem(key, JSON.stringify(stored));
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 		const restored = await ensureWorkspaceLayoutState("A");
 		expect(restored.left.width).toBe(0.33);
 		expect(
@@ -198,10 +177,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("local preferences persist before any workspace is opened", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		await initializeLocalLayoutState();
 		useAppStore.getState().setLocalLayoutPreferences({
 			defaultPresetId: "focused",
@@ -209,9 +185,7 @@ describe("frontend-local layout state", () => {
 			maxBottomGroups: 4,
 		});
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 		await initializeLocalLayoutState();
 		expect(useAppStore.getState().localLayoutPreferences).toEqual({
 			defaultPresetId: "focused",
@@ -221,10 +195,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a pristine surface initializes a Balanced workspace locally without transport", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local } = openSurface();
 
 		const first = await ensureWorkspaceLayoutState("workspace");
 		const second = await ensureWorkspaceLayoutState("workspace");
@@ -246,10 +217,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a ready layout installs a new workspace view", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await initializeLocalLayoutState();
 
 		const state = useAppStore.getState();
@@ -261,10 +229,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("tool attention changes fan out to other workspace views", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await ensureWorkspaceLayoutState("A");
 		await ensureWorkspaceLayoutState("B");
 
@@ -296,10 +261,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("re-applying unchanged attention writes nothing to the store", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await ensureWorkspaceLayoutState("A");
 		const before = useAppStore.getState();
 		const attention = before.layoutAttentionByWorkspace.A;
@@ -325,10 +287,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("tool attention fan-out preserves a selected terminal in a mixed side group", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await ensureWorkspaceLayoutState("A");
 		await ensureWorkspaceLayoutState("B");
 
@@ -374,10 +333,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a first-visit projection matches the installed workspace view", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await initializeLocalLayoutState();
 
 		const frame = useAppStore.getState().workbenchFrame;
@@ -392,10 +348,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a first visit inherits the most recently active workspace tool selection", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await ensureWorkspaceLayoutState("A");
 		const initial = useAppStore.getState();
 		const document = initial.layoutDocumentsByWorkspace.A;
@@ -461,10 +414,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a persisted changes review tab survives reload as a preview-eligible center tab", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		if (initial.center.kind !== "group") throw new Error("expected a single center group");
 		const opened = openCenterTab(
@@ -476,9 +426,7 @@ describe("frontend-local layout state", () => {
 		if (!("document" in opened)) throw new Error(opened.reason);
 		await commitWorkspaceLayout("workspace", opened.document);
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.center).toMatchObject({
@@ -489,10 +437,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a persisted resource preview tab survives reload as the group's preview, without its display name", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		if (initial.center.kind !== "group") throw new Error("expected a single center group");
 		const tab = {
@@ -510,9 +455,7 @@ describe("frontend-local layout state", () => {
 			[...Array(local.length).keys()].map((index) => local.getItem(local.key(index) ?? "")).join(),
 		).not.toContain("SECRET-TOKEN");
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.center).toMatchObject({
@@ -523,10 +466,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a persisted extension tab survives reload with its params, even for an extension this build lacks", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		if (initial.center.kind !== "group") throw new Error("expected a single center group");
 		const tab = {
@@ -542,9 +482,7 @@ describe("frontend-local layout state", () => {
 		if (!("document" in opened)) throw new Error(opened.reason);
 		await commitWorkspaceLayout("workspace", opened.document);
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.center).toMatchObject({ kind: "group", tabs: [tab] });
@@ -559,10 +497,7 @@ describe("frontend-local layout state", () => {
 	])(
 		"an extension tab with %s decodes only while its params are a flat string map",
 		async (_label, params, valid) => {
-			const local = new MemoryStorage();
-			const session = new MemoryStorage();
-			session.setItem("thinkrail:layout-surface-id", "surface-a");
-			setLayoutStateStorageForTests({ local, session }, endpoint);
+			const { local, session } = openSurface();
 			const initial = await ensureWorkspaceLayoutState("workspace");
 			if (initial.center.kind !== "group") throw new Error("expected a single center group");
 			const centerId = initial.center.id;
@@ -590,9 +525,7 @@ describe("frontend-local layout state", () => {
 			};
 			local.setItem(key, JSON.stringify(stored));
 
-			resetLayoutStateForTests();
-			resetStore();
-			setLayoutStateStorageForTests({ local, session }, endpoint);
+			reopen({ local, session });
 
 			const restored = await ensureWorkspaceLayoutState("workspace");
 			expect(restored.left.width === 0.31).toBe(valid);
@@ -601,10 +534,7 @@ describe("frontend-local layout state", () => {
 	);
 
 	test("an extension tab's saved view survives reload; a closed tab's, an oversized or a malformed one does not", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		if (initial.center.kind !== "group") throw new Error("expected a single center group");
 		const hub = {
@@ -630,9 +560,7 @@ describe("frontend-local layout state", () => {
 		state.savePanelViewState("workspace", "gone", { stale: true });
 		await Bun.sleep(450);
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 		await ensureWorkspaceLayoutState("workspace");
 		expect(useAppStore.getState().panelViewStatesByWorkspace.workspace).toEqual({
 			[hubKey]: { open: ["s1", "s2"], route: "s2" },
@@ -641,9 +569,7 @@ describe("frontend-local layout state", () => {
 		const key = localLayoutStorageKey(endpoint, "surface-a");
 		const stored = JSON.parse(local.getItem(key) ?? "{}") as Record<string, unknown>;
 		local.setItem(key, JSON.stringify({ ...stored, panelViewsByWorkspace: ["not", "a", "map"] }));
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.center.kind === "group" && restored.center.tabs.length).toBe(2);
 		expect(useAppStore.getState().panelViewStatesByWorkspace).toEqual({});
@@ -655,10 +581,7 @@ describe("frontend-local layout state", () => {
 		const previous = globals.window;
 		globals.window = page;
 		try {
-			const local = new MemoryStorage();
-			const session = new MemoryStorage();
-			session.setItem("thinkrail:layout-surface-id", "surface-a");
-			setLayoutStateStorageForTests({ local, session }, endpoint);
+			const { local } = openSurface();
 			const initial = await ensureWorkspaceLayoutState("workspace");
 			if (initial.center.kind !== "group") throw new Error("expected a single center group");
 			const hub = {
@@ -689,16 +612,11 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("reload restores the same surface without another host read", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local, session } = openSurface();
 		const initial = await ensureWorkspaceLayoutState("workspace");
 		await commitWorkspaceLayout("workspace", resizeSideRegion(initial, "left", 0.31));
 
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		reopen({ local, session });
 
 		const restored = await ensureWorkspaceLayoutState("workspace");
 		expect(restored.left.width).toBe(0.31);
@@ -793,10 +711,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a stale region callback rebases its change without reverting a newer frame region", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		const base = await ensureWorkspaceLayoutState("workspace");
 
 		await commitWorkspaceLayout("workspace", resizeBottomRegion(base, 0.45), {
@@ -812,10 +727,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("geometry-only frame commits keep the projection epoch while shape changes advance it", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		const base = await ensureWorkspaceLayoutState("workspace");
 		const epoch = useAppStore.getState().layoutProjectionEpoch;
 
@@ -834,10 +746,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("the panes' restore memory installs with its frame, clears once a pane shows, and is never persisted", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-panels");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		const { local } = openSurface("surface-panels");
 		const base = await ensureWorkspaceLayoutState("workspace");
 		const attention = useAppStore.getState().layoutAttentionByWorkspace.workspace;
 		if (!attention) throw new Error("Missing fixture");
@@ -872,10 +781,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("a newly shown singleton tool cannot collide with a hidden workspace resource", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		await ensureWorkspaceLayoutState("workspace-one");
 		await ensureWorkspaceLayoutState("workspace-two");
 		const withReview = useAppStore.getState().layoutDocumentsByWorkspace["workspace-one"];
@@ -932,10 +838,7 @@ describe("frontend-local layout state", () => {
 	});
 
 	test("applying a preset changes one frame and reflows every local workspace view", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
+		openSurface();
 		for (const [workspaceId, path] of [
 			["workspace", "one.ts"],
 			["other", "two.ts"],
