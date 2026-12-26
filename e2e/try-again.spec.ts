@@ -13,32 +13,9 @@ interface ClientFrame {
 	params?: { sessionId?: string; text?: string; images?: unknown[] };
 }
 
-async function interceptTryAgain(page: Page, prompts: ClientFrame[]): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: ClientFrame;
-			try {
-				frame = JSON.parse(raw) as ClientFrame;
-			} catch {
-				server.send(message);
-				return;
-			}
-			if (frame.id && frame.method === "session.prompt" && frame.params?.text === "Try again.") {
-				prompts.push(frame);
-				ws.send(JSON.stringify({ id: frame.id, ok: true, result: { ok: true } }));
-				return;
-			}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
-}
-
 test("a final agent failure offers Try again as an ordinary visible prompt", async ({ page }) => {
 	const prompts: ClientFrame[] = [];
-	await interceptTryAgain(page, prompts);
+	await interceptFallbackRepair(page, prompts, "not-used");
 	await openFixtureProject(page);
 
 	const chat = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {

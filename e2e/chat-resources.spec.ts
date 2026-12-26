@@ -387,30 +387,37 @@ function writeArchive(
 		writeFileSync(join(dir, "logs", `${id}.json`), JSON.stringify({ text, truncated: false }));
 }
 
-test("Resources keeps a chat's archived history: the tool folds and pages it, its highlight follows the open tab, and an interrupted run says its log is gone", async ({
-	page,
-}) => {
-	let sessionId: string | undefined;
-	const historyReads: WsParams<"session.resourceHistory">[] = [];
+async function archiveOnFirstRead(page: Page, logs?: Record<string, string>) {
+	const archive = {
+		sessionId: undefined as string | undefined,
+		historyReads: [] as WsParams<"session.resourceHistory">[],
+	};
+	let seeded = false;
 	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
 		const server = browser.connectToServer();
-		let seeded = false;
 		browser.onMessage((message) => {
 			const frame = JSON.parse(message.toString()) as WsClientMessage;
 			if ("method" in frame && frame.method === "session.resources") {
 				const scope = frame.params as WsParams<"session.resources">;
-				if (!seeded && sessionId && scope.sessionId === sessionId) {
-					writeArchive(scope, archivedHistory(sessionId, Date.now() - 40 * MINUTE));
+				if (!seeded && archive.sessionId && scope.sessionId === archive.sessionId) {
+					writeArchive(scope, archivedHistory(archive.sessionId, Date.now() - 40 * MINUTE), logs);
 					seeded = true;
 				}
 			}
 			if ("method" in frame && frame.method === "session.resourceHistory")
-				historyReads.push(frame.params as WsParams<"session.resourceHistory">);
+				archive.historyReads.push(frame.params as WsParams<"session.resourceHistory">);
 			server.send(message);
 		});
 	});
+	return archive;
+}
+
+test("Resources keeps a chat's archived history: the tool folds and pages it, its highlight follows the open tab, and an interrupted run says its log is gone", async ({
+	page,
+}) => {
+	const archive = await archiveOnFirstRead(page);
 	await openFixtureProject(page);
-	sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	archive.sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name: "Resource history",
 		messages: [{ role: "user", text: "Show the archived resources.", timestamp: Date.now() }],
 	}).id;
@@ -459,8 +466,11 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 	await more.click();
 	await expect(commands.getByTestId("resource-command")).toHaveCount(27);
 	await expect(more).toHaveCount(0);
-	expect(historyReads).toHaveLength(1);
-	expect(historyReads[0]).toMatchObject({ kind: "command", before: { id: "cmd-suite-07" } });
+	expect(archive.historyReads).toHaveLength(1);
+	expect(archive.historyReads[0]).toMatchObject({
+		kind: "command",
+		before: { id: "cmd-suite-07" },
+	});
 	await shot(pane, "chat-resources", "history-open");
 
 	const dev = commands.locator('[data-resource-id="cmd-dev"]');
@@ -502,26 +512,9 @@ test("Resources keeps a chat's archived history: the tool folds and pages it, it
 test("a kept tab for a command from an older history page still shows its log after a reload", async ({
 	page,
 }) => {
-	let sessionId: string | undefined;
-	let seeded = false;
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as WsClientMessage;
-			if ("method" in frame && frame.method === "session.resources") {
-				const scope = frame.params as WsParams<"session.resources">;
-				if (!seeded && sessionId && scope.sessionId === sessionId) {
-					writeArchive(scope, archivedHistory(sessionId, Date.now() - 40 * MINUTE), {
-						"cmd-suite-02": "SUITE_02_LOG\n",
-					});
-					seeded = true;
-				}
-			}
-			server.send(message);
-		});
-	});
+	const archive = await archiveOnFirstRead(page, { "cmd-suite-02": "SUITE_02_LOG\n" });
 	await openFixtureProject(page);
-	sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+	archive.sessionId = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name: "Resource history reload",
 		messages: [{ role: "user", text: "Keep an archived log open.", timestamp: Date.now() }],
 	}).id;
