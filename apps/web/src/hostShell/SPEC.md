@@ -45,7 +45,8 @@ that command in view while it reconnects. Removing a host asks first. For assist
 ## Surfaces
 
 `SurfaceFrame` mounts one surface per host that can serve one and keeps it while hidden, so its tabs and
-layout survive a switch. In the desktop it is Electrobun's nested native webview (`<electrobun-webview>`):
+layout survive a switch. In the desktop it is Electrobun's nested native webview (`<electrobun-webview>`),
+sized with an important utility because Electrobun's own size rule beats every layered one ([[electrobun-compatibility]]):
 a remote host's is `sandbox`ed, so it reaches no native bridge, and the local host's is not (it is this
 machine's own host); its preload comes from the bridge (`surfacePreload`). Without that element (the
 browser suite) it is a frame. The preload carries the host's saved preferences, so it is read once per

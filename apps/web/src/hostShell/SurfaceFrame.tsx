@@ -68,7 +68,7 @@ function mountWebview(
 	tag.setAttribute("src", url);
 	if (preload) tag.setAttribute("preload", preload);
 	if (host.kind !== "local") tag.setAttribute("sandbox", "");
-	tag.className = "block size-full";
+	tag.className = "block size-full!";
 	let current = host.surfaceOrigin;
 	const follow = (event: CustomEvent) => {
 		current = originOf(event.detail) ?? current;

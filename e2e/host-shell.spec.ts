@@ -311,6 +311,39 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(local).toHaveAttribute("data-kept", "");
 	});
 
+	test("a native page fills the window, whatever size Electrobun gives its element", async ({
+		page,
+	}) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.addInitScript(() => {
+			if (window !== window.top) return;
+			class StandInWebview extends HTMLElement {
+				webviewId = null;
+				on() {}
+				executeJavascript() {}
+				toggleHidden() {}
+			}
+			customElements.define("electrobun-webview", StandInWebview);
+			document.addEventListener("DOMContentLoaded", () => {
+				const style = document.createElement("style");
+				style.textContent = "electrobun-webview { display: block; width: 800px; height: 300px; }";
+				document.head.prepend(style);
+			});
+		});
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const surface = page.locator('[data-testid="host-surface"][data-host-id="local"]');
+		const native = surface.locator("electrobun-webview");
+		await expect(native).toHaveCount(1);
+		const area = await surface.boundingBox();
+		expect(area?.height).toBeGreaterThan(300);
+		expect(await native.boundingBox()).toEqual(area);
+		await page.setViewportSize({ width: 1500, height: 1000 });
+		const wider = await surface.boundingBox();
+		expect(wider?.height).toBeGreaterThan(area?.height ?? 0);
+		expect(await native.boundingBox()).toEqual(wider);
+	});
+
 	test("a host that was off when the shell opened shows its page once it is back, also after a failed load", async ({
 		page,
 	}) => {
