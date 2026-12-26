@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { until } from "../../test/until";
 import { DRAIN_GRACE_MS, runBounded, streamBounded } from "./runBounded";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -83,14 +84,6 @@ test("the bytes mode preserves stdout that is not valid UTF-8", async () => {
 	expect(result.err).toBe("err");
 });
 
-async function waitForFile(path: string): Promise<void> {
-	for (let attempt = 0; attempt < 300; attempt++) {
-		if (existsSync(path)) return;
-		await Bun.sleep(10);
-	}
-	throw new Error(`child did not create ${path}`);
-}
-
 test("a pre-aborted signal never launches a child, for text or bytes", async () => {
 	const signal = AbortSignal.abort();
 	const marker = join(dir, "started");
@@ -127,7 +120,7 @@ test("abort retains output and returns only after the direct child exits", async
 		const pending =
 			stdout === "bytes" ? runBounded(argv, { ...options, stdout }) : runBounded(argv, options);
 		try {
-			await waitForFile(ready);
+			await until(() => existsSync(ready), "the child to start");
 			controller.abort();
 			const result = await pending;
 			expect(result).toMatchObject({
@@ -158,7 +151,7 @@ test("abort kills the process tree", async () => {
 		{ timeoutMs: 10_000, signal: controller.signal },
 	);
 	try {
-		await waitForFile(ready);
+		await until(() => existsSync(ready), "the child to start");
 		controller.abort();
 		expect((await pending).aborted).toBe(true);
 		expect(await gone(Number(readFileSync(ready, "utf8")))).toBe(true);
@@ -182,7 +175,7 @@ posix("abort after natural exit cannot cancel the drain or kill healthy descenda
 	);
 	let descendant: number | undefined;
 	try {
-		await waitForFile(ready);
+		await until(() => existsSync(ready), "the child to start");
 		const [parent, child] = JSON.parse(readFileSync(ready, "utf8")) as [number, number];
 		descendant = child;
 		expect(await gone(parent)).toBe(true);

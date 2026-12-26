@@ -4,7 +4,6 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
@@ -14,9 +13,10 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { until } from "../../test/until";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	artifactsStoreRoot,
@@ -39,7 +39,6 @@ import {
 import { collapseIgnoredEntries } from "./outputs";
 
 const CONTEXT = ".thinkrail/context";
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 let dataDir: string;
 let root: string;
 let trashed: string[];
@@ -61,8 +60,7 @@ function workspaces(...records: object[]): void {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync(mkdtempSync(join(tmpdir(), "trpi-artifacts-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-artifacts-", realpathSync);
 	root = join(dataDir, "worktree");
 	mkdirSync(join(root, CONTEXT), { recursive: true });
 	writeFileSync(join(root, CONTEXT, ".gitignore"), "*\n");
@@ -83,9 +81,7 @@ afterEach(() => {
 	setCopyLimitsForTests(null);
 	resetArtifactsForTests();
 	setTrashImplementationForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("classifies artifact paths: the scaffold and the TODO state are not artifacts", () => {
@@ -610,15 +606,6 @@ async function recordDistOutput(): Promise<void> {
 	await observeArtifactSessionEvent("w1", "s1", { type: "agent_settled" });
 }
 
-async function publishedAtLeast(count: number): Promise<void> {
-	const deadline = Date.now() + 5_000;
-	while (published.length < count) {
-		if (Date.now() > deadline)
-			throw new Error(`expected ${count} publishes, saw ${published.length}`);
-		await Bun.sleep(10);
-	}
-}
-
 test("a run's ignored outputs are found when it settles, and a listing never walks them", async () => {
 	await recordDistOutput();
 	expect((await listArtifacts("w1")).outputs).toEqual([
@@ -633,7 +620,7 @@ test("a user change inside a recorded output recounts it and nudges clients", as
 	write("dist/b.js", "b");
 	const before = published.length;
 	noteArtifactPathsChanged("w1", ["dist/b.js"], false);
-	await publishedAtLeast(before + 1);
+	await until(() => published.length > before, "a publish");
 	expect((await listArtifacts("w1")).outputs?.[0]?.files).toBe(2);
 });
 
@@ -642,7 +629,7 @@ test("deleting a recorded output drops its row and nudges clients", async () => 
 	rmSync(join(root, "dist"), { recursive: true });
 	const before = published.length;
 	noteArtifactPathsChanged("w1", ["dist"], false);
-	await publishedAtLeast(before + 1);
+	await until(() => published.length > before, "a publish");
 	expect((await listArtifacts("w1")).outputs).toEqual([]);
 });
 

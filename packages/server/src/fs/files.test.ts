@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	readableFileSize,
 	readDir,
@@ -13,11 +14,9 @@ import {
 
 let dataDir: string;
 let root: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-fs-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-fs-test-");
 	root = join(dataDir, "worktree");
 	mkdirSync(join(root, "src", "auth"), { recursive: true });
 	writeFileSync(join(root, "src", "auth", "login.ts"), "export {};\n");
@@ -28,9 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("readDir reports worktree-relative paths with forward slashes on every platform", () => {

@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { TodoStore } from "pi-todos/core";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { gitCommitPaths, setSyncGitTimeoutForTests } from "../git";
+import { initRepo } from "../git/testFixtures";
+import { saveProjects } from "../persistence";
 import { maybeAttachChangeArtifacts, settleChangeArtifacts } from "./artifacts";
 import { readBaselines } from "./baselines";
 import { approveTodoReview, listTodos, startTodoReview } from "./todos";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedPath = process.env.PATH;
 const SESSION = "sess-adopt";
 
@@ -32,22 +33,15 @@ function commitFile(name: string, body: string, subject: string): string {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-todos-adopt-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-todos-adopt-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	sh(repo, "init", "-b", "main");
-	sh(repo, "config", "user.email", "t@thinkrail.test");
-	sh(repo, "config", "user.name", "test");
-	sh(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	sh(repo, "add", "-A");
 	sh(repo, "commit", "-m", "init");
 	sh(repo, "checkout", "-b", "feature");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
@@ -67,9 +61,7 @@ beforeEach(() => {
 afterEach(() => {
 	process.env.PATH = savedPath;
 	setSyncGitTimeoutForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("a branch commit no item owns surfaces as an adopted, unreviewed commit — even with an empty plan", async () => {

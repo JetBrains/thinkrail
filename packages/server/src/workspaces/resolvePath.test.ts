@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { saveProjects } from "../persistence";
 import { matchWorkspacePaths, resolveWorkspacePath } from "./resolvePath";
 import { listWorkspaceRecords } from "./workspaces";
 
@@ -50,16 +51,13 @@ interface Row {
 }
 
 function register(projects: { id: string; path: string; closed?: true }[], rows: Row[]): void {
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify(
-			projects.map((project, rank) => ({
-				...project,
-				name: project.id,
-				slug: project.id,
-				lastOpened: rank,
-			})),
-		),
+	saveProjects(
+		projects.map((project, rank) => ({
+			...project,
+			name: project.id,
+			slug: project.id,
+			lastOpened: rank,
+		})),
 	);
 	writeFileSync(
 		join(dataDir, "workspaces.json"),

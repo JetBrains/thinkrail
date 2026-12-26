@@ -1,16 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import {
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload, WorkspaceSkillChange } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { createCoalescer } from "./coalesce";
 import {
 	ensureWatch,
@@ -162,11 +154,9 @@ test("isIgnoredPath skips .git and node_modules subtrees and .DS_Store noise", (
 let dataDir: string;
 let worktree: string;
 let payloads: WorkspaceFsChangedPayload[];
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-watch-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-watch-test-");
 	worktree = join(dataDir, "worktree");
 	mkdirSync(worktree);
 	writeFileSync(
@@ -194,9 +184,7 @@ afterEach(() => {
 	setWatchStartedPublisher(null);
 	setSkillPathClassifier(null);
 	setIgnoredPathsResolver(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("host mutations publish ignored paths immediately with skill evidence", () => {

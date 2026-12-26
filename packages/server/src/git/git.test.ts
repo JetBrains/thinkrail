@@ -3,7 +3,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	rmdirSync,
 	rmSync,
@@ -12,9 +11,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { GitFileChange, Workspace } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { saveProjects } from "../persistence";
 import { changedFileArgs, diffBaseRef, resolveDiffRange } from "./diffScope";
 import {
 	countPushDivergence,
@@ -33,13 +33,12 @@ import {
 } from "./git";
 import { setSyncGitTimeoutForTests } from "./gitExec";
 import { isSafeRef } from "./refs";
-import { warmExecutable } from "./testFixtures";
+import { initRepo, warmExecutable } from "./testFixtures";
 
 const posix = test.skipIf(process.platform === "win32");
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedPath = process.env.PATH;
 
 function git(cwd: string, ...args: string[]): void {
@@ -48,27 +47,18 @@ function git(cwd: string, ...args: string[]): void {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-git-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-git-test-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 	if (savedPath === undefined) delete process.env.PATH;
 	else process.env.PATH = savedPath;
 });

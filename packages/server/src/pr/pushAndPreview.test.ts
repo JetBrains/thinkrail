@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { gitlabProject } from "../branch-review";
 import { commitsAheadOf, setSyncGitTimeoutForTests } from "../git";
+import { saveProjects } from "../persistence";
 import {
 	discoverTemplates,
 	gitlabNewMrUrl,
@@ -48,10 +49,7 @@ function commit(file: string, message: string): void {
 }
 
 function seedWorkspaces(rows: Record<string, unknown>[]): void {
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify(

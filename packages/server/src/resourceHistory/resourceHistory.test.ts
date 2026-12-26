@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readFileSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	type BackgroundCommandSummary,
@@ -17,6 +8,7 @@ import {
 	type SubagentResourceSummary,
 	tallyResources,
 } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	archivedCommandOutput,
 	finishedResources,
@@ -28,21 +20,16 @@ import {
 
 type Archive = typeof import("./resourceHistory");
 
-let dataDir: string;
 let restarts = 0;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const scope = { workspaceId: "w1", sessionId: "chat-1" };
 const none = new Set<string>();
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-resource-history-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	openDataDir("trpi-resource-history-");
 });
 
 afterEach(() => {
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
-	rmSync(dataDir, { recursive: true, force: true });
+	closeDataDir();
 });
 
 async function restartedArchive(): Promise<Archive> {

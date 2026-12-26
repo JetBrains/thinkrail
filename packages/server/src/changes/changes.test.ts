@@ -4,7 +4,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
@@ -13,10 +12,11 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ChangeReceipt, GitDiffScope, LineSpan, RevertTarget } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { hashBytes } from "../fs";
+import { initRepo } from "../git/testFixtures";
 import { setTrashImplementationForTests } from "../trash";
 import { forgetWorkspaceChanges, retainReceipts, revertChange, undoChange } from "./changes";
 import { splitLines } from "./textSplice";
@@ -28,7 +28,6 @@ let dataDir: string;
 let repo: string;
 let workspaceId: string;
 let trashed: string[];
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 let nextWorkspace = 0;
 
 function git(...args: string[]): void {
@@ -100,14 +99,10 @@ function blobAt(ref: string, path: string): Uint8Array {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-changes-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-changes-test-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git("init", "-b", "main");
-	git("config", "user.email", "t@thinkrail.test");
-	git("config", "user.name", "test");
-	git("config", "commit.gpgsign", "false");
+	initRepo(repo);
 	git("config", "core.autocrlf", "false");
 	write("a.ts", "one\ntwo\nthree\n");
 	commitAll("init");
@@ -137,9 +132,7 @@ beforeEach(() => {
 afterEach(() => {
 	mock.restore();
 	setTrashImplementationForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("a range revert restores the original lines and leaves the rest of the worktree file alone", async () => {

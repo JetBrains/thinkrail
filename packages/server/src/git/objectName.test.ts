@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readBlobAt, readBlobSizeAtAsync } from "./git";
+import { initRepo } from "./testFixtures";
 
 let repo: string;
 
@@ -13,10 +14,7 @@ function git(...args: string[]): void {
 
 beforeEach(() => {
 	repo = mkdtempSync(join(tmpdir(), "trpi-git-object-name-"));
-	git("init", "-b", "main");
-	git("config", "user.email", "t@thinkrail.test");
-	git("config", "user.name", "test");
-	git("config", "commit.gpgsign", "false");
+	initRepo(repo);
 });
 
 afterEach(() => {

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { setOneShotRunner } from "../assist";
+import { saveProjects } from "../persistence";
 import { previewPr } from "../pr/pr";
 import { generateTodoSummary } from "./todos";
 
@@ -12,18 +13,13 @@ import { generateTodoSummary } from "./todos";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const SESSION = "sess-auto-summary";
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-todos-autosum-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-todos-autosum-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
@@ -42,9 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	setOneShotRunner(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function seedDone(store: TodoStore): void {

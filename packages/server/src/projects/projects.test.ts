@@ -3,17 +3,17 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	realpathSync,
-	rmSync,
 	writeFileSync,
 } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { Project } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { until } from "../../test/until";
 import { setSyncGitTimeoutForTests } from "../git";
+import { initRepo } from "../git/testFixtures";
 import {
 	approveProjectMcpServer,
 	closeProject,
@@ -61,10 +61,7 @@ function git(cwd: string, ...args: string[]): void {
 
 function makeRepo(path: string): void {
 	mkdirSync(path, { recursive: true });
-	git(path, "init", "-b", "main");
-	git(path, "config", "user.email", "t@thinkrail.test");
-	git(path, "config", "user.name", "test");
-	git(path, "config", "commit.gpgsign", "false");
+	initRepo(path);
 	writeFileSync(join(path, "README.md"), "# repo\n");
 	git(path, "add", "-A");
 	git(path, "commit", "-m", "init");
@@ -86,19 +83,15 @@ async function withoutUserGitConfig<T>(run: () => T | Promise<T>): Promise<Await
 }
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-proj-test-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-proj-test-", realpathSync.native);
 });
 
 afterEach(() => {
 	setProjectPublisher(null);
 	setPiTrustSeed(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function seedWorkspace(worktreePath: string, kind?: "default" | "external"): void {
@@ -536,14 +529,6 @@ posix("initProject keeps the host event loop running while git adds and commits"
 	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
 });
 
-async function untilExists(path: string): Promise<void> {
-	const deadline = performance.now() + 5_000;
-	while (!existsSync(path)) {
-		if (performance.now() > deadline) throw new Error(`timed out waiting for ${path}`);
-		await Bun.sleep(10);
-	}
-}
-
 const firstAddFailsLate = (marker: string) =>
 	`*" add "*) if [ ! -e ${JSON.stringify(marker)} ]; then : > ${JSON.stringify(marker)}; sleep 1; exit 1; fi;;`;
 
@@ -558,7 +543,7 @@ posix(
 			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
 				const settled: string[] = [];
 				const first = initProject(dir).finally(() => settled.push("first"));
-				await untilExists(join(dir, ".git", "HEAD"));
+				await until(() => existsSync(join(dir, ".git", "HEAD")), "the clone to start");
 				expect(() => openProject(dir)).toThrow(
 					expect.objectContaining({ code: "PROJECT_BOOTSTRAPPING" }),
 				);
@@ -585,7 +570,7 @@ posix(
 		await withoutUserGitConfig(() =>
 			withGitWrapper(firstAddFailsLate(join(dataDir, "add-delayed")), async () => {
 				const first = createProject(parent, "app");
-				await untilExists(join(dir, ".git", "HEAD"));
+				await until(() => existsSync(join(dir, ".git", "HEAD")), "the clone to start");
 				expect(() => openProject(dir)).toThrow(
 					expect.objectContaining({ code: "PROJECT_BOOTSTRAPPING" }),
 				);

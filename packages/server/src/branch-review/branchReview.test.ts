@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { until } from "../../test/until";
 import {
 	detectReviewProvider,
 	findBranchReviewOutcomeWithRunner,
@@ -65,12 +66,6 @@ function repo(remote: string): string {
 	runGit(cwd, "init", "-q", "-b", "feature");
 	runGit(cwd, "remote", "add", "origin", remote);
 	return cwd;
-}
-
-/** Remote inspection is asynchronous, so a provider call starts some ticks after the lookup does. */
-async function until(condition: () => boolean): Promise<void> {
-	for (let attempt = 0; attempt < 1_000 && !condition(); attempt++) await Bun.sleep(5);
-	if (!condition()) throw new Error("the provider was never asked");
 }
 
 test("recognizes hosted GitHub and GitLab remote URL forms only", () => {
@@ -343,7 +338,7 @@ test("normal concurrent lookups share one provider call, but fresh lookups start
 	};
 
 	const first = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 
 	// Normal concurrent lookups should share the existing request.
 	const concurrent = findOpenBranchReviewWithRunner(cwd, "feature", run);
@@ -353,7 +348,7 @@ test("normal concurrent lookups share one provider call, but fresh lookups start
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run, {
 		fresh: true,
 	});
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	expect(calls).toBe(2);
 
 	releases[1]?.({
@@ -420,7 +415,7 @@ test("settled answers expire exactly one TTL after settlement", async () => {
 
 	const pending = findOpenBranchReviewWithRunner(cwd, "feature", run, options);
 	time += OPEN_BRANCH_REVIEW_CACHE_TTL_MS * 2;
-	await until(() => release !== undefined);
+	await until(() => release !== undefined, "the provider call");
 	release?.({ ok: true, out: '[{"number":1}]' });
 	expect((await pending)?.number).toBe(1);
 	time += OPEN_BRANCH_REVIEW_CACHE_TTL_MS - 1;
@@ -440,10 +435,10 @@ test("a superseded lookup cannot overwrite a newer settled answer", async () => 
 	};
 
 	const stale = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 	forgetOpenBranchReview(cwd);
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	releases[1]?.({ ok: true, out: '[{"number":2}]' });
 	expect(await fresh).toEqual({ kind: "pull-request", number: 2 });
 	releases[0]?.({ ok: true, out: '[{"number":1}]' });
@@ -461,10 +456,10 @@ test("a superseded lookup joins the newer in-flight generation", async () => {
 	const run = () => new Promise<{ ok: boolean; out: string }>((resolve) => releases.push(resolve));
 
 	const stale = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 	forgetOpenBranchReview(cwd);
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	let staleSettled = false;
 	void stale.then(() => {
 		staleSettled = true;

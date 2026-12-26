@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GithubStarAsk } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	completeSurvey,
 	recordAcceptedMessage,
@@ -61,15 +61,13 @@ async function launch(...surveys: Array<{ id: string; iteration: number }>): Pro
 }
 
 let directory: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function stored(): StoredFeedback {
 	return JSON.parse(readFileSync(join(directory, "feedback.json"), "utf8")) as StoredFeedback;
 }
 
 beforeEach(async () => {
-	directory = mkdtempSync(join(tmpdir(), "thinkrail-feedback-test-"));
-	process.env.THINKRAIL_DATA_DIR = directory;
+	directory = openDataDir("thinkrail-feedback-test-");
 	resetFeedbackForTests();
 	await launch({ id: "survey-1", iteration: 1 });
 });
@@ -78,9 +76,7 @@ afterEach(() => {
 	resetFeedbackForTests();
 	setGithubStarsFetchForTests(null);
 	resetSurveyForTests();
-	rmSync(directory, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("missing and malformed state use the complete defaults", () => {

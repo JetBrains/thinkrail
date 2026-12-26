@@ -5,7 +5,6 @@ import {
 	existsSync,
 	lstatSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	readlinkSync,
@@ -16,8 +15,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	copyName,
@@ -33,7 +32,6 @@ let root: string;
 let other: string;
 let outside: string;
 let trashed: string[];
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function copy(sourcePath: string, destinationDirectory: string, destinationWorkspaceId = "w1") {
 	return copyWorktreeEntry({
@@ -45,8 +43,7 @@ function copy(sourcePath: string, destinationDirectory: string, destinationWorks
 }
 
 beforeEach(() => {
-	dataDir = realpathSync(mkdtempSync(join(tmpdir(), "trpi-fs-mutations-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-fs-mutations-", realpathSync);
 	root = join(dataDir, "worktree");
 	other = join(dataDir, "other");
 	outside = join(dataDir, "outside");
@@ -73,9 +70,7 @@ beforeEach(() => {
 afterEach(() => {
 	mock.restore();
 	setTrashImplementationForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 type Hookable = typeof fs | typeof fsPromises;

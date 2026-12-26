@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { TodoPlan } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	findBranchReviewOutcome,
 	forgetOpenBranchReview,
@@ -10,6 +11,8 @@ import {
 	gitlabProject,
 	providerFromRemoteUrl,
 } from "../branch-review";
+import { initRepo } from "../git/testFixtures";
+import { saveProjects } from "../persistence";
 import {
 	compareQuickPullUrl,
 	ghPrFlow,
@@ -566,10 +569,7 @@ describe("openPr — push lifecycle and cache invalidation", () => {
 			chmodSync(gh, 0o755);
 		}
 
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([
@@ -693,13 +693,9 @@ describe("openPr — push lifecycle and cache invalidation", () => {
 
 describe("openPr — rejects when the branch is its own base (never push straight to it)", () => {
 	let dataDir: string;
-	const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 	function seedWorkspace(overrides: Partial<{ kind: "default" | "external"; baseBranch: string }>) {
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([
@@ -718,15 +714,10 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 	}
 
 	beforeEach(() => {
-		dataDir = mkdtempSync(join(tmpdir(), "trpi-pr-"));
-		process.env.THINKRAIL_DATA_DIR = dataDir;
+		dataDir = openDataDir("trpi-pr-");
 	});
 
-	afterEach(() => {
-		rmSync(dataDir, { recursive: true, force: true });
-		if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-		else process.env.THINKRAIL_DATA_DIR = savedDataDir;
-	});
+	afterEach(closeDataDir);
 
 	// Never reaches the runner: proves the rejection lands before the origin check / push, not after a
 	// failed one — a `run` that gets called at all is itself a failure of this test.
@@ -749,10 +740,7 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 	});
 
 	test("a genuine feature branch is NOT rejected by this guard — it fails later, on the missing remote", async () => {
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([
@@ -786,10 +774,7 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 			});
 			if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
 		};
-		sh("init", "-b", "main");
-		sh("config", "user.email", "t@thinkrail.test");
-		sh("config", "user.name", "test");
-		sh("config", "commit.gpgsign", "false");
+		initRepo(repo);
 		writeFileSync(join(repo, "README.md"), "# repo\n");
 		sh("add", "-A");
 		sh("commit", "-m", "init");
@@ -797,10 +782,7 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 		// The persisted record is stale — it still says "feature/a" from before the user switched the
 		// checkout back to "main" (== baseBranch) in a terminal. Without a live refresh, openPr would
 		// use "feature/a" and neither push to nor guard against the branch actually checked out.
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	type AppConfig,
@@ -8,6 +7,7 @@ import {
 	DEFAULT_CONFIG,
 	type LayoutPreset,
 } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { validateCustomLayoutPresets } from "./layoutPresets";
 import {
 	getConfig,
@@ -21,7 +21,6 @@ import {
 } from "./settings";
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function preset(id = "custom"): LayoutPreset {
 	return {
@@ -44,17 +43,14 @@ function preset(id = "custom"): LayoutPreset {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-settings-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-settings-test-");
 	resetConfigCache();
 });
 
 afterEach(() => {
 	setSettingsPublisher(null);
 	resetConfigCache();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("getConfig falls back to DEFAULT_CONFIG when no config.json exists", () => {

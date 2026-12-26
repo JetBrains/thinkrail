@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { ATTRIBUTION_MAX_POLLS, ATTRIBUTION_POLL_INTERVAL_MS } from "../persistence";
 import { ATTRIBUTION_DEADLINE_MS, runAttributionClaim } from "./attribution";
 import {
@@ -21,7 +21,6 @@ const claimId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const bridgeId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const journeyId = "123e4567-e89b-42d3-a456-426614174000";
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 interface CapturedEvent {
 	event: string;
@@ -61,17 +60,14 @@ function redeemed(now: number) {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-attribution-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("thinkrail-attribution-test-");
 	resetAnalyticsForTests();
 });
 
 afterEach(async () => {
 	await shutdownAnalytics();
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function analyticsFetch(events: CapturedEvent[]): typeof fetch {

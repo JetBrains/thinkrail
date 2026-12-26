@@ -16,7 +16,10 @@ import { pathToFileURL } from "node:url";
 import type { Workspace } from "@thinkrail/contracts";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { setSyncGitTimeoutForTests } from "../git";
+import { initRepo } from "../git/testFixtures";
+import { saveProjects } from "../persistence";
 import { createWorkspace } from "./creations";
 import {
 	assertWorkspaceAcceptsInput,
@@ -77,7 +80,6 @@ const posix = test.skipIf(process.platform === "win32");
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function git(cwd: string, ...args: string[]): void {
 	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
@@ -89,29 +91,20 @@ async function worktrees(projectId = "p1") {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-ws-test-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-ws-test-", realpathSync.native);
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 });
 
 afterEach(() => {
 	setWorkspacePublisher(null);
 	setWorktreeDirectoryResolver(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("a configured worktree directory takes new managed worktrees as <root>/<slug>/<branch>", async () => {
@@ -201,13 +194,10 @@ test.skipIf(!canSymlink)(
 
 test("the default worktree root stays usable inside a user's checkout, such as a home-folder repo", async () => {
 	git(dataDir, "init", "-b", "main");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
+	]);
 	for (const configured of [undefined, join(dataDir, "worktrees")]) {
 		setWorktreeDirectoryResolver(() => configured);
 		const ws = await createWorkspace("p1");
@@ -466,13 +456,10 @@ test("openExistingWorktree rejects detached and unrelated paths", async () => {
 test("existing worktrees represented by another project are rejected before its Default exists", async () => {
 	const external = join(dataDir, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "external", path: external, slug: "external", lastOpened: 2 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "external", path: external, slug: "external", lastOpened: 2 },
+	]);
 	expect(listWorkspaceRecords("p2")).toHaveLength(0);
 	expect((await listExistingWorktrees("p1")).some((candidate) => candidate.path === external)).toBe(
 		false,
@@ -800,10 +787,7 @@ test.each(["--depth=1", "--single-branch"])(
 		git(clone, "config", "user.email", "t@thinkrail.test");
 		git(clone, "config", "commit.gpgsign", "false");
 		git(clone, "config", "push.default", "simple");
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: clone, slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: clone, slug: "repo", lastOpened: 1 }]);
 		const ws = await createWorkspace("p1");
 		git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
 		expect(gitOut(clone, "for-each-ref", "--format=%(upstream)", `refs/heads/${ws.branch}`)).toBe(
@@ -1185,12 +1169,7 @@ test.skipIf(process.platform === "win32")(
 );
 
 test("createWorkspace rejects a closed project — a stale or rogue client can't create behind the rail's back", async () => {
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, closed: true },
-		]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, closed: true }]);
 	await expect(createWorkspace("p1")).rejects.toThrow(/Unknown project/);
 });
 
@@ -1247,13 +1226,10 @@ test.each([
 
 test("a missing path containing a registered project blocks creation but not branch-only renaming", async () => {
 	const path = join(dataDir, "worktrees", "repo", "workspace-1");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "nested", path: join(path, "nested"), slug: "nested", lastOpened: 2 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "nested", path: join(path, "nested"), slug: "nested", lastOpened: 2 },
+	]);
 
 	const ws = await createWorkspace("p1");
 	const renamed = renameWorkspace(ws.id, "Workspace 1", { branch: "workspace-1" }).workspace;

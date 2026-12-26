@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Project } from "@thinkrail/contracts";
 import { errorDetailOf } from "@thinkrail/shared/codedError";
+import { initRepo } from "../git/testFixtures";
 import {
 	cancelProjectClone,
 	cloneProject,
@@ -42,10 +43,7 @@ beforeEach(() => {
 	process.env.GIT_CONFIG_SYSTEM = join(root, "no-system-config");
 	source = join(root, "source");
 	mkdirSync(source);
-	git(source, "init", "-b", "main");
-	git(source, "config", "user.name", "Test");
-	git(source, "config", "user.email", "test@example.invalid");
-	git(source, "config", "commit.gpgsign", "false");
+	initRepo(source);
 	writeFileSync(join(source, "README.md"), "first\n");
 	git(source, "add", ".");
 	git(source, "commit", "-m", "first");

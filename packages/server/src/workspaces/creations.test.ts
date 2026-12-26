@@ -3,16 +3,17 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	realpathSync,
-	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import type { WireModel, WorkspaceCreation, WorkspaceCreationRemoved } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { until } from "../../test/until";
+import { initRepo } from "../git/testFixtures";
+import { saveProjects } from "../persistence";
 import {
 	createProject,
 	initProject,
@@ -54,7 +55,6 @@ const posix = test.skipIf(process.platform === "win32");
 let dataDir: string;
 let repo: string;
 let events: WorkspaceCreationEvent[];
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function gitOut(cwd: string, ...args: string[]): string {
 	const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore" });
@@ -87,31 +87,16 @@ function changed(): WorkspaceCreation[] {
 	return events.flatMap((event) => (event.kind === "changed" ? [event.creation] : []));
 }
 
-async function until(check: () => boolean, ms = 5_000): Promise<void> {
-	const started = Date.now();
-	while (!check()) {
-		if (Date.now() - started > ms) throw new Error("condition not reached");
-		await Bun.sleep(20);
-	}
-}
-
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-create-test-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-create-test-", realpathSync.native);
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	writeFileSync(join(repo, "a.txt"), "a\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 	events = [];
 	setWorkspaceCreationPublisher((event) => events.push(event));
 });
@@ -122,9 +107,7 @@ afterEach(async () => {
 	setWorkspaceCreationHandoff(null);
 	setWorktreeDirectoryResolver(null);
 	setCheckoutStallForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function creationRecordsOnDisk(): { id: string; worktreePath: string; managedRoot: string }[] {
@@ -411,7 +394,7 @@ posix("a failing checkout reports git's error and dismiss hands the kickoff back
 posix("a checkout cut short by shutdown comes back interrupted and retries cleanly", async () => {
 	hook("sleep 5");
 	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 	await stopWorkspaceCreations();
 	interruptWorkspaceCreations();
 	expect(listWorkspaceCreations()[0]).toMatchObject({
@@ -443,17 +426,14 @@ posix(
 	async () => {
 		hook("sleep 5");
 		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 		await stopWorkspaceCreations();
 		interruptWorkspaceCreations();
 		const path = join(dataDir, "worktrees", "repo", "workspace-1");
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([
-				{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-				{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-			]),
-		);
+		saveProjects([
+			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+			{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
+		]);
 		retryWorkspaceCreation(creation.id);
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		const [record] = listWorkspaceCreations();
@@ -467,7 +447,7 @@ posix(
 posix("discarding an interrupted creation removes its folder and branch", async () => {
 	hook("sleep 5");
 	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 	await stopWorkspaceCreations();
 	interruptWorkspaceCreations();
 
@@ -484,7 +464,10 @@ posix("in-flight creates reserve names and stay out of the existing-worktree doo
 	expect(first.branch).toBe("workspace-1");
 	expect(second.branch).toBe("workspace-2");
 
-	await until(() => listWorkspaceCreations().every((c) => c.phase === "checking-out"));
+	await until(
+		() => listWorkspaceCreations().every((c) => c.phase === "checking-out"),
+		"checking-out",
+	);
 	expect(await listExistingWorktrees("p1")).toEqual([]);
 	const path = join(dataDir, "worktrees", "repo", "workspace-1");
 	await expect(openExistingWorktree("p1", path)).rejects.toThrow("still being created");
@@ -501,7 +484,7 @@ posix("renaming the base branch mid-create repoints the pending base", async () 
 	const base = await createWorkspace("p1");
 	hook("sleep 1");
 	const creation = startWorkspaceCreation("p1", { baseRef: base.branch });
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 	renameWorkspace(base.id, "Renamed", { branch: "renamed-base" });
 	expect(listWorkspaceCreations()[0]?.baseBranch).toBe("renamed-base");
 
@@ -514,15 +497,12 @@ posix(
 	async () => {
 		hook("sleep 1");
 		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 		const path = join(dataDir, "worktrees", "repo", "workspace-1");
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([
-				{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-				{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-			]),
-		);
+		saveProjects([
+			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+			{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
+		]);
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		expect(listWorkspaceCreations()[0]?.failure?.code).toBe("WORKSPACE_PATH_TAKEN");
 		expect(existsSync(join(path, "README.md"))).toBe(true);
@@ -537,17 +517,14 @@ posix(
 posix("dismissing an interrupted creation never touches a folder opened since", async () => {
 	hook("sleep 5");
 	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 	await stopWorkspaceCreations();
 	interruptWorkspaceCreations();
 	const path = join(dataDir, "worktrees", "repo", "workspace-1");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
+	]);
 
 	const dismissing = dismissWorkspaceCreation(creation.id);
 	expect(() => retryWorkspaceCreation(creation.id)).toThrow("being dismissed");
@@ -642,7 +619,7 @@ posix(
 		hook("sleep 5");
 		const stop = new AbortController();
 		const running = createWorkspaceWithChat("p1", { kickoff: { text: "x" } }, stop.signal);
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 		stop.abort();
 		await expect(running).rejects.toThrow("The workspace creation was stopped");
 		expect(registered()).toEqual([resolve(repo)]);
@@ -675,6 +652,7 @@ posix(
 				() =>
 					existsSync(join(path, "locked", "f")) &&
 					(statSync(join(path, "locked")).mode & 0o200) === 0,
+				"the locked folder",
 			);
 			stop.abort();
 			await expect(running).rejects.toThrow(
@@ -744,7 +722,7 @@ posix("every project door refuses a creation's folder, including a ~ path", asyn
 	hook("sleep 1");
 	try {
 		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out");
+		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
 		expect(() => openProject("~/worktrees/repo/workspace-1")).toThrow("still creating");
 		await expect(initProject("~/worktrees/repo/workspace-1")).rejects.toThrow("still creating");
 		await expect(createProject("~/worktrees/repo/workspace-1", "nested")).rejects.toThrow(

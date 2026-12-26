@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	evictSpecIndex,
 	evictSpecRoot,
@@ -14,11 +15,9 @@ import {
 
 let dataDir: string;
 let worktree: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-spec-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-spec-test-");
 	worktree = join(dataDir, "worktree");
 	mkdirSync(worktree);
 	writeFileSync(
@@ -38,9 +37,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function writeSpec(rel: string, frontmatter: string): void {

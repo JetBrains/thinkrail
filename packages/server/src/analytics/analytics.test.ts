@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { ATTRIBUTION_LIFETIME_MS, ensureInstallation } from "../persistence";
 import {
 	type AdditionalAnalyticsEvent,
@@ -30,19 +30,15 @@ import { createPostHogSink, type OutgoingEvent } from "./sink";
 const TEST_KEY = "phc_test";
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-analytics-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("thinkrail-analytics-test-");
 	resetAnalyticsForTests();
 });
 
 afterEach(() => {
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 interface BatchEntry {
