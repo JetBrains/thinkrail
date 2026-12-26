@@ -104,6 +104,17 @@ describe("parseExtensionCatalog", () => {
 	});
 });
 
+const remoteSource = (
+	fetchImpl: typeof fetch,
+	extra: Partial<ConstructorParameters<typeof ExtensionCatalogSource>[0]> = {},
+) =>
+	new ExtensionCatalogSource({
+		url: "https://example.test/catalog.json",
+		fetch: fetchImpl,
+		offline: () => false,
+		...extra,
+	});
+
 describe("ExtensionCatalogSource", () => {
 	const dirs: string[] = [];
 	afterEach(() => {
@@ -119,12 +130,7 @@ describe("ExtensionCatalogSource", () => {
 	test("caches a read for a few minutes and refetches on force or expiry", async () => {
 		let now = 1_000;
 		const remote = jsonFetch(CATALOG);
-		const source = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: remote.fetch,
-			now: () => now,
-			offline: () => false,
-		});
+		const source = remoteSource(remote.fetch, { now: () => now });
 		await source.read();
 		await source.read();
 		expect(remote.calls()).toBe(1);
@@ -137,11 +143,7 @@ describe("ExtensionCatalogSource", () => {
 
 	test("shares one request between concurrent reads and never caches a failure", async () => {
 		const remote = jsonFetch("not json");
-		const source = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: remote.fetch,
-			offline: () => false,
-		});
+		const source = remoteSource(remote.fetch);
 		const codes = await Promise.all([codeOf(source.read()), codeOf(source.read())]);
 		expect(codes).toEqual(["EXTENSION_CATALOG_INVALID", "EXTENSION_CATALOG_INVALID"]);
 		expect(remote.calls()).toBe(1);
@@ -150,31 +152,15 @@ describe("ExtensionCatalogSource", () => {
 	});
 
 	test("tells offline, unreachable and invalid apart", async () => {
-		const offline = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: jsonFetch(CATALOG).fetch,
-			offline: () => true,
-		});
+		const offline = remoteSource(jsonFetch(CATALOG).fetch, { offline: () => true });
 		expect(await codeOf(offline.read())).toBe("EXTENSION_CATALOG_OFFLINE");
-		const down = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: (async () => {
-				throw new TypeError("network down");
-			}) as unknown as typeof fetch,
-			offline: () => false,
-		});
+		const down = remoteSource((async () => {
+			throw new TypeError("network down");
+		}) as unknown as typeof fetch);
 		expect(await codeOf(down.read())).toBe("EXTENSION_CATALOG_UNREACHABLE");
-		const status = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: jsonFetch("", { status: 503 }).fetch,
-			offline: () => false,
-		});
+		const status = remoteSource(jsonFetch("", { status: 503 }).fetch);
 		expect(await codeOf(status.read())).toBe("EXTENSION_CATALOG_UNREACHABLE");
-		const shape = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: jsonFetch({ schema: 1 }).fetch,
-			offline: () => false,
-		});
+		const shape = remoteSource(jsonFetch({ schema: 1 }).fetch);
 		expect(await codeOf(shape.read())).toBe("EXTENSION_CATALOG_INVALID");
 	});
 
@@ -186,11 +172,7 @@ describe("ExtensionCatalogSource", () => {
 				controller.enqueue(new Uint8Array(1024 * 1024));
 			},
 		});
-		const source = new ExtensionCatalogSource({
-			url: "https://example.test/catalog.json",
-			fetch: (async () => new Response(body)) as unknown as typeof fetch,
-			offline: () => false,
-		});
+		const source = remoteSource((async () => new Response(body)) as unknown as typeof fetch);
 		expect(await codeOf(source.read())).toBe("EXTENSION_CATALOG_INVALID");
 		expect(pulled).toBeLessThan(10);
 	});
@@ -212,11 +194,7 @@ describe("ExtensionCatalogSource", () => {
 });
 
 test("browseExtensions marks the listings an installed extension already carries", async () => {
-	const source = new ExtensionCatalogSource({
-		url: "https://example.test/catalog.json",
-		fetch: jsonFetch(CATALOG).fetch,
-		offline: () => false,
-	});
+	const source = remoteSource(jsonFetch(CATALOG).fetch);
 	const result = await browseExtensions(new Set(["thinkrail-ext-weather"]), { source });
 	expect(result.extensions.map(({ name, installed }) => [name, installed])).toEqual([
 		["@acme/thinkrail-review-cards", false],

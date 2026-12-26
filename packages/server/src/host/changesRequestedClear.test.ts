@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { gitCommitPaths } from "../git";
+import { initRepo } from "../git/testFixtures";
 import {
 	addComment,
 	deleteComment,
@@ -20,6 +20,7 @@ import {
 	todoReviewAutoCycles,
 	todoReviewRecord,
 } from "../todos";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 import { clearChangesRequestedIfResolved } from "./todoReview";
 
 // A changes_requested verdict must not outlive its findings: deleting the item's last open finding
@@ -27,7 +28,6 @@ import { clearChangesRequestedIfResolved } from "./todoReview";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const WS = "w1";
 const SESSION = "sess-cr";
 
@@ -36,15 +36,26 @@ function sh(cwd: string, ...args: string[]): void {
 	if (!r.success) throw new Error(`git ${args.join(" ")} failed`);
 }
 
+function addAgentFinding(todoId: string, reviewedSha: string) {
+	return addComment({
+		workspaceId: WS,
+		kind: "inline",
+		author: "agent",
+		anchor: {
+			path: "f.ts",
+			side: "worktree",
+			selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
+		},
+		body: "fix this",
+		origin: { todoId, reviewedSha, sessionId: SESSION },
+	});
+}
+
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-cr-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-cr-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	sh(repo, "init", "-b", "main");
-	sh(repo, "config", "user.email", "t@thinkrail.test");
-	sh(repo, "config", "user.name", "test");
-	sh(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	sh(repo, "add", "-A");
 	sh(repo, "commit", "-m", "init");
@@ -69,9 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 function flaggedItem(store: TodoStore, title: string, file: string): { id: string; sha: string } {
@@ -119,18 +128,7 @@ test("dropping the verdict keeps an in-flight review's watermark and the auto-cy
 test("keeps the verdict while a finding remains, drops it once the last one is deleted", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id, sha } = flaggedItem(store, "step", "f.ts");
-	const comment = await addComment({
-		workspaceId: WS,
-		kind: "inline",
-		author: "agent",
-		anchor: {
-			path: "f.ts",
-			side: "worktree",
-			selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
-		},
-		body: "fix this",
-		origin: { todoId: id, reviewedSha: sha, sessionId: SESSION },
-	});
+	const comment = await addAgentFinding(id, sha);
 	expect((await getReviewSnapshot(WS)).comments).toHaveLength(1);
 
 	// A finding is still open → the verdict stays.
@@ -148,18 +146,7 @@ test("keeps the verdict while a finding remains, drops it once the last one is d
 test("resolving (not just deleting) the last finding clears the verdict", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id, sha } = flaggedItem(store, "step", "f.ts");
-	const comment = await addComment({
-		workspaceId: WS,
-		kind: "inline",
-		author: "agent",
-		anchor: {
-			path: "f.ts",
-			side: "worktree",
-			selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
-		},
-		body: "fix this",
-		origin: { todoId: id, reviewedSha: sha, sessionId: SESSION },
-	});
+	const comment = await addAgentFinding(id, sha);
 
 	await updateComment({ workspaceId: WS, id: comment.id, status: "resolved" });
 	await clearChangesRequestedIfResolved({ workspaceId: WS, sessionId: SESSION, id });
@@ -169,18 +156,7 @@ test("resolving (not just deleting) the last finding clears the verdict", async 
 test("the agent's own resolve_comment does NOT clear the verdict (accepted survivor, re-review re-derives)", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id, sha } = flaggedItem(store, "step", "f.ts");
-	const comment = await addComment({
-		workspaceId: WS,
-		kind: "inline",
-		author: "agent",
-		anchor: {
-			path: "f.ts",
-			side: "worktree",
-			selectors: [{ kind: "lineRange", startLine: 1, endLine: 1 }],
-		},
-		body: "fix this",
-		origin: { todoId: id, reviewedSha: sha, sessionId: SESSION },
-	});
+	const comment = await addAgentFinding(id, sha);
 	await markCommentsSent(WS, [comment.id], SESSION);
 
 	// The worker resolves its last sent finding mid-fix-cycle. Unlike the human delete/resolve paths this

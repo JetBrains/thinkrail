@@ -34,6 +34,9 @@ import { runObservation } from "./runAnalytics";
 
 const TEST_KEY = "phc_test";
 
+const runOrigins = (events: { event: string; properties: Record<string, unknown> }[]) =>
+	events.filter((e) => e.event.startsWith("agent_run_")).map((e) => e.properties.origin);
+
 let directory: string;
 const saved = {
 	THINKRAIL_DATA_DIR: process.env.THINKRAIL_DATA_DIR,
@@ -331,9 +334,7 @@ test.each([
 		while (provider.state.callCount < 3 || hasActivelyWorkingSession("workspace"))
 			await Bun.sleep(5);
 		await shutdownAnalytics();
-		const origins = events
-			.filter((e) => e.event.startsWith("agent_run_"))
-			.map((e) => e.properties.origin);
+		const origins = runOrigins(events);
 		if (consent === "stable")
 			expect(origins).toEqual(["internal", "internal", "user", "user", "user", "user"]);
 		else expect(origins).toEqual(consent === "regrant" ? ["internal"] : []);
@@ -433,9 +434,7 @@ test.each([
 	if (fresh) await handleRequest("session.prompt", { sessionId, text: "fresh" }, context);
 	while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
 	await shutdownAnalytics();
-	const origins = events
-		.filter((e) => e.event.startsWith("agent_run_"))
-		.map((e) => e.properties.origin);
+	const origins = runOrigins(events);
 	if (timer)
 		expect(origins.filter((origin) => origin !== "internal")).toEqual(["unknown", "unknown"]);
 	else
@@ -616,9 +615,7 @@ test.each([
 					: ["FIRST", custom, "LAST"],
 		);
 		await shutdownAnalytics();
-		const origins = events
-			.filter((e) => e.event.startsWith("agent_run_"))
-			.map((e) => e.properties.origin);
+		const origins = runOrigins(events);
 		if (leading) expect(origins).toEqual(stable ? ["internal", "mixed", "user", "user"] : []);
 	} finally {
 		finish.resolve();
@@ -680,9 +677,7 @@ test.each([
 			await nudge;
 		}
 		await shutdownAnalytics();
-		const origins = events
-			.filter((e) => e.event.startsWith("agent_run_"))
-			.map((e) => e.properties.origin);
+		const origins = runOrigins(events);
 		expect(origins).toEqual(action === "keep" ? ["mixed", "mixed"] : ["internal", "internal"]);
 	},
 );
@@ -702,9 +697,7 @@ test.each(["session.prompt", "session.followUp"] as const)(
 		await handleRequest(method, { sessionId, text: "/later" }, context);
 		while (!provider.state.callCount || hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
 		await shutdownAnalytics();
-		expect(
-			events.filter((e) => e.event.startsWith("agent_run_")).map((e) => e.properties.origin),
-		).toEqual(["unknown", "unknown"]);
+		expect(runOrigins(events)).toEqual(["unknown", "unknown"]);
 	},
 );
 
@@ -775,9 +768,7 @@ test.each([
 				await Bun.sleep(5);
 			expect(received).toEqual(["first", "retained"]);
 			await shutdownAnalytics();
-			const origins = events
-				.filter((e) => e.event.startsWith("agent_run_"))
-				.map((e) => e.properties.origin);
+			const origins = runOrigins(events);
 			expect(origins).toEqual(
 				consent === "stable"
 					? ["user", "user", "user", "user"]
@@ -846,9 +837,7 @@ test.each([
 			while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
 				await Bun.sleep(5);
 			await shutdownAnalytics();
-			const origins = events
-				.filter((e) => e.event.startsWith("agent_run_"))
-				.map((e) => e.properties.origin);
+			const origins = runOrigins(events);
 			if (scenario === "stable") expect(origins).toEqual(["internal", "mixed", "user", "user"]);
 			else expect(origins).toEqual(scenario === "removed" ? ["user", "user"] : []);
 		} finally {
@@ -913,9 +902,7 @@ test.each(["stop", "pre-grant", "stable", "regrant"])(
 		while (hasActivelyWorkingSession("workspace")) await Bun.sleep(5);
 		expect(provider.state.callCount).toBe(scenario === "stop" ? 1 : 2);
 		await shutdownAnalytics();
-		const origins = events
-			.filter((e) => e.event.startsWith("agent_run_"))
-			.map((e) => e.properties.origin);
+		const origins = runOrigins(events);
 		expect(origins).toEqual(
 			scenario === "stable"
 				? ["user", "user", "internal", "internal"]
@@ -970,9 +957,7 @@ test.each(["pre-grant", "stable", "regrant", "stop"])(
 			while (provider.state.callCount < 2 || hasActivelyWorkingSession("workspace"))
 				await Bun.sleep(5);
 			await shutdownAnalytics();
-			const origins = events
-				.filter((e) => e.event.startsWith("agent_run_"))
-				.map((e) => e.properties.origin);
+			const origins = runOrigins(events);
 			if (scenario === "stable") expect(origins).toEqual(["user", "user", "internal", "internal"]);
 			else if (scenario === "stop") expect(origins).toEqual(["user", "user"]);
 			else expect(origins).toEqual(scenario === "regrant" ? ["user"] : []);

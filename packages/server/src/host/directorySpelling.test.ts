@@ -31,6 +31,7 @@ import {
 	setSkillAdmissionResolver,
 	settleSessionsForShutdown,
 } from "../agent";
+import { initRepo } from "../git/testFixtures";
 import { HistoryIndex } from "../history";
 import { listProjects, openProject } from "../projects";
 import { setTrashImplementationForTests } from "../trash";
@@ -74,10 +75,7 @@ function git(cwd: string, ...args: string[]): void {
 function gitRepo(name: string): string {
 	const repo = join(root, name);
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");
