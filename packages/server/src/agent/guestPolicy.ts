@@ -1,6 +1,11 @@
-import type { ExtensionFactory, ToolCallEventResult } from "@earendil-works/pi-coding-agent";
+import {
+	type ExtensionFactory,
+	getAgentDir,
+	type ToolCallEventResult,
+} from "@earendil-works/pi-coding-agent";
 import { GUEST_APPROVAL_OPTIONS, type GuestApprovalOption } from "@thinkrail/contracts";
 import { isHostLoadedPath, isInsideWorkspace } from "./artifactsGuard";
+import { type InstructionFile, withInstructions, withoutLinksOutside } from "./instructionFiles";
 import { selectForToolCall } from "./webUiContext";
 
 /** A person whose message or answer a chat's current work follows, who may not run commands there. */
@@ -160,8 +165,18 @@ const blocked = (reason: string): ToolCallEventResult => ({ block: true, reason 
 const isApprovalOption = (value: unknown): value is GuestApprovalOption =>
 	(GUEST_APPROVAL_OPTIONS as readonly unknown[]).includes(value);
 
-/** Holds a call that may leave the chat, while a guest drives its work, for an owner's answer (agent SPEC § Shared chats). */
+/** While a guest drives a chat's work: holds a call that may leave the chat for an owner's answer, and leaves out instructions linked from outside the project (agent SPEC § Shared chats). */
 export const guestToolPolicy: ExtensionFactory = (pi) => {
+	let prompt: { contextFiles: InstructionFile[] } = { contextFiles: [] };
+	pi.on("before_agent_start", (event) => {
+		prompt = event.systemPromptOptions;
+	});
+	pi.on("context_with_system", (event, ctx) => {
+		const root = rootOf(ctx.sessionManager.getSessionId());
+		if (guestsNotAllowed(root, guestDriversOf(root)).length === 0) return undefined;
+		const files = withoutLinksOutside(prompt.contextFiles, ctx.cwd, getAgentDir());
+		return { messages: withInstructions(event.messages, files) };
+	});
 	pi.on("tool_call", async (event, ctx) => {
 		if (![...chats.values()].some((chat) => chat.drivers.size > 0)) return undefined;
 		const root = rootOf(ctx.sessionManager.getSessionId());

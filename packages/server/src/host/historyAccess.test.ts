@@ -3,9 +3,11 @@ import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import type {
 	ChatCreateResult,
 	HistorySearchResult,
+	RepeatMatch,
 	SearchQueryResult,
 	Workspace,
 } from "@thinkrail/contracts";
+import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { startGuestHost } from "./guestHost.fixture";
 import { until } from "./testFixtures";
 
@@ -120,4 +122,33 @@ test("search.query answers and counts only the chats the principal reads", async
 		{ total: 2, sessions: [mine.sessionId] },
 		{ total: 1, sessions: [mine.sessionId] },
 	]);
+});
+
+test("history.repeat counts only the chats the principal reads", async () => {
+	const text =
+		"Compare every okapi enclosure with the feeding plan and list the ones that are late.";
+	const agentDir = process.env.PI_CODING_AGENT_DIR ?? "";
+	for (const day of [1, 2, 3]) {
+		const cwd = `/okapi-${day}`;
+		writeFixtureSession(defaultSessionDirFor(agentDir, cwd), {
+			id: `okapi-${day}`,
+			cwd,
+			messages: [{ role: "user", text, timestamp: Date.UTC(2026, 9, day) }],
+		});
+	}
+	await host.request("settings.update", { config: { repeatHints: true } });
+	const mine = await host.request<ChatCreateResult>("chat.create", {});
+	const check = (client: typeof host) =>
+		client.request<{ match: RepeatMatch | null }>("history.repeat", {
+			text,
+			sessionId: mine.sessionId,
+		});
+	let owned = await check(host);
+	while (owned.match?.sessions !== 3) {
+		await Bun.sleep(50);
+		owned = await check(host);
+	}
+
+	const guest = await guests.guest("prompter", { kind: "session", id: mine.sessionId });
+	expect((await check(guest)).match).toBeNull();
 });

@@ -113,6 +113,19 @@ test("history.repeat matches once on; 'never' mutes it and is reported without t
 	expect(JSON.stringify(events)).not.toContain(match?.fingerprint ?? "-");
 });
 
+test("a check counts only the chats its person may read", async () => {
+	seed(4);
+	updateConfig({ repeatHints: true });
+	const readable = (ids: string[]) =>
+		checkRepeat({ text: draft }, index, (sessionId) => ids.includes(sessionId));
+	expect((await readable(["seed-0", "seed-1", "seed-2"])).match?.sessions).toBe(3);
+	expect((await readable(["seed-0"])).match).toBeNull();
+	const asked: string[] = [];
+	const other = "Translate the release notes into Polish and keep every heading as it is now.";
+	await checkRepeat({ text: other }, index, (sessionId) => asked.push(sessionId) > 0);
+	expect(asked).toEqual([]);
+});
+
 test("an existing template covering the text silences the hint", async () => {
 	seed(4);
 	updateConfig({ repeatHints: true });

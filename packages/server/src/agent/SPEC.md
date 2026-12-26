@@ -1831,6 +1831,16 @@ in the chat (empty: the sender may).
   it with a reason the agent reads. An owner-approved call skips MCP's own confirmation of the same call
   (`allowedElsewhere`), so a guest never sees, or answers, a lasting MCP grant. *Limit:* a policy, not
   isolation ([[remote-access]] Decision 1): an allowed command runs as the host's user.
+- **Instruction files that are links.** pi reads `AGENTS.md` / `CLAUDE.md` through links, wherever they lead, and
+  so does ThinkRail for the owner. While guest drivers not yet allowed in the chat are behind its
+  work, each model request leaves out the project's own files that lead out of it (`instructionFiles.ts`), since the
+  guest could ask the agent for their text. This edits the request (`context_with_system`), not the run's prompt
+  options: pi keeps earlier prompts in the transcript and only appends changes, and a guest's steer joins a run
+  whose prompt is already set. Kept are links into the chat's
+  folder or to a Markdown file in a checkout of the same repository (they share one Git folder), and the owner's
+  own files in pi's agent folder and above the project; a link to one of those counts as that file. The
+  transcript is not changed, so work the owner starts next has every file again. *Limit:* what the agent already wrote
+  in the chat stays there, and an extension that replaces the whole system prompt goes around this.
 - **A guest starts no extension command** (`admitText`, the one gate before pi for a prompt, a steer, a
   follow-up, a nudge and a workspace's first message). pi runs the handler of `/name` at once, with no
   tool call the policy could hold, so `/mcp logout` would pass the roles on `mcp.*`. Text whose first word
