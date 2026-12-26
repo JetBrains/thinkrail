@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { PRODUCT_NAME } from "../constants/branding";
 import {
+	selectAllows,
 	selectMayAddProjects,
 	selectOnboardingEligible,
 	selectRepoProjects,
@@ -100,11 +101,18 @@ export function WelcomePanel() {
 	};
 
 	const project = projects.find((p) => p.id === selectedProjectId) ?? projects[0] ?? null;
+	const readsSpecs = useAppStore(
+		(s) => project !== null && selectAllows(s, "project.hasSpecs", { projectId: project.id }),
+	);
 
 	useEffect(() => {
 		const projectId = project?.id;
 		if (!projectId) {
 			setHasSpecs(null);
+			return;
+		}
+		if (!readsSpecs) {
+			setHasSpecs(true);
 			return;
 		}
 		let cancelled = false;
@@ -120,7 +128,7 @@ export function WelcomePanel() {
 		return () => {
 			cancelled = true;
 		};
-	}, [project?.id]);
+	}, [project?.id, readsSpecs]);
 
 	const { openProject, pickAndOpen, enterHostPath, startNewProject, cloneRepository, dialogs } =
 		useOpenProject((opened, { setup }) => {

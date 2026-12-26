@@ -16,6 +16,7 @@ import { type LayoutAttention, readLayoutSelection, tupleKey } from "../../lib";
 import { AuxiliaryPaneHeader, AuxiliaryPaneHideButton } from "./AuxiliaryPaneHeader";
 import { resizeVisibleAuxiliaryGroups, visibleAuxiliaryGroups } from "./auxiliaryPresentation";
 import {
+	auxiliaryGroupCount,
 	canCreateSideGroup,
 	canJoinAuxiliaryGroup,
 	canPlaceLayoutTab,
@@ -215,7 +216,7 @@ export function SideGroupMenu({
 	const missing = unplacedToolsForRegion(document, side);
 	const toolPane = group.tabs.some((tab) => tab.kind === "tool");
 	if (!onNewTerminal && missing.length === 0) return null;
-	const paneBelowAvailable = !toolPane || document[side].groups.length < limit;
+	const paneBelowAvailable = !toolPane || auxiliaryGroupCount(document, side) < limit;
 	const newTerminalPaneLabel =
 		side === "bottom"
 			? t("workbench.group.newTerminalPaneRight")

@@ -141,8 +141,8 @@ test("a chip with one artifact is a disclosure too: it expands a one-row list an
 		act(async () => {
 			element?.dispatchEvent(new dom.Event("click", { bubbles: true, cancelable: true }));
 		});
-	try {
-		await act(async () =>
+	const render = (onOpenChange: ((path: string) => void) | undefined) =>
+		act(async () =>
 			root.render(
 				<TooltipProvider>
 					<TurnDivider
@@ -157,13 +157,15 @@ test("a chip with one artifact is a disclosure too: it expands a one-row list an
 							receipt: null,
 						}}
 						onOpenSpec={(path) => calls.push(`spec:${path}`)}
-						onOpenChange={(path) => calls.push(`change:${path}`)}
+						onOpenChange={onOpenChange}
 						onOpenArtifact={(path) => calls.push(`artifact:${path}`)}
 						onReveal={(tab) => calls.push(`reveal:${tab}`)}
 					/>
 				</TooltipProvider>,
 			),
 		);
+	try {
+		await render((path) => calls.push(`change:${path}`));
 		const chip = container.querySelector('[data-testid="turn-divider-files"]');
 		expect(chip?.getAttribute("aria-expanded")).toBe("false");
 		expect(chip?.lastElementChild?.tagName.toLowerCase()).toBe("svg");
@@ -177,6 +179,10 @@ test("a chip with one artifact is a disclosure too: it expands a one-row list an
 
 		await click(items[0] ?? null);
 		expect(calls).toEqual(["reveal:changes", "change:notes.txt"]);
+
+		expect(items[0]?.hasAttribute("disabled")).toBe(false);
+		await render(undefined);
+		expect(items[0]?.hasAttribute("disabled")).toBe(true);
 
 		await click(chip);
 		expect(chip?.getAttribute("aria-expanded")).toBe("false");

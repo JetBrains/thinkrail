@@ -39,6 +39,7 @@ import {
 	type WorkbenchFrame,
 	type WorkspaceLayoutDocument,
 	type WorkspaceViewState,
+	withStoredTools,
 } from "../layout";
 
 const LOCAL_LAYOUT_VERSION = 1;
@@ -968,7 +969,11 @@ export async function commitWorkspaceLayout(
 	const currentDocument = state.layoutDocumentsByWorkspace[workspaceId];
 	const effectiveDocument =
 		baseDocument && currentDocument
-			? rebaseProjectedDocument(baseDocument, document, currentDocument)
+			? rebaseProjectedDocument(
+					baseDocument,
+					withStoredTools(document, baseDocument),
+					currentDocument,
+				)
 			: document;
 	const validationErrors = validateLayoutDocument(effectiveDocument, 32, 32);
 	if (validationErrors.length > 0) throw new Error(validationErrors.join(" "));

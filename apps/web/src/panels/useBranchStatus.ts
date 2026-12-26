@@ -16,6 +16,7 @@ import {
 	withDivergence,
 } from "./branchStatusState";
 import { createSingleFlight } from "./singleFlight";
+import { useReadableWorkspace } from "./useWorkspaceRead";
 
 type BranchStatusRequestParams = { workspaceId: string; allowCached?: true; skipFetch?: true };
 
@@ -171,8 +172,8 @@ export function useBranchStatus(
 	status: ConnectionStatus,
 	options: { pollChecks?: boolean } = {},
 ): BranchStatusHookState {
-	const workspaceId = workspace?.id ?? null;
-	const key = workspace ? `${workspace.id}\0${workspace.branch}` : null;
+	const workspaceId = useReadableWorkspace(workspace?.id ?? null, "workspace.branchStatus");
+	const key = workspace && workspaceId ? `${workspace.id}\0${workspace.branch}` : null;
 	const currentKey = useRef(key);
 	const connected = useAppStore((s) => status === "connected" && s.protocolVersion !== null);
 	const connectedRef = useRef(connected);

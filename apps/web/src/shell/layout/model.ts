@@ -482,6 +482,14 @@ export function findPlacedResource(
 	);
 }
 
+const totalWeight = (groups: readonly LayoutSideGroup[]) =>
+	groups.reduce((sum, group) => sum + group.weight, 0);
+
+function weighted(groups: readonly LayoutSideGroup[], total: number): LayoutSideGroup[] {
+	const scale = total / totalWeight(groups);
+	return groups.map((group) => ({ ...group, weight: group.weight * scale }));
+}
+
 function withoutEmptyGroup(
 	document: WorkspaceLayoutDocument,
 	area: LayoutAuxiliaryRegion,
@@ -489,25 +497,30 @@ function withoutEmptyGroup(
 ): WorkspaceLayoutDocument {
 	const region = document[area];
 	if (region.groups.some((group) => group.id === groupId && group.tabs.length > 0)) return document;
-	const groups = region.groups.filter((group) => group.id !== groupId);
+	const groups = weighted(
+		region.groups.filter((group) => group.id !== groupId),
+		1,
+	);
 	return {
 		...document,
 		[area]: { ...region, groups, visible: region.visible && groups.length > 0 },
 	};
 }
 
-/** The document for a page that may not run terminals: every terminal tab gone, and a side or bottom group that leaves empty or, at the bottom, is empty (it offers only a new terminal). */
-export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLayoutDocument {
+function withoutTabs(
+	document: WorkspaceLayoutDocument,
+	gone: (tab: LayoutTab) => boolean,
+	groupGone: (area: LayoutAuxiliaryRegion, group: LayoutSideGroup) => boolean = () => false,
+): WorkspaceLayoutDocument {
 	let shown = document;
 	for (const tab of collectCenterGroups(document.center).flatMap((group) => group.tabs)) {
-		if (tab.kind === "terminal") shown = removeTabEverywhere(shown, tab.id);
+		if (gone(tab)) shown = removeTabEverywhere(shown, tab.id);
 	}
 	for (const area of ["left", "right", "bottom"] as const) {
 		for (const group of document[area].groups) {
-			const offersTerminal = area === "bottom" && group.tabs.length === 0;
-			if (!offersTerminal && !group.tabs.some((tab) => tab.kind === "terminal")) continue;
+			if (!groupGone(area, group) && !group.tabs.some(gone)) continue;
 			for (const tab of group.tabs) {
-				if (tab.kind === "terminal") shown = removeTabEverywhere(shown, tab.id);
+				if (gone(tab)) shown = removeTabEverywhere(shown, tab.id);
 			}
 			shown = withoutEmptyGroup(shown, area, group.id);
 		}
@@ -515,8 +528,95 @@ export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLa
 	return shown;
 }
 
+/** The document for a page that may not run terminals: every terminal tab gone, and a side or bottom group that leaves empty or, at the bottom, is empty (it offers only a new terminal). */
+export function withoutTerminals(document: WorkspaceLayoutDocument): WorkspaceLayoutDocument {
+	return withoutTabs(
+		document,
+		(tab) => tab.kind === "terminal",
+		(area, group) => area === "bottom" && group.tabs.length === 0,
+	);
+}
+
+/** The document for a page that may not read what `tools` show: their tabs gone with the groups that leaves empty, and no rail or menu offers them. */
+export function withoutTools(
+	document: WorkspaceLayoutDocument,
+	tools: readonly LayoutToolId[],
+): WorkspaceLayoutDocument {
+	if (tools.length === 0 && !document.hiddenTools?.length) return document;
+	const shown = withoutTabs(document, (tab) => tab.kind === "tool" && tools.includes(tab.tool));
+	const gone = (area: LayoutAuxiliaryRegion) =>
+		document[area].groups.filter(({ id }) => !shown[area].groups.some((group) => group.id === id));
+	return {
+		...shown,
+		hiddenTools: tools,
+		hiddenGroups: { left: gone("left"), right: gone("right"), bottom: gone("bottom") },
+	};
+}
+
+/** How many groups a region holds against its limit, the ones `withoutTools` hides included. */
+export function auxiliaryGroupCount(
+	document: WorkspaceLayoutDocument,
+	region: LayoutAuxiliaryRegion,
+): number {
+	return document[region].groups.length + (document.hiddenGroups?.[region].length ?? 0);
+}
+
+function withStoredGroups<Region extends LayoutSideRegion | LayoutBottomRegion>(
+	shown: Region,
+	stored: Region,
+	hidden: readonly LayoutToolId[],
+): Region {
+	const isHidden = (tab: LayoutTab) => tab.kind === "tool" && hidden.includes(tab.tool);
+	const holders = stored.groups.filter((group) => group.tabs.some(isHidden));
+	if (holders.length === 0) return shown;
+	const lost = holders.filter((holder) => !shown.groups.some(({ id }) => id === holder.id));
+	const room = lost.length === stored.groups.length ? 1 : 1 - totalWeight(lost);
+	const groups = weighted(shown.groups, room).map((group) => {
+		const holder = holders.find(({ id }) => id === group.id);
+		if (!holder) return group;
+		const tabs = [...group.tabs];
+		for (const [index, tab] of holder.tabs.entries()) {
+			if (isHidden(tab)) tabs.splice(index, 0, tab);
+		}
+		return { ...group, tabs };
+	});
+	for (const holder of lost) {
+		groups.splice(stored.groups.indexOf(holder), 0, {
+			...holder,
+			tabs: holder.tabs.filter(isHidden),
+		});
+	}
+	return {
+		...shown,
+		groups: weighted(groups, 1),
+		visible: shown.groups.length > 0 ? shown.visible : stored.visible,
+	};
+}
+
+const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A document changed on a page `withoutTools`, as it is stored: the hidden tools back where `stored` holds them, and every region the page left as it rendered it is `stored`'s own. */
+export function withStoredTools(
+	document: WorkspaceLayoutDocument,
+	stored: WorkspaceLayoutDocument,
+): WorkspaceLayoutDocument {
+	const { hiddenTools = [], hiddenGroups: _hiddenGroups, ...shown } = document;
+	if (hiddenTools.length === 0) return document;
+	const offered = withoutTools(stored, hiddenTools);
+	const rendered = [offered, withoutTerminals(offered)];
+	const region = <Area extends LayoutAuxiliaryRegion>(area: Area) =>
+		rendered.some((base) => sameJson(base[area], shown[area]))
+			? stored[area]
+			: withStoredGroups(shown[area], stored[area], hiddenTools);
+	return { ...shown, left: region("left"), right: region("right"), bottom: region("bottom") };
+}
+
+/** The tools a rail or menu may offer to show. */
 export function unplacedTools(document: WorkspaceLayoutDocument): readonly LayoutToolId[] {
-	return LAYOUT_TOOLS.filter((tool) => findPlacedResource(document, toolTab(tool)) === null);
+	return LAYOUT_TOOLS.filter(
+		(tool) =>
+			!document.hiddenTools?.includes(tool) && findPlacedResource(document, toolTab(tool)) === null,
+	);
 }
 
 export function unplacedToolsForRegion(
@@ -838,9 +938,8 @@ export function canCreateAuxiliaryGroup(
 	maxGroups: number,
 	insertAt?: number,
 ): boolean {
-	const currentCount = document[region].groups.length;
-	if (currentCount + 1 > Math.max(maxGroups, currentCount)) return false;
-	return insertAt === undefined || (insertAt >= 0 && insertAt <= currentCount);
+	if (auxiliaryGroupCount(document, region) >= maxGroups) return false;
+	return insertAt === undefined || (insertAt >= 0 && insertAt <= document[region].groups.length);
 }
 
 export function canCreateSideGroup(
@@ -859,6 +958,7 @@ export function createAuxiliaryGroup(
 	tab: LayoutSideTab,
 	insertAt: number,
 	maxGroups: number,
+	groupId: string = createLayoutId(`${region}-group`),
 ): LayoutOperationResult {
 	const resolved = resolvePlacedResource(document, tab);
 	if (resolved.conflictingId) return { reason: t("workbench.layout.tabIdConflict") };
@@ -879,7 +979,7 @@ export function createAuxiliaryGroup(
 		weight: group.weight * retainedWeight,
 	}));
 	const group: LayoutSideGroup = {
-		id: createLayoutId(`${region}-group`),
+		id: groupId,
 		weight: newWeight,
 		folded: false,
 		tabs: [movingTab],
@@ -1098,6 +1198,7 @@ export function showBottom(
 	maxBottomGroups: number,
 	attention?: LayoutAttention,
 ): LayoutOperationResult {
+	const closed = unplacedTools(document);
 	const populated = document.bottom.groups.some((group) => group.tabs.length > 0);
 	if (populated) {
 		const shown = setBottomVisibility(document, true);
@@ -1111,8 +1212,7 @@ export function showBottom(
 	}
 	const tool = TOOL_RESTORE_ORDER.find(
 		(candidate) =>
-			document.toolRestoreTargets[candidate]?.region === "bottom" &&
-			!findPlacedResource(document, toolTab(candidate)),
+			document.toolRestoreTargets[candidate]?.region === "bottom" && closed.includes(candidate),
 	);
 	if (tool) return revealTool(document, tool, maxSideGroups, maxBottomGroups);
 	if (document.bottom.groups.length > 0) {
@@ -1144,6 +1244,7 @@ export function showSide(
 	maxSideGroups: number,
 	attention?: LayoutAttention,
 ): LayoutOperationResult {
+	const closed = unplacedTools(document);
 	if (document[side].groups.length > 0) {
 		const shown = setSideVisibility(document, side, true);
 		const preferredId = attention?.lastFocusedSideGroupId[side];
@@ -1156,13 +1257,11 @@ export function showSide(
 			const restore =
 				TOOL_RESTORE_ORDER.find(
 					(candidate) =>
-						document.toolRestoreTargets[candidate]?.region === side &&
-						!findPlacedResource(document, toolTab(candidate)),
+						document.toolRestoreTargets[candidate]?.region === side && closed.includes(candidate),
 				) ??
 				TOOL_RESTORE_ORDER.find(
 					(candidate) =>
-						LAYOUT_TOOL_DEFAULT_SIDES[candidate] === side &&
-						!findPlacedResource(document, toolTab(candidate)),
+						LAYOUT_TOOL_DEFAULT_SIDES[candidate] === side && closed.includes(candidate),
 				);
 			if (restore) return revealTool(shown, restore, maxSideGroups);
 		}
@@ -1171,13 +1270,10 @@ export function showSide(
 	const tool =
 		TOOL_RESTORE_ORDER.find(
 			(candidate) =>
-				document.toolRestoreTargets[candidate]?.region === side &&
-				!findPlacedResource(document, toolTab(candidate)),
+				document.toolRestoreTargets[candidate]?.region === side && closed.includes(candidate),
 		) ??
 		TOOL_RESTORE_ORDER.find(
-			(candidate) =>
-				LAYOUT_TOOL_DEFAULT_SIDES[candidate] === side &&
-				!findPlacedResource(document, toolTab(candidate)),
+			(candidate) => LAYOUT_TOOL_DEFAULT_SIDES[candidate] === side && closed.includes(candidate),
 		);
 	return tool ? revealTool(document, tool, maxSideGroups) : { document };
 }
@@ -1258,8 +1354,20 @@ export function revealTool(
 			focusTabId: requestedTab.id,
 		};
 	}
-	if (groups.length > 0 && groups.length >= maxGroups) {
-		const group = groups.find((candidate) => canJoinAuxiliaryGroup(candidate, requestedTab));
+	if (auxiliaryGroupCount(document, region) >= maxGroups) {
+		const joinable = (candidate: LayoutSideGroup) => canJoinAuxiliaryGroup(candidate, requestedTab);
+		const group = groups.find(joinable);
+		const hidden = group ? undefined : document.hiddenGroups?.[region].find(joinable);
+		if (hidden) {
+			return createAuxiliaryGroup(
+				document,
+				region,
+				requestedTab,
+				groups.length,
+				Number.POSITIVE_INFINITY,
+				hidden.id,
+			);
+		}
 		if (!group) return { reason: t("workbench.layout.noAuxiliaryGroup") };
 		return moveTabToGroup(
 			{

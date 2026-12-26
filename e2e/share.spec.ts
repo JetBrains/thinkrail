@@ -12,10 +12,15 @@ import {
 } from "@thinkrail/contracts";
 import {
 	closeSettings,
+	enterDefaultWorkspace,
+	loadPersistedWorkspaces,
 	openChatMenu,
 	openFixtureProject,
 	openSettingsSection,
+	PHONE_VIEWPORT,
+	revealWorkbenchTool,
 } from "./fixtures/app";
+import { type Guest, type GuestOptions, joinAsGuest } from "./fixtures/guests";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -409,5 +414,106 @@ test("a guest opens a second share in the same browser: the owner approves it in
 	} finally {
 		wire.close();
 		await guestContext.close();
+	}
+});
+
+/** Every request the page made that the host refused for its role, by method. */
+function watchRefused(page: Page, refused: string[]): void {
+	page.on("websocket", (socket) => {
+		const methods = new Map<string, string>();
+		socket.on("framesent", ({ payload }) => {
+			const { id, method } = JSON.parse(payload.toString()) as { id?: string; method?: string };
+			if (id && method) methods.set(id, method);
+		});
+		socket.on("framereceived", ({ payload }) => {
+			const { id, errorCode } = JSON.parse(payload.toString()) as {
+				id?: string;
+				errorCode?: string;
+			};
+			if (id && errorCode === "ACCESS_DENIED") refused.push(methods.get(id) ?? id);
+		});
+	});
+}
+
+test("a guest of one chat in a project is shown only the panels the share opens, and the page asks nothing the host refuses", async ({
+	browser,
+	page,
+}) => {
+	const wire = await E2eWire.connect(hostPort());
+	const guests: Guest[] = [];
+	const refused = { desktop: [] as string[], phone: [] as string[] };
+	try {
+		await openFixtureProject(page);
+		await enterDefaultWorkspace(page);
+		const workspace = loadPersistedWorkspaces().find(({ kind }) => kind === "default");
+		if (!workspace) throw new Error("the fixture project has no Default workspace");
+		const { sessionId } = await wire.request("session.create", { workspaceId: workspace.id });
+		await wire.request("session.dispose", { sessionId });
+		seedWorkspaceSession(workspace.worktreePath, {
+			id: sessionId,
+			name: SHARED,
+			messages: [
+				{ role: "user", text: `Start ${SHARED}.`, timestamp: BASE_TS },
+				{ role: "assistant", text: "Checklist drafted.", timestamp: BASE_TS + 1 },
+			],
+		});
+		const join = async (name: string, refusals: string[], device: GuestOptions = {}) => {
+			const guest = await joinAsGuest(browser, hostPort(), "prompter", name, {
+				...device,
+				scope: { kind: "session", id: sessionId },
+				to: `/#/v1/projects/${workspace.projectId}/workspaces/${workspace.id}/chats/${sessionId}`,
+				onPage: (guestPage) => watchRefused(guestPage, refusals),
+			});
+			guests.push(guest);
+			await expect(guest.page.getByText("Checklist drafted.")).toBeVisible({ timeout: 15_000 });
+			return guest.page;
+		};
+
+		const desktop = await join("Mira", refused.desktop);
+		await expect(desktop.getByTestId("plan-rail-pane")).toBeVisible();
+		await shot(desktop, "one-chat-desktop");
+		for (const tool of ["specs", "files", "artifacts", "review"]) {
+			await expect(desktop.getByTestId(`tool-rail-${tool}`)).toHaveCount(0);
+		}
+		await desktop.getByTestId("tool-rail-plan").click();
+		await expect(desktop.getByTestId("plan-rail-pane")).toBeHidden();
+		await desktop.keyboard.press("Control+j");
+		await expect(desktop.getByTestId("plan-rail-pane")).toBeVisible();
+		await revealWorkbenchTool(desktop, "context");
+		await expect(desktop.getByTestId("context-rail-pane")).toBeVisible();
+		await revealWorkbenchTool(desktop, "resources");
+		await expect(desktop.getByTestId("resources-pane")).toBeVisible();
+		await desktop.reload();
+		await expect(desktop.getByTestId("resources-pane")).toBeVisible();
+		await expect(desktop.getByText("Checklist drafted.")).toBeVisible();
+
+		const phone = await join("Noor", refused.phone, {
+			viewport: PHONE_VIEWPORT,
+			hasTouch: true,
+			isMobile: true,
+		});
+		await shot(phone, "one-chat-phone");
+		await expect(phone.getByTestId("mobile-chips").getByRole("button")).toHaveText([
+			"Chats",
+			"Plan",
+			"Resources",
+		]);
+		for (const [tool, content] of [
+			["chats", SHARED],
+			["plan", null],
+			["resources", null],
+		] as const) {
+			await phone.getByTestId(`mobile-chip-${tool}`).tap();
+			const screen = phone.getByTestId("mobile-screen");
+			await expect(screen).toHaveAttribute("data-screen", "tool");
+			await expect(
+				content === null ? screen.getByTestId(`${tool}-pane`) : screen.getByText(content),
+			).toBeVisible();
+			await phone.getByTestId("mobile-back").tap();
+		}
+		expect(refused).toEqual({ desktop: [], phone: [] });
+	} finally {
+		wire.close();
+		for (const guest of guests) await guest.leave();
 	}
 });

@@ -4,7 +4,7 @@ import { hostSessionGlance, sessionGlance } from "../chat/planView";
 import { TodoAddRow, TodoRows } from "../chat/TodoList";
 import { useToolRegistry } from "../chat/toolRegistry";
 import { useChatTodos } from "../chat/useChatTodos";
-import { useAppStore } from "../store";
+import { selectHiddenTools, useAppStore } from "../store";
 import { getTransport } from "../transport";
 
 export default function PlanRailPane({
@@ -22,6 +22,7 @@ export default function PlanRailPane({
 			.catch(() => {});
 	}, [workspaceId, sessionId]);
 	const toolRegistry = useToolRegistry();
+	const readsFiles = useAppStore((s) => !selectHiddenTools(s, workspaceId).includes("files"));
 	const glance = useAppStore((s) => {
 		const runtime = s.sessions[sessionId];
 		if (!runtime) return "waiting" as const;
@@ -57,7 +58,7 @@ export default function PlanRailPane({
 					<TodoRows
 						plan={plan.data}
 						glance={glance}
-						onOpenChanges={plan.openChanges}
+						onOpenChanges={readsFiles ? plan.openChanges : undefined}
 						onRemove={plan.remove}
 					/>
 				)}

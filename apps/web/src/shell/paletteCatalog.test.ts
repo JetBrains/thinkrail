@@ -95,6 +95,7 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		historyAvailable: false,
 		findInFilesAvailable: false,
 		changesAvailable: true,
+		hiddenTools: [],
 		centerGroupCount: 1,
 		mayAddProjects: true,
 		addServer: null,
@@ -383,6 +384,7 @@ describe("palette focus commands", () => {
 		row("view.changes", catalog)?.run?.();
 		expect(shown).toEqual(["all", "changed"]);
 		expect(row("view.changes", deps({ changesAvailable: false }))).toBeUndefined();
+		expect(row("view.show.files", deps({ hiddenTools: ["files"] }))).toBeUndefined();
 	});
 });
 

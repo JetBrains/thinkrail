@@ -5,6 +5,7 @@ import {
 	type EditorTab,
 	isFileComparison,
 	layoutOpenOptionsForNavigation,
+	selectHiddenTools,
 	shouldAdvanceAcceptedNavigation,
 	toast,
 	useAppStore,
@@ -47,6 +48,7 @@ import {
 	toggleAuxiliaryPanels,
 	type WorkspaceLayoutDocument,
 	withAvailablePlacementId,
+	withoutTools,
 } from "../layout";
 import { terminalLayoutId } from "../terminalReconciliation";
 
@@ -283,6 +285,8 @@ export function useLayoutIntentProcessing(
 					panelsToRestore?: readonly LayoutAuxiliaryRegion[];
 			  }
 			| undefined;
+		const hiddenTools = selectHiddenTools(currentState, workspaceId);
+		const offered = withoutTools(document, hiddenTools);
 		switch (layoutIntent.kind) {
 			case "open": {
 				const cacheTab = toLayoutTab(layoutIntent.tab);
@@ -422,6 +426,7 @@ export function useLayoutIntentProcessing(
 				break;
 			}
 			case "reveal-tool": {
+				if (hiddenTools.includes(layoutIntent.tool)) break;
 				const revealed = revealTool(document, layoutIntent.tool, maxSideGroups, maxBottomGroups);
 				if (!isLayoutUnavailable(revealed)) result = revealed;
 				break;
@@ -484,25 +489,25 @@ export function useLayoutIntentProcessing(
 				break;
 			}
 			case "toggle-side":
-				if (isAuxiliaryRegionShown(document[layoutIntent.side])) {
-					result = hideSide(document, layoutIntent.side, attention);
+				if (isAuxiliaryRegionShown(offered[layoutIntent.side])) {
+					result = hideSide(offered, layoutIntent.side, attention);
 				} else {
-					const shown = showSide(document, layoutIntent.side, maxSideGroups, attention);
+					const shown = showSide(offered, layoutIntent.side, maxSideGroups, attention);
 					if (!isLayoutUnavailable(shown)) result = shown;
 				}
 				break;
 			case "toggle-bottom":
-				if (isAuxiliaryRegionShown(document.bottom)) {
-					result = hideBottom(document, attention);
+				if (isAuxiliaryRegionShown(offered.bottom)) {
+					result = hideBottom(offered, attention);
 				} else {
-					const shown = showBottom(document, maxSideGroups, maxBottomGroups, attention);
+					const shown = showBottom(offered, maxSideGroups, maxBottomGroups, attention);
 					if (!isLayoutUnavailable(shown)) result = shown;
 				}
 				break;
 			case "toggle-all-panels":
 				result =
 					toggleAuxiliaryPanels(
-						document,
+						offered,
 						attention,
 						currentState.panelsToRestore,
 						maxSideGroups,
@@ -510,8 +515,7 @@ export function useLayoutIntentProcessing(
 					) ?? undefined;
 				break;
 			case "hide-all-panels":
-				result =
-					hideAuxiliaryPanels(document, attention, currentState.panelsToRestore) ?? undefined;
+				result = hideAuxiliaryPanels(offered, attention, currentState.panelsToRestore) ?? undefined;
 				break;
 		}
 		if (!result) return;
@@ -566,7 +570,7 @@ export function useLayoutIntentProcessing(
 				}
 			}
 		}
-		if (result.document !== document) {
+		if (result.document !== document && result.document !== offered) {
 			commit(result.document, nextAttention, result.panelsToRestore);
 		} else changeAttention(nextAttention);
 	}, [

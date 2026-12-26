@@ -236,6 +236,10 @@ that chat. The guest's tree holds that one chat and no project, its own sockets 
 reads "Misha is typing…" until she sends; her message reaches the owner with "Misha · Misha's laptop", and
 her own view names no author.
 
+Another test shares one chat of a project's Default workspace and joins it on a desktop and on a phone. It
+opens each panel and chip the guest is offered, finds none for Specs, Files, Review and Artifacts, and
+records every WebSocket reply: none may be `ACCESS_DENIED`.
+
 `viewer.spec.ts` joins a host-wide Viewer and opens three seeded chats: a question answered after a restart
 shows its receipt, and there are no suggestion chips, no Try again and no plan composer or Add task.
 

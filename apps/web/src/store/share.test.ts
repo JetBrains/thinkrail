@@ -14,6 +14,7 @@ import {
 	type AccessTarget,
 	selectAllows,
 	selectAnswersDialog,
+	selectHiddenTools,
 	selectLiveGrants,
 	selectOffersSkillsReload,
 	selectOtherViewers,
@@ -120,6 +121,27 @@ describe("what a connection may do, from METHOD_POLICIES and the welcome's princ
 		expect(allows(shared("full", { kind: "session", id: "s1" }, 500), "session.prompt")).toBe(
 			false,
 		);
+	});
+
+	test("hides the tools that read the workspace from a guest of one chat only", () => {
+		const hidden = (accessPrincipal: AccessPrincipalSummary | null) =>
+			selectHiddenTools(
+				{
+					protocolVersion: PROTOCOL_VERSION,
+					accessPrincipal,
+					workspaces: { p1: [workspace] },
+				},
+				"w1",
+			);
+		expect(hidden(shared("prompter", { kind: "session", id: "s1" }))).toEqual([
+			"specs",
+			"files",
+			"review",
+			"artifacts",
+		]);
+		expect(hidden(shared("viewer", { kind: "workspace", id: "w1" }))).toEqual([]);
+		expect(hidden(hostRole("viewer"))).toEqual([]);
+		expect(hidden(null)).toEqual([]);
 	});
 
 	test("a share reaches a shared method naming nothing, never a host-level one", () => {

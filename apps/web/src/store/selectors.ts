@@ -403,6 +403,26 @@ export function selectAllows(
 	);
 }
 
+const WORKSPACE_TOOL_READS = {
+	specs: "spec.graph",
+	files: "fs.readDir",
+	review: "review.get",
+	artifacts: "artifacts.list",
+} as const satisfies Partial<Record<LayoutToolId, WsMethodName>>;
+
+const NO_TOOLS: readonly LayoutToolId[] = [];
+
+/** The workbench tools that show only what this connection may not read of the workspace, as for a guest of one chat in it. */
+export function selectHiddenTools(
+	state: Parameters<typeof selectAllows>[0],
+	workspaceId: string,
+): readonly LayoutToolId[] {
+	const hidden = (
+		Object.keys(WORKSPACE_TOOL_READS) as (keyof typeof WORKSPACE_TOOL_READS)[]
+	).filter((tool) => !selectAllows(state, WORKSPACE_TOOL_READS[tool], { workspaceId }));
+	return hidden.length > 0 ? hidden : NO_TOOLS;
+}
+
 /** Whether this connection may answer an extension dialog: as `session.extUiReply`, raised to its `answerAccess`, which `admin` asks of the host. */
 export function selectAnswersDialog(
 	state: Parameters<typeof selectAllows>[0],
