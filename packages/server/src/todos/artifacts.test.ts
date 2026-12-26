@@ -294,10 +294,14 @@ test("app-state paths (.thinkrail/…) are never attributed — the todos JSON i
 
 test("a done item whose only changes are app-state paths attaches nothing", async () => {
 	const { store, root } = tempStore();
-	const todo = store.add({ title: "planning step" });
-	store.update(todo.id, { status: "done" });
-	await reconcileChangeArtifacts(store, root, SESSION, async () => [STORE_PATH]);
-	expect(store.get(todo.id)?.artifacts).toBeUndefined();
+	try {
+		const todo = store.add({ title: "planning step" });
+		store.update(todo.id, { status: "done" });
+		await reconcileChangeArtifacts(store, root, SESSION, async () => [STORE_PATH]);
+		expect(store.get(todo.id)?.artifacts).toBeUndefined();
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("reconcile is idempotent — a done item already carrying a change set is left untouched", async () => {

@@ -386,7 +386,12 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			{ ...input("ts"), limit: 2 },
+			{
+				text: "ts",
+				terms: [{ text: "ts", literal: false }],
+				limit: 2,
+				deadline: { expired: () => false },
+			},
 			(_root, path) => (path === "a-gone.ts" ? "missing" : path === "c-here.ts" ? null : 3),
 		);
 		expect(group.hits.map((hit) => [pathOf(hit), sizeOf(hit)])).toEqual([
@@ -442,7 +447,12 @@ describe("FileListCache", () => {
 		const group = searchFiles(
 			{ root: "/r", projectId: "p1", workspaceId: "w1", git: true },
 			files,
-			input("log"),
+			{
+				text: "log",
+				terms: [{ text: "log", literal: false }],
+				limit: 20,
+				deadline: { expired: () => false },
+			},
 			(root, path) => {
 				asked.push(`${root}|${path}`);
 				return path === "big.log" ? 4096 : "missing";

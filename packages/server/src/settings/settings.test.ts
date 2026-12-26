@@ -335,7 +335,8 @@ test("retired chat message order is stripped from disk and stale updates", () =>
 
 test("reviewAutoFix defaults off; an old config without it loads the default; toggling on round-trips", () => {
 	expect(DEFAULT_CONFIG.reviewAutoFix).toBe(false);
-	storeConfig({ theme: "dark" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
+	resetConfigCache();
 	expect(getConfig().reviewAutoFix).toBe(false);
 	const next = updateConfig({ reviewAutoFix: true });
 	expect(next.reviewAutoFix).toBe(true);
@@ -345,7 +346,11 @@ test("reviewAutoFix defaults off; an old config without it loads the default; to
 
 test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the default; out-of-range updates reject", () => {
 	expect(DEFAULT_CONFIG.reviewAutoFixRounds).toBe(3);
-	storeConfig({ theme: "dark", reviewAutoFixRounds: 99 });
+	writeFileSync(
+		join(dataDir, "config.json"),
+		JSON.stringify({ theme: "dark", reviewAutoFixRounds: 99 }),
+	);
+	resetConfigCache();
 	expect(getConfig().reviewAutoFixRounds).toBe(3);
 	expect(updateConfig({ reviewAutoFixRounds: 5 }).reviewAutoFixRounds).toBe(5);
 	resetConfigCache();
@@ -360,7 +365,8 @@ test("reviewAutoFixRounds defaults to 3; an old or malformed value loads the def
 
 test("agentReviewEnabled defaults off; an old config loads the default; toggling on round-trips; non-boolean rejected", () => {
 	expect(DEFAULT_CONFIG.agentReviewEnabled).toBe(false);
-	storeConfig({ theme: "dark" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
+	resetConfigCache();
 	expect(getConfig().agentReviewEnabled).toBe(false);
 	const next = updateConfig({ agentReviewEnabled: true });
 	expect(next.agentReviewEnabled).toBe(true);
@@ -401,7 +407,8 @@ test("onboardingDismissed defaults off; an old config loads the default; dismiss
 
 test("subagents default on; an old config inherits that default; toggling off round-trips", () => {
 	expect(DEFAULT_CONFIG.subagentsEnabled).toBe(true);
-	storeConfig({ theme: "dark" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
+	resetConfigCache();
 	expect(getConfig().subagentsEnabled).toBe(true);
 	const next = updateConfig({ subagentsEnabled: false });
 	expect(next.subagentsEnabled).toBe(false);
@@ -411,35 +418,44 @@ test("subagents default on; an old config inherits that default; toggling off ro
 
 test("the subagent limit defaults to 4, round-trips, and a malformed stored value falls back", () => {
 	expect(DEFAULT_CONFIG.subagentMaxConcurrent).toBe(4);
-	storeConfig({ subagentMaxConcurrent: 40 });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ subagentMaxConcurrent: 40 }));
+	resetConfigCache();
 	expect(getConfig().subagentMaxConcurrent).toBe(4);
 	expect(updateConfig({ subagentMaxConcurrent: 8 }).subagentMaxConcurrent).toBe(8);
 	resetConfigCache();
 	expect(getConfig().subagentMaxConcurrent).toBe(8);
 });
 
-const DISABLED_LISTS = [
+test("disabled extensions default empty, round-trip deduped, and keep unknown names", () => {
+	expect(DEFAULT_CONFIG.disabledExtensions).toEqual([]);
+	const published: AppConfigUpdate[] = [];
+	setSettingsPublisher((_config, applied) => published.push(applied));
+	expect(getConfig().disabledExtensions).toEqual([]);
+	const next = updateConfig({ disabledExtensions: ["visualize", "retired", "visualize"] });
+	expect(next.disabledExtensions).toEqual(["visualize", "retired"]);
+	expect(published.at(-1)?.disabledExtensions).toEqual(["visualize", "retired", "visualize"]);
+	resetConfigCache();
+	expect(getConfig().disabledExtensions).toEqual(["visualize", "retired"]);
+	expect(updateConfig({ disabledExtensions: [] }).disabledExtensions).toEqual([]);
+});
+
+test("disabled subagents default empty, round-trip deduped, and keep unknown names", () => {
+	expect(DEFAULT_CONFIG.disabledSubagents).toEqual([]);
+	const published: AppConfigUpdate[] = [];
+	setSettingsPublisher((_config, applied) => published.push(applied));
+	expect(getConfig().disabledSubagents).toEqual([]);
+	const next = updateConfig({ disabledSubagents: ["scout", "retired", "scout"] });
+	expect(next.disabledSubagents).toEqual(["scout", "retired"]);
+	expect(published.at(-1)?.disabledSubagents).toEqual(["scout", "retired", "scout"]);
+	resetConfigCache();
+	expect(getConfig().disabledSubagents).toEqual(["scout", "retired"]);
+	expect(updateConfig({ disabledSubagents: [] }).disabledSubagents).toEqual([]);
+});
+
+test.each([
 	["extensions", "disabledExtensions", "visualize", "extension names"],
 	["subagents", "disabledSubagents", "scout", "agent names"],
-] as const;
-
-test.each(DISABLED_LISTS)(
-	"disabled %s default empty, round-trip deduped, and keep unknown names",
-	(_label, key, name) => {
-		expect(DEFAULT_CONFIG[key]).toEqual([]);
-		const published: AppConfigUpdate[] = [];
-		setSettingsPublisher((_config, applied) => published.push(applied));
-		expect(getConfig()[key]).toEqual([]);
-		const next = updateConfig({ [key]: [name, "retired", name] });
-		expect(next[key]).toEqual([name, "retired"]);
-		expect(published.at(-1)?.[key]).toEqual([name, "retired", name]);
-		resetConfigCache();
-		expect(getConfig()[key]).toEqual([name, "retired"]);
-		expect(updateConfig({ [key]: [] })[key]).toEqual([]);
-	},
-);
-
-test.each(DISABLED_LISTS)(
+] as const)(
 	"a malformed disabled-%s update is rejected; a malformed stored list keeps valid names",
 	(_label, key, name, noun) => {
 		const published: AppConfig[] = [];
@@ -693,7 +709,8 @@ test("replay budget and composer growth updates reject malformed values before p
 test("JetBrains quota preferences default, persist, and survive an old partial config", () => {
 	expect(DEFAULT_CONFIG.jbcentralQuotaEnabled).toBe(true);
 	expect(DEFAULT_CONFIG.jbcentralQuotaRefreshSeconds).toBe(30);
-	storeConfig({ theme: "dark" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
+	resetConfigCache();
 	expect(getConfig()).toMatchObject({
 		jbcentralQuotaEnabled: true,
 		jbcentralQuotaRefreshSeconds: 30,
@@ -1086,7 +1103,8 @@ test("the worktree directory is unset by default, takes a trimmed absolute folde
 
 test("the settle idle window defaults to 7 days, accepts null for never, and rejects fractions", () => {
 	expect(DEFAULT_CONFIG.settleIdleDays).toBe(7);
-	storeConfig({ settleIdleDays: "soon" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settleIdleDays: "soon" }));
+	resetConfigCache();
 	expect(getConfig().settleIdleDays).toBe(7);
 
 	const before = getConfig();
@@ -1104,7 +1122,8 @@ test("the settle idle window defaults to 7 days, accepts null for never, and rej
 
 test("settled-removal suggestions are off by default and accept 1 to 365 days", () => {
 	expect(DEFAULT_CONFIG.settledRemovalDays).toBeNull();
-	storeConfig({ settledRemovalDays: "later" });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ settledRemovalDays: "later" }));
+	resetConfigCache();
 	expect(getConfig().settledRemovalDays).toBeNull();
 
 	expect(() => updateConfig({ settledRemovalDays: 0 })).toThrow(
@@ -1148,7 +1167,8 @@ test("the projects folder defaults to ~/thinkrail, is trimmed, and rejects blank
 
 test("locale defaults to system, keeps an unavailable tag, and rejects non-canonical values", () => {
 	expect(DEFAULT_CONFIG.locale).toBe("system");
-	storeConfig({ locale: 42 });
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ locale: 42 }));
+	resetConfigCache();
 	expect(getConfig().locale).toBe("system");
 
 	const before = getConfig();

@@ -246,7 +246,9 @@ test("completing initial-terminal reservation clears the durable marker exactly 
 });
 
 test("createWorkspace branches off a locally-present remote ref without a network fetch", async () => {
-	addOrigin();
+	const remoteRepo = join(dataDir, "remote.git");
+	git(repo, "init", "--bare", remoteRepo);
+	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
 	git(repo, "fetch", "origin");
 	const originSha = gitOut(repo, "rev-parse", "origin/main");
