@@ -42,6 +42,7 @@ import {
 	selectContextProject,
 	selectContextRepoProject,
 	selectHasTextSearchScope,
+	selectHiddenTools,
 	selectHistoryTarget,
 	selectHostAdmin,
 	selectHostReachable,
@@ -212,6 +213,9 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			s.activeWorkspaceId !== null &&
 			selectAllows(s, "terminal.attach", { workspaceId: s.activeWorkspaceId }),
 	);
+	const hiddenTools = useAppStore(
+		useShallow((s) => (s.activeWorkspaceId ? selectHiddenTools(s, s.activeWorkspaceId) : [])),
+	);
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const keybindings = useResolvedKeybindings();
 	const [pageZoom] = useState(readNativePageZoomBridge);
@@ -311,7 +315,11 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			keybindings,
 			pageZoom,
 			findInFilesAvailable: supportsTextSearch(protocolVersion) && textSearchScoped,
-			changesAvailable: activeWorkspace !== null && !isChatWorkspace(activeWorkspace),
+			changesAvailable:
+				activeWorkspace !== null &&
+				!isChatWorkspace(activeWorkspace) &&
+				!hiddenTools.includes("files"),
+			hiddenTools,
 			centerGroupCount: activeLayout ? collectCenterGroups(activeLayout.center).length : 0,
 			readAction,
 			canSettle: activeWorkspace !== null && canSettleWorkspace(protocolVersion, activeWorkspace),
@@ -418,6 +426,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		mayAddProjects,
 		addServer,
 		textSearchScoped,
+		hiddenTools,
 		terminalsAvailable,
 		editors,
 		projects,

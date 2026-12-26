@@ -4,7 +4,7 @@ import {
 	type JbcentralQuotaSnapshot,
 } from "@thinkrail/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useAppStore } from "@/store";
+import { selectAllows, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import {
 	JbcentralQuotaIndicator,
@@ -31,7 +31,9 @@ export function JbcentralQuotaTopbar() {
 	const [centralConnected, setCentralConnected] = useState(false);
 	const [snapshot, setSnapshot] = useState<JbcentralQuotaViewSnapshot>({ state: "hidden" });
 	const pollingRef = useRef<JbcentralQuotaPolling | null>(null);
-	const supported = protocolVersion !== null && protocolVersion >= JBCENTRAL_QUOTA_PROTOCOL_VERSION;
+	const allowed = useAppStore((state) => selectAllows(state, "provider.jbcentralQuota"));
+	const supported =
+		allowed && protocolVersion !== null && protocolVersion >= JBCENTRAL_QUOTA_PROTOCOL_VERSION;
 
 	useEffect(() => {
 		const update = () => setVisible(document.visibilityState === "visible");

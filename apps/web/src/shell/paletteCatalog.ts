@@ -114,6 +114,7 @@ export interface PaletteCatalogDeps {
 	readonly pageZoom: NativePageZoomBridge | null;
 	readonly findInFilesAvailable: boolean;
 	readonly changesAvailable: boolean;
+	readonly hiddenTools: readonly LayoutToolId[];
 	readonly centerGroupCount: number;
 	readonly readAction: "markRead" | "markUnread" | null;
 	readonly canSettle: boolean;
@@ -409,6 +410,7 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 	commands.push(...focusCommands(deps));
 	if (activeWorkspace) {
 		for (const tool of Object.keys(TOOL_LABELS) as PaletteTool[]) {
+			if (deps.hiddenTools.includes(tool)) continue;
 			commands.push({
 				id: `view.show.${tool}`,
 				title: t("commands.view.showTool", { tool: t(TOOL_LABELS[tool]) }),

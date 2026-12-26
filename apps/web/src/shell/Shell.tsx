@@ -33,6 +33,7 @@ import {
 	selectAnalyticsConsentPromptOpen,
 	selectContextProject,
 	selectContextRepoProject,
+	selectHiddenTools,
 	selectOnboardingActive,
 	useAppStore,
 } from "../store";
@@ -103,6 +104,10 @@ function ShellLayout() {
 	const StatusDot = status === "connected" ? RiCircleFill : Circle;
 	const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
+	const readsFiles = useAppStore(
+		(s) =>
+			s.activeWorkspaceId !== null && !selectHiddenTools(s, s.activeWorkspaceId).includes("files"),
+	);
 	const contextProject = useAppStore(selectContextProject);
 	const contextRepoProject = useAppStore(selectContextRepoProject);
 	const activeChat = activeWorkspace !== null && isChatWorkspace(activeWorkspace);
@@ -161,8 +166,8 @@ function ShellLayout() {
 					onAllPanels: toggleAllPanels,
 					onFocusGroup: focusCenterGroup,
 					onTerminal: focusTerminal,
-					onFiles: () => showFiles("all"),
-					...(activeChat ? {} : { onChanges: () => showFiles("changed") }),
+					...(readsFiles ? { onFiles: () => showFiles("all") } : {}),
+					...(readsFiles && !activeChat ? { onChanges: () => showFiles("changed") } : {}),
 					onSplitRight: runActiveTabAction,
 					onMoveTab: runActiveTabAction,
 				}

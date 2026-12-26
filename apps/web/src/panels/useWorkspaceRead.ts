@@ -1,6 +1,17 @@
+import type { WsMethodName } from "@thinkrail/contracts";
 import { useCallback, useEffect, useRef } from "react";
-import { selectWorkspaceTick, useAppStore } from "../store";
+import { selectAllows, selectWorkspaceTick, useAppStore } from "../store";
 import { createSingleFlight, type SingleFlight } from "./singleFlight";
+
+/** The workspace while this connection may call `method` on it, else null: nothing to read. */
+export function useReadableWorkspace(
+	workspaceId: string | null,
+	method: WsMethodName,
+): string | null {
+	return useAppStore((state) =>
+		workspaceId !== null && selectAllows(state, method, { workspaceId }) ? workspaceId : null,
+	);
+}
 
 interface WorkspaceReadHandlers<T> {
 	onResult: (value: T, workspaceId: string) => void;

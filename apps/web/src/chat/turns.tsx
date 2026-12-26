@@ -185,9 +185,9 @@ function ChatTurnViewImpl({
 					id={row.id}
 					data={row.data}
 					workspaceRoot={workspaceRoot}
-					onOpenSpec={onOpenSpec ?? (() => {})}
-					onOpenChange={onOpenChange ?? (() => {})}
-					onOpenArtifact={onOpenFile ?? (() => {})}
+					onOpenSpec={onOpenSpec}
+					onOpenChange={onOpenChange}
+					onOpenArtifact={onOpenFile}
 					onReviewTurn={onReviewTurn}
 					onReveal={onReveal ?? (() => {})}
 					stillRunning={stillRunning}
@@ -916,7 +916,8 @@ interface ArtifactGroup {
 	paths: string[];
 	label: (count: number) => string;
 	expanded: boolean;
-	onOpen: (path: string) => void;
+	/** None where this page may not read what the paths name. */
+	onOpen: ((path: string) => void) | undefined;
 	reveal: () => void;
 	stats?: ReadonlyMap<string, { added: number; removed: number }>;
 }
@@ -974,9 +975,10 @@ function ArtifactList({
 						<button
 							type="button"
 							data-testid={`${testid}-list-item`}
-							onClick={() => onOpen(path)}
+							disabled={!onOpen}
+							onClick={() => onOpen?.(path)}
 							title={path}
-							className="flex w-full items-center gap-4 rounded-sm px-4 py-2 text-left hover:bg-control-bg-hovered"
+							className="flex w-full items-center gap-4 rounded-sm px-4 py-2 text-left enabled:hover:bg-control-bg-hovered"
 						>
 							<Icon className="size-12 shrink-0 text-text-muted" />
 							<span className="min-w-0 flex-1 truncate text-text-muted">
@@ -1050,9 +1052,9 @@ export function TurnDivider({
 	id: string;
 	data: TurnDividerData;
 	workspaceRoot?: string | undefined;
-	onOpenSpec: (path: string) => void;
-	onOpenChange: (path: string) => void;
-	onOpenArtifact: (path: string) => void;
+	onOpenSpec: ((path: string) => void) | undefined;
+	onOpenChange: ((path: string) => void) | undefined;
+	onOpenArtifact: ((path: string) => void) | undefined;
 	onReviewTurn?: ((scope: GitDiffScope) => void) | undefined;
 	onReveal: (tab: DividerReveal) => void;
 	stillRunning?: StillRunning | undefined;

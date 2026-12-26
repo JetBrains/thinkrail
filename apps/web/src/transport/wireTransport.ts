@@ -55,7 +55,13 @@ import {
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { currentLocale } from "@thinkrail/locales/react";
-import { isChatsContainer, isConnectedGeneration, selectHostAdmin, useAppStore } from "../store";
+import {
+	isChatsContainer,
+	isConnectedGeneration,
+	selectAllows,
+	selectHostAdmin,
+	useAppStore,
+} from "../store";
 import { githubStarToast } from "./githubStar";
 import { createPiEventBatcher, shouldFlushPiEventsBefore } from "./piEventBatcher";
 import { WsTransport } from "./transport";
@@ -444,9 +450,10 @@ export function initTransport(): WsTransport {
 		refreshAccessState(connectionGeneration);
 		if (welcome.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION)
 			void refreshExtensionCatalog(connectionGeneration);
-		if (welcome.protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION)
+		if (welcome.protocolVersion < WORKSPACE_CREATION_PROTOCOL_VERSION)
+			useAppStore.getState().setWorkspaceCreations([]);
+		else if (selectAllows(useAppStore.getState(), "workspace.listCreations"))
 			refreshWorkspaceCreations(connectionGeneration);
-		else useAppStore.getState().setWorkspaceCreations([]);
 		if (welcome.protocolVersion >= SESSION_STATE_PROTOCOL_VERSION) {
 			hydrateSessionStates(connectionGeneration);
 		} else {
@@ -645,9 +652,14 @@ export function getTransport(): WsTransport {
 let surveyLoadGeneration = 0;
 
 export function loadInAppSurvey(): Promise<void> {
-	const protocol = useAppStore.getState().protocolVersion;
-	if (protocol === null || protocol < FEEDBACK_SURVEY_PROTOCOL_VERSION) {
-		useAppStore.getState().setInAppSurvey(null);
+	const state = useAppStore.getState();
+	const protocol = state.protocolVersion;
+	if (
+		protocol === null ||
+		protocol < FEEDBACK_SURVEY_PROTOCOL_VERSION ||
+		!selectAllows(state, "feedback.survey")
+	) {
+		state.setInAppSurvey(null);
 		return Promise.resolve();
 	}
 	const generation = ++surveyLoadGeneration;

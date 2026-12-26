@@ -25,6 +25,7 @@ import {
 	selectChatTitle,
 	selectContextProject,
 	selectDiffScope,
+	selectHiddenTools,
 	selectKnownChatTitle,
 	selectPendingChatRequest,
 	selectReportedFirstPrompt,
@@ -187,9 +188,12 @@ function MobileChips({
 	const runsTerminals = useAppStore((state) =>
 		selectAllows(state, "terminal.attach", { workspaceId }),
 	);
-	const tools = runsTerminals
-		? (["files", "terminal", "plan", "resources"] as const)
-		: (["files", "plan", "resources"] as const);
+	const readsWorkspace = useAppStore(
+		(state) => !selectHiddenTools(state, workspaceId).includes("files"),
+	);
+	const tools = (["files", "terminal", "plan", "resources"] as const).filter(
+		(tool) => (tool !== "files" || readsWorkspace) && (tool !== "terminal" || runsTerminals),
+	);
 	return (
 		<Toolbar
 			aria-label={t("shell.mobile.chips")}
@@ -209,14 +213,16 @@ function MobileChips({
 					>
 						{t(TOOL_LABEL.chats)}
 					</Button>
-					<Button
-						variant="outline"
-						size="l"
-						data-testid="mobile-chip-changes"
-						onClick={() => openChangesScreen(workspaceId, null, null)}
-					>
-						{t("shell.mobile.chip.changes")}
-					</Button>
+					{readsWorkspace ? (
+						<Button
+							variant="outline"
+							size="l"
+							data-testid="mobile-chip-changes"
+							onClick={() => openChangesScreen(workspaceId, null, null)}
+						>
+							{t("shell.mobile.chip.changes")}
+						</Button>
+					) : null}
 				</>
 			) : null}
 			{tools.map((tool) => (

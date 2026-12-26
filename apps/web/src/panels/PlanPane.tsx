@@ -32,6 +32,7 @@ import {
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
+import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { type ChatActions, ChatActionsContext } from "../chat/ChatActions";
 import type { OpenChanges } from "../chat/fileTargets";
@@ -81,6 +82,7 @@ import {
 	selectAllows,
 	selectChatName,
 	selectChatTitle,
+	selectHiddenTools,
 	selectPromptMayQueue,
 	selectWorkspaceById,
 	useAppStore,
@@ -98,6 +100,44 @@ import {
 } from "./useBranchStatus";
 import { useShipRunner } from "./useShipRunner";
 
+function CommitChip({
+	sha,
+	label,
+	testId,
+	onOpen,
+}: {
+	sha: string;
+	label: string;
+	testId?: string;
+	/** None where this page may not read the commit. */
+	onOpen: ((sha: string) => void) | undefined;
+}) {
+	const text = (
+		<>
+			<GitCommitHorizontal className="size-14" />
+			{sha.slice(0, 7)}
+		</>
+	);
+	const layout =
+		"flex min-h-panel-row shrink-0 items-center gap-4 rounded-sm px-4 tr-code-text text-text-subtle";
+	if (!onOpen) return <span className={layout}>{text}</span>;
+	return (
+		<IconTooltip label={label}>
+			<button
+				type="button"
+				data-testid={testId}
+				onClick={() => onOpen(sha)}
+				className={cn(
+					layout,
+					"hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring",
+				)}
+			>
+				{text}
+			</button>
+		</IconTooltip>
+	);
+}
+
 function ChangeSetBlock({
 	item,
 	workspaceId,
@@ -105,7 +145,7 @@ function ChangeSetBlock({
 }: {
 	item: TodoItem;
 	workspaceId: string;
-	onOpenCommit: (sha: string) => void;
+	onOpenCommit: ((sha: string) => void) | undefined;
 }) {
 	const t = useT();
 	const [expanded, setExpanded] = useState(false);
@@ -139,17 +179,12 @@ function ChangeSetBlock({
 				</IconTooltip>
 				{set.kind === "commit" ? (
 					<>
-						<IconTooltip label={t("plan.changeSet.openCommit")}>
-							<button
-								type="button"
-								data-testid="plan-commit-chip"
-								onClick={() => onOpenCommit(set.sha)}
-								className="flex min-h-panel-row shrink-0 items-center gap-4 rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
-							>
-								<GitCommitHorizontal className="size-14" />
-								{set.sha.slice(0, 7)}
-							</button>
-						</IconTooltip>
+						<CommitChip
+							sha={set.sha}
+							label={t("plan.changeSet.openCommit")}
+							testId="plan-commit-chip"
+							onOpen={onOpenCommit}
+						/>
 						<DiffStatBadge added={added} removed={removed} />
 					</>
 				) : null}
@@ -215,7 +250,7 @@ function RevisionsBlock({
 	onOpenCommit,
 }: {
 	item: TodoItem;
-	onOpenCommit: (sha: string) => void;
+	onOpenCommit: ((sha: string) => void) | undefined;
 }) {
 	const t = useT();
 	const revisions = itemRevisions(item);
@@ -238,15 +273,11 @@ function RevisionsBlock({
 							<span className="w-20 shrink-0 text-right tr-text-metadata text-text-muted">
 								#{index + 1}
 							</span>
-							<button
-								type="button"
-								onClick={() => onOpenCommit(rev.sha)}
-								title={t("plan.revisions.openCommit")}
-								className="flex shrink-0 items-center gap-4 self-stretch rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
-							>
-								<GitCommitHorizontal className="size-14" />
-								{rev.sha.slice(0, 7)}
-							</button>
+							<CommitChip
+								sha={rev.sha}
+								label={t("plan.revisions.openCommit")}
+								onOpen={onOpenCommit}
+							/>
 							{stat ? <DiffStatBadge added={stat.added} removed={stat.removed} /> : null}
 							{unreviewed.has(rev.sha) ? (
 								<span className="tr-text-metadata text-feedback-warning">
@@ -280,9 +311,9 @@ function ItemBlock({
 	item: TodoItem;
 	workspaceId: string;
 	sessionId: string;
-	onOpenCommit: (sha: string) => void;
+	onOpenCommit: ((sha: string) => void) | undefined;
 	onStartReview: (id: string) => Promise<void>;
-	onOpenReview: () => void;
+	onOpenReview: (() => void) | undefined;
 	reviewComments: ReviewComment[] | undefined;
 	startDisabled: boolean;
 	focusRequest: { id: string; tick: number } | null;
@@ -386,8 +417,9 @@ function ItemBlock({
 								type="button"
 								data-testid="plan-item-changes-requested"
 								title={t("plan.item.changesRequestedTitle")}
+								disabled={!onOpenReview}
 								onClick={onOpenReview}
-								className="flex min-h-8 shrink-0 items-center gap-2 tr-text-metadata text-feedback-warning underline-offset-2 hover:underline focus-visible:focus-ring"
+								className="flex min-h-8 shrink-0 items-center gap-2 tr-text-metadata text-feedback-warning underline-offset-2 enabled:hover:underline focus-visible:focus-ring"
 							>
 								<CircleAlert className="size-14" />
 								{findings > 0
@@ -536,9 +568,9 @@ function GroupSection({
 	group: TodoGroupItem;
 	workspaceId: string;
 	sessionId: string;
-	onOpenCommit: (sha: string) => void;
+	onOpenCommit: ((sha: string) => void) | undefined;
 	onStartReview: (id: string) => Promise<void>;
-	onOpenReview: () => void;
+	onOpenReview: (() => void) | undefined;
 	reviewComments: ReviewComment[] | undefined;
 	startDisabled: boolean;
 	focusRequest: { id: string; tick: number } | null;
@@ -1053,6 +1085,8 @@ export default function PlanPane({
 		selectAllows(s, "session.prompt", { workspaceId, sessionId }),
 	);
 	const mayAddTask = useAppStore((s) => selectAllows(s, "todo.add", { workspaceId, sessionId }));
+	const readsFiles = useAppStore((s) => !selectHiddenTools(s, workspaceId).includes("files"));
+	const readsReview = useAppStore((s) => !selectHiddenTools(s, workspaceId).includes("review"));
 	const [focusRequest, setFocusRequest] = useState<{ id: string; tick: number } | null>(null);
 	const agentComments = useAppStore((s) => selectAgentReviewCommentCount(s, workspaceId));
 	const reviewComments = useAppStore((s) => s.reviewsByWorkspace[workspaceId]?.comments);
@@ -1074,10 +1108,12 @@ export default function PlanPane({
 	const reviewables = reviewableItems(data);
 	const unsettledReviewables = reviewables.filter((t) => !reviewSettled(t));
 	const reviewedCount = reviewables.length - unsettledReviewables.length;
-	const onOpenCommit = (sha: string) =>
+	const openCommit = (sha: string) =>
 		onOpenChanges ? onOpenChanges({ kind: "commit", sha }, null) : plan.openChanges({ sha });
-	const onOpenReview = () =>
+	const onOpenCommit = readsFiles ? openCommit : undefined;
+	const openReviewTool = () =>
 		onOpenChanges ? onOpenChanges(null, null) : requestToolView(workspaceId, "review");
+	const onOpenReview = readsReview ? openReviewTool : undefined;
 	const reviewingAny = reviewables.some((t) => t.review?.reviewing === true);
 	const planReady = isPlanReady(data);
 	const sameBranch = Boolean(
@@ -1284,11 +1320,13 @@ export default function PlanPane({
 										{workspace.baseBranch} ← {workspace.branch}
 									</span>
 								</span>
-								<PlanCommitsMenu
-									workspaceId={workspaceId}
-									reloadSignal={commitCount}
-									onOpenCommit={onOpenCommit}
-								/>
+								{onOpenCommit ? (
+									<PlanCommitsMenu
+										workspaceId={workspaceId}
+										reloadSignal={commitCount}
+										onOpenCommit={onOpenCommit}
+									/>
+								) : null}
 								{workspace.diffStats ? (
 									<DiffStatBadge
 										added={workspace.diffStats.added}
@@ -1298,7 +1336,7 @@ export default function PlanPane({
 							</div>
 						) : null}
 					</div>
-					{agentComments > 0 ? (
+					{agentComments > 0 && onOpenReview ? (
 						<Button
 							variant="ghost"
 							size="l"

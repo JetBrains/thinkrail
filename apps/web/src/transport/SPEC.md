@@ -135,7 +135,7 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `ACCESS_DENIED` reply carries the localized "You don't have access to do this" (`access.denied`), and a
   `COMMAND_NEEDS_OWNER` one `access.commandNeedsOwner`, as its
   message instead of the host's English, so every surface that shows a failure words a refusal the same; `skillLoad.ts` (the one app-integration coordinator for session
-  resource loads: single-flight `workspace.watchReady` per workspace; unless the watcher was already known
+  resource loads: single-flight `workspace.watchReady` per workspace (skipped for a connection that may not read it); unless the watcher was already known
   ready, fold the conservative `skillChange: "unknown"` wildcard locally as a replay-safe fallback; capture
   the store tick only afterward. Its narrow `prewarmWorkspaceSkillLoad` entry lets a workspace navigator start
   that same preparation before selection without duplicating readiness/fallback policy; failures remain

@@ -151,4 +151,8 @@ export interface WorkspaceLayoutDocument {
 	right: LayoutSideRegion;
 	bottom: LayoutBottomRegion;
 	toolRestoreTargets: Partial<Record<LayoutToolId, LayoutToolRestoreTarget>>;
+	/** Tools a page does not offer (`withoutTools`); never stored. */
+	hiddenTools?: readonly LayoutToolId[];
+	/** The groups that left the page with them; they still count toward the limits. */
+	hiddenGroups?: Readonly<Record<LayoutAuxiliaryRegion, readonly LayoutSideGroup[]>>;
 }

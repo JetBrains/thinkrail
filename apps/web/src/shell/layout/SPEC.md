@@ -23,6 +23,13 @@ The shell-owned, headless workbench engine: the normalized frontend-local frame 
 terminal group or the bottom's Terminal entry (`projectAuxiliaryRail(…, offersTerminals)`), and no pane or
 side menu offers New terminal; `withoutTerminals(document)` removes every terminal tab and the group it
 leaves, and an empty bottom group (it offers only New terminal), for the caller to render.
+`withoutTools(document, tools)` does the same for tools the page may not read, and names them in the
+document's `hiddenTools`, so no rail, side menu or tab menu offers them back as closed ones. That field is of the
+rendered document only: the frame is one for every workspace, so a commit first puts the hidden tools back where
+the stored document holds them (`withStoredTools`), and a page that may read them keeps its panels. A region
+the page did not change comes back as the stored object itself, so a stale commit still rebases over it. The
+groups that left with the tools (`hiddenGroups`) count toward the limits; at the limit a panel opens in one of
+them. The panel toggles decide from this document, not from the stored one.
 
 ## State contract
 

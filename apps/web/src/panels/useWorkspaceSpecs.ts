@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAppStore } from "../store";
 import { getTransport } from "../transport";
-import { useWorkspaceRead } from "./useWorkspaceRead";
+import { useReadableWorkspace, useWorkspaceRead } from "./useWorkspaceRead";
 
 export function useWorkspaceSpecs(workspaceId: string | null): {
 	failed: boolean;
@@ -10,7 +10,7 @@ export function useWorkspaceSpecs(workspaceId: string | null): {
 	const [failedFor, setFailedFor] = useState<string | null>(null);
 
 	const { reload } = useWorkspaceRead(
-		workspaceId,
+		useReadableWorkspace(workspaceId, "spec.graph"),
 		(id) => getTransport().request("spec.graph", { workspaceId: id }),
 		{
 			onResult: (result, id) => {
