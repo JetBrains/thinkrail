@@ -1032,8 +1032,6 @@ export const STATS_SESSIONS = {
 } as const;
 
 /** Local mornings of three days in a row, so the sessions span three host-local days in any time zone. */
-export const STATS_DAYS = ["2024-11-04", "2024-11-05", "2024-11-06"] as const;
-
 function statsAt(day: number, seconds: number): number {
 	return new Date(2024, 10, 4 + day, 10).getTime() + seconds * 1000;
 }

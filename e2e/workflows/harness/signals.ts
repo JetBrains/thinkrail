@@ -33,12 +33,6 @@ export const signals = {
 			test: (log) => log.toolCalls(name).some((call) => matchesToolCall(call, matcher)),
 		};
 	},
-	assistantText(pattern: RegExp): Signal {
-		return {
-			description: `assistant text matching ${pattern}`,
-			test: (log) => log.assistantTexts().some((text) => pattern.test(text)),
-		};
-	},
 	turnEnd(count = 1): Signal {
 		return {
 			description: `${count} turn(s) completed`,

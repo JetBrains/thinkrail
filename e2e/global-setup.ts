@@ -74,8 +74,6 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 			}),
 		);
 		mkdirSync(E2E_HOME_DIR, { recursive: true });
-		writeFileSync(join(E2E_HOME_DIR, ".zshrc"), "# ThinkRail e2e isolated shell\n");
-
 		for (const rc of [".zshrc", ".bashrc"]) writeFileSync(join(E2E_HOME_DIR, rc), "");
 
 		mkdirSync(E2E_FAKE_BIN_DIR, { recursive: true });

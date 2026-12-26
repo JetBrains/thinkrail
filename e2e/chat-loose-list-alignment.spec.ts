@@ -1,4 +1,4 @@
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { realpathSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
@@ -43,10 +43,6 @@ test("settled loose list text stays on the marker's first line", async ({ page }
 					lineHeight: Number.parseFloat(getComputedStyle(item).lineHeight),
 				};
 			}),
-		);
-		writeFileSync(
-			testInfo.outputPath("loose-list-geometry.json"),
-			JSON.stringify(geometry, null, 2),
 		);
 		await testInfo.attach("loose-list-geometry", {
 			body: JSON.stringify(geometry, null, 2),
@@ -143,10 +139,6 @@ for (const width of [1280, 900]) {
 					}),
 				};
 			});
-			writeFileSync(
-				testInfo.outputPath("list-boundary-geometry.json"),
-				JSON.stringify(geometry, null, 2),
-			);
 			expect(geometry.firstLines.length).toBeGreaterThan(1);
 			expect(geometry.firstLines[0]?.top ?? Number.NaN).toBeLessThan(
 				geometry.itemTop + geometry.lineHeight / 2,
