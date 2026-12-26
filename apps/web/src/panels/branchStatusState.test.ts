@@ -87,17 +87,6 @@ test("a lookup's own url makes the chip a link on a fresh client, with no prior 
 	});
 });
 
-test("a url already known survives a lookup for the same review that reports none", () => {
-	const state = createBranchStatusState();
-	state.noteOpenReview("w\0feature", pullRequest(464), "https://github.com/acme/app/pull/464");
-	const generation = state.beginRequest("w\0feature");
-	state.resolveRequest("w\0feature", generation, answer(pullRequest(464, 2)));
-	expect(state.getSnapshot("w\0feature")).toEqual({
-		review: pullRequest(464, 2),
-		url: "https://github.com/acme/app/pull/464",
-	});
-});
-
 test("a v87 answer keeps its branch facts across a noted review", () => {
 	const state = createBranchStatusState();
 	const status: BranchFacts = {

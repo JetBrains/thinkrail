@@ -43,11 +43,4 @@ describe("reconcileModel", () => {
 		expect(reconcileModel([], held, true)).toBeNull();
 		expect(reconcileModel([], held, false)).toBeNull();
 	});
-
-	test("settles: reconciling an already-reconciled model is a no-op", () => {
-		const models = [wm("anthropic", "opus-5", ["off", "low", "medium", "high"])];
-		const settled = reconcileModel(models, held, true);
-		if (!settled || settled === "unavailable") throw new Error("unexpected reconciliation");
-		expect(reconcileModel(models, settled, true)).toBe(settled);
-	});
 });

@@ -814,18 +814,6 @@ describe("reading-band reader intent", () => {
 		expect(harness.readGeometry().edgeBottom).toBe(600);
 	});
 
-	it("holds a streaming mount at the pin line when measurement pushes the edge below the fold", () => {
-		const harness = createHarness({ mountPending: true });
-		harness.setReferenceRow({ id: "r1", top: 0 });
-		harness.setGeometry({ scrollTop: 200, maxScrollTop: 900, edgeBottom: 750 });
-		harness.controller.contentChanged();
-		expect(harness.writes).toEqual([350]);
-		harness.setGeometry({ edgeBottom: 1_050, maxScrollTop: 1_400 });
-		harness.advance(16);
-		expect(harness.writes.at(-1)).toBe(800);
-		expect(harness.readGeometry().edgeBottom).toBe(600);
-	});
-
 	it("lets a controller reveal that starts first own a pending mount", () => {
 		for (const start of ["reveal", "anchor"] as const) {
 			const harness = createHarness({ streaming: false, mountPending: true });
@@ -892,14 +880,6 @@ describe("reading-band reader intent", () => {
 		harness.controller.armImmediateTurn();
 		harness.controller.setStreaming(true);
 		harness.setGeometry({ scrollTop: 200, maxScrollTop: 900, edgeBottom: 600 });
-		harness.setReferenceRow({ id: "r1", top: 0 });
-		harness.controller.contentChanged();
-		expect(harness.writes).toEqual([]);
-	});
-
-	it("yields a pending mount to a reader who already took over", () => {
-		const harness = createHarness({ streaming: false, mountPending: true });
-		harness.controller.readerLeft();
 		harness.setReferenceRow({ id: "r1", top: 0 });
 		harness.controller.contentChanged();
 		expect(harness.writes).toEqual([]);

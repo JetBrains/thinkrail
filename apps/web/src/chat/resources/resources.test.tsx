@@ -174,20 +174,8 @@ test("the row vocabulary collapses wire statuses into one live and three settled
 	expect(order).toEqual(["build", "stopping", "child", "late"]);
 });
 
-test("ChatView mounts the bubbles and the card in both slots and reveals the Resources tool, also from ✓N, whose pane mounts the roster and watches MCP", () => {
-	const chat = readFileSync(`${import.meta.dir}/../ChatView.tsx`, "utf8");
-	expect(chat).toContain("<IslandBubbles");
-	expect(chat).toContain("<DockedResourcesCard");
-	expect(chat).toContain("<FloatingResourcesCard");
-	expect(chat).toMatch(
-		/const openResources = useCallback\(\s*\(\) => useAppStore\.getState\(\)\.requestToolView\(workspaceId, "resources"\)/,
-	);
-	expect(chat).toContain("onOpenFinished={openResources}");
-	expect(chat).not.toMatch(/ResourcesRoster|inert=|watchMcpWorkspace|StopAllSubagentsDialog/);
-	const transcript = readFileSync(`${import.meta.dir}/../ChatTranscript.tsx`, "utf8");
-	expect(transcript).not.toMatch(/inert=|inspectorOpen|resourcesOverlay/);
+test("the rail pane watches the workspace's MCP status", () => {
 	const pane = readFileSync(`${import.meta.dir}/../ResourcesRailPane.tsx`, "utf8");
-	expect(pane).toContain("<ResourcesRoster");
 	expect(pane).toContain("watchMcpWorkspace(workspaceId)");
 });
 

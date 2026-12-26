@@ -26,8 +26,8 @@
  * from the generated semantic classes (`tr-text-ui`, `tr-title-dialog`, `tr-code-text`, `tr-prose-*`)
  * whose only source is `styles/typography.json`; a `text-<size>` or `font-<family>` utility would be a
  * second way to say the same thing, and the one that can drift. `styles/typographyUsage.test.ts` fails
- * on any such utility at a call site, and `styles/fontClasses.test.ts` additionally fails on the
- * `font-[var(--…)]` form, which Tailwind silently compiles to an invalid `font-weight`.
+ * on any such utility at a call site, and on the `font-[var(--…)]` form, which Tailwind silently
+ * compiles to an invalid `font-weight`.
  */
 @theme inline {
 	/*

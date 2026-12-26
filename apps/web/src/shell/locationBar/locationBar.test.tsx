@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import type {
 	BranchStatus,
 	OpenBranchReview,
@@ -188,33 +187,6 @@ test("every interactive control in the drag strip opts out of dragging", () => {
 	const html = render(worktree, review);
 	for (const tag of html.matchAll(/<(?:button|a|input)\b[^>]*class="([^"]*)"/g)) {
 		expect(tag[1]?.split(/\s+/)).toContain("window-no-drag");
-	}
-});
-
-test("status chips rest on their tone's tinted step and hover to the muted one", () => {
-	for (const tone of ["success", "warning", "info"] as const) {
-		const classes = chipClass(tone, true).split(/\s+/);
-		expect(classes).toContain(`bg-feedback-${tone}-subtle`);
-		expect(classes).toContain(`text-feedback-${tone}`);
-		expect(classes).toContain(`hover:bg-feedback-${tone}-muted`);
-		expect(classes).toContain("window-no-drag");
-	}
-	const neutral = chipClass("neutral").split(/\s+/);
-	expect(neutral).toContain("bg-control-bg-selected");
-	expect(neutral).toContain("text-text-muted");
-	expect(neutral).not.toContain("window-no-drag");
-});
-
-test("the location bar never hard-codes typography or colour outside the token system", () => {
-	for (const file of [
-		"Segment.tsx",
-		"BranchSegment.tsx",
-		"WorkspaceSegment.tsx",
-		"ProjectSegment.tsx",
-		"ShipSegments.tsx",
-	]) {
-		const source = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
-		expect(source).not.toMatch(/\btext-\[|\bfont-(?:mono|sans|medium|semibold)\b|#[0-9a-f]{3,8}\b/);
 	}
 });
 

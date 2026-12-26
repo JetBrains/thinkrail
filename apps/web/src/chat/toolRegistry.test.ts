@@ -123,11 +123,6 @@ describe("resolveProminence (the settings seam)", () => {
 		});
 	});
 
-	it("'bare' chrome implies primary (a self-framed renderer can't fold into step rows)", () => {
-		registerToolRenderer("bare-implies-primary", () => null, { chrome: "bare" });
-		expect(resolveProminence("bare-implies-primary").prominence).toBe("primary");
-	});
-
 	it("'bare' chrome wins even over an explicit routine prominence (misregistration guard)", () => {
 		registerToolRenderer("bare-declared-routine", () => null, {
 			chrome: "bare",

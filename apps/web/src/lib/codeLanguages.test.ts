@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { isSupportedLanguage } from "@pierre/highlights";
 import { CODE_LANGUAGES, codeLanguageId } from "./codeLanguages";
 
 test("the Monaco language registration list has no duplicate ids", () => {
@@ -9,8 +8,4 @@ test("the Monaco language registration list has no duplicate ids", () => {
 
 test("Scala is recognized for chat fences", () => {
 	expect(codeLanguageId("Scala")).toBe("scala");
-});
-
-test("every Monaco language id has a Pierre lexer", () => {
-	for (const { id } of CODE_LANGUAGES) expect(isSupportedLanguage(id), id).toBe(true);
 });

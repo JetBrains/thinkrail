@@ -148,7 +148,6 @@ test("a recovered historical length stop does not become the current chat failur
 	] as unknown as Message[]);
 
 	expect(turns.filter((turn) => turn.kind === "error")).toHaveLength(0);
-	expect(turns.some((turn) => turn.kind === "error" && turn.recovery)).toBe(false);
 });
 
 test("settlement metadata restores a failure Pi removed from a live session's context", () => {

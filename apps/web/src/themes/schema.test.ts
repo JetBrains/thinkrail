@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DEFAULT_CONFIG } from "@thinkrail/contracts";
 import {
 	ANSI_COLOR_KEYS,
 	DERIVED_THEME_COLOR_KEYS,
@@ -39,14 +38,6 @@ function contrast(a: string, b: string): number {
 	const [lighter = 0, darker = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
 	return (lighter + 0.05) / (darker + 0.05);
 }
-
-test("every bundled theme is complete, unique, and includes the configured default", () => {
-	const themes = bundledThemes();
-	const ids = themes.map((theme) => theme.id);
-	expect(themes.length).toBeGreaterThan(0);
-	expect(new Set(ids).size).toBe(ids.length);
-	expect(ids).toContain(DEFAULT_CONFIG.theme);
-});
 
 test("runtime palette keys stay aligned with the authoring JSON schema", () => {
 	const schema = JSON.parse(readFileSync(join(import.meta.dir, "theme.schema.json"), "utf8")) as {

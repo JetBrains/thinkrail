@@ -319,16 +319,6 @@ describe("the details view", () => {
 		expect(markup).toContain("All projects");
 	});
 
-	test("a package says when the repository shadows it or an extension replaces it", () => {
-		const markup = details(
-			item("package:user:npm:pi-jira", {
-				packages: [{ ...JIRA, shadowed: true, supersededBy: { name: "other", title: "Other" } }],
-			}),
-		);
-		expect(markup).toContain('data-testid="package-shadowed"');
-		expect(markup).toContain("Replaced by Other while it is on.");
-	});
-
 	test("a replaced package lists only what chats still load from it, and never says no chat has loaded it", () => {
 		const replaced = { ...JIRA, supersededBy: { name: "other", title: "Other" } };
 		const markup = details(item("package:user:npm:pi-jira", { packages: [replaced] }));

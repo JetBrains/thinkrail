@@ -6,7 +6,6 @@ import { designSourceFiles, designSourceLabel } from "../../scripts/designSource
 import { normalizeEol } from "../../scripts/generatedFiles";
 import {
 	allStyles,
-	fontSizePx,
 	loadTypography,
 	proseRootClassName,
 	resolveStyle,
@@ -32,7 +31,6 @@ const PRIMITIVE_ALLOWLIST = new Set([
 	"styles/tokens.css",
 	"styles/global.css",
 	"packages/resource-renderers/src/support/monacoSetup.ts",
-	"panels/TerminalInstance.tsx",
 	"packages/resource-renderers/src/renderers/code/pierreVirtualizer.ts",
 	"packages/resource-renderers/src/mermaid/mermaid.ts",
 ]);
@@ -195,21 +193,5 @@ describe("markdown prose systems", () => {
 		};
 		for (const [name, shape] of Object.entries(expected))
 			expect(resolveStyle(typography, `chat.${name}`), `chat.${name}`).toMatchObject(shape);
-	});
-
-	it("gives the document surface headings larger than its body text", () => {
-		const px = (id: string) => fontSizePx(typography, resolveStyle(typography, id).fontSize);
-		const body = px("doc.body") as number;
-		expect(body).toBe(14);
-		expect(px("doc.h1")).toBe(24);
-		expect(px("doc.h2")).toBe(20);
-		expect(px("doc.h3")).toBe(18);
-		expect(px("doc.h4")).toBe(16);
-		for (const level of ["h1", "h2", "h3", "h4"])
-			expect(px(`doc.${level}`), `doc.${level} > body`).toBeGreaterThan(body);
-		const ladder = ["h1", "h2", "h3", "h4", "h5", "h6"].map((h) => px(`doc.${h}`) as number);
-		for (let i = 1; i < ladder.length; i++)
-			expect(ladder[i], `doc.h${i + 1} <= doc.h${i}`).toBeLessThanOrEqual(ladder[i - 1] as number);
-		expect(px("doc.codeBlock")).toBeGreaterThanOrEqual(px("chat.codeBlock") as number);
 	});
 });

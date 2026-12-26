@@ -84,7 +84,7 @@ test("status tracks the turn named by currentAssistantId, not merely the last tu
 		assistant("a1", [{ type: "toolCall", id: "t1", name: "read", arguments: {} }]),
 		assistant("a2", [{ type: "text", text: "answering" }]),
 	];
-	expect(streamStatus(turns, "a2")).toEqual({ phase: "writing" });
+	expect(streamStatus(turns, "a1")).toEqual({ phase: "running-tool", toolName: "read" });
 });
 
 test("a trailing running compaction outranks assistant fallbacks — the footer names the beat", () => {

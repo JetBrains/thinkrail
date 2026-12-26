@@ -61,8 +61,8 @@ sizing values are free-form px, not the canonical step set.
 Tailwind's **named container presets stay a separate scale**: `max-w-lg` (and the rest of the
 `w`/`min-w`/`max-w`/`basis` t-shirt names) resolves through `--container-*` (32rem), independent
 of `--spacing`. They are **not** spacing aliases and must never be migrated to numeric utilities — a
-mechanical `lg`→`16` rewrite would collapse a 32rem column to 16px. `spacingUsage.test.ts` pins this
-(the gate never polices a width/sizing prefix, and the container presets we depend on stay named).
+mechanical `lg`→`16` rewrite would collapse a 32rem column to 16px. `spacingUsage.test.ts` pins that
+the container presets we depend on stay named.
 
 Spacing stays independent of typography, colour and radius: a change to the type scale or a theme never
 moves layout. `tokens.css` (structure) holds no spacing scale; `spacing.json` is its only authored source.

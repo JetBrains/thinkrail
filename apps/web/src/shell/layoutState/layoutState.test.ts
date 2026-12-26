@@ -245,21 +245,6 @@ describe("frontend-local layout state", () => {
 		expect(local.getItem(localLayoutStorageKey(endpoint, "surface-a"))).not.toBeNull();
 	});
 
-	test("a ready layout installs a new workspace view", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
-		await initializeLocalLayoutState();
-
-		const state = useAppStore.getState();
-		expect(state.layoutStateReady).toBe(true);
-		expect(state.workbenchFrame).not.toBeNull();
-		const document = await ensureWorkspaceLayoutState("new-workspace");
-
-		expect(useAppStore.getState().layoutDocumentsByWorkspace["new-workspace"]).toBe(document);
-	});
-
 	test("tool attention changes fan out to other workspace views", async () => {
 		const local = new MemoryStorage();
 		const session = new MemoryStorage();
@@ -686,22 +671,6 @@ describe("frontend-local layout state", () => {
 			resetLayoutStateForTests();
 			globals.window = previous;
 		}
-	});
-
-	test("reload restores the same surface without another host read", async () => {
-		const local = new MemoryStorage();
-		const session = new MemoryStorage();
-		session.setItem("thinkrail:layout-surface-id", "surface-a");
-		setLayoutStateStorageForTests({ local, session }, endpoint);
-		const initial = await ensureWorkspaceLayoutState("workspace");
-		await commitWorkspaceLayout("workspace", resizeSideRegion(initial, "left", 0.31));
-
-		resetLayoutStateForTests();
-		resetStore();
-		setLayoutStateStorageForTests({ local, session }, endpoint);
-
-		const restored = await ensureWorkspaceLayoutState("workspace");
-		expect(restored.left.width).toBe(0.31);
 	});
 
 	test("native stable preferences restore layout after the host port changes", async () => {

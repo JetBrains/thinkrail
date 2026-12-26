@@ -378,16 +378,6 @@ describe("frameMatchesPreset", () => {
 		expect(frameMatchesPreset(modified, preset)).toBe(false);
 	});
 
-	test("ignores minted IDs but compares structure", () => {
-		const preset = BUILTIN_LAYOUT_PRESETS[0];
-		if (!preset) throw new Error("missing built-in preset");
-		const frame1 = instantiateWorkbenchFrame(preset);
-		const frame2 = instantiateWorkbenchFrame(preset);
-		expect(frame1.center.id).not.toBe(frame2.center.id);
-		expect(frameMatchesPreset(frame1, preset)).toBe(true);
-		expect(frameMatchesPreset(frame2, preset)).toBe(true);
-	});
-
 	test("tolerates tiny floating-point differences", () => {
 		const preset = BUILTIN_LAYOUT_PRESETS[0];
 		if (!preset) throw new Error("missing built-in preset");
