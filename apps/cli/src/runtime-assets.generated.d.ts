@@ -14,3 +14,10 @@ export declare const embeddedRuntimeAssets: EmbeddedRuntimeAsset[];
 
 /** Content hash of the helper bytes, used as the staging-directory version. */
 export declare const runtimeAssetsVersion: string;
+
+export declare const embeddedPtyLibrary: {
+	readonly name: string;
+	readonly version: string;
+	/** Embedded-file path, readable at runtime via `Bun.file`. */
+	readonly data: string;
+} | null;

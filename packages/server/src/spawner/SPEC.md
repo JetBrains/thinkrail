@@ -210,7 +210,8 @@ pidsLimit?, network?, hostUid?, userNamespace? })` runs each person's host in a 
   traffic (providers, git remotes, package registries) goes through the engine's NAT network, or the
   `network` the admin names — a dedicated bridge with inter-container traffic off is the recommended one.
   The root filesystem is read-only; the person's home (and the data directory, workspaces, caches and the
-  binary's staged assets in it) is the named volume, `/tmp` and `/var/tmp` are tmpfs. Swap counts against
+  binary's staged assets in it) is the named volume, `/tmp` and `/var/tmp` are tmpfs, which Docker mounts `noexec`
+  (the host loads its terminal library from the home, [[module-cli]] § Single-file binary). Swap counts against
   the memory limit.
 - **User namespaces.** Podman gives each container a namespace of its own (`--userns=auto`) and mounts
   its volumes `:idmap`, so files keep the image user's on-disk ids (1000) across re-created containers,

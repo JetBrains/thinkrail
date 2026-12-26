@@ -6,7 +6,7 @@ import type {
 	TerminalTabInfo,
 } from "@thinkrail/contracts";
 import { TERMINAL_REPLAY_KB, WS_CHANNELS } from "@thinkrail/contracts";
-import { type IPty, spawn } from "bun-pty";
+import type { IPty } from "bun-pty";
 import {
 	loadConfig,
 	loadTerminalSessions,
@@ -28,6 +28,7 @@ import {
 } from "./processCwd";
 import { terminalPtyEnv } from "./ptyEnv";
 import { nudgePtyRedraw, type PtyGrid, resizePtyIfChanged } from "./ptyGrid";
+import { ptyLibraryFailure, spawnPty } from "./ptyLibrary";
 import { terminalShell, terminalShellArgs, terminalShellStartFailure } from "./shellArgs";
 import { hasChildProcesses } from "./shellBusy";
 
@@ -175,16 +176,18 @@ function spawnForTab(
 	};
 	let pty: IPty;
 	try {
-		pty = spawn(shell, terminalShellArgs(process.platform), {
+		pty = spawnPty(shell, terminalShellArgs(process.platform), {
 			name: "xterm-256color",
 			cwd: ws.worktreePath,
 			...grid,
 			env: terminalPtyEnv(process.platform, process.env),
 		});
 	} catch (cause) {
-		throw new Error(terminalShellStartFailure(process.platform, process.env, preference), {
-			cause,
-		});
+		throw new Error(
+			ptyLibraryFailure(cause) ??
+				terminalShellStartFailure(process.platform, process.env, preference),
+			{ cause },
+		);
 	}
 
 	const id = randomUUID();
