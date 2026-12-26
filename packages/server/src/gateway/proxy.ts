@@ -164,7 +164,7 @@ export class SocketRelay {
 	/** Everyone connected to this person's host, whoever they are. */
 	closeHost(personId: string): void {
 		for (const ws of [...this.#open.values()].flatMap((sockets) => [...sockets])) {
-			if (ws.data.host.link.personId === personId) ws.close(1001, "removed");
+			if (ws.data.host.link.personId === personId) ws.close(1001, "host closed");
 		}
 	}
 

@@ -1,9 +1,9 @@
-import type { GatewayState } from "@thinkrail/contracts";
+import { GATEWAY_ROUTE, type GatewayState } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
 import { SkeletonRows } from "@thinkrail/ui/skeleton";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { inviteLink } from "@/access";
 import {
 	fetchGatewayState,
@@ -32,12 +32,20 @@ export function gatewayErrorKey(error: unknown): MessageKey {
 			return "gateway.error.notFound";
 		case "host-failed":
 			return "gateway.error.hostFailed";
+		case "host-stopped":
+			return "gateway.hostStopped";
 		case "unreachable":
 			return "gateway.error.unreachable";
 		default:
 			return "gateway.error.failed";
 	}
 }
+
+const isHostStopped = (error: unknown): boolean =>
+	error instanceof GatewayRequestError && error.code === "host-stopped";
+
+const openErrorKey = (error: unknown): MessageKey =>
+	isHostStopped(error) ? "gateway.hostStopped" : "gateway.openFailed";
 
 /** The admin surface wired to the gateway: loaded at once, refreshed every few seconds and after each action. */
 export function GatewayApp() {
@@ -76,7 +84,7 @@ export function GatewayApp() {
 	};
 	const openWorkspace = () => {
 		setError(null);
-		openHost().catch(() => setError("gateway.openFailed"));
+		openHost().catch((err: unknown) => setError(openErrorKey(err)));
 	};
 	const invite: GatewayAdminViewProps["invite"] = (params) => {
 		setError(null);
@@ -132,20 +140,26 @@ function GatewayWaiting({ label }: { label: string }) {
 	);
 }
 
+/** Loads the page again, which signs in first: the gateway may have restarted since. */
+const openAgain = (samePlace: boolean): void =>
+	samePlace ? location.reload() : location.assign(GATEWAY_ROUTE);
+
 /** A signed-in person on their way to a host: their own (no admin), or the one a share link or an ended session named. */
 export function GatewayOpenHost({ destination = null }: { destination?: HostDestination | null }) {
 	const t = useT();
-	const [failed, setFailed] = useState<"failed" | "not-shared" | null>(null);
+	const [failed, setFailed] = useState<
+		"failed" | "not-shared" | { readonly stopped: HostDestination | null } | null
+	>(null);
+	const open = useCallback((to: HostDestination | null) => {
+		setFailed(null);
+		openHost(to).catch((error: unknown) => {
+			const refused =
+				to !== null && error instanceof GatewayRequestError && error.code === "forbidden";
+			setFailed(refused ? "not-shared" : isHostStopped(error) ? { stopped: to } : "failed");
+		});
+	}, []);
 
-	useEffect(() => {
-		openHost(destination).catch((error: unknown) =>
-			setFailed(
-				destination && error instanceof GatewayRequestError && error.code === "forbidden"
-					? "not-shared"
-					: "failed",
-			),
-		);
-	}, [destination]);
+	useEffect(() => open(destination), [open, destination]);
 
 	return (
 		<main
@@ -157,15 +171,21 @@ export function GatewayOpenHost({ destination = null }: { destination?: HostDest
 					<p role="alert" className="tr-text-ui text-text-muted">
 						{t("gateway.notShared")}
 					</p>
+					<Button variant="outline" data-testid="gateway-open-own" onClick={() => open(null)}>
+						{t("gateway.openWorkspace")}
+					</Button>
+				</div>
+			) : failed !== null && typeof failed === "object" ? (
+				<div data-testid="gateway-host-stopped" className="flex flex-col items-center gap-12">
+					<p role="alert" className="tr-text-ui text-text-muted">
+						{t("gateway.hostStopped")}
+					</p>
 					<Button
 						variant="outline"
-						data-testid="gateway-open-own"
-						onClick={() => {
-							setFailed(null);
-							openHost().catch(() => setFailed("failed"));
-						}}
+						data-testid="gateway-open-again"
+						onClick={() => openAgain(failed.stopped === destination)}
 					>
-						{t("gateway.openWorkspace")}
+						{t("gateway.tryAgain")}
 					</Button>
 				</div>
 			) : failed ? (

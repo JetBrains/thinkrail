@@ -540,6 +540,56 @@ test.describe("sharing across the gateway", () => {
 	});
 });
 
+test("a workspace the admin stopped stays stopped while its pages are open, until the admin starts it", async ({
+	browser,
+}) => {
+	test.setTimeout(120_000);
+	mkdirSync(SHOTS, { recursive: true });
+	const team = await startGateway("hosts");
+	try {
+		const admin = await claim(browser, team, "Ada");
+		const dana = await invite(browser, admin, "Dana");
+		const status = dana.getByTestId("connection-status");
+		await expect(status).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		const second = await dana.context().newPage();
+		await second.goto(dana.url());
+		await expect(second.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{ timeout: 30_000 },
+		);
+
+		const row = admin.getByTestId("gateway-person").filter({ hasText: "Dana" });
+		const refused = dana.waitForResponse((answer) => answer.status() === 503);
+		await row.getByRole("button", { name: "Stop" }).click();
+		await refused;
+		await second.reload();
+		const stopped = second.getByTestId("gateway-host-stopped");
+		await expect(stopped).toContainText("An admin stopped this workspace");
+		await second.screenshot({ path: join(SHOTS, "stopped-person.png") });
+		await stopped.getByTestId("gateway-open-again").click();
+		await expect(stopped).toBeVisible();
+		await admin.reload();
+		await expect(row.getByTestId("gateway-host-status")).toHaveText(
+			"Host stopped until an admin starts it",
+		);
+		await expect(status).not.toHaveAttribute("data-status", "connected");
+		await row.screenshot({ path: join(SHOTS, "stopped-admin.png") });
+
+		await row.getByTestId("gateway-host-start").click();
+		await expect(row).toContainText("Host running", { timeout: 30_000 });
+		await expect(status).toHaveAttribute("data-status", "connected", { timeout: 60_000 });
+		await stopped.getByTestId("gateway-open-again").click();
+		await expect(second.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{ timeout: 30_000 },
+		);
+	} finally {
+		await stopGateway(team);
+	}
+});
+
 test("after a gateway restart a member's open page signs in again by itself, with the text not sent yet", async ({
 	browser,
 }) => {

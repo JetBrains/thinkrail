@@ -679,10 +679,48 @@ describe("routing to each person's own host", () => {
 		socket.close();
 	});
 
-	test("the admin stops and starts a person's host through the spawner", async () => {
+	test("a Stop that fails still ends the open connections and refuses new ones", async () => {
+		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(dana.hostOrigin)}/ws`, {
+			headers: { Cookie: dana.hostCookie },
+		});
+		await new Promise<void>((resolve) => {
+			socket.onopen = () => resolve();
+		});
+		const closed = new Promise<number>((resolve) => {
+			socket.onclose = (event) => resolve(event.code);
+		});
+		spawned.allowClosing(false);
+		expect((await adminApi("host", { personId: danaId, action: "stop" })).status).toBe(502);
+		expect(await closed).toBe(1001);
+		expect((await asPerson(dana, "/x")).status).toBe(503);
+		expect((await state()).hosts.find((host) => host.personId === danaId)).toEqual({
+			personId: danaId,
+			status: "running",
+			held: true,
+		});
+		spawned.allowClosing(true);
+		await adminApi("host", { personId: danaId, action: "restart" });
+		expect((await asPerson(dana, "/x")).status).toBe(200);
+	});
+
+	test("a host the admin stopped stays stopped, whatever its person opens, until the admin starts it", async () => {
 		expect(spawned.running(danaId)).toBe(true);
 		const stopped = await adminApi("host", { personId: danaId, action: "stop" });
-		expect(stopped.body.hosts.find((host) => host.personId === danaId)?.status).toBe("stopped");
+		expect(stopped.body.hosts.find((host) => host.personId === danaId)).toEqual({
+			personId: danaId,
+			status: "stopped",
+			held: true,
+		});
+		expect((await asPerson(dana, "/x")).status).toBe(503);
+		const page = await fetch(`${dana.hostOrigin}/`, {
+			redirect: "manual",
+			headers: { Cookie: dana.hostCookie, Accept: "text/html" },
+		});
+		expect(page.headers.get("location")).toBe(
+			`${origin}/gateway/?port=${portOf(dana.hostOrigin)}&next=%2F`,
+		);
+		const again = await accessPost(GATEWAY_HANDOFF_ROUTE, {}, dana.cookie);
+		expect([again.status, await again.json()]).toEqual([409, { error: "host-stopped" }]);
 		expect(spawned.running(danaId)).toBe(false);
 		const started = await adminApi("host", { personId: danaId, action: "start" });
 		expect(started.body.hosts.find((host) => host.personId === danaId)?.status).toBe("running");
@@ -945,6 +983,8 @@ describe("a person's devices", () => {
 		await adminApi("host", { personId: danaId, action: "stop" });
 		const starts = spawned.specs.length;
 		const start = spawned.holdStarts();
+		const started = adminApi("host", { personId: danaId, action: "start" });
+		while (spawned.specs.length === starts) await Bun.sleep(5);
 		const socket = new ClientWebSocket(`ws://127.0.0.1:${portOf(laptop.hostOrigin)}/ws`, {
 			headers: { Cookie: laptop.hostCookie },
 		});
@@ -954,12 +994,13 @@ describe("a person's devices", () => {
 		});
 		const request = asPerson(laptop, "/x");
 		const other = asPerson(dana, "/x");
-		while (spawned.specs.length === starts) await Bun.sleep(5);
+		await Bun.sleep(50);
 		expect((await accessPost("/gateway/access/sign-out", {}, laptop.cookie)).status).toBe(200);
 		start();
 		expect(await outcome).toBe("closed");
 		expect((await request).status).toBe(401);
 		expect((await other).status).toBe(200);
+		await started;
 		await signIn(laptop);
 		await openHost(laptop);
 	});

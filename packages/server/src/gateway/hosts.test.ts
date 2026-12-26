@@ -290,7 +290,7 @@ test("a removal that begins once the host runs, before it is ready, still leaves
 	await expect(hosts.reach("p_eve")).rejects.toThrow("gone");
 });
 
-test("a Stop ends the Start before it, also once its host runs, and only a new request starts one again", async () => {
+test("a Stop ends the Start before it, also once its host runs, and it holds until an admin's Start", async () => {
 	const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
 	const { promise: origin, resolve: answer } = Promise.withResolvers<string>();
 	const calls: string[] = [];
@@ -315,10 +315,32 @@ test("a Stop ends the Start before it, also once its host runs, and only a new r
 	answer("");
 	expect(await starting).toContain("stopped");
 	expect(calls).toEqual(["ensure", "stop"]);
-	expect(await hosts.statusOf("p_ira")).toEqual({ personId: "p_ira", status: "stopped" });
+	expect(await hosts.statusOf("p_ira")).toEqual({
+		personId: "p_ira",
+		status: "stopped",
+		held: true,
+	});
 
+	await expect(hosts.reach("p_ira")).rejects.toThrow("stopped");
+	expect((await hosts.guestOf("p_ira", "guest")).granted).toBe(false);
+	expect(calls).toEqual(["ensure", "stop"]);
+	await hosts.act("p_ira", "start");
+	expect(await hosts.statusOf("p_ira")).toEqual({ personId: "p_ira", status: "stopped" });
 	await hosts.reach("p_ira");
 	expect(calls).toEqual(["ensure", "stop", "ensure"]);
+});
+
+test("a Stop that failed still holds, and the admin's list says so, also when its backend does not answer", async () => {
+	let status: () => Promise<"running"> = async () => "running";
+	const hosts = hostsOver([], {
+		stop: () => Promise.reject(new Error("no engine")),
+		status: () => status(),
+	});
+	await expect(hosts.act("p_lea", "stop")).rejects.toThrow("no engine");
+	await expect(hosts.reach("p_lea")).rejects.toThrow("stopped");
+	expect(await hosts.statusOf("p_lea")).toMatchObject({ status: "running", held: true });
+	status = () => Promise.reject(new Error("no engine"));
+	expect(await hosts.statusOf("p_lea")).toMatchObject({ status: null, held: true });
 });
 
 test.each([
@@ -660,7 +682,8 @@ describe("the backend a person's host runs under", () => {
 		await hosts.act("p_ada", "stop");
 		expect(asked).toEqual(["old stop"]);
 		down.add("old");
-		await hosts.reach("p_ada");
+		await expect(boot(NEW).hosts.reach("p_ada")).rejects.toThrow("stopped");
+		await hosts.act("p_ada", "start");
 		expect([...running]).toEqual(["new p_ada"]);
 	});
 
@@ -701,6 +724,7 @@ describe("the backend a person's host runs under", () => {
 			["host-spawners.json", '{"people":'],
 			["host-spawners.json", '{"people":{"p_ada":{"host":{"kind":"vm"},"accounts":[]}}}'],
 			["removals.json", "{}"],
+			["held-hosts.json", "{}"],
 		] as const) {
 			writeFileSync(join(stateDir, file), text);
 			let refused: unknown;
