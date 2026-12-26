@@ -93,6 +93,20 @@ function registerFauxProvider(
 	return provider;
 }
 
+function offlineRuntime(): Promise<ModelRuntime> {
+	return ModelRuntime.create({
+		credentials: new InMemoryCredentialStore(),
+		modelsPath: null,
+		allowModelNetwork: false,
+	});
+}
+
+function parentProjection(id: string) {
+	return id === parent.sessionId
+		? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
+		: undefined;
+}
+
 function fauxModel(): Model<string> {
 	const model = runtime.getModel("faux", "faux");
 	if (!model) throw new Error("faux model not registered");
@@ -105,11 +119,7 @@ beforeAll(async () => {
 	priorOffline = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
 
-	runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	runtime = await offlineRuntime();
 	registerFauxProvider(runtime, "faux");
 
 	parentCwd = tmpDir("pi-delegation-parent-");
@@ -123,10 +133,6 @@ beforeAll(async () => {
 	parent = created.session;
 
 	delegationRoot = tmpDir("pi-delegation-root-");
-	const parentProjection = (id: string) =>
-		id === parent.sessionId
-			? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-			: undefined;
 	service = createDelegationService({
 		resolveParent: parentProjection,
 		delegationRoot,
@@ -504,11 +510,7 @@ test("sequential runs report per-run finalText and usage deltas, never cumulativ
 });
 
 test("the self-created runtime mirrors public provider registrations and removes stale ones", async () => {
-	const sourceRuntime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const sourceRuntime = await offlineRuntime();
 	const mirrored = registerFauxProvider(sourceRuntime, "mirrored");
 	const sourceModel = sourceRuntime.getModel("mirrored", "mirrored");
 	if (!sourceModel) throw new Error("mirrored model not registered");
@@ -553,11 +555,7 @@ test("the self-created runtime mirrors public provider registrations and removes
 });
 
 test("the self-created runtime replaces same-id provider configs without retaining omitted fields", async () => {
-	const sourceRuntime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const sourceRuntime = await offlineRuntime();
 	const requestHeaders: (ProviderHeaders | undefined)[] = [];
 	const captureHeaders = (headers: ProviderHeaders | undefined) => requestHeaders.push(headers);
 	let replaced = registerFauxProvider(sourceRuntime, "replaced", {
@@ -609,16 +607,8 @@ test("the self-created runtime replaces same-id provider configs without retaini
 });
 
 test("self-created runtimes isolate provider synchronization per parent lineage", async () => {
-	const sourceA = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	const sourceB = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const sourceA = await offlineRuntime();
+	const sourceB = await offlineRuntime();
 	const lineageA = registerFauxProvider(sourceA, "lineage-a");
 	registerFauxProvider(sourceB, "lineage-b");
 	const modelA = sourceA.getModel("lineage-a", "lineage-a");
@@ -681,10 +671,7 @@ test("self-created runtimes isolate provider synchronization per parent lineage"
 test("a modelRuntime provider is resolved per createChild, never captured at service creation", async () => {
 	let resolves = 0;
 	const generational = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-live-runtime",
 		modelRuntime: () => {
@@ -703,11 +690,7 @@ test("a modelRuntime provider is resolved per createChild, never captured at ser
 });
 
 test("a parent's retained runtime wins over the service-level binding", async () => {
-	const parentRuntime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const parentRuntime = await offlineRuntime();
 	const retained = registerFauxProvider(parentRuntime, "fauxp");
 	const generational = createDelegationService({
 		resolveParent: (id) =>
@@ -828,10 +811,7 @@ test("the turn cap steers a wrap-up, then aborts a run that keeps going", async 
 
 test("the per-parent semaphore paces runs FIFO", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-paced",
 		modelRuntime: runtime,
@@ -866,10 +846,7 @@ test("the per-parent semaphore paces runs FIFO", async () => {
 
 test("raising the per-parent limit starts a queued run while its sibling still runs", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-resized",
 		modelRuntime: runtime,
@@ -905,10 +882,7 @@ test("raising the per-parent limit starts a queued run while its sibling still r
 
 test("an abort while QUEUED releases immediately — not after a slot frees", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-queued-abort",
 		modelRuntime: runtime,
@@ -1052,10 +1026,7 @@ test.each([undefined, "user", "engine", ""])(
 	"queued handle cancellation keeps its first reason (%s), settles immediately and skips provider work",
 	async (reason) => {
 		const paced = createDelegationService({
-			resolveParent: (id) =>
-				id === parent.sessionId
-					? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-					: undefined,
+			resolveParent: parentProjection,
 			delegationRoot,
 			scope: "ws-handle-queued-abort",
 			modelRuntime: runtime,
@@ -1208,10 +1179,7 @@ test.each(["stop", "error", "aborted"] as const)(
 
 test("ChildHandle.dispose settles a queued run before removing the child", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-handle-queued-dispose",
 		modelRuntime: runtime,
@@ -1248,10 +1216,7 @@ test("ChildHandle.dispose settles a queued run before removing the child", async
 
 test("concurrent child and parent disposal share one teardown and both await it", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-concurrent-dispose",
 		modelRuntime: runtime,
@@ -1292,10 +1257,7 @@ test("concurrent child and parent disposal share one teardown and both await it"
 
 test("a replacement parent lineage survives an older cascade settling", async () => {
 	const scoped = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-replacement-lineage",
 		modelRuntime: runtime,
@@ -1328,10 +1290,7 @@ test("a replacement parent lineage survives an older cascade settling", async ()
 
 test("disposeChildrenOf marks every child before awaiting aborts — a queued sibling never starts", async () => {
 	const paced = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-dispose-atomic",
 		modelRuntime: runtime,
@@ -1370,10 +1329,7 @@ test("disposeChildrenOf marks every child before awaiting aborts — a queued si
 test("extensions opt-in loads ONLY the embedder-bound curated set — and only when asked", async () => {
 	let factoryLoads = 0;
 	const curated = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-ext",
 		modelRuntime: runtime,
@@ -1471,10 +1427,7 @@ test("the base set loads for every child, opted into extensions or not, ahead of
 	const loads: string[] = [];
 	let contextEvents = 0;
 	const scoped = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-base",
 		modelRuntime: runtime,
@@ -1799,10 +1752,7 @@ test("parent-owned children can opt into captured history without inheriting its
 
 test("isModelAllowed enforces host model admission on explicit, inherited, auto-picked and resource children", async () => {
 	const gated = createDelegationService({
-		resolveParent: (id) =>
-			id === parent.sessionId
-				? { cwd: parentCwd, model: parent.model, thinkingLevel: parent.thinkingLevel }
-				: undefined,
+		resolveParent: parentProjection,
 		delegationRoot,
 		scope: "ws-model-gate",
 		modelRuntime: runtime,

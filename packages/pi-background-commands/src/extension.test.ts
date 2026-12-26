@@ -68,17 +68,7 @@ beforeAll(async () => {
 		baseUrl: "http://faux.local",
 		apiKey: "faux",
 		streamSimple: faux.streamSimple,
-		models: [
-			{
-				id: "background-test",
-				name: "background-test",
-				reasoning: true,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 100000,
-				maxTokens: 4096,
-			},
-		],
+		models: faux.models,
 	});
 });
 
@@ -160,13 +150,7 @@ test("vanilla Pi calls the real command tool, acknowledges immediately, and rece
 }, 20_000);
 
 test("injected jobs survive resource reload; a completion in the gap replays once into the new binding", async () => {
-	const executor = controlledOperations();
-	const sm = SessionManager.inMemory(cwd);
-	const service = createBackgroundCommands(
-		{ sessionId: sm.getSessionId(), getContext: () => ({ cwd }) },
-		executor,
-	);
-	const session = await makeSession(createBackgroundCommandsExtension({ service }), sm);
+	const { executor, service, session, close } = await injected();
 	try {
 		faux.setResponses([
 			fauxAssistantMessage(
@@ -194,9 +178,7 @@ test("injected jobs survive resource reload; a completion in the gap replays onc
 			),
 		).toHaveLength(1);
 	} finally {
-		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		await service.dispose();
-		session.dispose();
+		await close();
 	}
 });
 
@@ -357,13 +339,7 @@ test("standalone launches read current trusted shell settings, never an untruste
 }, 30_000);
 
 test("tool and user stop display cancellation without waking an idle parent; output/list use the same records", async () => {
-	const executor = controlledOperations();
-	const sm = SessionManager.inMemory(cwd);
-	const service = createBackgroundCommands(
-		{ sessionId: sm.getSessionId(), getContext: () => ({ cwd }) },
-		executor,
-	);
-	const session = await makeSession(createBackgroundCommandsExtension({ service }), sm);
+	const { executor, service, session, close } = await injected();
 	try {
 		faux.setResponses([
 			fauxAssistantMessage(
@@ -405,20 +381,12 @@ test("tool and user stop display cancellation without waking an idle parent; out
 			),
 		).toHaveLength(2);
 	} finally {
-		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		await service.dispose({ timeoutMs: 10 });
-		session.dispose();
+		await close();
 	}
 });
 
 test("a detached command survives the parent-turn signal and reports after parent abort", async () => {
-	const executor = controlledOperations();
-	const sm = SessionManager.inMemory(cwd);
-	const service = createBackgroundCommands(
-		{ sessionId: sm.getSessionId(), getContext: () => ({ cwd }) },
-		executor,
-	);
-	const session = await makeSession(createBackgroundCommandsExtension({ service }), sm);
+	const { executor, session, close } = await injected();
 	try {
 		faux.setResponses([
 			fauxAssistantMessage(
@@ -440,9 +408,7 @@ test("a detached command survives the parent-turn signal and reports after paren
 		executor.call().resolve({ exitCode: 0 });
 		await waitFor(() => JSON.stringify(session.messages).includes("AFTER_ABORT_COMPLETION"));
 	} finally {
-		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		await service.dispose({ timeoutMs: 10 });
-		session.dispose();
+		await close();
 	}
 });
 
@@ -627,7 +593,7 @@ async function injected(canDeliverCompletion?: () => boolean) {
 	};
 	const close = async () => {
 		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-		await service.dispose();
+		await service.dispose({ timeoutMs: 10 });
 		session.dispose();
 	};
 	return { executor, service, session, finish, close };

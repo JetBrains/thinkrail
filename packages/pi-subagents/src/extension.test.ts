@@ -124,8 +124,6 @@ beforeAll(async () => {
 	runtime.registerProvider("fauxreasoner", fauxConfig(fauxReasoner, "fauxreasoner", true));
 
 	parentCwd = tmpDir("pi-subagents-parent-");
-	const model = runtime.getModel("fauxa", "fauxa") as Model<string> | undefined;
-	if (!model) throw new Error("fauxa not registered");
 
 	service = createDelegationService({
 		resolveParent: (id) => {
@@ -139,29 +137,7 @@ beforeAll(async () => {
 		modelRuntime: runtime,
 	});
 
-	const settingsManager = SettingsManager.inMemory({});
-	const resourceLoader = new DefaultResourceLoader({
-		cwd: parentCwd,
-		agentDir: getAgentDir(),
-		settingsManager,
-		extensionFactories: [createSubagentsExtension({ service })],
-		noPromptTemplates: true,
-		noThemes: true,
-		noContextFiles: true,
-	});
-	await resourceLoader.reload();
-
-	const created = await createAgentSession({
-		cwd: parentCwd,
-		modelRuntime: runtime,
-		sessionManager: SessionManager.inMemory(parentCwd),
-		settingsManager,
-		resourceLoader,
-		model,
-	});
-	parent = created.session;
-	liveParents.set(parent.sessionId, parent);
-	await parent.bindExtensions({ mode: "print" });
+	parent = await makeSession();
 });
 
 beforeEach(async () => {
@@ -284,28 +260,20 @@ test("the live enabled predicate rejects a launch selected before embedder polic
 		expect(lastToolResultText(session)).toContain("Subagents are disabled");
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
+		await closeSession(session);
 	}
 });
 
 test("a disable during asynchronous child creation disposes it before provider work starts", async () => {
 	let enabled = true;
-	let releaseChild = () => {};
-	const childGate = new Promise<void>((resolve) => {
-		releaseChild = resolve;
-	});
-	let signalChildCreated = () => {};
-	const childCreated = new Promise<void>((resolve) => {
-		signalChildCreated = resolve;
-	});
+	const childGate = deferred();
+	const childCreated = deferred();
 	const gatedService: DelegationService = {
 		...service,
 		async createChild(spec) {
 			const child = await service.createChild(spec);
-			signalChildCreated();
-			await childGate;
+			childCreated.resolve();
+			await childGate.promise;
 			return child;
 		},
 	};
@@ -320,19 +288,17 @@ test("a disable during asynchronous child creation disposes it before provider w
 		]);
 		fauxB.setResponses([fauxAssistantMessage("CHILD_SHOULD_NOT_RUN")]);
 		const turn = session.prompt("Try to delegate during a policy change.");
-		await childCreated;
+		await childCreated.promise;
 		enabled = false;
-		releaseChild();
+		childGate.resolve();
 		await turn;
 
 		expect(lastToolResultText(session)).toContain("Subagents are disabled");
 		expect(fauxB.state.callCount).toBe(childCallsBefore);
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {
-		releaseChild();
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
+		childGate.resolve();
+		await closeSession(session);
 	}
 });
 
@@ -383,9 +349,7 @@ test("a per-agent disable during asynchronous child creation disposes it before 
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {
 		releaseChild();
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
+		await closeSession(session);
 	}
 });
 
@@ -426,9 +390,7 @@ test("per-agent availability filters each turn and rejects stale advertised call
 		expect(lastToolResultText(session)).toContain('Subagent "bg-runner" is disabled');
 		expect(service.childrenOf(session.sessionId)).toEqual([]);
 	} finally {
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
+		await closeSession(session);
 	}
 });
 
@@ -464,9 +426,7 @@ test("a queued child whose role is disabled before it leaves the queue is reject
 	} finally {
 		finish.resolve();
 		service.setMaxConcurrentPerParent(4);
-		await service.disposeChildrenOf(session.sessionId);
-		liveParents.delete(session.sessionId);
-		session.dispose();
+		await closeSession(session);
 	}
 });
 
@@ -493,7 +453,6 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 		roleSource: "builtin",
 	});
 	expect(children[0]?.snapshot?.status).toBe("completed");
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("Agent advertises thinking suffix syntax without adding a separate thinking argument", () => {
@@ -523,7 +482,6 @@ test("a per-call model runs an unpinned agent on a different model than the pare
 	expect(transcript()).toContain("PARENT_USED_CALL_MODEL");
 	const child = service.childrenOf(parent.sessionId)[0];
 	expect(child?.snapshot?.details.model).toBe("fauxb/fauxb");
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test.each(["inherit", ""])(
@@ -611,9 +569,7 @@ test.each([false, true])(
 			expect(storedChildContext(session).thinkingLevel).toBe("high");
 			expect(session.thinkingLevel).toBe("high");
 		} finally {
-			await service.disposeChildrenOf(session.sessionId);
-			liveParents.delete(session.sessionId);
-			session.dispose();
+			await closeSession(session);
 		}
 	},
 );
@@ -664,7 +620,6 @@ test("a definition-pinned model silently wins over the per-call model", async ()
 	expect(storedChildContext().thinkingLevel).toBe("off");
 	const child = service.childrenOf(parent.sessionId)[0];
 	expect(child?.snapshot?.details.model).toBe("fauxb/fauxb");
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("a live definition edit refreshes advertised and effective model/thinking policy together", async () => {
@@ -815,13 +770,7 @@ test("an unknown subagent_type surfaces as a tool error listing the available ty
 
 test("background: run_in_background returns immediately, completion arrives as a custom message", async () => {
 	fauxA.setResponses([
-		fauxAssistantMessage(
-			fauxToolCall("Agent", {
-				subagent_type: "bg-runner",
-				task: "Long job.",
-				run_in_background: true,
-			}),
-		),
+		background("Long job."),
 		fauxAssistantMessage("ACK_STARTED"),
 		fauxAssistantMessage("GOT_COMPLETION"),
 	]);
@@ -838,64 +787,48 @@ test("background: run_in_background returns immediately, completion arrives as a
 	expect(child?.record.info.detached).toBe(true);
 	expect(child?.collectResult()?.finalText).toBe("BG_RESULT");
 	expect(child?.snapshot?.collected).toBe(true);
-	await service.disposeChildrenOf(parent.sessionId);
 });
-
-function gate() {
-	let open = () => {};
-	const opened = new Promise<void>((resolve) => {
-		open = resolve;
-	});
-	return { opened, open };
-}
 
 test.each(["user", undefined, "engine", ""])(
 	"detached cancellation (%s) persists a displayed completion and only user cancellation avoids a parent turn",
 	async (reason) => {
 		const session = await makeSession();
-		const started = gate();
-		const finish = gate();
-		const delivered = gate();
+		const started = deferred();
+		const finish = deferred();
+		const delivered = deferred();
 		const unsubscribe = session.subscribe((event) => {
 			if (
 				event.type === "message_end" &&
 				event.message.role === "custom" &&
 				event.message.customType === SUBAGENT_COMPLETION_MESSAGE
 			) {
-				delivered.open();
+				delivered.resolve();
 			}
 		});
 		try {
 			fauxA.setResponses([
-				fauxAssistantMessage(
-					fauxToolCall("Agent", {
-						subagent_type: "bg-runner",
-						task: "Wait for cancellation.",
-						run_in_background: true,
-					}),
-				),
+				background("Wait for cancellation."),
 				fauxAssistantMessage("ACK_STARTED"),
 				fauxAssistantMessage("FOLLOW_UP"),
 			]);
 			fauxB.setResponses([
 				async () => {
-					started.open();
-					await finish.opened;
+					started.resolve();
+					await finish.promise;
 					return fauxAssistantMessage("INTERRUPTED");
 				},
 			]);
 			await session.prompt("Delegate, then wait.");
-			await started.opened;
-			const child = service.childrenOf(session.sessionId).at(-1);
-			if (!child) throw new Error("no child spawned");
+			await started.promise;
+			const child = lastChild(session);
 			expect(child.snapshot?.status).toBe("running");
 			expect(session.isStreaming).toBe(false);
 			const callsBeforeStop = fauxA.state.callCount;
 
 			const aborting = Promise.all([child.abort(reason), child.abort("user")]);
-			finish.open();
+			finish.resolve();
 			await aborting;
-			await delivered.opened;
+			await delivered.promise;
 			if (reason !== "user") {
 				await waitFor(() => JSON.stringify(session.messages).includes("FOLLOW_UP"));
 			}
@@ -932,11 +865,9 @@ test.each(["user", undefined, "engine", ""])(
 				expect(service.childrenOf(session.sessionId)).toHaveLength(2);
 			}
 		} finally {
-			finish.open();
+			finish.resolve();
 			unsubscribe();
-			await service.disposeChildrenOf(session.sessionId);
-			liveParents.delete(session.sessionId);
-			session.dispose();
+			await closeSession(session);
 		}
 	},
 );
@@ -953,8 +884,7 @@ test("a foreground error outcome surfaces as a tool error carrying the reason", 
 	const text = lastToolResultText();
 	expect(text).toContain("failed: boom");
 
-	const child = service.childrenOf(parent.sessionId).at(-1);
-	if (!child) throw new Error("no child spawned");
+	const child = lastChild(parent);
 	const result = parent.messages.filter((m) => m.role === "toolResult").at(-1) as {
 		isError: boolean;
 		details?: { childSessionId?: string; status?: string };
@@ -962,7 +892,6 @@ test("a foreground error outcome surfaces as a tool error carrying the reason", 
 	expect(result.isError).toBe(true);
 	expect(result.details?.childSessionId).toBe(child.sessionId);
 	expect(result.details?.status).toBe("error");
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("max_turns flows from the definition into the run: the cap steers the wrap-up", async () => {
@@ -979,20 +908,13 @@ test("max_turns flows from the definition into the run: the cap steers the wrap-
 	const child = service.childrenOf(parent.sessionId).at(-1);
 	expect(child?.snapshot?.status).toBe("completed");
 	expect(child?.snapshot?.details.usage.turns).toBe(2);
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("a detached run SURVIVES a parent-turn abort (only awaited runs ride the tool signal)", async () => {
 	const ackStarted = deferred();
 	const releaseChild = deferred();
 	fauxA.setResponses([
-		fauxAssistantMessage(
-			fauxToolCall("Agent", {
-				subagent_type: "bg-runner",
-				task: "Slow job.",
-				run_in_background: true,
-			}),
-		),
+		background("Slow job."),
 		async (_context, options) => {
 			ackStarted.resolve();
 			await new Promise((resolve) =>
@@ -1022,7 +944,6 @@ test("a detached run SURVIVES a parent-turn abort (only awaited runs ride the to
 	expect(child?.snapshot?.finalText).toBe("SURVIVED");
 	await waitFor(() => transcript().includes("POST_ABORT_COMPLETION"));
 	expect(transcript()).toContain(SUBAGENT_COMPLETION_MESSAGE);
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (every report path)", () => {
@@ -1039,13 +960,7 @@ test("boundedText: reason-first errors, terminal fallbacks, and the 50k bound (e
 
 test("get_subagent_result collects a detached ERROR through the same reason-first shaping", async () => {
 	fauxA.setResponses([
-		fauxAssistantMessage(
-			fauxToolCall("Agent", {
-				subagent_type: "bg-runner",
-				task: "Doomed job.",
-				run_in_background: true,
-			}),
-		),
+		background("Doomed job."),
 		fauxAssistantMessage("ACK_BG"),
 		fauxAssistantMessage("SAW_FAILURE"),
 	]);
@@ -1055,8 +970,7 @@ test("get_subagent_result collects a detached ERROR through the same reason-firs
 
 	await parent.prompt("Run the doomed job.");
 	await waitFor(() => transcript().includes("SAW_FAILURE"));
-	const child = service.childrenOf(parent.sessionId).at(-1);
-	if (!child) throw new Error("no child spawned");
+	const child = lastChild(parent);
 
 	fauxA.setResponses([
 		fauxAssistantMessage(fauxToolCall("get_subagent_result", { session_id: child.sessionId })),
@@ -1067,22 +981,18 @@ test("get_subagent_result collects a detached ERROR through the same reason-firs
 	const text = lastToolResultText();
 	expect(text).toContain("Run error: child exploded");
 	expect(text).toContain("partial work");
-	await service.disposeChildrenOf(parent.sessionId);
 });
 
 test("get_subagent_result rejects another parent's child — lineage is enforced on the shared service", async () => {
 	fauxA.setResponses([
-		fauxAssistantMessage(
-			fauxToolCall("Agent", { subagent_type: "bg-runner", task: "Mine.", run_in_background: true }),
-		),
+		background("Mine."),
 		fauxAssistantMessage("OWNER_ACK"),
 		fauxAssistantMessage("OWNER_SAW_COMPLETION"),
 	]);
 	fauxB.setResponses([fauxAssistantMessage("OWNER_RESULT")]);
 	await parent.prompt("Run mine.");
 	await waitFor(() => transcript().includes("OWNER_SAW_COMPLETION"));
-	const child = service.childrenOf(parent.sessionId).at(-1);
-	if (!child) throw new Error("no child spawned");
+	const child = lastChild(parent);
 
 	const other = await makeSession();
 	try {
@@ -1128,13 +1038,7 @@ async function launchDetached(session: AgentSession) {
 	const finish = deferred();
 	const entered = deferred();
 	fauxA.setResponses([
-		fauxAssistantMessage(
-			fauxToolCall("Agent", {
-				subagent_type: "bg-runner",
-				task: "Retained completion",
-				run_in_background: true,
-			}),
-		),
+		background("Retained completion"),
 		fauxAssistantMessage("DETACHED_ACK"),
 		fauxAssistantMessage("DELIVERED_COMPLETION"),
 	]);
@@ -1448,9 +1352,11 @@ function requestText(context: { messages: unknown[] }): string {
 	return JSON.stringify(context.messages);
 }
 
-function background(task: string) {
+function background(...tasks: string[]) {
 	return fauxAssistantMessage(
-		fauxToolCall("Agent", { subagent_type: "bg-runner", task, run_in_background: true }),
+		tasks.map((task) =>
+			fauxToolCall("Agent", { subagent_type: "bg-runner", task, run_in_background: true }),
+		),
 	);
 }
 
@@ -1589,18 +1495,7 @@ test("several results held at one boundary arrive together in one request", asyn
 			fauxAssistantMessage("SECOND_RESULT"),
 		]);
 		fauxA.setResponses([
-			fauxAssistantMessage([
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "One.",
-					run_in_background: true,
-				}),
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "Two.",
-					run_in_background: true,
-				}),
-			]),
+			background("One.", "Two."),
 			async () => {
 				await childHeld(session, 2);
 				return fauxAssistantMessage("WORK_DONE");
@@ -1635,18 +1530,7 @@ test("results released to an idle parent together wake exactly one run", async (
 			fauxAssistantMessage("SECOND_RESULT"),
 		]);
 		fauxA.setResponses([
-			fauxAssistantMessage([
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "One.",
-					run_in_background: true,
-				}),
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "Two.",
-					run_in_background: true,
-				}),
-			]),
+			background("One.", "Two."),
 			fauxAssistantMessage("STARTED_BOTH"),
 			(context) => {
 				const text = requestText(context);
@@ -1748,18 +1632,7 @@ test("results landing while Pi settles the idle parent wake it only once", async
 			fauxAssistantMessage("SECOND_RESULT"),
 		]);
 		fauxA.setResponses([
-			fauxAssistantMessage([
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "One.",
-					run_in_background: true,
-				}),
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "Two.",
-					run_in_background: true,
-				}),
-			]),
+			background("One.", "Two."),
 			async () => {
 				await childHeld(session, 2);
 				return fauxAssistantMessage("STARTED_BOTH");
@@ -1931,18 +1804,7 @@ test("a rejected waking send keeps the wake for the retry instead of losing it",
 		};
 		fauxB.setResponses([child, child]);
 		fauxA.setResponses([
-			fauxAssistantMessage([
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "Natural.",
-					run_in_background: true,
-				}),
-				fauxToolCall("Agent", {
-					subagent_type: "bg-runner",
-					task: "Stopped.",
-					run_in_background: true,
-				}),
-			]),
+			background("Natural.", "Stopped."),
 			fauxAssistantMessage("STARTED_BOTH"),
 			(context) => {
 				sawNatural = requestText(context).includes("NATURAL_RESULT");

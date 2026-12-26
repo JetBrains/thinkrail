@@ -96,6 +96,26 @@ function latch() {
 	});
 	return { release, promise };
 }
+function holdAfterStateRead() {
+	const captured = latch(),
+		proceed = latch(),
+		open = fs.open;
+	let first = true;
+	const spy = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
+		const file = await open(path, flags, mode);
+		if (first && basename(String(path)) === "state.json") {
+			first = false;
+			const close = file.close.bind(file);
+			file.close = async () => {
+				await close();
+				captured.release();
+				await proceed.promise;
+			};
+		}
+		return file;
+	});
+	return { captured, proceed, spy };
+}
 function noticeSink() {
 	const received: DagNotice[] = [],
 		listeners = new Set<() => void>();
@@ -300,6 +320,7 @@ test("getDag retains effective model and thinking level through settlement and r
 	const reasoning = createFauxCore({
 		provider: reasoningModel.provider,
 		api: "dag-reasoning",
+		models: [{ id: reasoningModel.id, reasoning: true }],
 		tokensPerSecond: 100_000,
 	});
 	runtime.registerProvider(reasoningModel.provider, {
@@ -307,17 +328,7 @@ test("getDag retains effective model and thinking level through settlement and r
 		baseUrl: "http://faux.local",
 		apiKey: "synthetic",
 		streamSimple: reasoning.streamSimple,
-		models: [
-			{
-				id: reasoningModel.id,
-				name: "Reasoning worker",
-				reasoning: true,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 100_000,
-				maxTokens: 4096,
-			},
-		],
+		models: reasoning.models,
 	});
 	const graph = definition(["reasoning", "plain"]);
 	graph.defaults = { tools: [], model: reasoningModel, thinkingLevel: "high" };
@@ -1210,23 +1221,7 @@ test("edit preparation cannot cross an ownership handoff with a predicted versio
 		signal,
 		execution,
 	});
-	const captured = latch(),
-		proceed = latch(),
-		open = fs.open;
-	let first = true;
-	const spy = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
-		const file = await open(path, flags, mode);
-		if (first && basename(String(path)) === "state.json") {
-			first = false;
-			const close = file.close.bind(file);
-			file.close = async () => {
-				await close();
-				captured.release();
-				await proceed.promise;
-			};
-		}
-		return file;
-	});
+	const { captured, proceed, spy } = holdAfterStateRead();
 	try {
 		const pending = controller.execute({
 			commandId: "predicted-edit",
@@ -1340,23 +1335,7 @@ test("changed replay crossing owner death returns id-reused before semantic prep
 		...acceptedRequest,
 		command: { kind: "edit", edits: [{ kind: "remove-node", nodeId: "missing" }] },
 	};
-	const captured = latch(),
-		proceed = latch(),
-		open = fs.open;
-	let first = true;
-	const spy = spyOn(fs, "open").mockImplementation(async (path, flags, mode) => {
-		const file = await open(path, flags, mode);
-		if (first && basename(String(path)) === "state.json") {
-			first = false;
-			const close = file.close.bind(file);
-			file.close = async () => {
-				await close();
-				captured.release();
-				await proceed.promise;
-			};
-		}
-		return file;
-	});
+	const { captured, proceed, spy } = holdAfterStateRead();
 	let pending: Promise<DagResult<DagReceipt>> | undefined;
 	try {
 		pending = controller.execute(changedRequest);
@@ -1512,24 +1491,19 @@ test("rejecting a later history export does not revoke accepted outputs or recre
 
 test("an observed offer preceding a later proposal can settle with that same real pi invocation", async () => {
 	const { owner, service, execution, signal } = fixture();
-	const slow = createFauxCore({ provider: "dag-slow", api: "dag-slow", tokensPerSecond: 300 });
 	const slowModel = { provider: "dag-slow", id: "worker" };
+	const slow = createFauxCore({
+		provider: slowModel.provider,
+		api: "dag-slow",
+		models: [{ id: slowModel.id }],
+		tokensPerSecond: 300,
+	});
 	runtime.registerProvider(slowModel.provider, {
 		api: slow.api,
 		baseUrl: "http://faux.local",
 		apiKey: "synthetic",
 		streamSimple: slow.streamSimple,
-		models: [
-			{
-				id: "worker",
-				name: "Slow",
-				reasoning: false,
-				input: ["text"],
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-				contextWindow: 100_000,
-				maxTokens: 4096,
-			},
-		],
+		models: slow.models,
 	});
 	slow.setResponses([
 		fauxAssistantMessage([

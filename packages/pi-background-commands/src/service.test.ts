@@ -161,6 +161,10 @@ test("completion latches survive rebind, gaps, a closed deletion gate and rollba
 	);
 	const delivered: BackgroundCommandCompletion[] = [];
 	const old: BackgroundCommandCompletion[] = [];
+	const deliver = (batch: BackgroundCommandCompletion[]) => {
+		delivered.push(...batch);
+		return batch;
+	};
 	const unbind = service.bindCompletion({
 		deliver: (batch) => {
 			old.push(...batch);
@@ -173,10 +177,7 @@ test("completion latches survive rebind, gaps, a closed deletion gate and rollba
 	await waitFor(() => handle.snapshot.status === "completed");
 	canDeliver = false;
 	service.bindCompletion({
-		deliver: (batch) => {
-			delivered.push(...batch);
-			return batch;
-		},
+		deliver,
 	});
 	service.flushCompletions();
 	expect(delivered).toHaveLength(0);
@@ -184,10 +185,7 @@ test("completion latches survive rebind, gaps, a closed deletion gate and rollba
 	service.flushCompletions();
 	unbind();
 	service.bindCompletion({
-		deliver: (batch) => {
-			delivered.push(...batch);
-			return batch;
-		},
+		deliver,
 	});
 	service.flushCompletions();
 	expect(old).toHaveLength(0);
@@ -377,20 +375,18 @@ test("split multibyte characters do not appear partially, and incomplete final b
 test("a completion claim only suppresses the report of a command that has finished", async () => {
 	const { executor, service } = fixture();
 	const delivered: string[] = [];
+	const deliver = (batch: BackgroundCommandCompletion[]) => {
+		delivered.push(...batch.map((completion) => completion.snapshot.id));
+		return batch;
+	};
 	service.bindCompletion({
-		deliver: (batch) => {
-			delivered.push(...batch.map((completion) => completion.snapshot.id));
-			return batch;
-		},
+		deliver,
 	});
 	const early = service.start({ command: "claimed while running" });
 	const late = service.start({ command: "claimed after finishing" });
 	early.claimCompletion();
 	service.bindCompletion({
-		deliver: (batch) => {
-			delivered.push(...batch.map((completion) => completion.snapshot.id));
-			return batch;
-		},
+		deliver,
 		canDeliverCompletion: () => false,
 	});
 	executor.call().resolve({ exitCode: 0 });
@@ -400,10 +396,7 @@ test("a completion claim only suppresses the report of a command that has finish
 	);
 	late.claimCompletion();
 	service.bindCompletion({
-		deliver: (batch) => {
-			delivered.push(...batch.map((completion) => completion.snapshot.id));
-			return batch;
-		},
+		deliver,
 	});
 	expect(delivered).toEqual([early.id]);
 	await service.dispose();
