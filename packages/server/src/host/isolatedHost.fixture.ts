@@ -13,7 +13,7 @@ interface IsolatedHostOptions {
 	gitCeiling?: boolean;
 }
 
-export interface IsolatedHost {
+interface IsolatedHost {
 	root: string;
 	readonly server: RunningServer;
 }

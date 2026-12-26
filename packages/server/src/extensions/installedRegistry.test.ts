@@ -89,7 +89,7 @@ function freshDataDir(): string {
 
 async function installed(): Promise<{ folder: string; failed: string; dataDir: string }> {
 	const dataDir = freshDataDir();
-	const folder = writeExtension(join(dataDir, "session-ext"), {
+	const folder = writeExtension(join(dataDir, "../session-ext"), {
 		name: "session-ext",
 		web: "dist/web.js",
 		manifest: { title: "Session extension" },
@@ -101,11 +101,11 @@ async function installed(): Promise<{ folder: string; failed: string; dataDir: s
 		join(skills, "package.json"),
 		JSON.stringify({ name: "session-skills", pi: { skills: ["./skills"] } }),
 	);
-	const failed = writeExtension(join(dataDir, "broken"), {
+	const failed = writeExtension(join(dataDir, "../broken"), {
 		name: "broken-ext",
 		files: { "server/index.ts": 'throw new Error("boom");\n' },
 	});
-	const reserved = writeExtension(join(dataDir, "reserved"), { name: "visualize" });
+	const reserved = writeExtension(join(dataDir, "../reserved"), { name: "visualize" });
 	writeFileSync(
 		join(dataDir, "extensions.json"),
 		JSON.stringify({ extensions: [folder, failed, reserved] }),
@@ -368,7 +368,7 @@ describe("the runtime registry", () => {
 
 	it("lists only the tools an installed extension owns, and the host-owned ones as shadowed", async () => {
 		const dataDir = freshDataDir();
-		const folder = writeExtension(join(dataDir, "shadow-ext"), {
+		const folder = writeExtension(join(dataDir, "../shadow-ext"), {
 			name: "shadow-ext",
 			api: "1.1",
 			web: "dist/web.js",
@@ -409,7 +409,7 @@ describe("the runtime registry", () => {
 
 	it("refuses a package named after one of the host's own inline extensions", async () => {
 		const dataDir = freshDataDir();
-		const mcp = writeExtension(join(dataDir, "mcp"), { name: "mcp" });
+		const mcp = writeExtension(join(dataDir, "../mcp"), { name: "mcp" });
 		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [mcp] }));
 		stop = startInstalledExtensions({ dataDir, onChange: () => {}, hostExtensionNames: ["mcp"] });
 		await installedExtensions()?.reconcile();

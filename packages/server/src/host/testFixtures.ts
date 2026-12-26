@@ -98,7 +98,7 @@ export async function stalledClient(
 	return { socket, received };
 }
 
-export interface ClientFrame {
+interface ClientFrame {
 	channel?: string;
 	id?: string;
 	ok?: boolean;
