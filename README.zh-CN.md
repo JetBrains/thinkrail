@@ -8,7 +8,7 @@ ThinkRail 是围绕 [pi 编程 agent](https://www.npmjs.com/package/@earendil-wo
 
 ## 选择安装方式
 
-ThinkRail 提供桌面应用和命令行启动器，两者使用同一套引擎。命令行启动器会在浏览器中打开应用。
+ThinkRail 提供桌面应用和命令行启动器，两者使用同一套引擎。命令行启动器会在浏览器中打开应用。桌面启动器也可以用 `--host <address> --port <port>`（或 `--url <http(s)://host:port>`）打开已有的 host，而不启动本地 host。
 
 ### 桌面应用
 

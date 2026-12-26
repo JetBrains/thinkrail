@@ -99,6 +99,10 @@ after relaunch and immediately marks observed. ThinkRail therefore keeps one val
   path.
 - **resolved.** The `lastInstall` result. It is rehydrated on every launch until dismissed.
 
+A remote-target launch constructs the controller with updates disabled: Electrobun's `Install & Restart`
+relaunches without the launcher target arguments, so an installed update would silently return to the
+local profile.
+
 After a relaunch, reconciliation becomes `lastInstall`:
 - `complete` → `installed`.
 - "failed during <phase>" → `failed`, with the phase and the raw cause. This parses the SDK's

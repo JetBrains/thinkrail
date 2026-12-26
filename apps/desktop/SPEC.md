@@ -11,11 +11,12 @@ references: [submodule-web-navigation, module-artifact-tests, module-ci-release,
 
 ## Responsibility
 
-The native Electrobun launcher/client over the existing web UI and wire. The local-host profile embeds
-the server in the Electrobun Bun process, serves the packaged web artifact on one loopback origin, and
-opens that origin in a native system webview. `apps/cli` remains the sibling browser launcher and release
-rollback. A later shared-client profile may dial an existing host without introducing another UI, wire, or
-engine architecture.
+The native Electrobun launcher/client over the existing web UI and wire. The default local-host profile
+embeds the server in the Electrobun Bun process, serves the packaged web artifact on one loopback origin,
+and opens that origin in a native system webview; the explicit remote-target profile dials an existing
+ThinkRail host instead. `apps/cli` remains the sibling browser launcher and release rollback. A later
+shared-client profile may dial an existing host without introducing another UI, wire, or engine
+architecture.
 
 ## Boundary
 
@@ -39,11 +40,28 @@ engine architecture.
 
 ## Profile and topology
 
-Only the local-host profile ships. One Electrobun Bun process owns the native shell and server on the
+The local-host profile is the default. One Electrobun Bun process owns the native shell and server on the
 same event loop; the accepted in-process crash trade-off is unchanged. The host binds loopback port `0`
 and its actual port forms the window origin. The packaged `web/dist`, `/ws`, `/files`, and SPA fallback
 therefore remain same-origin and the web client has no desktop branch. A dynamic loopback port is never
 persisted.
+
+A remote-target profile opens the same native shell on an existing ThinkRail host instead of starting an
+embedded server. `--host <address>` and `--port <port>` (matching the CLI flag names; defaults `localhost`
+and `24242`) or `--url <http(s)://host:port>` select it; `--url` cannot be combined with the host/port
+form and accepts an origin (root path or trailing slash only). The origin is normalized and its hash
+forms the backend profile id. The local profile keeps `<userData>/routes.json`,
+`<userData>/preferences.json`, `<userData>/page-zoom.json` and `<userData>/native-labels.json`; a remote
+profile keeps its own
+`<userData>/profiles/<profile>/{routes.json,preferences.json,page-zoom.json,native-labels.json}` so
+concurrent local and remote clients never replace each other's documents. The launcher owns no remote
+host lifecycle: it never starts, shuts down or updates it, and its quit path has no shutdown to perform;
+native updates are disabled for the launch because Electrobun's relaunch cannot carry the target
+arguments. Reachability stays the launcher's: before opening the main window it probes the HTTP origin without leaving the
+selected origin on redirects and requires a bounded `server.welcome` frame, then shows a clear
+retry/quit state when the host cannot be reached or does not identify as ThinkRail. Protocol drift
+beyond that stays visible through `server.welcome`. The target is an explicit trusted-network entry
+point, not an authentication bypass; the host's existing access model applies.
 
 Desktop, CLI, and source hosts do not exclude one another by data directory. Every launcher binds an
 independent serving port and initializes its own in-process services. If multiple hosts use the same mutable
@@ -55,7 +73,11 @@ another.
 1. Resolve app resources and set `BUN_PTY_LIB` to the staged current-target FFI library before any server
    import. Electrobun emits an ordinary JavaScript entry, not a `bun build --compile` executable, so it
    does not embed `bun-pty`'s library.
-2. Read Electrobun's bundle metadata, then leave the bundle. Electrobun's launcher starts the main
+2. Parse the launcher arguments into either the local target or the remote target described above. Only
+   local targets continue through the shell-env probe and server boot in steps 4 and 5; remote targets
+   probe the origin (same-origin redirects only, then a bounded `server.welcome` frame), run the retry
+   dialog until that succeeds, and open the window only on the selected origin.
+3. Read Electrobun's bundle metadata, then leave the bundle. Electrobun's launcher starts the main
    process with cwd inside the replaceable bundle (`app/bin`, `Contents/MacOS`), and Electrobun 2.0.8
    resolves `../Resources/*.json` against cwd and caches the result: `PATHS` and `BuildConfig` at import,
    and `Utils.paths` version info on first use. Its native updater locates the bundle from the executable
@@ -73,8 +95,9 @@ another.
    failed to start", and the Windows desktop smoke caught it on the upgrade PR.
    Unless the neutral or hidden artifact modes are set, startup then opens a small, centered, frameless
    splash.
-   - It reads "Starting ThinkRail…", or "Finishing update to X…" when the update journal is pending,
-     from the saved native labels (`desktop.splash.*`, the desktop fills in `{{version}}`).
+   - It reads "Starting ThinkRail…", "Connecting to ThinkRail…" for a remote target, or "Finishing
+     update to X…" when the update journal is pending, from the saved native labels (`desktop.splash.*`,
+     the desktop fills in `{{version}}`).
    - Its content is a `data:` URL given at creation. The SDK delays `html:` content behind a 100 ms timer,
      which the synchronous server import would block. Startup awaits the splash's own `dom-ready`,
      bounded to 500 ms, before that import.
@@ -87,9 +110,11 @@ another.
    - The main window, RPC, navigation rules and first-`dom-ready` readiness are unchanged. Creating the
      main window early on a splash page was rejected: it would move origin-dependent navigation, readiness
      and host-bound RPC ahead of host boot.
-3. Start `resolveShellEnv()` right after the `chdir`, so the login shell it spawns also starts outside the
-   bundle, then dynamically import the separately built, unpacked `server-runtime.ts` resource, and await the
-   shell env before `startDesktopHost()`. A Dock/Finder launch pays for the login-shell probe (~100 ms on a
+4. For the local target, start `resolveShellEnv()` right after the `chdir`, so the login shell it spawns also
+   starts outside the bundle, then dynamically import the separately built, unpacked `server-runtime.ts`
+   resource, and await the shell env before `startDesktopHost()`. A remote target skips this step and the
+   runtime boot in step 5: on an unreachable origin the native retry dialog runs until the host answers or
+   the user quits, and its failure never owns a host to shut down. A Dock/Finder launch pays for the login-shell probe (~100 ms on a
    typical profile, seconds on a slow one); overlapping it with the splash and the bundle import hides up to
    that time. The bundle's own `shellEnv` copy is a separate module instance, so the run is cached on a
    `Symbol.for` global key: its `bootHost()` call awaits the same run instead of probing again. That bundle is
@@ -98,7 +123,7 @@ another.
    define a single-file bundle is treated as a plain Node runtime and PI's lazy Babel `require` cannot resolve
    inside it ([[submodule-server-agent]] owns the seam). Flattening PI into Electrobun's normal entry is still
    forbidden: it would load `bun-pty` before `BUN_PTY_LIB` is set.
-4. The runtime value-imports the three bundled pi-package factories (`pi-spec-graph`,
+5. The runtime value-imports the three bundled pi-package factories (`pi-spec-graph`,
    `pi-thinkrail-workflow`, `pi-todos`) and calls `registerBundledRuntime()` with those factories, the
    staged skills (every `BuildRuntimeSources.skillRoots` entry copied into one dir under its `route` —
    host roots under `host/`, a registry extension's under `extensions/<name>/` — duplicate routes rejected), and
@@ -109,14 +134,15 @@ another.
    producing a packaged-only `undefined`. It then calls `bootHost({ resolveShellEnv: true, … })` on loopback port `0` with the staged web
    directory, baked version and release-only analytics key, `desktop` analytics provenance, and, only when packaged, the launcher-supplied
    `Utils.openExternal` callback used by the host's one-shot browser attribution claim. The callback passes through
-   `DesktopHostOptions` and the generated runtime. The first native-window `dom-ready` explicitly calls the
-   proxied `host.server.startAttributionClaim()` readiness method; host boot and elapsed time do not start a
-   saved-choice claim. The launcher registers `thinkrail` as a macOS URL scheme (`app.urlSchemes`);
+   `DesktopHostOptions` and the generated runtime. For the local target, the first native-window
+   `dom-ready` explicitly calls the proxied `host.server.startAttributionClaim()` readiness method; host
+   boot and elapsed time do not start a saved-choice claim. The launcher registers `thinkrail` as a macOS URL scheme (`app.urlSchemes`);
    the only deep-link surface is the `open-url` path below. The runtime also passes `appRoot`
    (`runtimeDir/..`, i.e. `Resources/app`) so error-report frames are rooted at the packaged app, and returns
    `reportDesktopError` as `DesktopHost.reportError`.
-5. Restore the valid route fragment and bounded client-preference map for
-   `{ backendProfileId: "local", windowId: "main" }`. The route is appended to the fresh origin; the
+6. Restore the valid route fragment, bounded client-preference map and remembered page zoom for
+   `{ backendProfileId, windowId: "main" }` — `"local"` for the embedded host, the origin-derived id for
+   a remote target, each from its own profile files. The route is appended to the selected origin; the
    preference map is serialized as data and prepended to the preload source so the web client can hydrate
    before React mounts despite the changing port. Open one normal native `BrowserWindow` with the system
    renderer. On Linux it is created hidden and shown right after its constructor attaches the webview
@@ -173,10 +199,10 @@ titles, are the `DESKTOP_MENU_KEYS` of [[module-locales]]; the native error dial
 restart-to-update failed) and the startup splash use its `DESKTOP_DIALOG_KEYS`. The web pushes the active language's labels for both
 through the preload's `__THINKRAIL_NATIVE_MENU__` bridge (`menuLabelsChanged`); the main process sanitizes
 each label (non-blank, ≤ 80 chars for menu items and ≤ 200 for dialog text, else English), reinstalls the
-menu, and — outside the neutral e2e host — saves them to `<userData>/native-labels.json`. The next start
-installs the menu with the saved labels and a startup failure, which can happen before the web loads,
-reads its dialog text from that file (English on first run or any read error); the desktop never resolves
-a language itself. Role items keep OS-provided labels. The policy is platform-pure and the packaged
+menu, and — outside the neutral e2e host — saves them to the selected profile's `native-labels.json`
+(`profileStatePaths`). The next start installs the menu with the saved labels and a startup failure,
+which can happen before the web loads, reads its dialog text from that file (English on first run or
+any read error); the desktop never resolves a language itself. Role items keep OS-provided labels. The policy is platform-pure and the packaged
 ready seam reports whether registration ran, so unit tests pin menu composition while expanded-app smoke
 pins production wiring.
 
@@ -286,9 +312,10 @@ yields gestures claimed by page content and forwards validated scales; the main 
 at gesture start and applies each absolute scale against that baseline, bounded to 50%–200%, so updates never
 compound or introduce a second zoom owner. The web app owns no duplicate shortcut, gesture, or zoom state.
 
-**Remembered zoom.** The main process is the only zoom owner and remembers its value per installation in
-`<userData>/page-zoom.json`, a versioned `{ version: 1, zoom }` document (`pageZoomStore.ts`), written to a
-`.partial` file and renamed over the old one, as the update journal does. Reads are bounded like
+**Remembered zoom.** The main process is the only zoom owner and remembers its value per backend profile
+in that profile's `page-zoom.json` (`profileStatePaths`), a versioned `{ version: 1, zoom }` document
+(`pageZoomStore.ts`), written to a `.partial` file and renamed over the old one, as the update journal
+does. Reads are bounded like
 `routes.json`'s: a missing, oversized, unreadable, wrong-version or non-finite value reads as 100%, and every
 value is clamped to 50%–200% (`clampPageZoom`, beside the step factors in `pageZoom.ts`). An unchanged value is
 not rewritten, and a failed write is reported (`page_zoom`) while the in-memory value stays current. Zoom is
@@ -440,7 +467,8 @@ of a packaged macOS build by hand.
 
 ## Navigation and window security
 
-The native window permits navigation only within its exact loopback origin. User-requested external URLs
+The native window permits navigation only within its selected host origin — the loopback origin for the
+local profile and the target's normalized origin for a remote profile. User-requested external URLs
 open through the OS exactly once instead of replacing the app surface. Native navigation rules enforce
 confinement: navigation-event responses cannot cancel it. The launcher passes them as the window's
 `navigationRules` option, which Electrobun installs before the first load: block everything, then allow the origin,
@@ -512,7 +540,10 @@ size/shape and never learns feature meaning. Its frozen preload adapter exposes 
 `setItem`, and `removeItem` only, with writes returning over the typed one-way channel. Malformed messages
 are ignored; a filesystem refusal is logged without changing the in-memory document or terminating the
 client. The web feature still owns each value's validation and default. The web router remains the route
-grammar validator, and the preload exposes no host/domain capability.
+grammar validator. The launched window's preload also exposes the frozen non-enumerable
+`__THINKRAIL_DESKTOP_EMBEDDED_HOST__` boolean — `true` when the launcher embedded the host (the
+local-host profile), `false` for a remote target — which the web uses for device-local assumptions such
+as shared host fonts ([[submodule-web-fonts]]); otherwise the preload exposes no host/domain capability.
 
 Webview-to-main RPC uses Electrobun's default loopback WebSocket on every platform. Post-mortem: Electrobun
 2.0.1 bound its fixed default port `50000` with address reuse on Windows, so a second running Electrobun app
@@ -529,9 +560,10 @@ injects the literal URL as code on Linux.
 
 ## Microphone
 
-Voice input ([[submodule-web-speech]]) records in the page through `getUserMedia`. The page is the
-host's loopback origin, a secure context, and navigation rules keep every other origin out of the native
-webview, so granting the microphone to the webview grants it only to ThinkRail's own UI.
+Voice input ([[submodule-web-speech]]) records in the page through `getUserMedia`. The local profile's
+page is its loopback origin, a secure context, and navigation rules keep every other origin out of the
+native webview. A remote target loads the selected host's origin instead, so microphone access is
+granted per origin through the platform prompt rather than auto-granted to the webview.
 
 - **macOS.** `build.mac.entitlements` sets `com.apple.security.device.audio-input` to boolean `true`,
   which the hardened runtime needs before TCC can prompt. Hutch 0.31.0 would also sign a custom usage
@@ -549,8 +581,8 @@ webview, so granting the microphone to the webview grants it only to ThinkRail's
 - WebKit also hides `navigator.mediaDevices` entirely in an app whose own `Info.plist` lacks the
   usage string (checked with a minimal WKWebView probe), so the page reports an unsupported browser
   there.
-- **Windows.** `build.win.autoGrantPermissions: ["microphone"]` answers WebView2's permission request
-  without a dialog. Auto-grant applies to every origin the webview loads, which here is only ours.
+- **Windows.** No WebView2 auto-grant list is configured: the browser prompt owns microphone consent,
+  so a remote target cannot inherit the local profile's grant.
 - **Linux.** Unconfigured. Whether WebKitGTK prompts or grants by default is unverified.
 - **Release signing.** Verify the boolean on both the sealed app and `Contents/MacOS/bun` with
   `codesign -d --entitlements - --xml`, and the usage string in the app's `Contents/Info.plist`.
@@ -558,8 +590,9 @@ webview, so granting the microphone to the webview grants it only to ThinkRail's
 
 ## Lifecycle
 
-Every quit path calls the shared idempotent asynchronous server shutdown once, including a startup
-failure after acquiring the host but before the native window or quit listener is ready. Shutdown ownership
+Every quit path calls the shared idempotent asynchronous server shutdown once for the local target,
+including a startup failure after acquiring the host but before the native window or quit listener is
+ready; a remote target has no local host to shut down. Shutdown ownership
 begins as soon as the host is acquired. It settles/aborts active agent work within its bound, drains
 analytics, disposes server resources and PTYs, and closes sockets.
 Electrobun's synchronous `before-quit` callback cancels quit while that promise is pending and retries
@@ -577,7 +610,10 @@ navigation, a plain link, a `_blank` link, `window.open`, and an in-place `srcdo
 expected label, and the launcher records every window-control request it handles plus the last published
 `NativeWindowState`. With a page-zoom probe file (`THINKRAIL_DESKTOP_PAGE_ZOOM_PROBE_FILE`) the launcher
 writes `{ zoom }` read back from `getPageZoom()` after each `dom-ready` restore. These hooks need the live window; their standalone
-drivers and assertions live in the test package, which product code never imports.
+drivers and assertions live in the test package, which product code never imports. The desktop smoke
+also starts the packaged launcher against the live host's origin with `--url` and checks that its ready
+document reports that remote origin, covering argument forwarding, the probe, and the remote profile in
+one packaged launch.
 
 ## Build and release
 
@@ -608,10 +644,13 @@ default since 0.28.2, but still switches to Cottontail when the environment sele
 (`HUTCH_RUNTIME=cottontail` and three legacy variables), so the child Bun processes stay
 ([[electrobun-compatibility]]). Its transient factory entry is removed
 even on failure. Staged resources include the workflow SPEC consumed by the bundled skills. A documented
-`postBuild` hook removes staging after the framework has copied it; a failed build's staging is replaced
-at the next pre-build. On Windows that hook also brands the bundled executables (below) after Hutch's
-icon embed and before release compression, wrapping, and signing. Builds in one worktree remain
-sequential.
+`postBuild` hook removes staging after the framework has copied it and patches the copied
+`Resources/main.js` launcher to forward its arguments into Electrobun's Worker
+([[electrobun-compatibility]]); when Hutch re-runs the hook at `postWrap` for the self-extracting macOS
+wrapper (`ELECTROBUN_WRAPPER_BUNDLE_PATH`), the argv patch is skipped because that tree has no
+`main.js`, while the plist edit still runs in both hooks; a failed build's staging is replaced at the
+next pre-build. On Windows that hook also brands the bundled executables (below) after Hutch's icon
+embed and before release compression, wrapping, and signing. Builds in one worktree remain sequential.
 
 Electrobun's platform icon configuration points at the native icon set in `packages/shared/assets`:
 the macOS iconset, the Windows multi-resolution ICO, and the Linux PNG. [[module-shared]] owns their
@@ -761,7 +800,8 @@ creates its GBM buffers and paints the UI with the variable unset ([[electrobun-
 
 Desktop updates check after window readiness and on a jittered six-hour schedule, but stop at an available
 release. Downloading and installation each require an explicit user action; closing Settings or quitting
-normally installs nothing. Same-version and downgrade manifests are ineligible.
+normally installs nothing. Same-version and downgrade manifests are ineligible. A remote-target launch
+renders the controller disabled because its endpoint is not carried through an update relaunch.
 
 Production checks are enabled only in packaged supported stable/canary applications whose stamped release
 metadata supplies a nonempty HTTPS updater base URL. That metadata is the sole feed authority, and its address
@@ -806,6 +846,6 @@ release checks described in [[module-ci-release]].
 
 ## Deferred
 
-Shared/remote backend profiles, profile selection, multi-window routing, Windows/Linux URL-scheme
-registration, and CEF. Removing Electrobun workarounds follows [[electrobun-compatibility]]. The update
+Saved remote hosts and profile-selection UI, multi-window routing, Windows/Linux URL-scheme registration,
+and CEF. Removing Electrobun workarounds follows [[electrobun-compatibility]]. The update
 feed publication described above remains release-owned.

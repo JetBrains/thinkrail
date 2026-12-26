@@ -83,7 +83,7 @@ For latest version, see the [Releases page](https://github.com/JetBrains/thinkra
 
   - Choose the server's **API**: **Chat Completions** or **Responses**. The **Find models** button lists the models available on the server, together with their capabilities. The server is saved to `pi`'s `models.json`. Its models appear in the chat model picker, and in the `pi` CLI alike.
 
-- **Desktop app or browser.** A native desktop app, or the `thinkrail` CLI that opens the same app in your browser. Both embed the same engine host. App state lives under `~/.thinkrail`; set `THINKRAIL_DATA_DIR` to keep it elsewhere (for example `~/.local/state/thinkrail`).
+- **Desktop app or browser.** A native desktop app, or the `thinkrail` CLI that opens the same app in your browser. Both embed the same engine host. App state lives under `~/.thinkrail`; set `THINKRAIL_DATA_DIR` to keep it elsewhere (for example `~/.local/state/thinkrail`). The desktop launcher can also open an existing host instead of starting its own: pass `--host <address> --port <port>` (or `--url <http(s)://host:port>`) on a trusted network or tunnel.
 
 - **Your language.** ThinkRail uses your system language or a language you pick in Settings → Language: English, Japanese, Korean, Polish, Russian, Simplified Chinese, Spanish, Traditional Chinese (Taiwan), or Ukrainian. You can add a language ThinkRail doesn't ship yet by putting a translated locale file, for example `de.json`, in `~/.thinkrail/locales`. (Tell your AI agent to do it for you!)
 

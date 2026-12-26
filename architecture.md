@@ -12,9 +12,10 @@ tags: [architecture]
 
 The product is built around the `pi` agent, run **in-process** (`createAgentSession`). Two additive
 launchers share the same host library: the retained CLI boots the engine host and opens a browser,
-while Electrobun packages that host with a native system-webview shell. The desktop profile is local
-only; a later shared-client profile can dial an existing host. The UI ships independently of the host and
-dials it over the network; a phone reaches the selected host over Tailscale.
+while Electrobun packages that host with a native system-webview shell. The desktop defaults to its
+local-host profile and can dial an existing host with an explicit remote target; later shared-client
+work adds saved hosts and multi-window selection. The UI ships independently of the host and dials it
+over the network; a phone reaches the selected host over Tailscale.
 
 ## Topology — three rings
 
@@ -33,7 +34,7 @@ dials it over the network; a phone reaches the selected host over Tailscale.
 ```
 apps/cli        browser host launcher: boot server + open browser ── depends on ─▶ packages/server
 apps/web        UI client (mobile-first)                           ── depends on ─▶ packages/contracts, packages/locales, packages/ui, packages/extension-api/web, packages/extension-api/installed (src/extensions only), packages/resource-renderers, thinkrail-extensions/*/web
-apps/desktop    Electrobun local-host launcher                     ── depends on ─▶ packages/server, packages/contracts, packages/shared, packages/locales
+apps/desktop    Electrobun desktop launcher (local host default)   ── depends on ─▶ packages/server, packages/contracts, packages/shared, packages/locales
 apps/website    public landing + blog + docs + /extensions/ catalog + /vibecoding (Cloudflare Pages) ── depends on ─▶ packages/website-analytics
 packages/website-analytics  dependency-free browser analytics policy for the public website
 packages/server createServer(): Bun.serve(HTTP+WS) + AgentSessionManager (in-process pi) ── depends on ─▶ packages/contracts, packages/locales, packages/shared, packages/pi-background-commands, packages/pi-delegation, packages/pi-subagents, packages/extension-api/server, packages/extension-api/installed (src/extensions/installed only), thinkrail-extensions/*/server
@@ -87,10 +88,12 @@ dependency. This keeps test process drivers outside both launchers and the serve
    `thinkrail-extensions/*/web` only** — never on `server` or `shared`. All added edges are browser-safe
    presentation packages; the UI remains shippable without the host.
 2. **Launchers are thin; the host is a library.** `apps/cli` and `apps/desktop` both embed the shared
-   boot path in-process. CLI opens a browser; desktop opens a native system webview on a fresh one-origin
-   loopback host. Neither owns engine logic or spawns the other. The CLI remains a complete independent
-   artifact and rollback. A later desktop shared-client profile may omit the local host; every profile uses
-   the same wire and web artifact.
+   boot path in-process. CLI opens a browser; the desktop launcher defaults to a native system webview on
+   a fresh one-origin loopback host, and its explicit remote-target profile (`--host`/`--port` or
+   `--url`) omits the local host to load the selected host's same-origin web artifact. Neither owns
+   engine logic or spawns the other. The CLI remains a complete independent artifact and rollback. Every
+   desktop profile uses the same wire and web artifact; saved hosts and multi-window selection remain
+   deferred.
 
    **One feature path across deployments.** An ordinary product feature changes its contract, the owning
    server feature module, the shared web client, and their tests — never each launcher. Launchers and future
@@ -304,9 +307,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
 15. **Desktop packaging preserves the host/runtime boundary.** Electrobun `2.0.8` explicitly selects
     the pinned Bun `1.4.4` runtime and embeds the host in that process, not the experimental Cottontail
     runtime; it never wraps or spawns the CLI. Its exact npm bootstrap pin selects the Hutch build
-    toolchain and generated SDK; Bun remains the workspace package manager. The native window loads the
-    packaged web build from the host's actual loopback port so UI, wire, files, and SPA fallback keep one
-    origin. Native resources that require paths stay unpacked. The shell sets the staged `bun-pty` library
+    toolchain and generated SDK; Bun remains the workspace package manager. The local-host profile's
+    window loads the packaged web build from the host's actual loopback port so UI, wire, files, and SPA
+    fallback keep one origin; a remote-target launch loads the selected host's origin instead and keeps
+    its native state in its own profile files. Native resources that require paths stay unpacked. The shell sets the staged `bun-pty` library
     before server import and loads PI from a separately bundled `.ts` runtime so external TypeScript
     extensions receive PI's bundled virtual modules rather than nonexistent built-Node aliases. The CLI
     and desktop share host boot and graceful shutdown, but launchers enforce no process-wide single-instance
