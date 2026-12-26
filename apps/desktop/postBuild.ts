@@ -58,11 +58,15 @@ if (process.env.ELECTROBUN_OS === "win") {
 	console.log(`branded Windows executables as ${identity.productName} ${identity.fileVersion}`);
 }
 
-const mainJs = launcherMainJsPath(bundlePath(), process.env.ELECTROBUN_OS ?? "");
-try {
-	writeFileSync(mainJs, patchElectrobunLauncherArgv(readFileSync(mainJs, "utf8")));
-} catch (error) {
-	throw new Error(`could not patch Electrobun launcher arguments in ${mainJs}`, { cause: error });
+if (!process.env.ELECTROBUN_WRAPPER_BUNDLE_PATH) {
+	const mainJs = launcherMainJsPath(bundlePath(), process.env.ELECTROBUN_OS ?? "");
+	try {
+		writeFileSync(mainJs, patchElectrobunLauncherArgv(readFileSync(mainJs, "utf8")));
+	} catch (error) {
+		throw new Error(`could not patch Electrobun launcher arguments in ${mainJs}`, {
+			cause: error,
+		});
+	}
 }
 
 rmSync(join(desktopDir, ".stage"), { recursive: true, force: true });

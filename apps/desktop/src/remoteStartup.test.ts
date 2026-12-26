@@ -31,10 +31,23 @@ test("a --host/--port launch dials the remote origin without booting a local hos
 		);
 		writeFileSync(remoteState.pageZoom, JSON.stringify({ version: 1, zoom: 1.5 }));
 		writeFileSync(
+			remoteState.nativeLabels,
+			JSON.stringify({
+				"desktop.splash.connecting": "Remote Connecting",
+				"desktop.dialog.quit": "Remote Quit",
+			}),
+		);
+		writeFileSync(
 			join(userData, "routes.json"),
 			JSON.stringify({ version: 1, routes: { "local:main": "#/v1/local-route" } }),
 		);
 		writeFileSync(join(userData, "page-zoom.json"), JSON.stringify({ version: 1, zoom: 0.75 }));
+		const localLabelsPath = join(userData, "native-labels.json");
+		const localLabels = JSON.stringify({
+			"desktop.menu.edit": "Local Edit",
+			"desktop.splash.connecting": "Local Connecting",
+		});
+		writeFileSync(localLabelsPath, localLabels);
 
 		const script = `
 import { mock } from "bun:test";
@@ -44,6 +57,7 @@ const calls = [];
 const windows = [];
 const zoomWrites = [];
 const handlers = new Map();
+let rpcConfig;
 process.argv = ["bun", "entry.ts", "--host", "10.0.0.7", "--port", "24242"];
 globalThis.fetch = async (input) => {
   calls.push("fetch:" + String(input));
@@ -85,7 +99,21 @@ class MockWindow {
       },
       executeJavascript: () => {},
     };
-    windows.push({ url: options.url, navigationRules: options.navigationRules ?? null });
+    const preload = typeof options.preload === "string" ? options.preload : "";
+    const embeddedHost = preload.includes(
+      '__THINKRAIL_INITIAL_EMBEDDED_HOST__", { value: JSON.parse("true")'
+    )
+      ? true
+      : preload.includes(
+          '__THINKRAIL_INITIAL_EMBEDDED_HOST__", { value: JSON.parse("false")'
+        )
+        ? false
+        : null;
+    windows.push({
+      url: options.url,
+      navigationRules: options.navigationRules ?? null,
+      embeddedHost,
+    });
     calls.push(options.url.startsWith("data:") ? "splash" : "main-window");
   }
   center() {}
@@ -123,9 +151,12 @@ mock.module("electrobun/main", () => ({
   },
   ApplicationMenu: { setApplicationMenu() {}, on() {} },
   BrowserView: {
-    defineRPC: () => ({
-      send: new Proxy({}, { get: () => () => {} }),
-    }),
+    defineRPC: (config) => {
+      rpcConfig = config;
+      return {
+        send: new Proxy({}, { get: () => () => {} }),
+      };
+    },
   },
   BrowserWindow: MockWindow,
   PATHS: { RESOURCES_FOLDER: ${JSON.stringify(root)}, VIEWS_FOLDER: ${JSON.stringify(viewsRoot)} },
@@ -152,6 +183,9 @@ mock.module("electrobun/main", () => ({
   },
 }));
 await import("./src/index.ts");
+rpcConfig.handlers.messages.menuLabelsChanged({
+  labels: { "desktop.menu.edit": "Fernbearbeiten" },
+});
 console.log(JSON.stringify({ calls, windows, zoomWrites }));
 `;
 		const result = Bun.spawnSync([process.execPath, "--eval", script], {
@@ -171,19 +205,36 @@ console.log(JSON.stringify({ calls, windows, zoomWrites }));
 		expect(result.exitCode).toBe(0);
 		const run = JSON.parse(result.stdout.toString()) as {
 			calls: string[];
-			windows: Array<{ url: string; navigationRules: string | null }>;
+			windows: Array<{
+				url: string;
+				navigationRules: string | null;
+				embeddedHost: boolean | null;
+			}>;
 			zoomWrites: number[];
 		};
 		expect(run.calls).toEqual(["splash", `fetch:${origin}/`, "ws", "main-window"]);
+		const splash = run.windows.find((window) => window.url.startsWith("data:"));
+		const splashHtml = decodeURIComponent(
+			splash?.url.slice((splash?.url.indexOf(",") ?? 0) + 1) ?? "",
+		);
+		expect(splashHtml).toContain("Remote Connecting");
 		const main = run.windows.find((window) => !window.url.startsWith("data:"));
 		expect(main?.url).toBe(`${origin}/#/v1/remote-route`);
 		expect(main?.navigationRules).toContain(`${origin}/*`);
 		expect(main?.navigationRules).not.toContain("127.0.0.1");
+		expect(main?.embeddedHost).toBe(false);
 		expect(run.zoomWrites).toContain(1.5);
 		expect(run.zoomWrites).not.toContain(0.75);
 		expect(JSON.parse(readFileSync(remoteState.routes, "utf8")).routes[`${profileId}:main`]).toBe(
 			"#/v1/remote-route",
 		);
+		expect(readFileSync(localLabelsPath, "utf8")).toBe(localLabels);
+		const remoteLabels = JSON.parse(readFileSync(remoteState.nativeLabels, "utf8")) as Record<
+			string,
+			string
+		>;
+		expect(remoteLabels["desktop.menu.edit"]).toBe("Fernbearbeiten");
+		expect(remoteLabels["desktop.dialog.quit"]).toBe("Quit");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

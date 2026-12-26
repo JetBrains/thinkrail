@@ -51,12 +51,13 @@ embedded server. `--host <address>` and `--port <port>` (matching the CLI flag n
 and `24242`) or `--url <http(s)://host:port>` select it; `--url` cannot be combined with the host/port
 form and accepts an origin (root path or trailing slash only). The origin is normalized and its hash
 forms the backend profile id. The local profile keeps `<userData>/routes.json`,
-`<userData>/preferences.json` and `<userData>/page-zoom.json`; a remote profile keeps its own
-`<userData>/profiles/<profile>/{routes.json,preferences.json,page-zoom.json}` so concurrent local and
-remote clients never replace each other's documents. The launcher owns no remote host lifecycle: it
-never starts, shuts down or updates it, and its quit path has no shutdown to perform; native updates are
-disabled for the launch because Electrobun's relaunch cannot carry the target arguments. Reachability
-stays the launcher's: before opening the main window it probes the HTTP origin without leaving the
+`<userData>/preferences.json`, `<userData>/page-zoom.json` and `<userData>/native-labels.json`; a remote
+profile keeps its own
+`<userData>/profiles/<profile>/{routes.json,preferences.json,page-zoom.json,native-labels.json}` so
+concurrent local and remote clients never replace each other's documents. The launcher owns no remote
+host lifecycle: it never starts, shuts down or updates it, and its quit path has no shutdown to perform;
+native updates are disabled for the launch because Electrobun's relaunch cannot carry the target
+arguments. Reachability stays the launcher's: before opening the main window it probes the HTTP origin without leaving the
 selected origin on redirects and requires a bounded `server.welcome` frame, then shows a clear
 retry/quit state when the host cannot be reached or does not identify as ThinkRail. Protocol drift
 beyond that stays visible through `server.welcome`. The target is an explicit trusted-network entry
@@ -198,10 +199,10 @@ titles, are the `DESKTOP_MENU_KEYS` of [[module-locales]]; the native error dial
 restart-to-update failed) and the startup splash use its `DESKTOP_DIALOG_KEYS`. The web pushes the active language's labels for both
 through the preload's `__THINKRAIL_NATIVE_MENU__` bridge (`menuLabelsChanged`); the main process sanitizes
 each label (non-blank, ≤ 80 chars for menu items and ≤ 200 for dialog text, else English), reinstalls the
-menu, and — outside the neutral e2e host — saves them to `<userData>/native-labels.json`. The next start
-installs the menu with the saved labels and a startup failure, which can happen before the web loads,
-reads its dialog text from that file (English on first run or any read error); the desktop never resolves
-a language itself. Role items keep OS-provided labels. The policy is platform-pure and the packaged
+menu, and — outside the neutral e2e host — saves them to the selected profile's `native-labels.json`
+(`profileStatePaths`). The next start installs the menu with the saved labels and a startup failure,
+which can happen before the web loads, reads its dialog text from that file (English on first run or
+any read error); the desktop never resolves a language itself. Role items keep OS-provided labels. The policy is platform-pure and the packaged
 ready seam reports whether registration ran, so unit tests pin menu composition while expanded-app smoke
 pins production wiring.
 
@@ -539,7 +540,10 @@ size/shape and never learns feature meaning. Its frozen preload adapter exposes 
 `setItem`, and `removeItem` only, with writes returning over the typed one-way channel. Malformed messages
 are ignored; a filesystem refusal is logged without changing the in-memory document or terminating the
 client. The web feature still owns each value's validation and default. The web router remains the route
-grammar validator, and the preload exposes no host/domain capability.
+grammar validator. The launched window's preload also exposes the frozen non-enumerable
+`__THINKRAIL_DESKTOP_EMBEDDED_HOST__` boolean — `true` when the launcher embedded the host (the
+local-host profile), `false` for a remote target — which the web uses for device-local assumptions such
+as shared host fonts ([[submodule-web-fonts]]); otherwise the preload exposes no host/domain capability.
 
 Webview-to-main RPC uses Electrobun's default loopback WebSocket on every platform. Post-mortem: Electrobun
 2.0.1 bound its fixed default port `50000` with address reuse on Windows, so a second running Electrobun app
@@ -642,9 +646,11 @@ default since 0.28.2, but still switches to Cottontail when the environment sele
 even on failure. Staged resources include the workflow SPEC consumed by the bundled skills. A documented
 `postBuild` hook removes staging after the framework has copied it and patches the copied
 `Resources/main.js` launcher to forward its arguments into Electrobun's Worker
-([[electrobun-compatibility]]); a failed build's staging is replaced at the next pre-build. On Windows
-that hook also brands the bundled executables (below) after Hutch's icon embed and before release
-compression, wrapping, and signing. Builds in one worktree remain sequential.
+([[electrobun-compatibility]]); when Hutch re-runs the hook at `postWrap` for the self-extracting macOS
+wrapper (`ELECTROBUN_WRAPPER_BUNDLE_PATH`), the argv patch is skipped because that tree has no
+`main.js`, while the plist edit still runs in both hooks; a failed build's staging is replaced at the
+next pre-build. On Windows that hook also brands the bundled executables (below) after Hutch's icon
+embed and before release compression, wrapping, and signing. Builds in one worktree remain sequential.
 
 Electrobun's platform icon configuration points at the native icon set in `packages/shared/assets`:
 the macOS iconset, the Windows multi-resolution ICO, and the Linux PNG. [[module-shared]] owns their

@@ -117,6 +117,7 @@ test("profile state files stay local for the local profile and separate for a re
 		routes: join("/data", "routes.json"),
 		preferences: join("/data", "preferences.json"),
 		pageZoom: join("/data", "page-zoom.json"),
+		nativeLabels: join("/data", "native-labels.json"),
 	});
 	const remote = parseLaunchTarget(["--host", "box"]);
 	if (remote.kind !== "remote") throw new Error("expected a remote target");
@@ -125,6 +126,7 @@ test("profile state files stay local for the local profile and separate for a re
 		routes: join(directory, "routes.json"),
 		preferences: join(directory, "preferences.json"),
 		pageZoom: join(directory, "page-zoom.json"),
+		nativeLabels: join(directory, "native-labels.json"),
 	});
 });
 

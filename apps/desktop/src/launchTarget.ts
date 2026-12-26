@@ -16,6 +16,7 @@ export interface ProfileStatePaths {
 	readonly routes: string;
 	readonly preferences: string;
 	readonly pageZoom: string;
+	readonly nativeLabels: string;
 }
 
 export function remoteBackendProfileId(origin: string): string {
@@ -29,6 +30,7 @@ export function profileStatePaths(userData: string, backendProfileId: string): P
 			routes: join(userData, "routes.json"),
 			preferences: join(userData, "preferences.json"),
 			pageZoom: join(userData, "page-zoom.json"),
+			nativeLabels: join(userData, "native-labels.json"),
 		};
 	}
 	const slug = backendProfileId.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -37,6 +39,7 @@ export function profileStatePaths(userData: string, backendProfileId: string): P
 		routes: join(directory, "routes.json"),
 		preferences: join(directory, "preferences.json"),
 		pageZoom: join(directory, "page-zoom.json"),
+		nativeLabels: join(directory, "native-labels.json"),
 	};
 }
 

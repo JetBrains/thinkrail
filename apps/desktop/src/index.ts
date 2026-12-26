@@ -26,10 +26,11 @@ import {
 } from "./applicationMenu";
 import { attributionClaimOnFirstReadiness } from "./attributionReadiness";
 import { deliverDeepLinkWhenReady } from "./deepLinkBootstrap";
+import { injectEmbeddedHost } from "./embeddedHost";
 import { desktopError, setDesktopErrorReporter } from "./errorReporting";
 import { installExternalNavigation, windowNavigationRules } from "./externalNavigation";
 import { createKeyStateReader } from "./keyState";
-import { parseLaunchTarget, profileStatePaths } from "./launchTarget";
+import { LOCAL_BACKEND_PROFILE_ID, parseLaunchTarget, profileStatePaths } from "./launchTarget";
 import { readNativeClipboard } from "./nativeClipboard";
 import {
 	type DesktopDialogLabels,
@@ -189,8 +190,13 @@ function desktopUserData(): string {
 	return process.env.THINKRAIL_DESKTOP_USER_DATA ?? Utils.paths.userData;
 }
 
+let activeNativeLabelsPath: string | undefined;
+
 function nativeLabelsPath(): string {
-	return join(desktopUserData(), "native-labels.json");
+	return (
+		activeNativeLabelsPath ??
+		profileStatePaths(desktopUserData(), LOCAL_BACKEND_PROFILE_ID).nativeLabels
+	);
 }
 
 function writeReady(path: string, payload: unknown): void {
@@ -201,7 +207,10 @@ function writeReady(path: string, payload: unknown): void {
 async function start(): Promise<void> {
 	setWindowsAppUserModelId();
 	const launchTarget = parseLaunchTarget(process.argv.slice(1));
-	const savedLabels = readNativeLabels(nativeLabelsPath());
+	const userData = desktopUserData();
+	const labelsPath = profileStatePaths(userData, launchTarget.backendProfileId).nativeLabels;
+	activeNativeLabelsPath = labelsPath;
+	const savedLabels = readNativeLabels(labelsPath);
 	let dialogLabels: DesktopDialogLabels = readDialogLabels(savedLabels);
 	const applicationMenuInstalled = installDesktopApplicationMenu(
 		ApplicationMenu,
@@ -245,7 +254,6 @@ async function start(): Promise<void> {
 		runtimeDir,
 		ptyLibraryName(runtimeTarget(process.platform, process.arch)),
 	);
-	const userData = desktopUserData();
 	const pendingInstallVersion = readPendingInstallVersion(userData);
 	const neutral = process.env.THINKRAIL_DESKTOP_E2E_HOST === "1";
 	const updateController = await createElectrobunUpdateController({
@@ -420,7 +428,7 @@ async function start(): Promise<void> {
 				menuLabelsChanged: ({ labels }) => {
 					const menuLabels = readMenuLabels(labels);
 					dialogLabels = readDialogLabels(labels);
-					if (!neutral) writeNativeLabels(nativeLabelsPath(), { ...menuLabels, ...dialogLabels });
+					if (!neutral) writeNativeLabels(labelsPath, { ...menuLabels, ...dialogLabels });
 					if (applicationMenuInstalled) {
 						installDesktopApplicationMenu(ApplicationMenu, process.platform, menuLabels);
 					}
@@ -455,9 +463,12 @@ async function start(): Promise<void> {
 	const preload =
 		preloadSource === null
 			? null
-			: injectInitialWindowChrome(
-					injectInitialDesktopPreferences(preloadSource, initialPreferences),
-					windowChromePreloadSeed(windowChrome),
+			: injectEmbeddedHost(
+					injectInitialWindowChrome(
+						injectInitialDesktopPreferences(preloadSource, initialPreferences),
+						windowChromePreloadSeed(windowChrome),
+					),
+					launchTarget.kind === "local",
 				);
 	mainWindow = createWindowWithWebviewFocus(
 		(options) => new BrowserWindow(options),
