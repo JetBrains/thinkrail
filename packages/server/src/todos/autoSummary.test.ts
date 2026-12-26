@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { seedRegistry } from "../../test/registry";
 import { setOneShotRunner } from "../assist";
-import { saveProjects } from "../persistence";
 import { previewPr } from "../pr/pr";
 import { generateTodoSummary } from "./todos";
 
@@ -19,21 +19,7 @@ beforeEach(() => {
 	dataDir = openDataDir("trpi-todos-autosum-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w1",
-				projectId: "p1",
-				name: "w1",
-				branch: "main",
-				worktreePath: repo,
-				baseBranch: "main",
-				createdAt: 1,
-			},
-		]),
-	);
+	seedRegistry(repo);
 });
 
 afterEach(() => {

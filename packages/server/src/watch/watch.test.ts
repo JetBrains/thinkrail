@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { WorkspaceFsChangedPayload, WorkspaceSkillChange } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { runGit as git } from "../git/gitFixtures";
 import { createCoalescer } from "./coalesce";
 import {
 	ensureWatch,
@@ -846,12 +847,6 @@ test("a watcher whose workspace record is gone is reaped on the next ensureWatch
 	await sleep(1000);
 	expect(payloads.filter((p) => p.workspaceId === "ws1")).toHaveLength(0);
 });
-
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "pipe" });
-	if (!result.success)
-		throw new Error(`git ${args.join(" ")} failed: ${new TextDecoder().decode(result.stderr)}`);
-}
 
 function commitIn(cwd: string, name: string): void {
 	writeFileSync(join(cwd, name), `${name}\n`);

@@ -13,7 +13,7 @@ import type { Project } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { until } from "../../test/until";
 import { setSyncGitTimeoutForTests } from "../git";
-import { initRepo } from "../git/testFixtures";
+import { runGit as git, initCommittedRepo } from "../git/gitFixtures";
 import {
 	approveProjectMcpServer,
 	closeProject,
@@ -49,22 +49,8 @@ mock.module("node:fs/promises", () => ({
 	},
 }));
 
-function gitOut(cwd: string, ...args: string[]): string {
-	const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore" });
-	return new TextDecoder().decode(r.stdout).trim();
-}
-
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
 function makeRepo(path: string): void {
-	mkdirSync(path, { recursive: true });
-	initRepo(path);
-	writeFileSync(join(path, "README.md"), "# repo\n");
-	git(path, "add", "-A");
-	git(path, "commit", "-m", "init");
+	initCommittedRepo(path);
 }
 
 async function withoutUserGitConfig<T>(run: () => T | Promise<T>): Promise<Awaited<T>> {
@@ -249,8 +235,8 @@ test("initProject: initialises a plain folder, commits its contents, and opens i
 	const project = await withoutUserGitConfig(() => initProject(dir));
 	expect(project.path).toBe(realpathSync(dir));
 	expect(existsSync(join(dir, ".git"))).toBe(true);
-	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
-	expect(gitOut(dir, "ls-tree", "-r", "HEAD", "--name-only")).toContain("hello.txt");
+	expect(git(dir, "rev-parse", "HEAD")).not.toBe("");
+	expect(git(dir, "ls-tree", "-r", "HEAD", "--name-only")).toContain("hello.txt");
 	expect(listProjects()).toHaveLength(1);
 });
 
@@ -259,8 +245,8 @@ test("initProject: an empty folder gets an empty initial commit (a HEAD), so wor
 	mkdirSync(dir);
 
 	await withoutUserGitConfig(() => initProject(dir));
-	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
-	expect(gitOut(dir, "ls-tree", "-r", "HEAD", "--name-only")).toBe("");
+	expect(git(dir, "rev-parse", "HEAD")).not.toBe("");
+	expect(git(dir, "ls-tree", "-r", "HEAD", "--name-only")).toBe("");
 	const wt = join(dataDir, "wt");
 	git(dir, "worktree", "add", wt, "-b", "feature");
 	expect(existsSync(wt)).toBe(true);
@@ -273,7 +259,7 @@ test("createProject: makes the folder and missing parents, bootstraps a repo, an
 	const path = join(parent, "my-app");
 	expect(project.path).toBe(realpathSync(path));
 	expect(project.name).toBe("My App");
-	expect(gitOut(path, "rev-parse", "HEAD")).not.toBe("");
+	expect(git(path, "rev-parse", "HEAD")).not.toBe("");
 	expect(listProjects().map((p) => p.id)).toEqual([project.id]);
 });
 
@@ -284,8 +270,8 @@ test("createProject: preserves Unicode parent and project names on disk and in s
 
 	expect(project.path).toBe(realpathSync(path));
 	expect(project.name).toBe("项目-🚀");
-	expect(resolve(gitOut(path, "rev-parse", "--show-toplevel"))).toBe(project.path);
-	expect(gitOut(path, "rev-parse", "HEAD")).not.toBe("");
+	expect(resolve(git(path, "rev-parse", "--show-toplevel"))).toBe(project.path);
+	expect(git(path, "rev-parse", "HEAD")).not.toBe("");
 	expect(getProjects().map((p) => p.path)).toEqual([project.path]);
 });
 
@@ -310,7 +296,7 @@ test("createProject: a folder inside an enclosing repo becomes its own project",
 
 	const project = await withoutUserGitConfig(() => createProject(outer, "inner"));
 	expect(project.path).toBe(realpathSync(join(outer, "inner")));
-	expect(resolve(gitOut(join(outer, "inner"), "rev-parse", "--show-toplevel"))).toBe(
+	expect(resolve(git(join(outer, "inner"), "rev-parse", "--show-toplevel"))).toBe(
 		realpathSync(join(outer, "inner")),
 	);
 });
@@ -370,20 +356,20 @@ test("initProject: commits even with no configured git identity (the -c fallback
 	writeFileSync(join(dir, "file.txt"), "x\n");
 
 	await withoutUserGitConfig(() => initProject(dir));
-	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
-	expect(gitOut(dir, "log", "-1", "--format=%an")).toBe("ThinkRail");
+	expect(git(dir, "rev-parse", "HEAD")).not.toBe("");
+	expect(git(dir, "log", "-1", "--format=%an")).toBe("ThinkRail");
 });
 
 test("initProject: an existing repo is opened, not re-initialised (dedupe, history preserved)", async () => {
 	const repo = join(dataDir, "repo");
 	makeRepo(repo);
-	const originalHead = gitOut(repo, "rev-parse", "HEAD");
+	const originalHead = git(repo, "rev-parse", "HEAD");
 
 	const first = await initProject(repo);
 	const second = await initProject(repo);
 	expect(second.id).toBe(first.id);
 	expect(listProjects()).toHaveLength(1);
-	expect(gitOut(repo, "rev-parse", "HEAD")).toBe(originalHead);
+	expect(git(repo, "rev-parse", "HEAD")).toBe(originalHead);
 });
 
 const posix = test.skipIf(process.platform === "win32");
@@ -412,7 +398,7 @@ posix("a timed-out top-level probe is an error, never an init offer for a real r
 	const repo = join(dataDir, "slow-repo");
 	makeRepo(repo);
 	writeFileSync(join(repo, "untracked.txt"), "keep me untracked\n");
-	const head = gitOut(repo, "rev-parse", "HEAD");
+	const head = git(repo, "rev-parse", "HEAD");
 
 	setSyncGitTimeoutForTests(300);
 	try {
@@ -427,8 +413,8 @@ posix("a timed-out top-level probe is an error, never an init offer for a real r
 		setSyncGitTimeoutForTests(undefined);
 	}
 
-	expect(gitOut(repo, "rev-parse", "HEAD")).toBe(head);
-	expect(gitOut(repo, "status", "--porcelain")).toBe("?? untracked.txt");
+	expect(git(repo, "rev-parse", "HEAD")).toBe(head);
+	expect(git(repo, "status", "--porcelain")).toBe("?? untracked.txt");
 	expect(listProjects()).toHaveLength(0);
 });
 
@@ -463,7 +449,7 @@ posix("initProject shows git's own error when the initial commit fails", async (
 posix("a repository git refuses to trust is an error, never an init offer", async () => {
 	const repo = join(dataDir, "untrusted-repo");
 	makeRepo(repo);
-	const head = gitOut(repo, "rev-parse", "HEAD");
+	const head = git(repo, "rev-parse", "HEAD");
 
 	await withGitWrapper(
 		'*" --show-toplevel "*) echo "fatal: detected dubious ownership in repository" >&2; exit 128;;',
@@ -473,7 +459,7 @@ posix("a repository git refuses to trust is an error, never an init offer", asyn
 		},
 	);
 
-	expect(gitOut(repo, "rev-parse", "HEAD")).toBe(head);
+	expect(git(repo, "rev-parse", "HEAD")).toBe(head);
 	expect(listProjects()).toHaveLength(0);
 });
 
@@ -526,7 +512,7 @@ posix("initProject keeps the host event loop running while git adds and commits"
 		await init;
 	});
 
-	expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
+	expect(git(dir, "rev-parse", "HEAD")).not.toBe("");
 });
 
 const firstAddFailsLate = (marker: string) =>
@@ -556,7 +542,7 @@ posix(
 			}),
 		);
 
-		expect(gitOut(dir, "ls-tree", "--name-only", "HEAD")).toBe("file.txt");
+		expect(git(dir, "ls-tree", "--name-only", "HEAD")).toBe("file.txt");
 		expect(listProjects().map((p) => p.path)).toEqual([dir]);
 	},
 );
@@ -584,7 +570,7 @@ posix(
 			}),
 		);
 
-		expect(gitOut(dir, "rev-parse", "HEAD")).not.toBe("");
+		expect(git(dir, "rev-parse", "HEAD")).not.toBe("");
 		expect(listProjects()).toHaveLength(1);
 	},
 );

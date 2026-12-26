@@ -12,19 +12,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { saveProjects } from "../persistence";
 import { matchWorkspacePaths, resolveWorkspacePath } from "./resolvePath";
+import { canSymlink } from "./testFixtures";
 import { listWorkspaceRecords } from "./workspaces";
-
-const canSymlink = (() => {
-	const probe = mkdtempSync(join(tmpdir(), "trpi-symlink-probe-"));
-	try {
-		symlinkSync(probe, join(probe, "link"));
-		return true;
-	} catch {
-		return false;
-	} finally {
-		rmSync(probe, { recursive: true, force: true });
-	}
-})();
 
 const tmpFoldsCase = (() => {
 	const probe = mkdtempSync(join(tmpdir(), "trpi-case-probe-"));

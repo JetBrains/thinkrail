@@ -17,6 +17,7 @@ import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { until } from "../../test/until";
+import { runGit } from "../git/gitFixtures";
 import { setTrashImplementationForTests } from "../trash";
 import {
 	artifactsStoreRoot,
@@ -50,10 +51,7 @@ function write(rel: string, content: string): void {
 	writeFileSync(abs, content);
 }
 
-function git(...args: string[]): void {
-	const run = Bun.spawnSync(["git", "-C", root, ...args], { stderr: "pipe" });
-	if (run.exitCode !== 0) throw new Error(run.stderr.toString());
-}
+const git = (...args: string[]) => runGit(root, ...args);
 
 function workspaces(...records: object[]): void {
 	writeFileSync(join(dataDir, "workspaces.json"), JSON.stringify(records));

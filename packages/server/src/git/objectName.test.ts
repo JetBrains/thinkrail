@@ -1,16 +1,14 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readBlobAt, readBlobSizeAtAsync } from "./git";
+import { runGit } from "./gitFixtures";
 import { initRepo } from "./testFixtures";
 
 let repo: string;
 
-function git(...args: string[]): void {
-	execFileSync("git", ["-C", repo, ...args], { stdio: "ignore" });
-}
+const git = (...args: string[]) => runGit(repo, ...args);
 
 beforeEach(() => {
 	repo = mkdtempSync(join(tmpdir(), "trpi-git-object-name-"));

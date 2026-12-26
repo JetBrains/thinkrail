@@ -8,10 +8,11 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { WireModel, WorkspaceCreation, WorkspaceCreationRemoved } from "@thinkrail/contracts";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { until } from "../../test/until";
+import { runGit as git, installFakeGit, realGit, restorePath } from "../git/gitFixtures";
 import { initRepo } from "../git/testFixtures";
 import { saveProjects } from "../persistence";
 import {
@@ -42,6 +43,7 @@ import {
 	stopWorkspaceCreations,
 	WorkspaceCreationStopped,
 } from "./creations";
+import { gitOut, registeredWorktrees } from "./testFixtures";
 import {
 	listExistingWorktrees,
 	listWorkspaceRecords,
@@ -56,27 +58,31 @@ let dataDir: string;
 let repo: string;
 let events: WorkspaceCreationEvent[];
 
-function gitOut(cwd: string, ...args: string[]): string {
-	const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore" });
-	return new TextDecoder().decode(r.stdout).trim();
-}
-
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
-function registered(): string[] {
-	return gitOut(repo, "worktree", "list", "--porcelain")
-		.split("\n")
-		.filter((line) => line.startsWith("worktree "))
-		.map((line) => resolve(line.slice("worktree ".length)));
-}
+const registered = () => registeredWorktrees(repo);
 
 function hook(body: string): void {
 	const path = join(repo, ".git", "hooks", "post-checkout");
 	writeFileSync(path, `#!/bin/sh\n${body}\n`);
 	chmodSync(path, 0o755);
+}
+
+const untilCheckingOut = () =>
+	until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
+
+async function interruptMidCheckout(): Promise<WorkspaceCreation> {
+	hook("sleep 5");
+	const creation = startWorkspaceCreation("p1");
+	await untilCheckingOut();
+	await stopWorkspaceCreations();
+	interruptWorkspaceCreations();
+	return creation;
+}
+
+function openAsProject(path: string): void {
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
+	]);
 }
 
 function removed(): WorkspaceCreationRemoved[] {
@@ -274,19 +280,14 @@ posix("a failing post-checkout hook fails the create like worktree add and clean
 posix("a git without `git hook run` still fires post-checkout directly", async () => {
 	const args = join(dataDir, "hook-args");
 	hook(`echo "$*" >> "${args}"`);
-	const bin = join(dataDir, "old-git-bin");
-	mkdirSync(bin);
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\nif [ "$3" = "hook" ]; then echo "git: 'hook' is not a git command. See 'git --help'." >&2; exit 1; fi\nexec "${Bun.which("git")}" "$@"\n`,
+	installFakeGit(
+		join(dataDir, "old-git-bin"),
+		`if [ "$3" = "hook" ]; then echo "git: 'hook' is not a git command. See 'git --help'." >&2; exit 1; fi\nexec ${realGit} "$@"`,
 	);
-	chmodSync(join(bin, "git"), 0o755);
-	const savedPath = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 	try {
 		await awaitWorkspaceCreation(startWorkspaceCreation("p1").id);
 	} finally {
-		process.env.PATH = savedPath;
+		restorePath();
 	}
 	const head = gitOut(repo, "rev-parse", "main");
 	expect(readFileSync(args, "utf8")).toBe(`${"0".repeat(head.length)} ${head} 1\n`);
@@ -295,31 +296,24 @@ posix("a git without `git hook run` still fires post-checkout directly", async (
 posix(
 	"the last checkout progress reaches clients even when git exits inside the push throttle",
 	async () => {
-		const bin = join(dataDir, "fast-progress-git-bin");
-		mkdirSync(bin);
-		writeFileSync(
-			join(bin, "git"),
+		installFakeGit(
+			join(dataDir, "fast-progress-git-bin"),
 			[
-				"#!/bin/sh",
 				'case " $* " in',
 				'*" checkout --progress "*)',
-				`\t"${Bun.which("git")}" "$@" 2>/dev/null || exit $?`,
+				`\t${realGit} "$@" 2>/dev/null || exit $?`,
 				"\tprintf 'Updating files:  50%% (21/42)\\r' >&2",
 				"\tsleep 0.1",
 				"\tprintf 'Updating files: 100%% (42/42), done.\\n' >&2",
 				"\texit 0;;",
 				"esac",
-				`exec "${Bun.which("git")}" "$@"`,
-				"",
+				`exec ${realGit} "$@"`,
 			].join("\n"),
 		);
-		chmodSync(join(bin, "git"), 0o755);
-		const savedPath = process.env.PATH;
-		process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 		try {
 			await awaitWorkspaceCreation(startWorkspaceCreation("p1").id);
 		} finally {
-			process.env.PATH = savedPath;
+			restorePath();
 		}
 		expect(changed().findLast((c) => c.progress)?.progress).toEqual({ done: 42, total: 42 });
 	},
@@ -392,11 +386,7 @@ posix("a failing checkout reports git's error and dismiss hands the kickoff back
 });
 
 posix("a checkout cut short by shutdown comes back interrupted and retries cleanly", async () => {
-	hook("sleep 5");
-	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
-	await stopWorkspaceCreations();
-	interruptWorkspaceCreations();
+	const creation = await interruptMidCheckout();
 	expect(listWorkspaceCreations()[0]).toMatchObject({
 		state: "interrupted",
 		phase: "checking-out",
@@ -424,16 +414,9 @@ posix("a folder that is still being created cannot be opened as a project", asyn
 posix(
 	"retrying an interrupted creation whose folder was opened since never touches it",
 	async () => {
-		hook("sleep 5");
-		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
-		await stopWorkspaceCreations();
-		interruptWorkspaceCreations();
+		const creation = await interruptMidCheckout();
 		const path = join(dataDir, "worktrees", "repo", "workspace-1");
-		saveProjects([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-		]);
+		openAsProject(path);
 		retryWorkspaceCreation(creation.id);
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		const [record] = listWorkspaceCreations();
@@ -445,11 +428,7 @@ posix(
 );
 
 posix("discarding an interrupted creation removes its folder and branch", async () => {
-	hook("sleep 5");
-	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
-	await stopWorkspaceCreations();
-	interruptWorkspaceCreations();
+	const creation = await interruptMidCheckout();
 
 	await dismissWorkspaceCreation(creation.id);
 	expect(registered()).toEqual([realpathSync.native(repo)]);
@@ -484,7 +463,7 @@ posix("renaming the base branch mid-create repoints the pending base", async () 
 	const base = await createWorkspace("p1");
 	hook("sleep 1");
 	const creation = startWorkspaceCreation("p1", { baseRef: base.branch });
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
+	await untilCheckingOut();
 	renameWorkspace(base.id, "Renamed", { branch: "renamed-base" });
 	expect(listWorkspaceCreations()[0]?.baseBranch).toBe("renamed-base");
 
@@ -497,12 +476,9 @@ posix(
 	async () => {
 		hook("sleep 1");
 		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
+		await untilCheckingOut();
 		const path = join(dataDir, "worktrees", "repo", "workspace-1");
-		saveProjects([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-		]);
+		openAsProject(path);
 		await expect(awaitWorkspaceCreation(creation.id)).rejects.toThrow("already open in ThinkRail");
 		expect(listWorkspaceCreations()[0]?.failure?.code).toBe("WORKSPACE_PATH_TAKEN");
 		expect(existsSync(join(path, "README.md"))).toBe(true);
@@ -515,16 +491,9 @@ posix(
 );
 
 posix("dismissing an interrupted creation never touches a folder opened since", async () => {
-	hook("sleep 5");
-	const creation = startWorkspaceCreation("p1");
-	await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
-	await stopWorkspaceCreations();
-	interruptWorkspaceCreations();
+	const creation = await interruptMidCheckout();
 	const path = join(dataDir, "worktrees", "repo", "workspace-1");
-	saveProjects([
-		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-		{ id: "p2", name: "taken", path, slug: "taken", lastOpened: 2 },
-	]);
+	openAsProject(path);
 
 	const dismissing = dismissWorkspaceCreation(creation.id);
 	expect(() => retryWorkspaceCreation(creation.id)).toThrow("being dismissed");
@@ -619,7 +588,7 @@ posix(
 		hook("sleep 5");
 		const stop = new AbortController();
 		const running = createWorkspaceWithChat("p1", { kickoff: { text: "x" } }, stop.signal);
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
+		await untilCheckingOut();
 		stop.abort();
 		await expect(running).rejects.toThrow("The workspace creation was stopped");
 		expect(registered()).toEqual([resolve(repo)]);
@@ -722,7 +691,7 @@ posix("every project door refuses a creation's folder, including a ~ path", asyn
 	hook("sleep 1");
 	try {
 		const creation = startWorkspaceCreation("p1");
-		await until(() => listWorkspaceCreations()[0]?.phase === "checking-out", "checking-out");
+		await untilCheckingOut();
 		expect(() => openProject("~/worktrees/repo/workspace-1")).toThrow("still creating");
 		await expect(initProject("~/worktrees/repo/workspace-1")).rejects.toThrow("still creating");
 		await expect(createProject("~/worktrees/repo/workspace-1", "nested")).rejects.toThrow(

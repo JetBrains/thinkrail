@@ -1,51 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { setSyncGitTimeoutForTests } from "../git";
-import { saveProjects } from "../persistence";
+import { installFakeGit, realGit, restorePath } from "../git/gitFixtures";
 import type { PrCommandRunner } from "./pr";
 import { deleteRemoteBranch, mergePr, readyPr, reopenPr } from "./reviewActions";
-
-const ISOLATED_GIT_ENV = {
-	GIT_CONFIG_NOSYSTEM: "1",
-	GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null",
-	GIT_CONFIG_COUNT: "1",
-	GIT_CONFIG_KEY_0: "commit.gpgSign",
-	GIT_CONFIG_VALUE_0: "false",
-	GIT_ALLOW_PROTOCOL: "file",
-} as const;
-
-const saved = new Map<string, string | undefined>();
-for (const key of ["THINKRAIL_DATA_DIR", ...Object.keys(ISOLATED_GIT_ENV)]) {
-	saved.set(key, process.env[key]);
-}
+import { commit, isolateGitEnv, restoreEnv, seedWorkspaces, sh } from "./testFixtures";
 
 let dataDir: string;
 let repo: string;
 let remote: string;
-
-function sh(cwd: string, ...args: string[]): string {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { env: process.env });
-	if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
-	return new TextDecoder().decode(result.stdout).trim();
-}
-
-function commit(file: string, message: string): void {
-	writeFileSync(join(repo, file), `${message}\n`);
-	sh(repo, "add", "-A");
-	sh(repo, "commit", "-q", "-m", message);
-}
-
-function seedWorkspaces(rows: Record<string, unknown>[]): void {
-	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify(
-			rows.map((row) => ({ projectId: "p1", worktreePath: repo, createdAt: 1, ...row })),
-		),
-	);
-}
 
 type Call = { command: string[]; timeoutMs: number | undefined };
 type FakePr = {
@@ -91,32 +56,30 @@ function fakeGh(
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-review-actions-"));
+	dataDir = openDataDir("trpi-review-actions-");
 	repo = join(dataDir, "repo");
 	remote = join(dataDir, "remote.git");
 	mkdirSync(repo);
 	mkdirSync(remote);
-	process.env.THINKRAIL_DATA_DIR = dataDir;
-	Object.assign(process.env, ISOLATED_GIT_ENV);
+	isolateGitEnv();
 	sh(repo, "init", "-q", "-b", "main");
 	sh(repo, "config", "user.email", "t@thinkrail.test");
 	sh(repo, "config", "user.name", "test");
-	commit("README.md", "init");
+	commit(repo, "README.md", "init");
 	sh(repo, "switch", "-q", "-c", "feature");
-	commit("a.txt", "Add the ship segment");
+	commit(repo, "a.txt", "Add the ship segment");
 	sh(remote, "init", "-q", "--bare");
 	sh(repo, "remote", "add", "origin", "git@github.com:acme/app.git");
 	sh(repo, "config", `url.${remote}.insteadOf`, "git@github.com:acme/app.git");
 	sh(repo, "push", "-q", "origin", "main", "feature");
-	seedWorkspaces([{ id: "w1", name: "Feature", branch: "feature", baseBranch: "main" }]);
+	seedWorkspaces(dataDir, repo, [
+		{ id: "w1", name: "Feature", branch: "feature", baseBranch: "main" },
+	]);
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	for (const [key, value] of saved) {
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
+	closeDataDir();
+	restoreEnv();
 });
 
 const params = { workspaceId: "w1", branch: "feature", number: 12 };
@@ -155,7 +118,7 @@ describe("readyPr / reopenPr", () => {
 
 	test("the workspace's base branch has no PR to act on", async () => {
 		sh(repo, "switch", "-q", "main");
-		seedWorkspaces([
+		seedWorkspaces(dataDir, repo, [
 			{ id: "w0", kind: "default", name: "Default", branch: "main", baseBranch: "main" },
 		]);
 		const { run, calls } = fakeGh({ headRefName: "main", state: "OPEN", owner: "contributor" });
@@ -181,7 +144,7 @@ describe("readyPr / reopenPr", () => {
 
 	test("a checkout that moved off the branch never asks gh", async () => {
 		sh(repo, "switch", "-q", "main");
-		seedWorkspaces([
+		seedWorkspaces(dataDir, repo, [
 			{ id: "w1", kind: "default", name: "Default", branch: "feature", baseBranch: "main" },
 		]);
 		const { run, calls } = fakeGh({ headRefName: "feature", state: "OPEN" });
@@ -193,19 +156,14 @@ describe("readyPr / reopenPr", () => {
 		"a branch read that times out never asks gh, instead of trusting the stored branch",
 		async () => {
 			sh(repo, "switch", "-q", "main");
-			seedWorkspaces([
+			seedWorkspaces(dataDir, repo, [
 				{ id: "w1", kind: "default", name: "Default", branch: "feature", baseBranch: "main" },
 			]);
 			const { run, calls } = fakeGh({ headRefName: "feature", state: "OPEN" });
-			const bin = join(dataDir, "bin");
-			mkdirSync(bin, { recursive: true });
-			writeFileSync(
-				join(bin, "git"),
-				`#!/bin/sh\ncase " $* " in *" symbolic-ref "*) sleep 30;; esac\nexec ${JSON.stringify(Bun.which("git"))} "$@"\n`,
+			installFakeGit(
+				join(dataDir, "bin"),
+				`case " $* " in *" symbolic-ref "*) sleep 30;; esac\nexec ${realGit} "$@"`,
 			);
-			chmodSync(join(bin, "git"), 0o755);
-			const path = process.env.PATH;
-			process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
 			setSyncGitTimeoutForTests(2_000);
 			try {
 				await expect(readyPr(params, run)).rejects.toThrow(
@@ -213,7 +171,7 @@ describe("readyPr / reopenPr", () => {
 				);
 			} finally {
 				setSyncGitTimeoutForTests(undefined);
-				process.env.PATH = path;
+				restorePath();
 			}
 			expect(calls).toHaveLength(0);
 		},
@@ -301,7 +259,7 @@ describe("deleteRemoteBranch", () => {
 
 	test("never deletes the workspace's base branch", async () => {
 		sh(repo, "switch", "-q", "main");
-		seedWorkspaces([
+		seedWorkspaces(dataDir, repo, [
 			{ id: "w0", kind: "default", name: "Default", branch: "main", baseBranch: "main" },
 		]);
 		await expect(

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runGit } from "./gitFixtures";
 import { ignoredPaths } from "./ignored";
 
 let root: string;
@@ -76,10 +77,6 @@ test("ignoredPaths reports every match when the matches need several git runs", 
 });
 
 test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the index", async () => {
-	const run = (cwd: string, ...args: string[]) => {
-		const result = Bun.spawnSync(["git", "-C", cwd, ...args]);
-		if (!result.success) throw new Error(result.stderr.toString());
-	};
 	const main = join(root, "sparse");
 	const linked = join(root, "sparse-linked");
 	mkdirSync(join(main, "packages", "a"), { recursive: true });
@@ -87,9 +84,9 @@ test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the i
 	writeFileSync(join(main, "packages", "a", "x"), "");
 	writeFileSync(join(main, "packages", "b", "src", "y"), "");
 	writeFileSync(join(main, "packages", "b", ".gitignore"), "dist/\n");
-	run(root, "init", "-q", main);
-	run(main, "add", "-A");
-	run(
+	runGit(root, "init", "-q", main);
+	runGit(main, "add", "-A");
+	runGit(
 		main,
 		"-c",
 		"user.email=t@t",
@@ -101,10 +98,10 @@ test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the i
 		"-qm",
 		"i",
 	);
-	run(main, "worktree", "add", "-q", linked);
+	runGit(main, "worktree", "add", "-q", linked);
 	writeFileSync(join(linked, ".git"), "gitdir: ../sparse/.git/worktrees/sparse-linked\n");
 	for (const tree of [linked, main]) {
-		run(tree, "sparse-checkout", "set", "packages/a");
+		runGit(tree, "sparse-checkout", "set", "packages/a");
 		mkdirSync(join(tree, "packages", "b", "dist"), { recursive: true });
 		expect([...(await ignoredPaths(tree, ["packages/b/dist", "packages/a"]))]).toEqual([
 			"packages/b/dist",

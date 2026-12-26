@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Project, TextSearchBatch, TextSearchMatch, Workspace } from "@thinkrail/contracts";
 import { TEXT_SEARCH_LIMITS } from "@thinkrail/contracts";
 import { classifyBytes } from "../fs";
+import { runGit } from "../git/gitFixtures";
 import { observeLoggedErrors } from "../log";
 import type { SearchRoot } from "./providers";
 import { createSearchService } from "./service";
@@ -111,13 +112,7 @@ describe("searchText", () => {
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "thinkrail-text-"));
 		plain = mkdtempSync(join(tmpdir(), "thinkrail-text-plain-"));
-		const git = (...args: string[]) => {
-			const result = Bun.spawnSync(["git", "-C", dir, ...args], {
-				stdout: "ignore",
-				stderr: "ignore",
-			});
-			if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-		};
+		const git = (...args: string[]) => runGit(dir, ...args);
 		git("init", "-q", "-b", "main");
 		mkdirSync(join(dir, "src", "deep dir"), { recursive: true });
 		writeFileSync(join(dir, "src", "deep dir", "spaced name.ts"), "const Needle = 1;\nneedle();\n");

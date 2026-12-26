@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { runGit as git } from "../git/gitFixtures";
 import { initRepo } from "../git/testFixtures";
 import { previewRefPaths } from "./refPreview";
 
@@ -17,12 +18,6 @@ const ROOTS = [".agents/skills", ".claude/skills", ".pi/prompts"];
 
 let dataDir: string;
 let repo: string;
-
-function git(cwd: string, ...args: string[]): string {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-	return new TextDecoder().decode(result.stdout).trim();
-}
 
 function write(path: string, content: string) {
 	mkdirSync(dirname(path), { recursive: true });

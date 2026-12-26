@@ -11,7 +11,7 @@ import {
 	gitlabProject,
 	providerFromRemoteUrl,
 } from "../branch-review";
-import { initRepo } from "../git/testFixtures";
+import { initCommittedRepo } from "../git/gitFixtures";
 import { saveProjects } from "../persistence";
 import {
 	compareQuickPullUrl,
@@ -767,17 +767,7 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 
 	test("a stale persisted branch on a Default workspace is refreshed to the live checkout before use — a terminal switch back to base is never missed", async () => {
 		const repo = mkdtempSync(join(tmpdir(), "trpi-pr-live-"));
-		const sh = (...args: string[]) => {
-			const result = Bun.spawnSync(["git", "-C", repo, ...args], {
-				stdout: "ignore",
-				stderr: "ignore",
-			});
-			if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-		};
-		initRepo(repo);
-		writeFileSync(join(repo, "README.md"), "# repo\n");
-		sh("add", "-A");
-		sh("commit", "-m", "init");
+		initCommittedRepo(repo);
 
 		// The persisted record is stale — it still says "feature/a" from before the user switched the
 		// checkout back to "main" (== baseBranch) in a terminal. Without a live refresh, openPr would

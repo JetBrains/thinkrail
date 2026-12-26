@@ -3,9 +3,9 @@ import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { TodoStore } from "pi-todos/core";
 import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { seedRegistry } from "../../test/registry";
 import { gitCommitPaths, setSyncGitTimeoutForTests } from "../git";
-import { initRepo } from "../git/testFixtures";
-import { saveProjects } from "../persistence";
+import { initCommittedRepo, runGit as sh } from "../git/gitFixtures";
 import { maybeAttachChangeArtifacts, settleChangeArtifacts } from "./artifacts";
 import { readBaselines } from "./baselines";
 import { approveTodoReview, listTodos, startTodoReview } from "./todos";
@@ -15,47 +15,19 @@ let repo: string;
 const savedPath = process.env.PATH;
 const SESSION = "sess-adopt";
 
-function sh(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
-function headSha(cwd: string): string {
-	const r = Bun.spawnSync(["git", "-C", cwd, "rev-parse", "HEAD"]);
-	return r.stdout.toString().trim();
-}
-
 function commitFile(name: string, body: string, subject: string): string {
 	writeFileSync(join(repo, name), body);
 	sh(repo, "add", "-A");
 	sh(repo, "commit", "-m", subject);
-	return headSha(repo);
+	return sh(repo, "rev-parse", "HEAD");
 }
 
 beforeEach(() => {
 	dataDir = openDataDir("trpi-todos-adopt-");
 	repo = join(dataDir, "repo");
-	mkdirSync(repo);
-	initRepo(repo);
-	writeFileSync(join(repo, "README.md"), "# repo\n");
-	sh(repo, "add", "-A");
-	sh(repo, "commit", "-m", "init");
+	initCommittedRepo(repo);
 	sh(repo, "checkout", "-b", "feature");
-	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w1",
-				projectId: "p1",
-				name: "w1",
-				branch: "feature",
-				worktreePath: repo,
-				baseBranch: "main",
-				createdAt: 1,
-			},
-		]),
-	);
+	seedRegistry(repo, "feature");
 });
 
 afterEach(() => {
@@ -136,7 +108,7 @@ test("an adopted commit is reviewable by its commit:<sha> id and settles like an
 });
 
 test("review resolution rejects a commit:<sha> outside base..HEAD or owned by an item", () => {
-	const baseSha = headSha(repo);
+	const baseSha = sh(repo, "rev-parse", "HEAD");
 	expect(() =>
 		startTodoReview({ workspaceId: "w1", sessionId: SESSION, id: `commit:${baseSha}` }),
 	).toThrow(/No TODO with id/);
@@ -182,7 +154,7 @@ test("review resolution rejects a commit past the newest-200 listCommits cap", (
 		stdin: Buffer.from(stream),
 	});
 	if (!bulk.success) throw new Error(`bulk commits failed: ${bulk.stderr.toString()}`);
-	const newest = headSha(repo);
+	const newest = sh(repo, "rev-parse", "HEAD");
 	expect(() =>
 		startTodoReview({ workspaceId: "w1", sessionId: SESSION, id: `commit:${oldest}` }),
 	).toThrow(/No TODO with id/);
@@ -214,7 +186,7 @@ test.skipIf(process.platform === "win32")(
 
 		await maybeAttachChangeArtifacts("w1", SESSION);
 		await settleChangeArtifacts("w1");
-		expect(readBaselines(repo, SESSION)[active.id]?.head).toBe(headSha(repo));
+		expect(readBaselines(repo, SESSION)[active.id]?.head).toBe(sh(repo, "rev-parse", "HEAD"));
 	},
 	20_000,
 );

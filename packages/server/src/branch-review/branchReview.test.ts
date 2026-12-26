@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { renameSync } from "node:fs";
 import { join } from "node:path";
 import { until } from "../../test/until";
 import {
@@ -12,60 +11,12 @@ import {
 	providerFromRemoteUrl,
 	reviewNumber,
 } from "./branchReview";
+import { isolatedRepos, runGit } from "./testFixtures";
 
-const dirs: string[] = [];
-const repositoryEnvironmentKeys = [
-	"GIT_DIR",
-	"GIT_WORK_TREE",
-	"GIT_COMMON_DIR",
-	"GIT_INDEX_FILE",
-	"GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_NAMESPACE",
-	"GIT_CONFIG_NOSYSTEM",
-	"GIT_CONFIG_GLOBAL",
-	"GIT_CONFIG_COUNT",
-	"GIT_CONFIG_PARAMETERS",
-	"GIT_CONFIG",
-] as const;
-const savedRepositoryEnvironment = new Map<string, string | undefined>();
-for (const key of repositoryEnvironmentKeys) {
-	savedRepositoryEnvironment.set(key, process.env[key]);
-}
-
-beforeEach(() => {
-	for (const key of repositoryEnvironmentKeys) delete process.env[key];
-	process.env.GIT_CONFIG_NOSYSTEM = "1";
-	process.env.GIT_CONFIG_GLOBAL = process.platform === "win32" ? "NUL" : "/dev/null";
-	process.env.GIT_CONFIG_COUNT = "0";
-});
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) {
-		forgetOpenBranchReview(dir);
-		rmSync(dir, { recursive: true, force: true });
-	}
-	for (const key of repositoryEnvironmentKeys) {
-		const value = savedRepositoryEnvironment.get(key);
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
-});
-
-function runGit(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], {
-		stderr: "pipe",
-		env: process.env,
-	});
-	if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
-}
+const repoWith = isolatedRepos(forgetOpenBranchReview);
 
 function repo(remote: string): string {
-	const cwd = mkdtempSync(join(tmpdir(), "thinkrail-branch-review-"));
-	dirs.push(cwd);
-	runGit(cwd, "init", "-q", "-b", "feature");
-	runGit(cwd, "remote", "add", "origin", remote);
-	return cwd;
+	return repoWith({ origin: remote });
 }
 
 test("recognizes hosted GitHub and GitLab remote URL forms only", () => {

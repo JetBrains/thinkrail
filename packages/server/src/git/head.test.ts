@@ -2,14 +2,10 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runGit as git } from "./gitFixtures";
 import { headBranchAt, parseHead } from "./head";
 
 let dir: string;
-
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
 
 function initRepo(path: string, ...initArgs: string[]): void {
 	mkdirSync(path, { recursive: true });

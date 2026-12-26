@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { Project, SearchHit, Workspace } from "@thinkrail/contracts";
 import { MATCH_TIER } from "@thinkrail/contracts";
 import { indexSections, searchSpecs } from "pi-spec-graph/core";
+import { runGit } from "../git/gitFixtures";
 import type { HistorySession } from "../history";
 import type { SpecSectionHit, SpecSections, SpecSnapshotEntry } from "../spec";
 import type { StoredPlanFile } from "../todos";
@@ -63,13 +64,7 @@ describe("listRootFiles", () => {
 	beforeAll(() => {
 		dir = mkdtempSync(join(tmpdir(), "thinkrail-search-"));
 		plain = mkdtempSync(join(tmpdir(), "thinkrail-search-plain-"));
-		const git = (...args: string[]) => {
-			const result = Bun.spawnSync(["git", "-C", dir, ...args], {
-				stdout: "ignore",
-				stderr: "ignore",
-			});
-			if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-		};
+		const git = (...args: string[]) => runGit(dir, ...args);
 		git("init", "-q", "-b", "main");
 		mkdirSync(join(dir, "src", "deep dir"), { recursive: true });
 		writeFileSync(join(dir, "src", "deep dir", "spaced name.ts"), "x");
