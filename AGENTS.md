@@ -129,10 +129,11 @@ Green gates are necessary but not sufficient:
   selectors and writes that always travel together belong in one atomic action.
 - When replacing a pattern or state model, search for every old occurrence and migrate it, or name the
   intentional survivors.
-- `README.md` is the user-facing front page. For a change that adds, removes, or renames a user-visible
-  capability, or alters installation or analytics behavior, review its claims and update the affected
-  ones in the same change; refresh a screenshot under `.github/readme-assets/` when the UI it depicts
-  changes materially.
+- `README.md` is the user-facing front page: it names only the main, high-level features, in one to three
+  short sentences each. Most changes do not touch it. Update it when a change adds, removes, or renames a
+  main feature, makes a README claim wrong, or alters installation or analytics behavior. Smaller features,
+  settings, and shortcuts go in `packages/server/skills/about-thinkrail/reference/`. Refresh a screenshot
+  under `.github/readme-assets/` when the UI it depicts changes materially.
 - Apply safe cleanup that is inside the approved scope. Ask only for destructive, out-of-scope, or
   product-level decisions.
 - Use the `shipping-a-pr` skill for PR lifecycle work, including screenshot expectations and PR
