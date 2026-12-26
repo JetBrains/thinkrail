@@ -14,3 +14,12 @@ export declare const embeddedRuntimeAssets: EmbeddedRuntimeAsset[];
 
 /** Content hash of the helper bytes, used as the staging-directory version. */
 export declare const runtimeAssetsVersion: string;
+
+/** The terminal library of a Linux build, staged for the host to load; null elsewhere, where Bun unpacks its own copy. */
+export declare const embeddedPtyLibrary: {
+	readonly name: string;
+	/** Content hash, used as the staging-directory version. */
+	readonly version: string;
+	/** Embedded-file path, readable at runtime via `Bun.file`. */
+	readonly data: string;
+} | null;

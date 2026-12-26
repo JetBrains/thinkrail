@@ -9,7 +9,12 @@ import {
 	embeddedSkillFiles,
 } from "./bundled-extensions.generated";
 import { stagingRoot } from "./paths";
-import { embeddedRuntimeAssets, runtimeAssetsVersion } from "./runtime-assets.generated";
+import { stagePtyLibrary } from "./ptyLibrary";
+import {
+	embeddedPtyLibrary,
+	embeddedRuntimeAssets,
+	runtimeAssetsVersion,
+} from "./runtime-assets.generated";
 import { embeddedWebAssets, webAssetsVersion } from "./web-assets.generated";
 
 async function stage(
@@ -39,6 +44,12 @@ if (bootsHost(Bun.argv.slice(2))) {
 	const macosTrash = join(runtimeDir, "macos-trash");
 	const windowsTrash = join(runtimeDir, "windows-trash.exe");
 	if (process.platform !== "win32") chmodSync(macosTrash, 0o755);
+	if (embeddedPtyLibrary) {
+		const { name, version, data } = embeddedPtyLibrary;
+		const bytes = await Bun.file(data).bytes();
+		const ptyLibrary = stagePtyLibrary({ name, version, bytes }, stagingRoot());
+		if (ptyLibrary) process.env.BUN_PTY_LIB = ptyLibrary;
+	}
 	const { registerBundledRuntime } = await import("@thinkrail/server");
 	await registerBundledRuntime({
 		factories: bundledExtensionFactories,

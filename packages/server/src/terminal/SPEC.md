@@ -113,6 +113,10 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   device's stale record and can report another user (#427). Bun's `os.userInfo().username` is not a substitute — it reads `$USER`
   and falls back to `unknown` instead of resolving the uid. When `id` fails, the inherited values are kept
   rather than replaced by a guess.
+- **`bun-pty` is evaluated for the first terminal** (`ptyLibrary.ts`), because it loads its native library as it is
+  evaluated: a command that opens no terminal (`thinkrail --version`, `claim-link`) neither needs a folder that may run
+  programs nor prints why the library did not load. A launcher sets `BUN_PTY_LIB` before that. A terminal that fails
+  because the library did not load says so and names `noexec`, instead of blaming the shell.
 - **A shell is keyed by `(workspaceId, tabKey)`**, never by a socket, a client, or a component. `tabKey` is
   durable and client-supplied; PTY ids are per-run and **never persisted** (attaching to an id that outlived
   its process is Theia's `Couldn't attach - can't find terminal with id`).
