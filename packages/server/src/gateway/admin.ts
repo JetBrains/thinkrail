@@ -35,6 +35,7 @@ const STATUS: { readonly [C in GatewayErrorCode]: number } = {
 	forbidden: 403,
 	"not-found": 404,
 	"host-failed": 502,
+	"host-stopped": 409,
 };
 
 export interface AdminApiOptions {
@@ -44,7 +45,7 @@ export interface AdminApiOptions {
 	readonly publicUrls: readonly string[];
 	/** A person was removed or a device revoked: the proxied connections it carried end now. */
 	readonly onRevoked: (revoked: Revoked) => void;
-	/** A person's host is closed for good: whoever is connected to it, their guests too, is disconnected now. */
+	/** A person's host is closed, for good or until an admin starts it: whoever is connected to it, their guests too, is disconnected now. */
 	readonly onHostClosed: (personId: string) => void;
 	/** The Spawner setting new hosts start under, and switching it; null when the backend is fixed. */
 	readonly spawner: {
@@ -225,7 +226,9 @@ export function createAdminApi(options: AdminApiOptions) {
 			return state();
 		},
 		host: async ({ personId, action }) => {
-			await hosts.act(known(personId), action);
+			const acting = hosts.act(known(personId), action);
+			if (action === "stop") onHostClosed(personId);
+			await acting;
 			return state();
 		},
 		provider: async (draft) => {

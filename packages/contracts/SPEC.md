@@ -506,7 +506,8 @@ version, since the page and the gateway ship in one binary:
   `GATEWAY_ACCESS_ROUTE` (its `/access/*` flows), `GATEWAY_API_ROUTE` (the admin API),
   `GATEWAY_CLAIM_PATH` / `GATEWAY_JOIN_PATH`; `GATEWAY_HANDOFF_ROUTE` (`/gateway/handoff`, on the gateway
   origin: `GatewayHandoffRequest { port?, inviteId? }` → `GatewayHandoff { origin, token, expiresAt }` for the
-  person's own host origin, or a guest's way to another's) and `GATEWAY_HOST_SIGN_IN_PATH`
+  person's own host origin, or a guest's way to another's; 409 `host-stopped` for their own while an admin's Stop
+  holds) and `GATEWAY_HOST_SIGN_IN_PATH`
   (`/gateway/sign-in`, on that host origin: a form post whose `GATEWAY_HANDOFF_TOKEN_FIELD` is the token and
   `GATEWAY_HANDOFF_NEXT_FIELD` the path to open, checked by `isGatewayNextPath`); `GATEWAY_HOST_PORT_PARAM` /
   `GATEWAY_NEXT_PARAM`, the query a host origin's redirect to `/gateway/` names its port and path in;
@@ -517,7 +518,8 @@ version, since the page and the gateway ship in one binary:
   GatewayProvider[], usage: GatewayUsage[], spawner? }` from `GET state` — `spawner` the
   `GatewaySpawnerSetting` new hosts start under (`{ kind: "os-user" }` or `{ kind: "container", engine, image,
   network? }`, kinds `GATEWAY_SPAWNER_KINDS`, engines `GATEWAY_CONTAINER_ENGINES`) and `GatewayHost.outdated`
-  the earlier one a host was started under, while it runs or cannot be asked; `GatewayApiParams` names each `POST` route's
+  the earlier one a host was started under, while it runs or cannot be asked, `GatewayHost.held` an admin's Stop that holds until `host` `start` or
+  `restart`, whatever its `status` (a failed stop may leave it running); `GatewayApiParams` names each `POST` route's
   body (`invite`, `cancel-invite`, `approve`, `deny`, `remove-person`, `revoke-device`, `host`, `provider`,
   `remove-provider`, `model-access`, `spawner`) and `GatewayApiResult` its answer (the new state; an invite also its
   `AccessInviteCreated`). A refusal is `{ error: GatewayErrorCode }` (`GATEWAY_ERROR_CODES`,

@@ -93,6 +93,14 @@ test("people show their host, an admin tag and revoked models; the admin person 
 	expect(dana).toContain("gateway-person-remove");
 });
 
+test("a host an admin stopped says so, also when it still runs or cannot be asked", () => {
+	const row = (status: "stopped" | "running" | null) =>
+		render({ ...STATE, hosts: [{ personId: "p_ada", status, held: true }] });
+	expect(row("stopped")).toContain("Host stopped until an admin starts it");
+	expect(row("running")).toContain("Host running · closed until an admin starts it");
+	expect(row(null)).toContain("Host status unknown · closed until an admin starts it");
+});
+
 test("a container backend that cannot run names its engine, not systemd", () => {
 	const markup = render({
 		...STATE,
