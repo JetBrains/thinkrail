@@ -7,23 +7,14 @@ import {
 	openWorkspaceChat,
 	revealModelGroups,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
 import { shot } from "./fixtures/screenshots";
-import { E2eWire } from "./fixtures/wire";
 
 const CENTRAL_OPTION = '[data-testid="model-option"][data-model-id="e2e-central-model"]';
 
-async function withHostWire<T>(page: Page, run: (wire: E2eWire) => Promise<T>): Promise<T> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		return await run(wire);
-	} finally {
-		wire.close();
-	}
-}
-
 async function readConfig(page: Page): Promise<AppConfig> {
-	return withHostWire(page, (wire) => wire.request("settings.update", { config: {} }));
+	return withWire(page, (wire) => wire.request("settings.update", { config: {} }));
 }
 
 async function openFreshChat(page: Page): Promise<void> {
@@ -35,9 +26,7 @@ async function openFreshChat(page: Page): Promise<void> {
 
 /** The Central chat's level as the host holds it — optimistic pill text may run ahead of pi's echo. */
 async function hostLevel(page: Page, workspaceId: string): Promise<ThinkingLevel | undefined> {
-	const sessions = await withHostWire(page, (wire) =>
-		wire.request("session.list", { workspaceId }),
-	);
+	const sessions = await withWire(page, (wire) => wire.request("session.list", { workspaceId }));
 	return sessions.find((session) => session.model?.id === "e2e-central-model")?.thinkingLevel;
 }
 
@@ -159,7 +148,7 @@ test("the composer pill stars a favorite, records it as recent, and saves the pa
 		await page.keyboard.press("Escape");
 		await disconnectFixtureProvider(page);
 	} finally {
-		await withHostWire(page, (wire) =>
+		await withWire(page, (wire) =>
 			wire.request("settings.update", {
 				config: {
 					favoriteModels: before.favoriteModels,
@@ -209,7 +198,7 @@ test("the island's model bubble draws the chosen effort on its frame", async ({ 
 		await shot(bubble, "model-picker", "island-effort-frame");
 		await disconnectFixtureProvider(page);
 	} finally {
-		await withHostWire(page, (wire) =>
+		await withWire(page, (wire) =>
 			wire.request("settings.update", {
 				config: {
 					defaultModel: before.defaultModel ?? null,
@@ -251,7 +240,7 @@ test("the new-workspace dialog follows the host default until a model is picked 
 		await expect(dialog).toBeVisible();
 		const pill = dialog.getByTestId("model-selector");
 		await expect(pill).toContainText("Default");
-		const resolved = await withHostWire(page, (wire) => wire.request("model.default", {}));
+		const resolved = await withWire(page, (wire) => wire.request("model.default", {}));
 		if (!resolved.model) throw new Error("The fixture host resolved no default model");
 		await expect(pill).toContainText(resolved.model.name);
 		await expect(dialog.getByTestId("thinking-selector")).toContainText(resolved.thinkingLevel);
@@ -277,7 +266,7 @@ test("the new-workspace dialog follows the host default until a model is picked 
 		await expect(chatPill).not.toContainText("Synthetic JetBrains AI model");
 		await disconnectFixtureProvider(page);
 	} finally {
-		await withHostWire(page, (wire) =>
+		await withWire(page, (wire) =>
 			wire.request("settings.update", { config: { favoriteModels: [] } }),
 		);
 	}

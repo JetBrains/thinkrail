@@ -8,15 +8,11 @@ import {
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { type ClientFrame, observeClientFrames } from "./fixtures/clientFrames";
 import { git } from "./fixtures/git";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
-import { E2eWire } from "./fixtures/wire";
-
-interface ClientFrame {
-	method?: string;
-	params?: { text?: string };
-}
 
 function storedChats(): { container: { kind: string } | null; chats: Workspace[] } {
 	return JSON.parse(readFileSync(join(E2E_DATA_DIR, "chats.json"), "utf8"));
@@ -36,22 +32,24 @@ function seedRepo(name: string): string {
 	return repo;
 }
 
+async function addSecondChat(page: Page): Promise<{ first: Workspace; second: Workspace }> {
+	const [first] = storedChats().chats;
+	if (!first) throw new Error("the first chat is not stored");
+	await page.getByTestId("add-chat").click();
+	await expect(page.getByTestId("chat-item")).toHaveCount(2);
+	await expect
+		.poll(() =>
+			storedChats().chats.some((chat) => chat.id !== first.id && page.url().includes(chat.id)),
+		)
+		.toBe(true);
+	const second = storedChats().chats.find((chat) => chat.id !== first.id);
+	if (!second) throw new Error("the second chat is not stored");
+	return { first, second };
+}
+
 function chatFolders(): string[] {
 	const root = join(E2E_DATA_DIR, "chats");
 	return existsSync(root) ? readdirSync(root).filter((name) => !name.startsWith(".")) : [];
-}
-
-async function observeClientFrames(page: Page, frames: ClientFrame[]): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			try {
-				frames.push(JSON.parse(String(message)) as ClientFrame);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => socket.send(message));
-	});
 }
 
 test("with no project open, the Welcome starts a chat without a project: its own folder under Chats, no git tools", async ({
@@ -103,28 +101,13 @@ test("a double click starts one chat, and a topbar Delete confirmation closes wh
 	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
 	expect(frames.filter((frame) => frame.method === "chat.create")).toHaveLength(1);
 
-	const [first] = storedChats().chats;
-	if (!first) throw new Error("the first chat is not stored");
-	await page.getByTestId("add-chat").click();
-	await expect(page.getByTestId("chat-item")).toHaveCount(2);
-	await expect
-		.poll(() =>
-			storedChats().chats.some((chat) => chat.id !== first.id && page.url().includes(chat.id)),
-		)
-		.toBe(true);
-	const second = storedChats().chats.find((chat) => chat.id !== first.id);
-	if (!second) throw new Error("the second chat is not stored");
+	const { first, second } = await addSecondChat(page);
 	await page.getByTestId("scope-workspace").click();
 	await page.getByTestId("scope-chat-delete").click();
 	const confirm = page.getByTestId("confirm-delete-chat");
 	await expect(confirm).toBeVisible();
 
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("chat.delete", { workspaceId: second.id });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) => wire.request("chat.delete", { workspaceId: second.id }));
 	await expect(page.getByTestId("chat-item")).toHaveCount(1);
 	await expect(confirm).toHaveCount(0);
 	expect(storedChats().chats.map((chat) => chat.id)).toEqual([first.id]);
@@ -134,7 +117,7 @@ test("a double click starts one chat, and a topbar Delete confirmation closes wh
 test("a Create dialog opened before any repository takes one another window opens when a repository target is chosen", async ({
 	page,
 }) => {
-	const frames: (ClientFrame & { params?: { projectId?: string } })[] = [];
+	const frames: ClientFrame[] = [];
 	await observeClientFrames(page, frames);
 	await openAppFresh(page);
 	await expect(page.getByTestId("welcome")).toBeVisible();
@@ -144,13 +127,9 @@ test("a Create dialog opened before any repository takes one another window open
 	await expect(dialog.getByTestId("ws-target-worktree")).toHaveCount(0);
 	await dialog.getByTestId("ws-prompt").fill("Keep this draft");
 
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	let repository: { id: string };
-	try {
-		repository = await wire.request("project.open", { path: E2E_FIXTURE_REPO });
-	} finally {
-		wire.close();
-	}
+	const repository = await withWire(page, (wire) =>
+		wire.request("project.open", { path: E2E_FIXTURE_REPO }),
+	);
 	await dialog.getByTestId("ws-target-worktree").click();
 	await expect(dialog.getByTestId("ws-project-picker")).toBeVisible();
 	await expect
@@ -222,8 +201,7 @@ test("Continue in workspace asks the chat's agent for a summary and shows the op
 	page,
 }) => {
 	await openFixtureProject(page);
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
+	await withWire(page, async (wire) => {
 		const { workspace, sessionId } = await wire.request("chat.create", {});
 		await wire.request("session.dispose", { sessionId });
 		seedWorkspaceSession(workspace.worktreePath, {
@@ -233,9 +211,7 @@ test("Continue in workspace asks the chat's agent for a summary and shows the op
 				{ role: "assistant", text: "Noted: 42.", timestamp: Date.now() - 1_000 },
 			],
 		});
-	} finally {
-		wire.close();
-	}
+	});
 	await page.getByTestId("chat-item").click();
 	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
 	await expect(page.locator('[data-testid="chat-message"][data-role="user"]')).toHaveCount(1);
@@ -262,14 +238,13 @@ test("Continue in workspace asks the chat's agent for a summary and shows the op
 test("the Continue dialog keeps the repository chosen in it when another window opens a project", async ({
 	page,
 }) => {
-	const frames: (ClientFrame & { params?: { projectId?: string } })[] = [];
+	const frames: ClientFrame[] = [];
 	await observeClientFrames(page, frames);
 	const chosen = seedRepo("continue-chosen");
 	const later = seedRepo("continue-later");
 	try {
 		await openFixtureProject(page);
-		const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-		try {
+		await withWire(page, async (wire) => {
 			const target: { id: string } = await wire.request("project.open", { path: chosen });
 			await page.getByTestId("add-chat").click();
 			await expect(page.getByTestId("chat-item")).toHaveCount(1);
@@ -298,9 +273,7 @@ test("the Continue dialog keeps the repository chosen in it when another window 
 						.map((frame) => frame.params?.projectId),
 				)
 				.toEqual([target.id]);
-		} finally {
-			wire.close();
-		}
+		});
 	} finally {
 		rmSync(chosen, { recursive: true, force: true });
 		rmSync(later, { recursive: true, force: true });
@@ -313,28 +286,13 @@ test("a topbar Continue dialog closes when another window deletes its chat and t
 	await openFixtureProject(page);
 	await page.getByTestId("add-chat").click();
 	await expect(page.getByTestId("chat-item")).toHaveCount(1);
-	const [first] = storedChats().chats;
-	if (!first) throw new Error("the first chat is not stored");
-	await page.getByTestId("add-chat").click();
-	await expect(page.getByTestId("chat-item")).toHaveCount(2);
-	await expect
-		.poll(() =>
-			storedChats().chats.some((chat) => chat.id !== first.id && page.url().includes(chat.id)),
-		)
-		.toBe(true);
-	const second = storedChats().chats.find((chat) => chat.id !== first.id);
-	if (!second) throw new Error("the second chat is not stored");
+	const { first, second } = await addSecondChat(page);
 
 	await page.getByTestId("scope-workspace").click();
 	await page.getByTestId("scope-chat-continue").click();
 	const dialog = page.getByTestId("continue-chat-dialog");
 	await expect(dialog).toBeVisible();
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("chat.delete", { workspaceId: second.id });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) => wire.request("chat.delete", { workspaceId: second.id }));
 	await expect(page.getByTestId("chat-item")).toHaveCount(1);
 	await expect.poll(() => page.url().includes(first.id)).toBe(true);
 	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");

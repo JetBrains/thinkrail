@@ -1,25 +1,6 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { openWorkspaceChat } from "./fixtures/app";
-
-interface ClientFrame {
-	method?: string;
-	params?: { instructions?: string; text?: string };
-}
-
-async function observeClientFrames(page: Page, frames: ClientFrame[]): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			try {
-				frames.push(JSON.parse(raw) as ClientFrame);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
-}
+import { type ClientFrame, observeClientFrames } from "./fixtures/clientFrames";
 
 test("/compact is discoverable and routes instructions without creating a user turn", async ({
 	page,
