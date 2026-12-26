@@ -56,6 +56,10 @@ async function runtime() {
 	return result;
 }
 
+function seedGateway(provider: Record<string, unknown>): void {
+	writeFileSync(path, JSON.stringify({ providers: { "custom-gw": provider } }));
+}
+
 type Route = (request: Request) => unknown;
 
 function fetchRewrittenTo(backend: string): typeof fetch {
@@ -696,19 +700,12 @@ test("renaming and switching APIs edit only chat models even when other types sh
 
 test("an API switch refuses a selected model pinned to another API without changing its file", async () => {
 	await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					api: "openai-completions",
-					baseUrl: "https://gw.example/v1",
-					apiKey: "sk-saved",
-					models: [{ id: "a", api: "openai-completions" }],
-				},
-			},
-		}),
-	);
+	seedGateway({
+		api: "openai-completions",
+		baseUrl: "https://gw.example/v1",
+		apiKey: "sk-saved",
+		models: [{ id: "a", api: "openai-completions" }],
+	});
 	const draft = {
 		id: "custom-gw",
 		name: "Renamed",
@@ -727,19 +724,12 @@ test("an API switch refuses a selected model pinned to another API without chang
 
 test("an API switch allows a model that already selects the requested API", async () => {
 	const pi = await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					api: "openai-completions",
-					baseUrl: "https://gw.example/v1",
-					apiKey: "sk-saved",
-					models: [{ id: "a", api: "openai-responses" }],
-				},
-			},
-		}),
-	);
+	seedGateway({
+		api: "openai-completions",
+		baseUrl: "https://gw.example/v1",
+		apiKey: "sk-saved",
+		models: [{ id: "a", api: "openai-responses" }],
+	});
 	await saveCustomEndpoint({
 		id: "custom-gw",
 		name: "Gateway",
@@ -755,20 +745,13 @@ test("an API switch allows a model that already selects the requested API", asyn
 
 test("an API switch ignores an unmanaged modelOverrides API that pi does not apply", async () => {
 	const pi = await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					api: "openai-completions",
-					baseUrl: "https://gw.example/v1",
-					apiKey: "sk-saved",
-					models: [{ id: "a" }],
-					modelOverrides: { a: { api: "openai-completions" } },
-				},
-			},
-		}),
-	);
+	seedGateway({
+		api: "openai-completions",
+		baseUrl: "https://gw.example/v1",
+		apiKey: "sk-saved",
+		models: [{ id: "a" }],
+		modelOverrides: { a: { api: "openai-completions" } },
+	});
 	await saveCustomEndpoint({
 		id: "custom-gw",
 		name: "Gateway",
@@ -784,19 +767,12 @@ test("an API switch ignores an unmanaged modelOverrides API that pi does not app
 
 test("unchanged provider API edits preserve a model pinned to a different API", async () => {
 	const pi = await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					api: "openai-completions",
-					baseUrl: "https://gw.example/v1",
-					apiKey: "sk-saved",
-					models: [{ id: "a", api: "openai-responses" }],
-				},
-			},
-		}),
-	);
+	seedGateway({
+		api: "openai-completions",
+		baseUrl: "https://gw.example/v1",
+		apiKey: "sk-saved",
+		models: [{ id: "a", api: "openai-responses" }],
+	});
 	await saveCustomEndpoint({
 		id: "custom-gw",
 		name: "Renamed",
@@ -832,23 +808,16 @@ test.each([null, "", "anthropic-messages", 133])(
 
 test("edits keep hand-added fields and the user's context window, clear managed overrides and guard the saved key", async () => {
 	await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					name: "GW",
-					baseUrl: "https://gw.example/v1",
-					api: "openai-completions",
-					apiKey: "sk-saved",
-					authHeader: true,
-					compat: { supportsStore: false },
-					models: [{ id: "a", contextWindow: 8_000, maxTokens: 2_000, temperature: 0.2 }],
-					modelOverrides: { a: { contextWindow: 4_000, maxTokens: 1_000, name: "Alias" } },
-				},
-			},
-		}),
-	);
+	seedGateway({
+		name: "GW",
+		baseUrl: "https://gw.example/v1",
+		api: "openai-completions",
+		apiKey: "sk-saved",
+		authHeader: true,
+		compat: { supportsStore: false },
+		models: [{ id: "a", contextWindow: 8_000, maxTokens: 2_000, temperature: 0.2 }],
+		modelOverrides: { a: { contextWindow: 4_000, maxTokens: 1_000, name: "Alias" } },
+	});
 	const [listed] = await listCustomEndpoints();
 	expect(listed?.models[0]).toEqual(model("a", { contextWindow: 8_000, maxTokens: 1_000 }));
 
@@ -881,20 +850,13 @@ test("edits keep hand-added fields and the user's context window, clear managed 
 test("an edit never moves a server to another origin, whatever its key or headers", async () => {
 	await runtime();
 	const seed = (extra: Record<string, unknown>) =>
-		writeFileSync(
-			path,
-			JSON.stringify({
-				providers: {
-					"custom-gw": {
-						baseUrl: "https://gw.example/v1",
-						api: "openai-completions",
-						apiKey: "sk-saved",
-						models: [{ id: "a" }],
-						...extra,
-					},
-				},
-			}),
-		);
+		seedGateway({
+			baseUrl: "https://gw.example/v1",
+			api: "openai-completions",
+			apiKey: "sk-saved",
+			models: [{ id: "a" }],
+			...extra,
+		});
 	const save = (baseUrl: string, apiKey?: string) =>
 		saveCustomEndpoint({
 			id: "custom-gw",
@@ -927,19 +889,12 @@ test("a server whose models route to another origin is left to models.json", asy
 		},
 		{ models: [{ id: "a" }], imageModelOverrides: { a: { baseUrl: "https://other.example/v1" } } },
 	]) {
-		writeFileSync(
-			path,
-			JSON.stringify({
-				providers: {
-					"custom-gw": {
-						baseUrl: "https://gw.example/v1",
-						api: "openai-completions",
-						apiKey: "sk-saved",
-						...extra,
-					},
-				},
-			}),
-		);
+		seedGateway({
+			baseUrl: "https://gw.example/v1",
+			api: "openai-completions",
+			apiKey: "sk-saved",
+			...extra,
+		});
 		await expect(
 			saveCustomEndpoint({
 				id: "custom-gw",
@@ -1035,32 +990,25 @@ test("a re-detected smaller context never keeps an output budget that no longer 
 
 test("a user context window only widens the context that max output is fitted against", async () => {
 	const pi = await runtime();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					name: "GW",
-					baseUrl: "https://gw.example/v1",
-					api: "openai-completions",
-					apiKey: "sk-saved",
-					models: [
-						{ id: "hand-set" },
-						{ id: "derived" },
-						{ id: "smaller-window" },
-						{ id: "unreported" },
-						{ id: "plain" },
-					],
-					modelOverrides: {
-						"hand-set": { contextWindow: 262_144 },
-						derived: { contextWindow: 262_144 },
-						"smaller-window": { contextWindow: 16_384 },
-						unreported: { contextWindow: 8_192 },
-					},
-				},
-			},
-		}),
-	);
+	seedGateway({
+		name: "GW",
+		baseUrl: "https://gw.example/v1",
+		api: "openai-completions",
+		apiKey: "sk-saved",
+		models: [
+			{ id: "hand-set" },
+			{ id: "derived" },
+			{ id: "smaller-window" },
+			{ id: "unreported" },
+			{ id: "plain" },
+		],
+		modelOverrides: {
+			"hand-set": { contextWindow: 262_144 },
+			derived: { contextWindow: 262_144 },
+			"smaller-window": { contextWindow: 16_384 },
+			unreported: { contextWindow: 8_192 },
+		},
+	});
 	await saveCustomEndpoint({
 		id: "custom-gw",
 		name: "GW",
@@ -1114,19 +1062,12 @@ test("only custom-* providers are listed, edited or removed", async () => {
 test("Detect reuses a saved key only for that endpoint's unchanged address", async () => {
 	await runtime();
 	const { url, seen } = serve({ "GET /v1/models": () => ({ data: [{ id: "m" }] }) }, "sk-saved");
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					baseUrl: `${url}/v1`,
-					api: "openai-completions",
-					apiKey: "sk-saved",
-					models: [{ id: "m" }],
-				},
-			},
-		}),
-	);
+	seedGateway({
+		baseUrl: `${url}/v1`,
+		api: "openai-completions",
+		apiKey: "sk-saved",
+		models: [{ id: "m" }],
+	});
 	await runtime();
 	expect(
 		await probeCustomEndpoint({ baseUrl: `${url}/v1`, endpointId: "custom-gw" }),
@@ -1162,14 +1103,7 @@ test("Detect reads the saved key from the file it checks the address against", a
 	const firstServer = server;
 	const second = serve({ "GET /v1/models": () => ({ data: [{ id: "m" }] }) });
 	const endpoint = (baseUrl: string, apiKey: string) =>
-		writeFileSync(
-			path,
-			JSON.stringify({
-				providers: {
-					"custom-gw": { baseUrl, api: "openai-completions", apiKey, models: [{ id: "m" }] },
-				},
-			}),
-		);
+		seedGateway({ baseUrl, api: "openai-completions", apiKey, models: [{ id: "m" }] });
 	try {
 		endpoint(`${firstUrl}/v1`, "sk-first");
 		await runtime();
@@ -1187,19 +1121,12 @@ test("Detect never runs a saved command-backed key", async () => {
 	await runtime();
 	const marker = join(directory, "command-ran");
 	const { url, seen } = serve({ "GET /v1/models": () => ({ data: [{ id: "m" }] }) });
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: {
-				"custom-gw": {
-					baseUrl: `${url}/v1`,
-					api: "openai-completions",
-					apiKey: `!touch ${marker} && echo leaked`,
-					models: [{ id: "m" }],
-				},
-			},
-		}),
-	);
+	seedGateway({
+		baseUrl: `${url}/v1`,
+		api: "openai-completions",
+		apiKey: `!touch ${marker} && echo leaked`,
+		models: [{ id: "m" }],
+	});
 	expect(
 		await probeCustomEndpoint({ baseUrl: `${url}/v1`, endpointId: "custom-gw" }),
 	).toMatchObject({ ok: true });
