@@ -245,7 +245,7 @@ the user servers (On, no per-chat action, the project-servers line instead of th
 through an Add dialog that offers User scope only, switches it off for every project (the entry's own
 `enabled: false` in the lane's user `mcp.json`, removed again when switched back on) and removes it
 through the Delete key's confirmation, focus landing on the remaining server. Each test removes the `mcp.json`
-it wrote (the lane's agent dir or the fixture repository's `.pi/`) in `finally`, so no later scenario
+it wrote (the lane's agent dir or the fixture repository's `.pi/`) in `afterEach`, so no later scenario
 starts servers.
 
 Native wheel probes target the actual transcript viewport again after clicking a floating Latest

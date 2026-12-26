@@ -1,5 +1,5 @@
 import type { AppConfig } from "@thinkrail/contracts";
-import { E2eWire } from "./wire";
+import { withWireAt } from "./wire";
 
 export const CONFIRMED_ANALYTICS_CONFIG = {
 	analyticsEnabled: false,
@@ -17,13 +17,9 @@ export async function seedAnalyticsConsent(
 	analyticsEnabled: boolean,
 	analyticsConsentConfirmed: boolean,
 ): Promise<AppConfig> {
-	if (!baseURL) throw new Error("Analytics consent fixtures require the isolated host URL");
-	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
-	try {
-		return await wire.request("settings.update", {
+	return withWireAt(baseURL, (wire) =>
+		wire.request("settings.update", {
 			config: { analyticsEnabled, analyticsConsentConfirmed },
-		});
-	} finally {
-		wire.close();
-	}
+		}),
+	);
 }

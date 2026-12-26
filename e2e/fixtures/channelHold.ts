@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-function parseFrame(message: unknown): Record<string, unknown> | null {
+export function parseFrame(message: unknown): Record<string, unknown> | null {
 	if (typeof message !== "string") return null;
 	try {
 		const value: unknown = JSON.parse(message);
@@ -10,7 +10,7 @@ function parseFrame(message: unknown): Record<string, unknown> | null {
 	}
 }
 
-function signal() {
+export function signal() {
 	let send = () => {};
 	const received = new Promise<void>((resolve) => {
 		send = resolve;

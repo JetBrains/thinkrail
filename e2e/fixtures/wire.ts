@@ -93,3 +93,16 @@ export class E2eWire {
 		this.socket.close();
 	}
 }
+
+export async function withWireAt<T>(
+	url: string | undefined,
+	run: (wire: E2eWire) => Promise<T>,
+): Promise<T> {
+	if (!url) throw new Error("Opening a wire needs the isolated host URL");
+	const wire = await E2eWire.connect(Number(new URL(url).port));
+	try {
+		return await run(wire);
+	} finally {
+		wire.close();
+	}
+}

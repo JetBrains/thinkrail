@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { SessionSummary, Workspace } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
@@ -337,6 +337,18 @@ export async function revealFirstProjectWorkspaces(page: Page): Promise<void> {
 	const expand = page.getByTestId("project-expand").first();
 	await expect(expand).toBeVisible();
 	if ((await expand.getAttribute("data-expanded")) !== "true") await expand.click();
+}
+
+export async function openPeerApp(page: Page): Promise<void> {
+	await page.goto("/");
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await revealFirstProjectWorkspaces(page);
+}
+
+export async function openPeerPage(context: BrowserContext): Promise<Page> {
+	const page = await context.newPage();
+	await openPeerApp(page);
+	return page;
 }
 
 export function defaultWorkspaceRow(page: Page): Locator {

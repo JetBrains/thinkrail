@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { openSettingsSection } from "./app";
+import { closeSettings, openSettingsSection } from "./app";
 
 /** Settings → Extensions on its Installed tab's list (the page's first view). */
 export async function openExtensionsSettings(page: Page): Promise<Locator> {
@@ -75,4 +75,14 @@ export async function openAdvanced(page: Page): Promise<Locator> {
 /** Every pi package row in the Installed list. */
 export function packageRows(page: Page): Locator {
 	return page.locator('[data-testid="extension-list-row"][data-kind="package"]');
+}
+
+/** Switches one extension on or off from Settings → Extensions and closes Settings. */
+export async function setExtension(page: Page, name: string, enabled: boolean): Promise<void> {
+	await closeSettings(page);
+	await openExtensionsSettings(page);
+	const toggle = page.getByTestId(`extension-toggle-${name}`);
+	if ((await toggle.getAttribute("data-active")) !== String(enabled)) await toggle.click();
+	await expect(toggle).toHaveAttribute("data-active", String(enabled));
+	await closeSettings(page);
 }

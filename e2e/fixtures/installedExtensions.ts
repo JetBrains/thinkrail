@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { expect, type Page } from "@playwright/test";
 import type { ExtensionCatalogEntry } from "@thinkrail/contracts";
 import { E2E_DATA_DIR, E2E_EXTENSION_CATALOG, E2E_EXTENSION_FIXTURES_DIR } from "./paths";
-import { E2eWire } from "./wire";
+import { type E2eWire, withWireAt } from "./wire";
 
 export const PALETTE_NAME = "@thinkrail/example-extension-palette";
 /** The published sample, built by `bun run build:extension-fixtures` before the suite starts. */
@@ -54,12 +54,7 @@ export function stageExtensionFixture(fixture: ExtensionFixture): string {
 }
 
 export async function withWire<T>(page: Page, run: (wire: E2eWire) => Promise<T>): Promise<T> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		return await run(wire);
-	} finally {
-		wire.close();
-	}
+	return withWireAt(page.url(), run);
 }
 
 async function installedEntries(wire: E2eWire): Promise<ExtensionCatalogEntry[]> {

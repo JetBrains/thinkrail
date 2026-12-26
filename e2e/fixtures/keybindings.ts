@@ -1,14 +1,11 @@
 import type { Page } from "@playwright/test";
 import type { KeybindingOverrides } from "@thinkrail/contracts";
-import { E2eWire } from "./wire";
+import { withWireAt } from "./wire";
 
 export async function setKeybindings(page: Page, keybindings: KeybindingOverrides): Promise<void> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("settings.update", { config: { keybindings } });
-	} finally {
-		wire.close();
-	}
+	await withWireAt(page.url(), (wire) =>
+		wire.request("settings.update", { config: { keybindings } }),
+	);
 }
 
 export async function resetKeybindings(page: Page): Promise<void> {
