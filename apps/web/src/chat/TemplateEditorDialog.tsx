@@ -274,7 +274,10 @@ export function TemplateEditorDialog({
 				</div>
 
 				{error ? (
-					<p data-testid="template-error" className="text-feedback-error tr-text-metadata">
+					<p
+						data-testid="template-error"
+						className="max-h-[20vh] shrink-0 overflow-y-auto text-feedback-error tr-text-metadata"
+					>
 						{error}
 					</p>
 				) : null}
