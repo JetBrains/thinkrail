@@ -118,11 +118,7 @@ interface ListedExtension {
 async function assertInstalledExtensionLoaded(socket: WebSocket, origin: string): Promise<void> {
 	let entry: ListedExtension | undefined;
 	for (let attempt = 0; attempt < 120; attempt += 1) {
-		const catalog = (await within(
-			rpc(socket, "extension.list", {}),
-			10_000,
-			"extension.list",
-		)) as ListedExtension[];
+		const catalog = (await call(socket, "extension.list", {})) as ListedExtension[];
 		entry = catalog.find((candidate) => candidate.name === EXTENSION_NAME);
 		if (entry?.state) break;
 		await Bun.sleep(250);
@@ -154,18 +150,12 @@ async function assertInstalledExtensionTool(
 	workspaceId: string,
 	sessionId: string,
 ): Promise<void> {
-	await within(
-		rpc(socket, "session.prompt", { sessionId, text: EXTENSION_PROMPT }),
-		10_000,
-		"session.prompt",
-	);
+	await call(socket, "session.prompt", { sessionId, text: EXTENSION_PROMPT });
 	let result: { isError?: boolean; content?: unknown } | undefined;
 	for (let attempt = 0; attempt < 240 && !result; attempt += 1) {
-		const transcript = (await within(
-			rpc(socket, "session.getMessages", { sessionId, workspaceId }),
-			10_000,
-			"session.getMessages",
-		)) as { messages: { role: string; toolName?: string; isError?: boolean; content?: unknown }[] };
+		const transcript = (await call(socket, "session.getMessages", { sessionId, workspaceId })) as {
+			messages: { role: string; toolName?: string; isError?: boolean; content?: unknown }[];
+		};
 		result = transcript.messages.find(
 			(message) => message.role === "toolResult" && message.toolName === EXTENSION_TOOL,
 		);
@@ -253,7 +243,7 @@ async function assertMcpServersReported(
 ): Promise<void> {
 	const until = Date.now() + 30_000;
 	for (;;) {
-		const listed = (await within(rpc(socket, "mcp.list", { workspaceId }), 10_000, "mcp.list")) as {
+		const listed = (await call(socket, "mcp.list", { workspaceId })) as {
 			statuses?: {
 				sessionId: string;
 				servers: { name: string; state: string; toolCount?: number }[];
@@ -308,6 +298,10 @@ function rpc(socket: WebSocket, method: string, params: unknown): Promise<unknow
 	});
 }
 
+function call(socket: WebSocket, method: string, params: unknown, ms = 10_000): Promise<unknown> {
+	return within(rpc(socket, method, params), ms, method);
+}
+
 function assertExternalModel(models: unknown): asserts models is Record<string, unknown>[] {
 	assert(Array.isArray(models), "model.list did not return an array");
 	assert(
@@ -349,26 +343,11 @@ async function assertStrictVisualizeValidation(
 	workspaceId: string,
 	sessionId: string,
 ): Promise<void> {
-	await within(
-		rpc(socket, "session.prompt", { sessionId, text: "Draw the broken flowchart." }),
-		10_000,
-		"session.prompt",
-	);
-	for (let attempt = 0; attempt < 240; attempt += 1) {
-		const states = (await within(
-			rpc(socket, "session.stateList", {}),
-			10_000,
-			"session.stateList",
-		)) as { sessionId: string; state: { execution: string; completion: unknown } }[];
-		const state = states.find((entry) => entry.sessionId === sessionId)?.state;
-		if (state?.execution === "idle" && state.completion !== null) break;
-		await Bun.sleep(250);
-	}
-	const transcript = (await within(
-		rpc(socket, "session.getMessages", { sessionId, workspaceId }),
-		10_000,
-		"session.getMessages",
-	)) as { messages: { role: string; toolName?: string; isError?: boolean; content?: unknown }[] };
+	await call(socket, "session.prompt", { sessionId, text: "Draw the broken flowchart." });
+	await waitUntilSettled(socket, sessionId);
+	const transcript = (await call(socket, "session.getMessages", { sessionId, workspaceId })) as {
+		messages: { role: string; toolName?: string; isError?: boolean; content?: unknown }[];
+	};
 	const result = transcript.messages.find(
 		(message) => message.role === "toolResult" && message.toolName === "visualize",
 	);
@@ -387,17 +366,21 @@ async function sessionState(
 	socket: WebSocket,
 	sessionId: string,
 ): Promise<{ execution: string; completion: unknown; needsInput: { kind: string } | null }> {
-	const states = (await within(
-		rpc(socket, "session.stateList", {}),
-		10_000,
-		"session.stateList",
-	)) as {
+	const states = (await call(socket, "session.stateList", {})) as {
 		sessionId: string;
 		state: { execution: string; completion: unknown; needsInput: { kind: string } | null };
 	}[];
 	const state = states.find((entry) => entry.sessionId === sessionId)?.state;
 	assert(state, `session ${sessionId} is missing from session.stateList`);
 	return state;
+}
+
+async function waitUntilSettled(socket: WebSocket, sessionId: string): Promise<void> {
+	for (let attempt = 0; attempt < 240; attempt += 1) {
+		const state = await sessionState(socket, sessionId);
+		if (state.execution === "idle" && state.completion !== null) return;
+		await Bun.sleep(250);
+	}
 }
 
 async function assertAskUserQuestionRoundTrip(
@@ -413,26 +396,14 @@ async function assertAskUserQuestionRoundTrip(
 		if (!asked) await Bun.sleep(250);
 	}
 	assert(asked, "the scripted ask_user_question call never blocked the artifact session");
-	await within(
-		rpc(socket, "session.respondToTool", {
-			sessionId,
-			toolCallId: ASK_TOOL_CALL_ID,
-			response: ASK_ANSWER,
-		}),
-		10_000,
-		"session.respondToTool",
-	);
+	await call(socket, "session.respondToTool", {
+		sessionId,
+		toolCallId: ASK_TOOL_CALL_ID,
+		response: ASK_ANSWER,
+	});
 	await within(prompting, 30_000, "session.prompt acknowledgement");
-	for (let attempt = 0; attempt < 240; attempt += 1) {
-		const state = await sessionState(socket, sessionId);
-		if (state.execution === "idle" && state.completion !== null) break;
-		await Bun.sleep(250);
-	}
-	const transcript = (await within(
-		rpc(socket, "session.getMessages", { sessionId, workspaceId }),
-		10_000,
-		"session.getMessages",
-	)) as {
+	await waitUntilSettled(socket, sessionId);
+	const transcript = (await call(socket, "session.getMessages", { sessionId, workspaceId })) as {
 		messages: { role: string; toolCallId?: string; isError?: boolean; details?: unknown }[];
 	};
 	const result = transcript.messages.find(
@@ -496,7 +467,7 @@ const QUERY_PROBES: Readonly<Record<string, (context: QueryProbeContext) => Prom
 
 async function assertRegistryExtensionsLoad(context: QueryProbeContext): Promise<void> {
 	const catalog = (
-		(await within(rpc(context.socket, "extension.list", {}), 10_000, "extension.list")) as {
+		(await call(context.socket, "extension.list", {})) as {
 			name: string;
 			tools: string[];
 			hasParentExtensions?: boolean;
@@ -762,17 +733,13 @@ export default function syntheticExternalExtension(pi) {
 		);
 		assert(externalModel, "external model lookup failed after assertion");
 
-		const project = (await within(
-			rpc(socket, "project.open", { path: projectDir }),
-			10_000,
-			"project.open",
-		)) as { id?: string };
+		const project = (await call(socket, "project.open", { path: projectDir })) as { id?: string };
 		assert(project.id, "project.open returned no project id");
-		const workspaces = (await within(
-			rpc(socket, "workspace.list", { projectId: project.id }),
-			10_000,
-			"workspace.list",
-		)) as { id?: string; kind?: string; worktreePath?: string }[];
+		const workspaces = (await call(socket, "workspace.list", { projectId: project.id })) as {
+			id?: string;
+			kind?: string;
+			worktreePath?: string;
+		}[];
 		const workspace = workspaces.find((entry) => entry.kind === "default");
 		assert(workspace?.id && workspace.worktreePath, "Default workspace is missing");
 		const transcript = writeFixtureSession(defaultSessionDirFor(agentDir, workspace.worktreePath), {
@@ -780,22 +747,10 @@ export default function syntheticExternalExtension(pi) {
 			name: "artifact trash probe",
 			messages: [{ role: "user", text: "move to trash", timestamp: Date.now() }],
 		});
-		await within(
-			rpc(socket, "session.delete", { sessionId: transcript.id, workspaceId: workspace.id }),
-			10_000,
-			"session.delete",
-		);
+		await call(socket, "session.delete", { sessionId: transcript.id, workspaceId: workspace.id });
 		assert(!existsSync(transcript.path), "session.delete left the transcript on disk");
-		await within(
-			rpc(socket, "project.setTrust", { id: project.id, trusted: true }),
-			10_000,
-			"trust",
-		);
-		const skills = await within(
-			rpc(socket, "skill.list", { projectId: project.id }),
-			30_000,
-			"skill.list",
-		);
+		await call(socket, "project.setTrust", { id: project.id, trusted: true });
+		const skills = await call(socket, "skill.list", { projectId: project.id }, 30_000);
 		assert(Array.isArray(skills), "skill.list did not return an array");
 		const portable = skills.find(
 			(entry) =>
@@ -823,11 +778,7 @@ export default function syntheticExternalExtension(pi) {
 		)) as { sessionId?: string };
 		assert(created.sessionId, "session.create returned no session id");
 		await assertMcpServersReported(socket, workspace.id, created.sessionId);
-		const commands = await within(
-			rpc(socket, "session.getCommands", { sessionId: created.sessionId }),
-			10_000,
-			"session.getCommands",
-		);
+		const commands = await call(socket, "session.getCommands", { sessionId: created.sessionId });
 		assert(Array.isArray(commands), "session.getCommands did not return an array");
 		assert(
 			commands.some(
@@ -842,11 +793,7 @@ export default function syntheticExternalExtension(pi) {
 		await assertAskUserQuestionRoundTrip(socket, workspace.id, created.sessionId);
 		await assertInstalledExtensionTool(socket, workspace.id, created.sessionId);
 		await assertRegistryExtensionsLoad({ socket, sessionId: created.sessionId });
-		await within(
-			rpc(socket, "session.dispose", { sessionId: created.sessionId }),
-			10_000,
-			"session.dispose",
-		);
+		await call(socket, "session.dispose", { sessionId: created.sessionId });
 		await assertOAuthLoginReachesAuthUrl(socket);
 
 		for (const helper of Object.values(customHost.resources.trashHelpers)) {

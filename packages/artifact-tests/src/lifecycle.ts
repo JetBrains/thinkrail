@@ -78,17 +78,16 @@ function validPid(pid: number | undefined): pid is number {
 	return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid;
 }
 
+export function errorCode(error: unknown): unknown {
+	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
 function processAlive(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 		return true;
 	} catch (error) {
-		return !(
-			typeof error === "object" &&
-			error !== null &&
-			"code" in error &&
-			error.code === "ESRCH"
-		);
+		return errorCode(error) !== "ESRCH";
 	}
 }
 
@@ -134,14 +133,7 @@ function killPosixProcess(pid: number): void {
 	try {
 		process.kill(pid, "SIGKILL");
 	} catch (error) {
-		if (
-			typeof error !== "object" ||
-			error === null ||
-			!("code" in error) ||
-			error.code !== "ESRCH"
-		) {
-			throw error;
-		}
+		if (errorCode(error) !== "ESRCH") throw error;
 	}
 }
 
@@ -227,7 +219,7 @@ export async function reapProcess(
 	}
 }
 
-function failureMessage(failure: unknown): string {
+export function failureMessage(failure: unknown): string {
 	return failure instanceof Error ? failure.message : String(failure);
 }
 

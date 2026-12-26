@@ -342,7 +342,6 @@ describe.skipIf(process.platform !== "win32" || !powershell)("install.ps1 valida
 	test(
 		"recognizes its bin dir on PATH whichever separator an entry is spelled with",
 		() => {
-			if (!powershell) throw new Error("PowerShell is unavailable");
 			const fixture = makeFixture();
 			const definition = /^function Test-ThinkRailOnPath \{[\s\S]*?^\}/m.exec(
 				readFileSync(powershellInstaller, "utf8"),
@@ -361,26 +360,9 @@ describe.skipIf(process.platform !== "win32" || !powershell)("install.ps1 valida
 					"Write-Output (Test-ThinkRailOnPath -Dir $dir -PathEntries @('C:/Other/bin'))",
 				].join("\n"),
 			);
-			const child = Bun.spawnSync(
-				[
-					powershell,
-					"-NoProfile",
-					"-NonInteractive",
-					"-ExecutionPolicy",
-					"Bypass",
-					"-File",
-					script,
-				],
-				{ stdout: "pipe", stderr: "pipe" },
-			);
-			expect(child.stderr.toString()).toBe("");
-			expect(child.stdout.toString().trim().split(/\r?\n/)).toEqual([
-				"True",
-				"True",
-				"True",
-				"True",
-				"False",
-			]);
+			const child = spawnPowerShellWrapper(script, {});
+			expect(child.stderr).toBe("");
+			expect(child.stdout.trim().split(/\r?\n/)).toEqual(["True", "True", "True", "True", "False"]);
 		},
 		POWERSHELL_TEST_TIMEOUT_MS,
 	);
