@@ -21,7 +21,6 @@ export type SurveyStep = {
 	questionId: string;
 	prompt: string;
 	kind: "multi" | "text";
-	required: boolean;
 	max?: number;
 	columns?: boolean;
 	hint?: string;
@@ -49,7 +48,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		questionId: "3060825b-fbc8-4a3a-b0d5-4585076084b1",
 		prompt: "What makes ThinkRail interesting to you?",
 		kind: "multi",
-		required: true,
 		hint: "Choose all that apply",
 		action: "Continue",
 		choices: [
@@ -66,7 +64,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		questionId: "503da915-a4e0-4176-8463-45dddc59ce8c",
 		prompt: "Which best describes your current experience? (choose all that apply)",
 		kind: "multi",
-		required: true,
 		action: "Continue",
 		choices: [
 			{ id: "codes_self", label: "I code myself" },
@@ -80,7 +77,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		questionId: "729dae02-f8c3-4b94-aff7-f6606ffb5dd0",
 		prompt: "Which coding tools have you used most in the past month?",
 		kind: "multi",
-		required: true,
 		columns: true,
 		hint: "Choose all that apply",
 		action: "Continue",
@@ -103,7 +99,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		questionId: "09e9d3f2-4c3e-4293-b1a1-31f66c20a4cf",
 		prompt: "What are you most dissatisfied with in your current setup? (up to three)",
 		kind: "multi",
-		required: true,
 		max: 3,
 		action: "Continue",
 		choices: [
@@ -126,7 +121,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		questionId: "26a0ff6b-e15b-407e-a0e7-c210e3df5d3e",
 		prompt: "What’s the first thing you’d like to try doing with ThinkRail? (optional)",
 		kind: "text",
-		required: false,
 		placeholder: "Optional — a few words is enough",
 		action: "Continue",
 		choices: [],
@@ -137,7 +131,6 @@ export const downloadSurveySteps: readonly SurveyStep[] = [
 		prompt:
 			"If you don't mind us contacting you with product updates or further feedback questions, please enter your email",
 		kind: "text",
-		required: false,
 		email: true,
 		placeholder: "Email address",
 		action: "Finish",
@@ -172,8 +165,7 @@ export function stepCanContinue(
 		(id) => step.choices.find((choice) => choice.id === id)?.custom === true,
 	);
 	if (customSelected && freeText.trim() === "") return false;
-	if (step.required && answers.length === 0) return false;
-	return true;
+	return answers.length > 0;
 }
 
 export function surveyQuestions(): WebsiteSurveySentProperties["$survey_questions"] {
