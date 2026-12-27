@@ -141,7 +141,7 @@ and `bugs` with your own.
 		"@earendil-works/pi-coding-agent": "1.11.0",
 		"@remixicon/react": "4.9.0",
 		"@thinkrail/extension-sdk": "~1.1.0",
-		"@types/bun": "1.4.4",
+		"@types/bun": "1.5.0",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
 		"react": "19.3.1",
