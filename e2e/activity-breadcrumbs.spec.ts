@@ -1,10 +1,10 @@
 import { appendFileSync, realpathSync, utimesSync } from "node:fs";
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
+	closeSettings,
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	openFixtureProject,
-	selectMessageOrder,
 } from "./fixtures/app";
 import {
 	moveMouseToChatViewport,
@@ -38,6 +38,18 @@ function appendMessage(path: string, id: string, parentId: string, message: obje
 		})}\n`,
 	);
 	return id;
+}
+
+async function selectMessageOrder(
+	page: Page,
+	order: "oldest-first" | "newest-first",
+): Promise<void> {
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-chat").click();
+	const option = page.getByTestId(`chat-order-${order}`);
+	await option.click();
+	await expect(option).toHaveAttribute("data-active", "true");
+	await closeSettings(page);
 }
 
 function seedNestedActivityChat(name: string) {

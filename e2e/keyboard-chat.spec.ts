@@ -1,11 +1,11 @@
 import { existsSync, realpathSync, rmSync, utimesSync } from "node:fs";
 import { expect, type Locator, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
+	closeSettings,
 	enterDefaultWorkspace,
 	openFixtureProject,
 	openPersistedChat,
 	pressPlatformShortcut,
-	selectMessageOrder,
 } from "./fixtures/app";
 import {
 	moveMouseToChatViewport,
@@ -92,6 +92,15 @@ function seedTallChat(name: string, needleAt = -1) {
 	});
 	utimesSync(session.path, new Date(BASE_TS + 100_000), new Date(BASE_TS + 100_000));
 	return session;
+}
+
+async function selectMessageOrder(page: Page, order: "oldest-first" | "newest-first") {
+	await page.getByTestId("open-settings").click();
+	await page.getByTestId("settings-nav-chat").click();
+	const option = page.getByTestId(`chat-order-${order}`);
+	await option.click();
+	await expect(option).toHaveAttribute("data-active", "true");
+	await closeSettings(page);
 }
 
 const row = (page: Page, text: string): Locator =>

@@ -479,18 +479,6 @@ export async function closeSettings(page: Page): Promise<void> {
 	await expect(dialog).toBeHidden();
 }
 
-export async function selectMessageOrder(
-	page: Page,
-	order: "oldest-first" | "newest-first",
-): Promise<void> {
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-chat").click();
-	const option = page.getByTestId(`chat-order-${order}`);
-	await option.click();
-	await expect(option).toHaveAttribute("data-active", "true");
-	await closeSettings(page);
-}
-
 /** Opens an `aria-expanded` disclosure (a Settings theme list, layout Advanced, …) unless it is already open. */
 export async function expandDisclosure(toggle: Locator): Promise<void> {
 	await expect(toggle).toBeVisible();
