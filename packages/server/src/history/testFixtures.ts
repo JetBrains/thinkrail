@@ -134,9 +134,7 @@ export function writeFixtureSession(
 			lines.push(
 				JSON.stringify({
 					type: "custom_message",
-					id,
-					parentId,
-					timestamp: new Date(m.timestamp).toISOString(),
+					...base,
 					customType: m.customType,
 					content: m.text,
 					display: true,
@@ -155,9 +153,7 @@ export function writeFixtureSession(
 		lines.push(
 			JSON.stringify({
 				type: "message",
-				id,
-				parentId,
-				timestamp: new Date(m.timestamp).toISOString(),
+				...base,
 				message: {
 					role: m.role,
 					content,

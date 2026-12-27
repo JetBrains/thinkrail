@@ -87,13 +87,9 @@ describe("decideSkill — the trust gate is checked before the toggle layer (saf
 	it("an acknowledged alias can still be turned off by a workspace override", () => {
 		expect(
 			decideSkill(alias("deploy"), {
+				...EMPTY,
 				trusted: true,
-				piResourceTrusted: true,
 				acknowledged: ["deploy"],
-				disabled: [],
-				disabledGroups: [],
-				enabledGroups: [],
-				otherAgentSkills: true,
 				overrides: { deploy: "off" },
 			}),
 		).toBe("disabled");
@@ -122,8 +118,6 @@ describe("decideSkill — group / source disable (per-project baseline)", () => 
 			decideSkill(pluginSkill("x", "superpowers"), {
 				...EMPTY,
 				disabledGroups: ["superpowers"],
-				enabledGroups: [],
-				otherAgentSkills: true,
 				overrides: { x: "on" },
 			}),
 		).toBe("load");
