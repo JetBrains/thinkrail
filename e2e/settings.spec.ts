@@ -157,3 +157,43 @@ test("a Settings section whose code cannot load leaves the other sections usable
 	await expect(dialog.getByTestId("settings-appearance")).toBeVisible();
 	await expect(dialog.getByRole("alert")).toHaveCount(0);
 });
+
+test("a search result in a section that is still loading lands once the section arrives", async ({
+	page,
+}) => {
+	const held = Promise.withResolvers<void>();
+	await page.route(/\/assets\/LayoutSettings-[^/]+\.js$/, async (route) => {
+		await held.promise;
+		await route.continue();
+	});
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	await dialog.getByTestId("settings-search").fill("Layout presets");
+	await dialog.locator('[data-result-id="layout-presets"]').click();
+	await expect(dialog.getByTestId("settings-section-loading")).toBeVisible();
+	await page.evaluate(
+		(frames) =>
+			new Promise<void>((resolve) => {
+				let left = frames;
+				const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : resolve());
+				tick();
+			}),
+		90,
+	);
+
+	held.resolve();
+	const target = dialog.locator('#settings-panel [data-setting-id="layout-presets"]');
+	await expect(target).toBeVisible();
+	await expect
+		.poll(() => target.evaluate((element) => element.contains(document.activeElement)))
+		.toBe(true);
+});
+
+test("Settings keeps its name when its code cannot load", async ({ page }) => {
+	await page.route(/\/assets\/SettingsFrame-[^/]+\.js$/, (route) => route.abort());
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+	await expect(dialog.getByRole("alert")).toBeVisible();
+});

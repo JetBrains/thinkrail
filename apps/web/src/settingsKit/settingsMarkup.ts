@@ -12,6 +12,7 @@ export const SETTING_ATTR = {
 	clean: "data-setting-clean",
 	pending: "data-pending",
 	flash: "data-setting-flash",
+	sectionLoading: "data-setting-section-loading",
 } as const;
 
 export const SETTINGS_KEY_SCOPE = {
@@ -31,6 +32,7 @@ export const SETTING_SELECTOR = {
 	treeItem: '[role="treeitem"]',
 	choice: '[role="listbox"], [role="tablist"]',
 	back: has(SETTING_ATTR.back),
+	sectionLoading: has(SETTING_ATTR.sectionLoading),
 	toggle: `[role="switch"], ${has(SETTING_ATTR.toggle)}`,
 	range: 'input[type="range"]',
 	native: "button, a[href], summary",

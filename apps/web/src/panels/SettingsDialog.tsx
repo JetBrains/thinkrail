@@ -23,16 +23,6 @@ export interface SettingsDialogProps {
 	readonly searchEntries?: readonly SettingsSearchEntry[];
 }
 
-function SettingsLoading() {
-	const t = useT();
-	return (
-		<>
-			<DialogTitle className="sr-only">{t("settings.dialog.title")}</DialogTitle>
-			<LoadingRegion className="flex-1 p-24" testId="settings-loading" />
-		</>
-	);
-}
-
 export function SettingsDialog(props: SettingsDialogProps) {
 	const t = useT();
 	const open = useAppStore((s) => s.settingsOpen);
@@ -65,8 +55,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
 				size="settings"
 				className="gap-0 overflow-hidden p-0 md:flex-row"
 			>
+				<DialogTitle className="sr-only">{t("settings.dialog.title")}</DialogTitle>
 				<ErrorBoundary label={t("settings.dialog.title")} reportId="settings">
-					<Suspense fallback={<SettingsLoading />}>
+					<Suspense fallback={<LoadingRegion className="flex-1 p-24" testId="settings-loading" />}>
 						<SettingsFrame {...props} container={dialogEl} lastFocused={lastFocused} />
 					</Suspense>
 				</ErrorBoundary>

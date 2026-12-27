@@ -1,5 +1,4 @@
 import { useT } from "@thinkrail/locales/react";
-import { DialogTitle } from "@thinkrail/ui/dialog";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
 import {
@@ -355,7 +354,9 @@ export default function SettingsFrame({
 		<>
 			<div className="flex shrink-0 flex-col border-border-default border-b md:min-h-0 md:w-220 md:border-r md:border-b-0">
 				<div className="flex h-38 shrink-0 items-center px-16 pt-12 pb-8">
-					<DialogTitle>{t("settings.dialog.title")}</DialogTitle>
+					<h2 className="wrap-anywhere pr-24 tr-title-dialog text-text-default">
+						{t("settings.dialog.title")}
+					</h2>
 				</div>
 				<SettingsSearchField
 					ref={fieldRef}

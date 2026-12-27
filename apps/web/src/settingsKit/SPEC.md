@@ -302,6 +302,8 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 ## Jump and flash
 
 `jumpToSetting(root, id, signal?)` waits up to 60 frames for `[data-setting-id=id]` (a section behind a skeleton),
+and does not count frames while the section's own code still loads (`data-setting-section-loading`, set by
+the loading placeholder; a failed load removes it, so the wait still ends),
 then `revealSetting` focuses its stop (the row itself, a list's first row, a tree item itself), scrolls that focused
 element to the center (so a tall list or tree shows its landing, not its middle) and sets
 `data-setting-flash` on the target for `SETTING_FLASH_MS` (1.6 s). When nothing took focus (an empty list,

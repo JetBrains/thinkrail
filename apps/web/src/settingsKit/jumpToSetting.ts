@@ -76,10 +76,13 @@ export async function jumpToSetting(
 	signal?: AbortSignal,
 ): Promise<boolean> {
 	let shown = false;
-	for (let frame = 0; frame < JUMP_FRAMES; frame += 1) {
+	for (let frame = 0; frame < JUMP_FRAMES; ) {
 		if (!root.isConnected || signal?.aborted) return false;
-		if (revealSetting(root, id)) return true;
-		if (!shown) shown = showSetting(root, id) !== null;
+		if (!root.querySelector(SETTING_SELECTOR.sectionLoading)) {
+			if (revealSetting(root, id)) return true;
+			if (!shown) shown = showSetting(root, id) !== null;
+			frame += 1;
+		}
 		await nextFrame();
 	}
 	return false;
