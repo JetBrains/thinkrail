@@ -1,26 +1,83 @@
-import { expect, test } from "bun:test";
-import { hashedFileNames } from "./hashedAssets";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "vite";
+import { hashedAssets } from "./hashedAssets";
 
-const chunk = (fileName: string, preliminaryFileName: string) =>
-	({ type: "chunk", fileName, preliminaryFileName }) as const;
-const asset = (fileName: string) => ({ type: "asset", fileName }) as const;
+let root: string;
 
-test("lists only the files whose name the build derived from their content", () => {
-	expect(
-		hashedFileNames({ assetFileNames: "assets/[name]-[hash][extname]" }, [
-			asset("index.html"),
-			asset("assets/index-lidccpnp.css"),
-			asset("assets/notes.txt"),
-			chunk("assets/index-lidccpnp.js", "assets/index-!~{001}~.js"),
-			chunk("assets/chunk-ChatView.js", "assets/chunk-ChatView.js"),
-		]),
-	).toEqual(["assets/index-lidccpnp.css", "assets/index-lidccpnp.js"]);
+beforeEach(() => {
+	root = mkdtempSync(join(tmpdir(), "thinkrail-hashed-assets-"));
+	mkdirSync(join(root, "src"));
+	writeFileSync(
+		join(root, "index.html"),
+		'<script type="module" src="/src/main.js"></script><link rel="stylesheet" href="/src/main.css">',
+	);
+	writeFileSync(join(root, "src", "main.css"), "body { color: red }");
+	writeFileSync(join(root, "src", "job.js"), 'postMessage("done");');
+	writeFileSync(
+		join(root, "src", "main.js"),
+		'new Worker(new URL("./job.js", import.meta.url), { type: "module" }); import("./page.js");',
+	);
+	writeFileSync(join(root, "src", "page.js"), 'console.log("page");');
 });
 
-test("a build that names its assets without a hash lists none of them", () => {
-	expect(
-		hashedFileNames({ assetFileNames: "assets/[name][extname]" }, [
-			asset("assets/style-ChatView.css"),
-		]),
-	).toEqual([]);
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+async function buildWith(names: {
+	readonly chunk?: string;
+	readonly asset?: string;
+	readonly worker?: string;
+}): Promise<{ listed: string[]; emitted: string[] }> {
+	const hashed = hashedAssets();
+	await build({
+		root,
+		configFile: false,
+		logLevel: "silent",
+		plugins: [
+			hashed.app,
+			{
+				name: "fixed-name",
+				generateBundle() {
+					this.emitFile({ type: "asset", fileName: "assets/fixed-ChatView.txt", source: "fixed" });
+				},
+			},
+		],
+		worker: {
+			format: "es",
+			plugins: () => [hashed.worker()],
+			...(names.worker ? { rolldownOptions: { output: { entryFileNames: names.worker } } } : {}),
+		},
+		build: {
+			rolldownOptions: {
+				output: {
+					...(names.chunk ? { chunkFileNames: names.chunk } : {}),
+					...(names.asset ? { assetFileNames: names.asset } : {}),
+				},
+			},
+		},
+	});
+	const dist = join(root, "dist");
+	return {
+		listed: JSON.parse(readFileSync(join(dist, "hashed-assets.json"), "utf8")) as string[],
+		emitted: readdirSync(join(dist, "assets")).map((name) => `assets/${name}`),
+	};
+}
+
+test("lists every hashed script, style and worker, and no file with a fixed name", async () => {
+	const { listed, emitted } = await buildWith({});
+	expect(emitted.some((name) => name.startsWith("assets/job-"))).toBe(true);
+	expect(listed).toEqual(emitted.filter((name) => name !== "assets/fixed-ChatView.txt").sort());
+});
+
+test("leaves out scripts, styles and workers that a build names without a hash", async () => {
+	const { listed, emitted } = await buildWith({
+		chunk: "assets/chunk-[name].js",
+		asset: "assets/[name][extname]",
+		worker: "assets/chunk-[name].js",
+	});
+	expect(emitted).toContain("assets/chunk-job.js");
+	expect(emitted).toContain("assets/chunk-page.js");
+	expect(listed).toEqual([expect.stringMatching(/^assets\/index-.+\.js$/)]);
 });

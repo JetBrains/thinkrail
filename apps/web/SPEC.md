@@ -107,7 +107,8 @@ development build (`NODE_ENV=development vite build --mode development`) streams
 On 19.2.0 it grew by about 1,500 entries per 12 KB message; on the fixed releases it stays at zero.
 
 **The build says which names carry a content hash.** The `hashedAssets.ts` plugin writes
-`dist/hashed-assets.json`, the emitted files whose name Vite derived from their content. The host caches
+`dist/hashed-assets.json`, the emitted files whose name Vite derived from their content. It takes that from the build, never from the
+look of a name: workers are a separate build that hands over finished names, so the plugin also runs there. The host caches
 only those for good ([[submodule-server-host]] § Static files); `index.html` and copied `public/` files are
 never listed.
 
