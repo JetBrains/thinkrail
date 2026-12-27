@@ -1598,7 +1598,12 @@ test("extension.list reflects disabledExtensions written through settings.update
 			title: "Claude-Mem",
 			description: expect.any(String),
 			enabled: true,
-			tools: [],
+			tools: [
+				"claude_mem_search",
+				"claude_mem_timeline",
+				"claude_mem_observations",
+				"claude_mem_save",
+			],
 			hasParentExtensions: true,
 			hasChildExtensions: false,
 			settings: [

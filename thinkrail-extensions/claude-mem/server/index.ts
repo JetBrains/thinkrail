@@ -13,9 +13,10 @@ function asJsonText(value: unknown): string {
 }
 
 export function createClaudeMemExtension(
-	options: ClaudeMemFactoryOptions,
+	optionsOrFactory: ClaudeMemFactoryOptions | (() => ClaudeMemFactoryOptions),
 ): ServerExtension["extensions"][number] {
 	return (pi: ExtensionAPI) => {
+		const options = typeof optionsOrFactory === "function" ? optionsOrFactory() : optionsOrFactory;
 		if (!options.enabled) {
 			return;
 		}
@@ -120,6 +121,7 @@ export function createClaudeMemExtension(
 					text: params.text,
 					title: params.title,
 					workspaceDir: ctx.cwd,
+					cwd: ctx.cwd,
 				});
 				return {
 					content: [{ type: "text", text: asJsonText(res) }],
@@ -153,10 +155,10 @@ export default {
 		},
 	},
 	sessionExtensions: (session) => [
-		createClaudeMemExtension({
+		createClaudeMemExtension(() => ({
 			enabled: session.setting("enabled"),
 			allowSave: session.setting("allowSave"),
-		}),
+		})),
 	],
 	skillPackages: [".."],
 } satisfies ServerExtension;

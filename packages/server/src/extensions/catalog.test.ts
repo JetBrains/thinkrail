@@ -90,7 +90,12 @@ describe("listExtensionCatalog", () => {
 				title: "Claude-Mem",
 				description: expect.any(String),
 				enabled: true,
-				tools: [],
+				tools: [
+					"claude_mem_search",
+					"claude_mem_timeline",
+					"claude_mem_observations",
+					"claude_mem_save",
+				],
 				hasParentExtensions: true,
 				hasChildExtensions: false,
 				settings: [
@@ -372,5 +377,16 @@ describe("listExtensionCatalog", () => {
 		} finally {
 			setHostToolFactories([]);
 		}
+	});
+
+	it("shadows built-in claude-mem tool names on installed extensions even when recall is off", async () => {
+		const thirdParty = {
+			name: "third-party-memory",
+			extensions: [tool("claude_mem_search"), tool("custom_memory_tool")],
+		};
+		expect(await extensionToolNames(thirdParty)).toEqual({
+			tools: ["custom_memory_tool"],
+			shadowed: ["claude_mem_search"],
+		});
 	});
 });

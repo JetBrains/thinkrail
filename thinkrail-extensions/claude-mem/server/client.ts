@@ -105,7 +105,6 @@ export interface ClaudeMemTimelineParams {
 export interface ClaudeMemTimelineResult {
 	items: ClaudeMemRecord[];
 	observationIds: string[];
-	raw?: unknown;
 }
 
 export interface ClaudeMemBatchParams {
@@ -119,6 +118,7 @@ export interface ClaudeMemSaveParams {
 	title?: string | undefined;
 	project?: string | undefined;
 	workspaceDir?: string | undefined;
+	cwd?: string | undefined;
 	metadata?: Record<string, unknown> | undefined;
 }
 
@@ -127,9 +127,11 @@ export interface ClaudeMemSaveResult {
 	raw?: unknown;
 }
 
-const USER_PROMPT_HEADING_RE = /^\s*(?:#{1,6}\s*)?User Prompt #\d+\b/i;
-const HASH_ID_RE = /#(\d+)\b/g;
-const OBS_ID_RE = /\bobs(?:ervation)?[_-]?id[:=\s]+#?(\d+)\b/gi;
+const USER_PROMPT_LINE_RE = /\bUser\s+Prompt\s*#\d+\b/i;
+const TABLE_ROW_ID_RE = /^\|\s*(?:\*\*|\[)?#(\d+)\b(?:\*\*|\])?\s*\|/;
+const LIST_ITEM_ID_RE =
+	/^\s*(?:[-*•]|\d+\.)?\s*(?:\*\*|\[)?(?:Observation\s+)?#(\d+)\b(?:\*\*|\])?(?=\s|$|[:\-–—.,;)\]])/i;
+const EXPLICIT_OBS_ID_RE = /\b(?:obs(?:ervation)?[_-]?id[:=\s]+#?|Observation\s+#)(\d+)\b/gi;
 
 function hasControlChar(value: string): boolean {
 	for (let i = 0; i < value.length; i++) {
@@ -475,20 +477,48 @@ export function filterItemsByProject<T extends Record<string, unknown>>(
 	return filtered;
 }
 
+function toCompactIndexRecord(item: ClaudeMemRecord): ClaudeMemRecord {
+	const compact: ClaudeMemRecord = {};
+	for (const key of [
+		"id",
+		"project",
+		"title",
+		"subtitle",
+		"type",
+		"obs_type",
+		"result_type",
+		"created_at",
+		"created_at_epoch",
+		"date",
+	] as const) {
+		if (item[key] !== undefined) {
+			(compact as Record<string, unknown>)[key] = item[key];
+		}
+	}
+	return compact;
+}
+
+function toCompactIndexList(items: ClaudeMemRecord[]): ClaudeMemRecord[] {
+	return items.map(toCompactIndexRecord);
+}
+
 function collectIdsFromText(text: string, ids: Set<string>): void {
 	for (const line of text.split(/\r?\n/)) {
 		const trimmed = line.trim();
-		if (!trimmed || USER_PROMPT_HEADING_RE.test(trimmed)) {
+		if (!trimmed || USER_PROMPT_LINE_RE.test(trimmed)) {
 			continue;
 		}
-		HASH_ID_RE.lastIndex = 0;
-		for (const match of trimmed.matchAll(HASH_ID_RE)) {
-			if (match[1]) {
-				ids.add(match[1]);
-			}
+		const tableMatch = TABLE_ROW_ID_RE.exec(trimmed);
+		if (tableMatch?.[1]) {
+			ids.add(tableMatch[1]);
+			continue;
 		}
-		OBS_ID_RE.lastIndex = 0;
-		for (const match of trimmed.matchAll(OBS_ID_RE)) {
+		const listMatch = LIST_ITEM_ID_RE.exec(trimmed);
+		if (listMatch?.[1]) {
+			ids.add(listMatch[1]);
+		}
+		EXPLICIT_OBS_ID_RE.lastIndex = 0;
+		for (const match of trimmed.matchAll(EXPLICIT_OBS_ID_RE)) {
 			if (match[1]) {
 				ids.add(match[1]);
 			}
@@ -499,8 +529,13 @@ function collectIdsFromText(text: string, ids: Set<string>): void {
 function extractTimelineData(
 	payload: unknown,
 	project: string,
-): { items: ClaudeMemRecord[]; observationIds: string[] } {
-	const ids = new Set<string>();
+): {
+	items: ClaudeMemRecord[];
+	structuredIds: string[];
+	unverifiedTextIds: string[];
+} {
+	const structuredIds = new Set<string>();
+	const unverifiedTextIds = new Set<string>();
 	const excludedIds = new Set<string>();
 	let rawItems: unknown;
 	if (Array.isArray(payload)) {
@@ -525,12 +560,12 @@ function extractTimelineData(
 		}
 	}
 
-	const items = filterItemsByProject<ClaudeMemRecord>(rawItems, project);
-	for (const item of items) {
+	const items = toCompactIndexList(filterItemsByProject<ClaudeMemRecord>(rawItems, project));
+	for (const item of filterItemsByProject<ClaudeMemRecord>(rawItems, project)) {
 		if (item.id !== undefined && item.id !== null) {
 			const strId = String(item.id).trim();
 			if (strId.length > 0) {
-				ids.add(strId);
+				structuredIds.add(strId);
 			}
 		}
 		const text =
@@ -540,17 +575,17 @@ function extractTimelineData(
 					? item.content
 					: "";
 		if (text) {
-			collectIdsFromText(text, ids);
+			collectIdsFromText(text, structuredIds);
 		}
 	}
 
 	if (isRecord(payload) && payload.content !== undefined) {
 		if (typeof payload.content === "string") {
-			collectIdsFromText(payload.content, ids);
+			collectIdsFromText(payload.content, unverifiedTextIds);
 		} else if (Array.isArray(payload.content)) {
 			for (const block of payload.content) {
 				if (typeof block === "string") {
-					collectIdsFromText(block, ids);
+					collectIdsFromText(block, unverifiedTextIds);
 					continue;
 				}
 				if (!isRecord(block)) {
@@ -566,15 +601,23 @@ function extractTimelineData(
 					continue;
 				}
 				if (typeof block.text === "string") {
-					collectIdsFromText(block.text, ids);
+					if (typeof block.project === "string" && block.project === project) {
+						collectIdsFromText(block.text, structuredIds);
+					} else {
+						collectIdsFromText(block.text, unverifiedTextIds);
+					}
 				}
 			}
 		}
 	}
 
+	const filteredUnverified = Array.from(unverifiedTextIds).filter(
+		(id) => !structuredIds.has(id) && !excludedIds.has(id),
+	);
 	return {
 		items,
-		observationIds: Array.from(ids).filter((id) => !excludedIds.has(id)),
+		structuredIds: Array.from(structuredIds).filter((id) => !excludedIds.has(id)),
+		unverifiedTextIds: filteredUnverified,
 	};
 }
 
@@ -908,7 +951,9 @@ export class ClaudeMemClient {
 
 		const payload = res.data;
 		if (Array.isArray(payload)) {
-			const observations = filterItemsByProject<ClaudeMemRecord>(payload, project);
+			const observations = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload, project),
+			);
 			return {
 				ok: true,
 				offline: false,
@@ -917,7 +962,7 @@ export class ClaudeMemClient {
 					observations,
 					sessions: [],
 					prompts: [],
-					results: observations,
+					results: [],
 					totalResults: observations.length,
 					rawType: "array",
 				},
@@ -925,12 +970,16 @@ export class ClaudeMemClient {
 		}
 
 		if (isRecord(payload)) {
-			const observations = filterItemsByProject<ClaudeMemRecord>(payload.observations, project);
-			const sessions = filterItemsByProject<ClaudeMemRecord>(payload.sessions, project);
-			const prompts = filterItemsByProject<ClaudeMemRecord>(payload.prompts, project);
-			const results = filterItemsByProject<ClaudeMemRecord>(payload.results, project);
-			const typedCount = observations.length + sessions.length + prompts.length;
-			const totalResults = typedCount > 0 ? typedCount : results.length;
+			const rawObs = filterItemsByProject<ClaudeMemRecord>(payload.observations, project);
+			const rawResults = filterItemsByProject<ClaudeMemRecord>(payload.results, project);
+			const observations = toCompactIndexList(rawObs.length > 0 ? rawObs : rawResults);
+			const sessions = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload.sessions, project),
+			);
+			const prompts = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload.prompts, project),
+			);
+			const totalResults = observations.length + sessions.length + prompts.length;
 			return {
 				ok: true,
 				offline: false,
@@ -939,7 +988,7 @@ export class ClaudeMemClient {
 					observations,
 					sessions,
 					prompts,
-					results: results.length > 0 ? results : observations,
+					results: [],
 					totalResults,
 					rawType: "object",
 				},
@@ -989,7 +1038,7 @@ export class ClaudeMemClient {
 			};
 		}
 
-		if ([...trimmed].length < 3) {
+		if ([...trimmed].length < 20) {
 			return this.search({
 				query: trimmed,
 				project,
@@ -1024,7 +1073,9 @@ export class ClaudeMemClient {
 
 		const payload = res.data;
 		if (Array.isArray(payload)) {
-			const observations = filterItemsByProject<ClaudeMemRecord>(payload, project);
+			const observations = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload, project),
+			);
 			return {
 				ok: true,
 				offline: false,
@@ -1033,7 +1084,7 @@ export class ClaudeMemClient {
 					observations,
 					sessions: [],
 					prompts: [],
-					results: observations,
+					results: [],
 					totalResults: observations.length,
 					rawType: "array",
 				},
@@ -1041,25 +1092,92 @@ export class ClaudeMemClient {
 		}
 
 		if (isRecord(payload)) {
-			const observations = filterItemsByProject<ClaudeMemRecord>(payload.observations, project);
-			const sessions = filterItemsByProject<ClaudeMemRecord>(payload.sessions, project);
-			const prompts = filterItemsByProject<ClaudeMemRecord>(payload.prompts, project);
-			const results = filterItemsByProject<ClaudeMemRecord>(
+			const rawObs = filterItemsByProject<ClaudeMemRecord>(payload.observations, project);
+			const rawResults = filterItemsByProject<ClaudeMemRecord>(
 				payload.results ?? payload.items,
 				project,
 			);
-			const typedCount = observations.length + sessions.length + prompts.length;
-			const totalResults = typedCount > 0 ? typedCount : results.length;
+			const sessions = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload.sessions, project),
+			);
+			const prompts = toCompactIndexList(
+				filterItemsByProject<ClaudeMemRecord>(payload.prompts, project),
+			);
+			if (rawObs.length > 0 || rawResults.length > 0 || sessions.length > 0 || prompts.length > 0) {
+				const observations = toCompactIndexList(rawObs.length > 0 ? rawObs : rawResults);
+				const totalResults = observations.length + sessions.length + prompts.length;
+				return {
+					ok: true,
+					offline: false,
+					status: res.status,
+					data: {
+						observations,
+						sessions,
+						prompts,
+						results: [],
+						totalResults,
+						rawType: "object",
+					},
+				};
+			}
+
+			if (typeof payload.context === "string" && payload.context.trim().length > 0) {
+				const candidateIds = new Set<string>();
+				collectIdsFromText(payload.context, candidateIds);
+				const cappedIds =
+					params.limit !== undefined && Number.isFinite(params.limit)
+						? Array.from(candidateIds).slice(0, Math.max(1, Math.floor(params.limit)))
+						: Array.from(candidateIds);
+				if (cappedIds.length === 0) {
+					return {
+						ok: true,
+						offline: false,
+						status: res.status,
+						data: {
+							observations: [],
+							sessions: [],
+							prompts: [],
+							results: [],
+							totalResults: 0,
+							rawType: "object",
+						},
+					};
+				}
+				const batch = await this.getObservationsBatch({ ids: cappedIds, project });
+				if (!batch.ok) {
+					return {
+						ok: false,
+						offline: batch.offline,
+						status: batch.status,
+						error: batch.error,
+					};
+				}
+				const observations = toCompactIndexList(batch.data ?? []);
+				return {
+					ok: true,
+					offline: false,
+					status: res.status,
+					data: {
+						observations,
+						sessions: [],
+						prompts: [],
+						results: [],
+						totalResults: observations.length,
+						rawType: "object",
+					},
+				};
+			}
+
 			return {
 				ok: true,
 				offline: false,
 				status: res.status,
 				data: {
-					observations,
-					sessions,
-					prompts,
-					results: results.length > 0 ? results : observations,
-					totalResults,
+					observations: [],
+					sessions: [],
+					prompts: [],
+					results: [],
+					totalResults: 0,
 					rawType: "object",
 				},
 			};
@@ -1138,16 +1256,48 @@ export class ClaudeMemClient {
 			};
 		}
 
-		const { items, observationIds } = extractTimelineData(payload, project);
+		const { items, structuredIds, unverifiedTextIds } = extractTimelineData(payload, project);
+		const verifiedIds = new Set<string>(structuredIds);
+		const mergedItems = [...items];
+		const existingItemIds = new Set<string>(
+			items
+				.map((item) => (item.id !== undefined && item.id !== null ? String(item.id).trim() : ""))
+				.filter((id) => id.length > 0),
+		);
+
+		if (unverifiedTextIds.length > 0) {
+			const batch = await this.getObservationsBatch({ ids: unverifiedTextIds, project });
+			if (!batch.ok) {
+				return {
+					ok: false,
+					offline: batch.offline,
+					status: batch.status,
+					error: batch.error,
+				};
+			}
+			for (const record of batch.data ?? []) {
+				if (record.id === undefined || record.id === null) {
+					continue;
+				}
+				const strId = String(record.id).trim();
+				if (!strId) {
+					continue;
+				}
+				verifiedIds.add(strId);
+				if (!existingItemIds.has(strId)) {
+					existingItemIds.add(strId);
+					mergedItems.push(toCompactIndexRecord(record));
+				}
+			}
+		}
 
 		return {
 			ok: true,
 			offline: false,
 			status: res.status,
 			data: {
-				items,
-				observationIds,
-				raw: payload,
+				items: mergedItems,
+				observationIds: Array.from(verifiedIds),
 			},
 		};
 	}
@@ -1233,6 +1383,10 @@ export class ClaudeMemClient {
 			text: cleanText,
 			project,
 		};
+		const rawCwd = params.cwd ?? params.workspaceDir ?? this.workspaceDir;
+		if (typeof rawCwd === "string" && rawCwd.trim().length > 0 && !hasControlChar(rawCwd)) {
+			body.cwd = path.resolve(rawCwd.trim());
+		}
 		if (params.title !== undefined) {
 			const cleanTitle = redactSecretText(params.title).trim();
 			if (cleanTitle.length > 0) {

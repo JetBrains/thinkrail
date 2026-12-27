@@ -353,6 +353,40 @@ describe("settings and search jumps", () => {
 		expect(itemSettings(byKey(items, "builtin:ask-user-question")).map((s) => s.key)).toEqual([
 			"richPreviews",
 		]);
+		const claudeMemItems = extensionItems(
+			t,
+			input({
+				builtins: [
+					{
+						name: "claude-mem",
+						title: "Claude-Mem",
+						description: "Persistent memory",
+						enabled: true,
+						tools: ["claude_mem_search"],
+						hasChildExtensions: false,
+						kind: "builtin",
+						settings: [
+							{ key: "enabled", default: false },
+							{ key: "allowSave", default: false },
+						],
+					},
+				],
+			}),
+		);
+		expect(itemSettings(byKey(claudeMemItems, "builtin:claude-mem")).map((s) => s.key)).toEqual([
+			"enabled",
+			"allowSave",
+		]);
+		expect(detailSettingIds(byKey(claudeMemItems, "builtin:claude-mem"))).toEqual([
+			"claude-mem-enabled",
+			"claude-mem-allow-save",
+		]);
+		expect(jumpView("claude-mem-enabled", claudeMemItems)).toEqual({
+			detail: "builtin:claude-mem",
+		});
+		expect(jumpView("claude-mem-allow-save", claudeMemItems)).toEqual({
+			detail: "builtin:claude-mem",
+		});
 		expect(itemSettings(byKey(items, "extension:npm:@acme/palette")).map((s) => s.key)).toEqual([
 			"contrast",
 		]);

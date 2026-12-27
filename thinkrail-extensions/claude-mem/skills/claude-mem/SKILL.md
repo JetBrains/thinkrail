@@ -5,13 +5,20 @@ description: Progressive-disclosure persistent memory workflow for Claude-Mem (:
 
 # Claude-Mem
 
-Use 3-step progressive disclosure for cross-session memory recall with strict per-project isolation:
+Use 3-step progressive disclosure for cross-session memory recall with strict per-project isolation.
 
-1. **Search (`claude_mem_search`):** Start with compact search (`GET /api/search?format=json` or `POST /api/context/semantic` for queries >= 3 chars).
+## Built-in Extension Workflow
+
+When the built-in `claude-mem` ThinkRail extension is enabled in Settings, call the native tools (automatically scoped to the active workspace):
+
+1. **Search (`claude_mem_search`):** Start with compact search (`GET /api/search?format=json`, or `POST /api/context/semantic` when `semantic: true` and query >= 20 chars; 1–19 char queries fall back to `/api/search`).
 2. **Timeline (`claude_mem_timeline`):** Fetch chronological context around a promising `anchor` ID or `query` (never both).
 3. **Observations (`claude_mem_observations`):** Retrieve full observation records by ID with `countAccess: false`.
+4. **Save (`claude_mem_save`):** Available only when `allowSave` is explicitly opted in.
 
-## Pinned MCP Transports
+## Pinned MCP Server Workflow
+
+When connecting via MCP (either local stdio or hosted Streamable-HTTP), discover the configured server's tools (`search`, `timeline`, `get_observations`, and optional `save_memory`) through pi's MCP namespace and pass an explicit `project` argument on every local read:
 
 - **Local stdio (zero API key for local SQLite/FTS5 reads):**
   - Command: `npx -y claude-mem@17.18.1 mcp`
@@ -23,4 +30,4 @@ Use 3-step progressive disclosure for cross-session memory recall with strict pe
 ## Privacy & Isolation
 
 - Wrap sensitive content in `<private>...</private>` tags; secrets (`Bearer`, API keys, PEM keys) and `<private>` blocks are stripped before saving.
-- Never mix observations across projects; every request is scoped to the active project identifier.
+- Never mix observations across projects; every request is scoped to the active or explicitly supplied `project` identifier.

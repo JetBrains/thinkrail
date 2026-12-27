@@ -252,6 +252,22 @@ export const SETTING = {
 		keywords: ["ask user question", "mockups", "previews"],
 		requiresProtocolVersion: EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	},
+	claudeMemEnabled: {
+		id: "claude-mem-enabled",
+		section: SettingsSection.Extensions,
+		label: "settings.extensions.claude-mem.enabled.title",
+		description: "settings.extensions.claude-mem.enabled.description",
+		keywords: ["claude-mem", "memory", "recall", "persistent memory"],
+		requiresProtocolVersion: EXTENSION_SETTINGS_PROTOCOL_VERSION,
+	},
+	claudeMemAllowSave: {
+		id: "claude-mem-allow-save",
+		section: SettingsSection.Extensions,
+		label: "settings.extensions.claude-mem.allowSave.title",
+		description: "settings.extensions.claude-mem.allowSave.description",
+		keywords: ["claude-mem", "memory", "save", "write"],
+		requiresProtocolVersion: EXTENSION_SETTINGS_PROTOCOL_VERSION,
+	},
 	installedPackages: {
 		id: "installed-packages",
 		section: SettingsSection.Extensions,

@@ -33,10 +33,10 @@ imports the other or host internals; `server/` uses only `@thinkrail/extension-s
 - **Disabled by default:** Both `settings.enabled` and `settings.allowSave` default to `false`. When
   disabled, `sessionExtensions` registers zero tools and the client makes zero network calls.
 - **Verified worker routes only:** `GET /api/health` (no auth headers), `GET /api/search?format=json`,
-  `POST /api/context/semantic` (`q` only for `>= 3` trimmed chars; `/api/search` fallback for `1–2` chars),
-  `GET /api/timeline` (`anchor` XOR `query`, `isError: true` refusal, ignores `User Prompt #<n>` headings),
+  `POST /api/context/semantic` (`q` only for `>= 20` trimmed chars, verifying returned IDs via batch lookup; `/api/search` fallback for `1–19` chars),
+  `GET /api/timeline` (`anchor` XOR `query`, `isError: true` refusal, ignores `User Prompt #<n>` headings and verifies unlabelled Markdown IDs via batch lookup without exposing raw payloads),
   `POST /api/observations/batch` (`countAccess: false`), and `POST /api/memory/save` (`allowSave: false`
-  default, empty post-redaction refusal, 2xx refusal flag checks).
+  default, passes `cwd` when available, empty post-redaction refusal, 2xx refusal flag checks).
 - **Transport & attribution:** Loopback-only URLs by default (`localhost`, `127.0.0.0/8`, `::1`,
   `::ffff:127.0.0.0/104`); `https://` required when `allowRemote` is enabled; `user:pass@` and control
   chars rejected; HTTP 3xx redirects refused; direct `node:http`/`node:https` with `agent: false` (no env

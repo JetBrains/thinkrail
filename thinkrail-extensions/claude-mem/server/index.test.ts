@@ -117,6 +117,41 @@ describe("claude-mem server extension", () => {
 			"claude_mem_observations",
 			"claude_mem_save",
 		]);
+
+		// Reusing the same returned factory across settings reloads reads live settings
+		let liveEnabled = false;
+		let liveAllowSave = false;
+		const reloadableSession = {
+			expectToolResponse: () => {},
+			awaitToolResponse: async () => ({ kind: "deferred" as const }),
+			workspaceFiles: {
+				check: async () => {},
+				checkArtifacts: async () => [],
+				ensureArtifactsDir: async () => {},
+				scratchDir: "",
+				artifactsDir: "",
+			},
+			setting: (key: string) => (key === "enabled" ? liveEnabled : liveAllowSave),
+		};
+		const [reusedFactory] = extension.sessionExtensions?.(reloadableSession) ?? [];
+		if (!reusedFactory) {
+			throw new Error("Expected reusable session factory");
+		}
+		const registeredReload: string[] = [];
+		const reloadApi = new Proxy(
+			{ registerTool: (tool: { name: string }) => registeredReload.push(tool.name) },
+			{ get: (target, key) => Reflect.get(target, key) ?? (() => {}) },
+		) as unknown as ExtensionAPI;
+		await reusedFactory(reloadApi);
+		expect(registeredReload).toEqual([]);
+		liveEnabled = true;
+		liveAllowSave = true;
+		await reusedFactory(reloadApi);
+		expect(registeredReload).toHaveLength(4);
+		liveEnabled = false;
+		liveAllowSave = false;
+		await reusedFactory(reloadApi);
+		expect(registeredReload).toHaveLength(4);
 	});
 
 	test("exposes pinned MCP presets and short-circuits with zero network calls when disabled", async () => {
@@ -263,7 +298,12 @@ describe("claude-mem server extension", () => {
 					res.end(
 						JSON.stringify({
 							observations: [
-								{ id: 1, project: "proj-a", text: "obs a" },
+								{
+									id: 1,
+									project: "proj-a",
+									title: "Obs A",
+									text: "obs a narrative that must stay out of compact search index",
+								},
 								{ id: 2, project: "proj-b", text: "leak b" },
 								{ id: 3, project: null, text: "null proj" },
 							],
@@ -276,10 +316,20 @@ describe("claude-mem server extension", () => {
 				if (url.pathname === "/api/context/semantic") {
 					const parsed = JSON.parse(body) as { q?: string; project?: string };
 					res.writeHead(200, { "Content-Type": "application/json" });
+					if (parsed.q?.includes("context-index")) {
+						res.end(
+							JSON.stringify({
+								context:
+									"**💬 User Prompt #12**\nPrompt mentioning #200\n- #44 Fix #321\n| #99 | cross project |",
+								count: 2,
+							}),
+						);
+						return;
+					}
 					res.end(
 						JSON.stringify({
 							results: [
-								{ id: 10, project: parsed.project, text: `match:${parsed.q}` },
+								{ id: 10, project: parsed.project, title: "Semantic", text: `match:${parsed.q}` },
 								{ id: 11, project: "other", text: "cross-project" },
 							],
 						}),
@@ -299,7 +349,7 @@ describe("claude-mem server extension", () => {
 								content: [
 									{
 										type: "text",
-										text: "### User Prompt #12\n- Observation #44: fixed auth\n- #45: added tests",
+										text: "**💬 User Prompt #12**\nPrompt mentioning #200\n- Observation #44: fixed auth\n- #45 Fix #321\n- #99 cross-project",
 									},
 									{
 										type: "text",
@@ -317,33 +367,46 @@ describe("claude-mem server extension", () => {
 						JSON.stringify({
 							observations: [
 								{
+									id: 44,
 									project: "proj-a",
-									text: "User Prompt #12\nObservation #44\nObservation #45",
+									title: "Auth fix",
+									text: "**💬 User Prompt #12**\nObservation #44\nObservation #45",
 								},
-								{ project: "proj-b", text: "Observation #99" },
+								{ id: 99, project: "proj-b", text: "LEAK_PROJECT_B_TEXT" },
 							],
 						}),
 					);
 					return;
 				}
 				if (url.pathname === "/api/observations/batch") {
-					const parsed = JSON.parse(body) as { countAccess?: boolean; project?: string };
+					const parsed = JSON.parse(body) as {
+						ids?: Array<string | number>;
+						countAccess?: boolean;
+						project?: string;
+					};
 					expect(parsed.countAccess).toBe(false);
+					const requested = new Set((parsed.ids ?? []).map((id) => String(id)));
+					const allRecords = [
+						{ id: 44, project: parsed.project, title: "Fix #321", text: "detail 44" },
+						{ id: 45, project: parsed.project, title: "Added tests", text: "detail 45" },
+						{ id: 99, project: "other", title: "Leak", text: "leak 99" },
+					];
 					res.writeHead(200, { "Content-Type": "application/json" });
 					res.end(
 						JSON.stringify({
-							observations: [
-								{ id: 44, project: parsed.project, text: "detail 44" },
-								{ id: 99, project: "other", text: "leak 99" },
-							],
+							observations: allRecords.filter((rec) => requested.has(String(rec.id))),
 						}),
 					);
 					return;
 				}
 				if (url.pathname === "/api/memory/save") {
-					const parsed = JSON.parse(body) as { text: string };
+					const parsed = JSON.parse(body) as { text: string; cwd?: string };
 					res.writeHead(200, { "Content-Type": "application/json" });
-					res.end(JSON.stringify(parsed.text === "refuse-me" ? { ok: false } : { saved: true }));
+					res.end(
+						JSON.stringify(
+							parsed.text === "refuse-me" ? { ok: false } : { saved: true, cwd: parsed.cwd },
+						),
+					);
 					return;
 				}
 				res.writeHead(404);
@@ -374,6 +437,8 @@ describe("claude-mem server extension", () => {
 				});
 				expect(search.ok).toBe(true);
 				expect(search.data?.observations).toHaveLength(1);
+				expect(search.data?.observations[0]?.text).toBeUndefined();
+				expect(search.data?.results).toEqual([]);
 				expect(search.data?.sessions).toHaveLength(1);
 				expect(search.data?.prompts).toHaveLength(1);
 				expect(search.data?.totalResults).toBe(3);
@@ -387,7 +452,7 @@ describe("claude-mem server extension", () => {
 				expect(blankSem.ok).toBe(true);
 				expect(requests).toHaveLength(2);
 
-				const shortSem = await client.semanticSearch({ query: "xy" });
+				const shortSem = await client.semanticSearch({ query: "short query < 20" });
 				expect(shortSem.ok).toBe(true);
 				expect(requests[2]?.url).toContain("/api/search?");
 
@@ -396,10 +461,22 @@ describe("claude-mem server extension", () => {
 				expect(emojiSem.ok).toBe(true);
 				expect(requests[3]?.url).toContain("/api/search?");
 
-				const fullSem = await client.semanticSearch({ query: "xyz" });
+				const fullSem = await client.semanticSearch({
+					query: "architecture decision token rotation",
+				});
 				expect(fullSem.ok).toBe(true);
 				expect(fullSem.data?.totalResults).toBe(1);
+				expect(fullSem.data?.observations[0]?.text).toBeUndefined();
 				expect(requests[4]?.url).toBe("/api/context/semantic");
+
+				// Real worker {context, count} semantic response verifies IDs via batch & ignores prompt/prose #numbers
+				const ctxSem = await client.semanticSearch({
+					query: "context-index semantic retrieval check",
+				});
+				expect(ctxSem.ok).toBe(true);
+				expect(ctxSem.data?.observations.map((o) => o.id)).toEqual([44]);
+				expect(ctxSem.data?.totalResults).toBe(1);
+				expect(ctxSem.data?.observations[0]?.text).toBeUndefined();
 
 				// Explicit whitespace/empty project must fail closed with zero HTTP calls
 				const beforeEmptyProj = requests.length;
@@ -425,9 +502,11 @@ describe("claude-mem server extension", () => {
 				const mcpTimeline = await client.timeline({ query: "mcp-content" });
 				expect(mcpTimeline.ok).toBe(true);
 				expect(mcpTimeline.data?.observationIds).toEqual(["44", "45"]);
+				expect(JSON.stringify(mcpTimeline)).not.toContain("LEAK_PROJECT_B_TEXT");
 				const okTimeline = await client.timeline({ anchor: 44 });
 				expect(okTimeline.ok).toBe(true);
 				expect(okTimeline.data?.observationIds).toEqual(["44", "45"]);
+				expect(JSON.stringify(okTimeline)).not.toContain("LEAK_PROJECT_B_TEXT");
 
 				const batch = await client.getObservationsBatch({ ids: [44, 99] });
 				expect(batch.ok).toBe(true);
@@ -447,10 +526,15 @@ describe("claude-mem server extension", () => {
 				const saved = await client.saveMemory({
 					text: "note <private>hidden</private> sk-proj1234567890abcdef",
 					title: "Bearer tok12345",
+					cwd: "/tmp/thinkrail-repo",
 					metadata: { key: "AIzaSyD1234567890abcdefghij" },
 				});
 				expect(saved.ok).toBe(true);
 				expect(saved.data?.saved).toBe(true);
+				const saveBody = JSON.parse(requests[requests.length - 1]?.body ?? "{}") as {
+					cwd?: string;
+				};
+				expect(saveBody.cwd).toContain("thinkrail-repo");
 			},
 		);
 
