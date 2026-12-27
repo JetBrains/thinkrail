@@ -12,7 +12,7 @@ Build-time tooling for `apps/web`. **Nothing here ships**: these modules run und
 machine or in CI, never in the browser bundle. They read files from `src/`, write generated files back
 into `src/`, and exit with a status code.
 
-The directory holds four pipelines — typography, colour, spacing and provider glyphs — built the same way, the
+The directory holds five pipelines — typography, colour, spacing, provider glyphs and the working badge — built the same way, the
 favicon rasterizer, plus the
 React Compiler census: a diagnostic whose baseline is a ratchet gate. They live here rather than in `src/` because
 they are *generators*: they use `node:fs` and `node:path`, which must never reach browser-bundled code.
@@ -32,6 +32,9 @@ they are *generators*: they use `node:fs` and `node:path`, which must never reac
 | `providerGlyphs.ts` | the library: the **only** pi-provider-id → vendor-mark mapping, plus the reader that accepts a vendored SVG only when it is a 24×24, path-only, `currentColor` glyph (layered marks keep their per-path opacity) and the renderer that shares one constant per mark. Source set: the dev-only `@lobehub/icons-static-svg` (MIT; the marks stay their owners' trademarks). |
 | `generate-provider-glyphs.ts` | CLI. Writes `src/chat/generated/providerGlyphs.ts`; `--check` fails when it is stale. The generated module is Biome-ignored like `styles/generated`. |
 | `generate-favicons.ts` | CLI (`favicons:generate`). Reads the mark path from `public/favicon.svg` as data, composes the native app tile around it, and writes `public/favicon.ico` + `public/apple-touch-icon.png`. No `--check`: rasterizer output is not byte-stable across platforms. |
+| `runningIcon.ts` | the library: the working badge's strokes, timing and frame rate, rendered to one strip of frames (`src/styles/generated/runningIcon.svg`) and the `running-icon-strip` utility that steps through it (`runningIcon.css`). The **only** place its geometry and cycle live. |
+| `generate-running-icon.ts` | CLI (`running-icon:generate`). Writes both files; `--check` fails when either is stale. |
+| `runningIcon.test.ts` | pins that the committed files match the generator and that the last cell is the complete badge. |
 | `providerGlyphs.test.ts` | pins that every mapped mark exists in the vendored set and that coloured, oddly sized or non-path SVGs are rejected rather than flattened. |
 | `generatedFiles.ts` | what every generate CLI does with a rendered file: `--check` reports drift, otherwise write. The **only** definition of "stale", so the three pipelines and the tests cannot disagree. |
 | `generatedFiles.test.ts` | pins that definition — content drift and a missing file are stale, a CRLF working tree is not. |
@@ -53,7 +56,7 @@ checks rendered dimensions, not just the zoom label, to pin actual CSS generatio
 command checks generated output and its corresponding adoption guard, so moving a primitive
 out of the app cannot hide token misuse or make a live token look unused.
 
-Public surface: the `typography.ts`, `colors.ts`, `spacing.ts`, `providerGlyphs.ts`, `generatedFiles.ts` and `designSources.ts` exports. There is no `index.ts` barrel — the CLIs are entry points
+Public surface: the `typography.ts`, `colors.ts`, `spacing.ts`, `providerGlyphs.ts`, `runningIcon.ts`, `generatedFiles.ts` and `designSources.ts` exports. There is no `index.ts` barrel — the CLIs are entry points
 invoked by name from `package.json`, and the one importer outside this directory
 (`src/styles/*.test.ts`) imports the library directly, which keeps the tests and the generator provably
 in agreement about the same functions.
@@ -68,6 +71,8 @@ in agreement about the same functions.
   (non-dev) dependency, and any network or shell access. Adoption guards read source as data; generators
   read only their declared inputs. A generator that needed one of those would be
   the wrong shape.
+- **Running icon exception:** `runningIcon.ts` imports `BRAND_MARK_SEGMENTS` from `src/constants/branding`, a
+  leaf module of plain path data, so the strip and the static mark cannot drift.
 - **Census exception:** `compiler-census.ts` also uses `@babel/core` and `babel-plugin-react-compiler`
   and reads authored TypeScript from the shared source scan as *text*, so extracting a component into
   the SDK or an extension does not silently remove it from the report. It must pass the compiler the same options as
