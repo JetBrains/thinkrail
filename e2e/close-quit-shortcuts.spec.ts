@@ -339,7 +339,8 @@ test("Windows Ctrl+, opens Settings, from a terminal too; Shift+Comma does not",
 	await expect(settings).toHaveCount(0);
 	await expect(page.getByTestId("chat-input")).toBeFocused();
 	await page.keyboard.press("Control+Comma");
-	await page.getByTestId("settings-nav-terminal").click();
+	await page.getByTestId("settings-nav-chat").click();
+	await page.getByTestId("question-panel-height-input").focus();
 	await page.keyboard.press("Control+w");
 	await expect(settings).toHaveCount(0);
 });

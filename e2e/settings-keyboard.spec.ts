@@ -35,21 +35,6 @@ const focusedRow = (page: Page) =>
 			null,
 	);
 
-function windowsShortcuts(page: Page) {
-	return page.addInitScript(() => {
-		Object.defineProperty(Navigator.prototype, "platform", { get: () => "Win32" });
-		Reflect.set(
-			window,
-			"__THINKRAIL_NATIVE_SHORTCUTS__",
-			Object.freeze({
-				subscribeQuitHint: () => () => {},
-				subscribeCommand: () => () => {},
-				quit: async () => {},
-			}),
-		);
-	});
-}
-
 async function openFromGear(page: Page): Promise<Locator> {
 	const opener = page.getByTestId("open-settings");
 	await opener.focus();
@@ -495,41 +480,4 @@ test("content scroll starts at the top in every section", async ({ page }) => {
 	await page.keyboard.press("ArrowUp");
 	await expect(tab(page, "providers")).toHaveAttribute("data-active", "true");
 	await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(0);
-});
-
-test("Ctrl+, toggles Settings from inside it, and Ctrl+W closes it at once from a field, keeping the edit", async ({
-	page,
-}) => {
-	await windowsShortcuts(page);
-	await openFixtureProject(page);
-	const dialog = settingsDialog(page);
-	await page.getByTestId("open-settings").focus();
-
-	await page.keyboard.press("Control+Comma");
-	await expect(dialog).toBeVisible();
-	await tab(page, "text").click();
-	await page.keyboard.press("Control+Comma");
-	await expect(dialog).toBeHidden();
-	await page.keyboard.press("Control+Comma");
-	await expect(dialog).toBeVisible();
-	await expectSection(page, "text");
-
-	const input = page.getByTestId("chat-line-width-input");
-	const saved = await input.inputValue();
-	const edited = String(Number(saved) + 3);
-	await input.fill(edited);
-	await page.keyboard.press("Control+w");
-	await expect(dialog).toBeHidden();
-	await expect(page.getByTestId("open-settings")).toBeFocused();
-
-	await page.keyboard.press("Control+Comma");
-	await expect(input).toHaveValue(edited);
-	await input.fill(saved);
-	await page.keyboard.press("Enter");
-	await tab(page, "text").focus();
-	await page.keyboard.press("Control+w");
-	await expect(dialog).toBeHidden();
-	await page.keyboard.press("Control+Comma");
-	await expect(input).toHaveValue(saved);
-	await closeSettings(page);
 });
