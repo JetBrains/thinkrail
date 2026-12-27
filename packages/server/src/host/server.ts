@@ -283,24 +283,9 @@ export interface CreateServerOptions {
 	staticDir?: string;
 	projectPath?: string;
 	appVersion?: string;
-	analytics?: Pick<
+	analytics?: Omit<
 		AnalyticsOptions,
-		| "channel"
-		| "build"
-		| "posthogApiKey"
-		| "posthogHost"
-		| "appRoot"
-		| "remapBase"
-		| "mute"
-		| "env"
-		| "fetchImpl"
-		| "openExternal"
-		| "attributionEndpoint"
-		| "attributionFetch"
-		| "attributionSleep"
-		| "attributionSchedule"
-		| "attributionRequestTimeoutMs"
-		| "attributionDeadlineMs"
+		"appVersion" | "foreignFrameRoots" | "additionalEnabled" | "attributionPersist"
 	>;
 	hostUpdate?: {
 		intervalMs: number;
@@ -826,9 +811,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (!hostUpdate || !hostUpdateActive || !hostUpdateNotice) {
 			throw new Error("Host update is unavailable.");
 		}
-		if (hostUpdateNotice.status === "running" || hostUpdateNotice.status === "succeeded") {
-			return;
-		}
+		if (hostUpdateBlocksDiscovery()) return;
 		publishHostUpdate({ ...hostUpdateNotice, status: "running" });
 		void (async () => {
 			try {

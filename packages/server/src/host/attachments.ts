@@ -11,6 +11,7 @@ import {
 	hasControlCharacter,
 } from "@thinkrail/contracts";
 import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
+import { errorCode } from "@thinkrail/shared/errorCode";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { logger } from "../log";
 import { dataDir } from "../persistence";
@@ -50,10 +51,6 @@ class AttachmentRefused extends Error {
 		super(code);
 		this.code = code;
 	}
-}
-
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
 }
 
 function isContained(root: string, candidate: string): boolean {

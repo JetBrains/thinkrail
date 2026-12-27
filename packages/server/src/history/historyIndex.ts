@@ -174,7 +174,7 @@ export class HistoryIndex {
 			for (const entry of rec.entries) {
 				if (emptyQuery && entry.role !== "user") continue;
 				if (!emptyQuery && !matchesTerms(entry.text, terms)) continue;
-				const hit: PromptHit = {
+				const hit = {
 					text: entry.text,
 					timestamp: entry.timestamp,
 					sessionId: rec.sessionId,
@@ -191,8 +191,6 @@ export class HistoryIndex {
 						...hit,
 						role: entry.role,
 						snippet: makeSnippet(entry.text, primaryTerm),
-						messageIndex: entry.messageIndex,
-						anchorText: entry.text.slice(0, 120),
 					});
 				}
 			}

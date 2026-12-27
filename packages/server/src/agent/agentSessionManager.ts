@@ -1446,7 +1446,6 @@ async function prepareSessionEntry(
 	subagents: Subagents,
 	toolResponseWaiters: ToolResponseWaiters,
 	mcpHost: McpSessionHost,
-	lastSettlement: AgentSettlement | null | undefined = undefined,
 ): Promise<PreparedSessionEntry> {
 	const { sessionId } = session;
 	let terminal: AgentSettlement | null = null;
@@ -1460,7 +1459,7 @@ async function prepareSessionEntry(
 		generation,
 		unsubscribe: () => {},
 		workspaceId,
-		lastSettlement,
+		lastSettlement: undefined,
 		activeRunIdle: null,
 		settlementInputs: [],
 		deliveringInputs: false,
@@ -1713,10 +1712,7 @@ async function registerSession(
 export async function createSession(input: CreateSessionInput): Promise<CreateSessionResult> {
 	const lifecycleToken = captureWorkspaceLifecycle(input.workspaceId);
 	const generation = await getPiRuntimeGeneration();
-	const settingsManager = buildSessionSettings(
-		input.cwd,
-		skillAdmissionResolver(input.workspaceId).piResourceTrusted,
-	);
+	const settingsManager = buildSessionSettings(input.cwd, piResourceTrustFor(input.workspaceId));
 	let model: Model<string> | undefined;
 	if (input.model) {
 		try {
@@ -2458,10 +2454,7 @@ async function openDiskSession(
 	if (!info) throw new Error(`Unknown session: ${sessionId}`);
 	if (sessions.has(sessionId)) return;
 	const generation = await getPiRuntimeGeneration();
-	const settingsManager = buildSessionSettings(
-		cwd,
-		skillAdmissionResolver(workspaceId).piResourceTrusted,
-	);
+	const settingsManager = buildSessionSettings(cwd, piResourceTrustFor(workspaceId));
 	const sessionManager = SessionManager.open(info.path);
 	const persistedModel = persistedSessionModelRef(
 		piBranchSelection(sessionManager.getBranch(), (provider, id) =>

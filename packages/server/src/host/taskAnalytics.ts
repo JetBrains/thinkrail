@@ -95,10 +95,7 @@ export class TaskObservation {
 						completed.add(group.id);
 						captureAdditional(capture, {
 							name: "task_completed",
-							params: {
-								change_evidence: group.properties.change_evidence,
-								verification_recorded: group.properties.verification_recorded,
-							},
+							params: group.properties,
 						});
 					}
 				} catch {}

@@ -15,6 +15,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileNode, ResourceMeta } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { errorCode } from "@thinkrail/shared/errorCode";
 import { loadWorkspaces } from "../persistence";
 import { decodeText, resourceMeta } from "./content";
 
@@ -88,8 +89,7 @@ function containedRealPath(realRoot: string, abs: string): string {
 		try {
 			real = realpathSync(cursor);
 		} catch (error) {
-			const code =
-				typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+			const code = errorCode(error);
 			if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
 			const parent = dirname(cursor);
 			if (parent === cursor) throw error;
@@ -136,8 +136,7 @@ export function readableFileSize(root: string, path: string): number | "missing"
 		const stats = statSync(resolveUnderRoot(root, path, true).abs);
 		return stats.isFile() ? stats.size : "missing";
 	} catch (error) {
-		const code =
-			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+		const code = errorCode(error);
 		return code === undefined || code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
 			? "missing"
 			: null;

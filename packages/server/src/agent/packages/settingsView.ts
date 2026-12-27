@@ -1,7 +1,6 @@
 import { getAgentDir, type PackageSource, SettingsManager } from "@earendil-works/pi-coding-agent";
+import type { PiPackageScope } from "@thinkrail/contracts";
 import { declarationsOf, disabledDeclarationIdentities, piDeclarationIdentity } from "./identity";
-
-export type PackageDeclarationScope = "user" | "project";
 
 const noneDisabled = (): ReadonlySet<string> => new Set();
 let disabledPackagesResolver: () => ReadonlySet<string> = noneDisabled;
@@ -67,13 +66,13 @@ const patched = new WeakSet<SettingsManager>();
 
 function withPackageDeclarations(
 	settings: SettingsManager,
-	keep: (declaration: PackageSource, scope: PackageDeclarationScope) => boolean,
+	keep: (declaration: PackageSource, scope: PiPackageScope) => boolean,
 ): SettingsManager {
 	if (patched.has(settings)) throw new Error("pi settings already carry a package view");
 	patched.add(settings);
 	const filtered = <T extends { packages?: PackageSource[] }>(
 		current: T,
-		scope: PackageDeclarationScope,
+		scope: PiPackageScope,
 	): T => {
 		const packages = current.packages;
 		if (!packages) return current;

@@ -1,10 +1,7 @@
 import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { errorCode } from "./errorCode";
 import { WORKSPACE_CONTEXT_DIR } from "./paths";
-
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-}
 
 export function seedArtifactsDir(root: string): string {
 	let dir = root;

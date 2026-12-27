@@ -1,11 +1,8 @@
 import { readFileSync } from "node:fs";
+import { errorCode } from "@thinkrail/shared/errorCode";
 import { type PollUntilOptions, pollUntil } from "./lifecycle";
 
 const RAW_PREVIEW_CHARS = 2_000;
-
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-}
 
 export function readSettledJson(path: string): unknown {
 	try {

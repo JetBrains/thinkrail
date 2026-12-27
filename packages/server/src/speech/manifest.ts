@@ -1,12 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isSpeechModel, type SpeechModel } from "@thinkrail/contracts";
 
-export type SpeechTarget =
-	| "darwin-arm64"
-	| "darwin-x64"
-	| "linux-x64"
-	| "linux-arm64"
-	| "win32-x64";
+export type SpeechTarget = (typeof SPEECH_TARGETS)[number];
 
 export interface SpeechArtifact {
 	url: string;
@@ -147,13 +142,13 @@ function isModelPin(value: unknown): value is ModelPin {
 	);
 }
 
-const SPEECH_TARGETS: readonly SpeechTarget[] = [
+const SPEECH_TARGETS = [
 	"darwin-arm64",
 	"darwin-x64",
 	"linux-x64",
 	"linux-arm64",
 	"win32-x64",
-];
+] as const;
 
 function isSpeechTarget(value: string): value is SpeechTarget {
 	return SPEECH_TARGETS.some((target) => target === value);

@@ -90,13 +90,7 @@ async function strictJson(response: Response, signal: AbortSignal): Promise<unkn
 			}
 			chunks.push(value);
 		}
-		const body = new Uint8Array(total);
-		let offset = 0;
-		for (const chunk of chunks) {
-			body.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		const text = new TextDecoder("utf-8", { fatal: true }).decode(body);
+		const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
 		return JSON.parse(text) as unknown;
 	} catch {
 		return undefined;

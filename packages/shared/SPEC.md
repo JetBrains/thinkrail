@@ -38,6 +38,8 @@ paste into the folder, and extensions
   through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
   `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()` + `errorDetailOf()`;
+  `@thinkrail/shared/errorCode` → `errorCode(error)`, the `code` property of a caught error (a Node errno
+  such as `ENOENT`) or `undefined`;
   `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
   `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
   `@thinkrail/shared/toolHomes` → `toolHomeEnv(home)`, the environment that points every agent tool's

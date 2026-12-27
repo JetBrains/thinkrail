@@ -291,10 +291,15 @@ export function listRecentProjects(): Project[] {
 	);
 }
 
-export function closeProject(id: string): Project {
+function projectEntry(id: string): { projects: Project[]; project: Project } {
 	const projects = getProjects();
 	const project = projects.find((candidate) => candidate.id === id);
 	if (!project) throw new Error(`Unknown project: ${id}`);
+	return { projects, project };
+}
+
+export function closeProject(id: string): Project {
+	const { projects, project } = projectEntry(id);
 	project.closed = true;
 	saveProjects(projects);
 	emit(project);
@@ -307,9 +312,7 @@ export function renameProject(id: string, requestedName: string): Project {
 	const name = requestedName.replace(/\s+/g, " ").trim();
 	if (!name || name.length > PROJECT_NAME_MAX_LENGTH)
 		throw new Error(`Invalid project name: ${requestedName}`);
-	const projects = getProjects();
-	const project = projects.find((candidate) => candidate.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	if (project.name === name) return project;
 	project.name = name;
 	saveProjects(projects);
@@ -323,9 +326,7 @@ export function setProjectTrust(
 	acknowledgedSkills?: string[],
 	options: { resources?: boolean } = {},
 ): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	project.trusted = trusted;
 	if (!trusted) project.piResourceTrust = "untrusted";
 	else if (options.resources === true) project.piResourceTrust = "granted";
@@ -336,9 +337,7 @@ export function setProjectTrust(
 }
 
 export function approveProjectMcpServer(id: string, name: string, fingerprint: string): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	project.mcpApprovals = { ...project.mcpApprovals, [name]: fingerprint };
 	saveProjects(projects);
 	return project;
@@ -365,9 +364,7 @@ export function setProjectMcpOverride(
 			);
 		}
 	}
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	const overrides: Record<string, McpProjectOverride> = { ...project.mcpOverrides };
 	if (patch === null) {
 		delete overrides[name];
@@ -378,12 +375,7 @@ export function setProjectMcpOverride(
 			...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
 			...(patch.exposure !== undefined ? { exposure: patch.exposure } : {}),
 		};
-		Object.defineProperty(overrides, name, {
-			value: override,
-			enumerable: true,
-			configurable: true,
-			writable: true,
-		});
+		setOwn(overrides, name, override);
 	}
 	if (Object.keys(overrides).length === 0) delete project.mcpOverrides;
 	else project.mcpOverrides = overrides;
@@ -406,9 +398,7 @@ export function grantProjectMcpTool(
 	target: string,
 	tool: string,
 ): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	const grants: Record<string, McpToolGrant> = { ...project.mcpToolGrants };
 	const current = Object.hasOwn(grants, name) ? grants[name] : undefined;
 	const tools = current?.target === target ? current.tools.filter((t) => t !== tool) : [];
@@ -419,9 +409,7 @@ export function grantProjectMcpTool(
 }
 
 export function revokeProjectMcpTool(id: string, name: string, tool: string): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	const grants: Record<string, McpToolGrant> = { ...project.mcpToolGrants };
 	const current = Object.hasOwn(grants, name) ? grants[name] : undefined;
 	if (!current) return project;
@@ -435,18 +423,14 @@ export function revokeProjectMcpTool(id: string, name: string, tool: string): Pr
 }
 
 export function acknowledgeProjectSkills(id: string, names: string[]): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	project.acknowledgedSkills = [...new Set([...(project.acknowledgedSkills ?? []), ...names])];
 	saveProjects(projects);
 	return project;
 }
 
 export function setProjectSkillEnabled(id: string, name: string, enabled: boolean): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	const disabled = new Set(project.disabledSkills ?? []);
 	if (enabled) disabled.delete(name);
 	else disabled.add(name);
@@ -456,9 +440,7 @@ export function setProjectSkillEnabled(id: string, name: string, enabled: boolea
 }
 
 export function setProjectGroupEnabled(id: string, group: string, enabled: boolean): Project {
-	const projects = getProjects();
-	const project = projects.find((p) => p.id === id);
-	if (!project) throw new Error(`Unknown project: ${id}`);
+	const { projects, project } = projectEntry(id);
 	const disabled = new Set(project.disabledGroups ?? []);
 	const on = new Set(project.enabledGroups ?? []);
 	if (enabled) {

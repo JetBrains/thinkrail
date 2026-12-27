@@ -10,7 +10,7 @@ import type {
 } from "@thinkrail/contracts";
 import { gitAsync } from "../git";
 import { ghSetupProblem } from "../github";
-import { githubSlug, LOOKUP_TIMEOUT_MS, runProviderCommand } from "./branchReview";
+import { githubSlug, LOOKUP_TIMEOUT_MS, runProviderCommand, text } from "./branchReview";
 
 type CommandResult = { ok: boolean; out: string; err?: string };
 export type PullRequestRunner = (
@@ -73,10 +73,6 @@ async function githubRemote(
 		if (slug) return { name, slug };
 	}
 	return null;
-}
-
-function text(value: unknown): string {
-	return typeof value === "string" ? value : "";
 }
 
 function record(value: unknown): Record<string, unknown> | null {
