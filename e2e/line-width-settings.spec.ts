@@ -230,13 +230,7 @@ test("chat uses the selected measure and optionally exceeds a narrow pane", asyn
 		await expect
 			.poll(() => transcriptScroll.evaluate((element) => element.scrollWidth > element.clientWidth))
 			.toBe(true);
-		const overflow = await transcriptScroll.evaluate((element) => ({
-			clientWidth: element.clientWidth,
-			scrollLeft: element.scrollLeft,
-			scrollWidth: element.scrollWidth,
-		}));
-		expect(overflow.scrollWidth).toBeGreaterThan(overflow.clientWidth);
-		expect(overflow.scrollLeft).toBe(0);
+		expect(await transcriptScroll.evaluate((element) => element.scrollLeft)).toBe(0);
 	} finally {
 		await restoreLineWidthDefaults(page).catch(() => {});
 	}

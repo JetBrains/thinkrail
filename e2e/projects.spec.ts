@@ -717,7 +717,6 @@ async function routeWorkspaceLists(
 				held.push(() => serverSocket.send(message));
 			} else serverSocket.send(message);
 		});
-		serverSocket.onMessage((message) => browserSocket.send(message));
 	});
 	return {
 		release: () => {

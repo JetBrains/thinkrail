@@ -194,33 +194,13 @@ test("a preview opens full screen without paging or skipping, and a removed file
 	}
 });
 
-const NAV_ITEMS = ["General", "Appearance", "Editor", "Agents", "Keys"];
-
-const navMockup = (title: string, nav: "sidebar" | "tabs" | "none") => {
-	const items = NAV_ITEMS.map(
-		(item, i) =>
-			`<span style="display:block;padding:8px 12px;border-radius:6px;${i === 1 ? "background:#3b6fe0;color:#fff" : "color:#444"}">${item}</span>`,
-	).join("");
-	const side =
-		nav === "sidebar"
-			? `<nav style="width:200px;padding:16px;background:#eef0f4">${items}</nav>`
-			: "";
-	const tabs =
-		nav === "tabs"
-			? `<nav style="display:flex;gap:4px;padding:8px 24px;background:#eef0f4">${items}</nav>`
-			: "";
-	const cards = Array.from(
-		{ length: 12 },
-		(_, i) =>
-			`<section style="height:180px;margin-bottom:16px;border-radius:8px;background:#fff;border:1px solid #dde1e8;padding:16px">Setting ${i + 1}</section>`,
-	).join("");
-	return `<!doctype html><html style="scroll-behavior:smooth"><body style="margin:0;font-family:sans-serif;background:#f6f7f9"><header style="height:56px;display:flex;align-items:center;padding:0 24px;background:#1e2330;color:#fff"><h1 style="font-size:18px;margin:0">${title}</h1></header>${tabs}<div style="display:flex;min-height:3000px">${side}<main style="flex:1;padding:24px">${cards}</main></div></body></html>`;
-};
+const navMockup = (title: string) =>
+	`<!doctype html><html style="scroll-behavior:smooth"><body style="margin:0"><h1>${title}</h1><div style="min-height:3000px"></div></body></html>`;
 
 const COMPARE_FILES = {
-	"nav-today.html": navMockup("Navigation today", "none"),
-	"nav-sidebar.html": navMockup("Navigation in a sidebar", "sidebar"),
-	"nav-tabs.html": navMockup("Navigation as tabs", "tabs"),
+	"nav-today.html": navMockup("Navigation today"),
+	"nav-sidebar.html": navMockup("Navigation in a sidebar"),
+	"nav-tabs.html": navMockup("Navigation as tabs"),
 };
 
 const COMPARE_ROUND = {

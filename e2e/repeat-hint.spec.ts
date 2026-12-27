@@ -273,7 +273,6 @@ test("a failed target read shows in the skill and rule editors instead of a sile
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => route.send(message));
 	});
 	await openFixtureProject(page);
 	seedRepeats((at) => `${PR_REVIEW} https://github.com/acme/app/pull/${600 + at}`);

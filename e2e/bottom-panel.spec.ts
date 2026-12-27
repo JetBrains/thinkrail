@@ -488,27 +488,13 @@ test("bottom alignments give excluded lower corners to the actual side panels", 
 	];
 	for (const alignment of cases) {
 		await setBottomAlignment(page, alignment.name);
-		await expectVerticalSpan(
-			left,
-			alignment.leftOwnsCorner ? workbench : center,
-			alignment.leftOwnsCorner ? workbench : center,
-		);
-		await expectVerticalSpan(
-			right,
-			alignment.rightOwnsCorner ? workbench : center,
-			alignment.rightOwnsCorner ? workbench : center,
-		);
+		const leftSpan = alignment.leftOwnsCorner ? workbench : center;
+		const rightSpan = alignment.rightOwnsCorner ? workbench : center;
+		await expectVerticalSpan(left, leftSpan, leftSpan);
+		await expectVerticalSpan(right, rightSpan, rightSpan);
 		await pressPlatformShortcut(page, "Shift+j");
-		await expectVerticalSpan(
-			left,
-			alignment.leftOwnsCorner ? workbench : center,
-			alignment.leftOwnsCorner ? workbench : center,
-		);
-		await expectVerticalSpan(
-			right,
-			alignment.rightOwnsCorner ? workbench : center,
-			alignment.rightOwnsCorner ? workbench : center,
-		);
+		await expectVerticalSpan(left, leftSpan, leftSpan);
+		await expectVerticalSpan(right, rightSpan, rightSpan);
 		await pressPlatformShortcut(page, "Shift+j");
 	}
 });

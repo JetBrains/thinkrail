@@ -58,7 +58,6 @@ test("a failed sign-out keeps the provider configured and its sign-out usable", 
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => ws.send(message));
 	});
 	await configureApiKeyProvider(page);
 	const signOut = page.locator(SIGNOUT);

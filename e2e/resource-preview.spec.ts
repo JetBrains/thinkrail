@@ -1,4 +1,4 @@
-import { realpathSync, rmSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import {
@@ -223,118 +223,101 @@ async function openPreviewChat(page: Page, name: string) {
 	await page.setViewportSize({ width: 1280, height: 860 });
 	await seedResources(page);
 	await openFixtureProject(page);
-	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), { name, messages });
+	seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), { name, messages });
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, name);
-	return seeded;
 }
 
 test("a Resources tool row previews its command's full text and output on hover, closes on leave and still opens its tab on click", async ({
 	page,
 }) => {
-	const seeded = await openPreviewChat(page, "preview tool");
-	try {
-		await revealWorkbenchTool(page, "resources");
-		const pane = page.locator('[data-tool-body="resources"]');
-		const dev = pane.locator('[data-resource-id="cmd-dev"] [role="option"]');
-		const preview = page.getByTestId("resource-preview");
-		await dev.hover();
-		await expect(preview).toBeVisible();
-		await expect(preview).toHaveAttribute("data-kind", "command");
-		await expect(preview).toContainText("bun run dev");
-		await expect(preview).toContainText("hmr update /src/chat/IslandBubbles.tsx");
-		await expect(preview).toContainText("Running");
-		await page.mouse.move(5, 5);
-		await expect(preview).toHaveCount(0);
+	await openPreviewChat(page, "preview tool");
+	await revealWorkbenchTool(page, "resources");
+	const pane = page.locator('[data-tool-body="resources"]');
+	const dev = pane.locator('[data-resource-id="cmd-dev"] [role="option"]');
+	const preview = page.getByTestId("resource-preview");
+	await dev.hover();
+	await expect(preview).toBeVisible();
+	await expect(preview).toHaveAttribute("data-kind", "command");
+	await expect(preview).toContainText("bun run dev");
+	await expect(preview).toContainText("hmr update /src/chat/IslandBubbles.tsx");
+	await expect(preview).toContainText("Running");
+	await page.mouse.move(5, 5);
+	await expect(preview).toHaveCount(0);
 
-		await pane.locator('[data-resource-id="mcp:linear"] [role="option"]').hover();
-		await expect(preview).toHaveAttribute("data-kind", "mcp");
-		await expect(preview).toContainText("1 call in this chat");
-		await expect(preview).toContainText("list_issues");
-		await page.mouse.move(5, 5);
-		await expect(preview).toHaveCount(0);
+	await pane.locator('[data-resource-id="mcp:linear"] [role="option"]').hover();
+	await expect(preview).toHaveAttribute("data-kind", "mcp");
+	await expect(preview).toContainText("1 call in this chat");
+	await expect(preview).toContainText("list_issues");
+	await page.mouse.move(5, 5);
+	await expect(preview).toHaveCount(0);
 
-		await dev.hover();
-		await expect(preview).toBeVisible();
-		await dev.click();
-		await expect(preview).toHaveCount(0);
-		await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "command");
-	} finally {
-		rmSync(seeded.path, { force: true });
-	}
+	await dev.hover();
+	await expect(preview).toBeVisible();
+	await dev.click();
+	await expect(preview).toHaveCount(0);
+	await expect(page.getByTestId("resource-tab")).toHaveAttribute("data-resource", "command");
 });
 
 test("keyboard focus on a row opens its preview without moving focus", async ({ page }) => {
-	const seeded = await openPreviewChat(page, "preview keyboard");
-	try {
-		await revealWorkbenchTool(page, "resources");
-		const option = page.locator(
-			'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]',
-		);
-		await expect(option).toBeVisible();
-		await page.keyboard.press("Shift");
-		await option.focus();
-		const preview = page.getByTestId("resource-preview");
-		await expect(preview).toBeVisible();
-		await expect(preview).toContainText("bun run e2e composer-island");
-		await expect(option).toBeFocused();
-		await page.keyboard.press("Escape");
-		await expect(preview).toHaveCount(0);
-		await expect(option).toBeFocused();
-	} finally {
-		rmSync(seeded.path, { force: true });
-	}
+	await openPreviewChat(page, "preview keyboard");
+	await revealWorkbenchTool(page, "resources");
+	const option = page.locator(
+		'[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]',
+	);
+	await expect(option).toBeVisible();
+	await page.keyboard.press("Shift");
+	await option.focus();
+	const preview = page.getByTestId("resource-preview");
+	await expect(preview).toBeVisible();
+	await expect(preview).toContainText("bun run e2e composer-island");
+	await expect(option).toBeFocused();
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(option).toBeFocused();
 });
 
 test("a card row previews a subagent's task, latest step and last message", async ({ page }) => {
-	const seeded = await openPreviewChat(page, "preview card");
-	try {
-		await page.getByTestId("island-bubble-subagents").click();
-		const card = page.getByTestId("resources-card");
-		await expect(card).toHaveAttribute("data-placement", "floating");
-		const row = card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]');
-		await row.hover();
-		const preview = page.getByTestId("resource-preview");
-		await expect(preview).toHaveAttribute("data-kind", "subagent");
-		await expect(preview).toContainText("Implement the live island in Composer");
-		await expect(preview).toContainText("edit · apps/web/src/chat/Composer.tsx");
-		await expect(preview).toContainText("focus recovery keeps working");
-		const previewBox = await preview.boundingBox();
-		const cardBox = await card.boundingBox();
-		expect((previewBox?.y ?? 0) + (previewBox?.height ?? 0)).toBeLessThanOrEqual(
-			(cardBox?.y ?? 0) + 1,
-		);
-		await page.mouse.move(5, 5);
-		await expect(preview).toHaveCount(0);
-		await expect(card).toBeVisible();
-		await row.hover();
-		await expect(preview).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(preview).toHaveCount(0);
-		await expect(card).toHaveCount(0);
-	} finally {
-		rmSync(seeded.path, { force: true });
-	}
+	await openPreviewChat(page, "preview card");
+	await page.getByTestId("island-bubble-subagents").click();
+	const card = page.getByTestId("resources-card");
+	await expect(card).toHaveAttribute("data-placement", "floating");
+	const row = card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]');
+	await row.hover();
+	const preview = page.getByTestId("resource-preview");
+	await expect(preview).toHaveAttribute("data-kind", "subagent");
+	await expect(preview).toContainText("Implement the live island in Composer");
+	await expect(preview).toContainText("edit · apps/web/src/chat/Composer.tsx");
+	await expect(preview).toContainText("focus recovery keeps working");
+	const previewBox = await preview.boundingBox();
+	const cardBox = await card.boundingBox();
+	expect((previewBox?.y ?? 0) + (previewBox?.height ?? 0)).toBeLessThanOrEqual(
+		(cardBox?.y ?? 0) + 1,
+	);
+	await page.mouse.move(5, 5);
+	await expect(preview).toHaveCount(0);
+	await expect(card).toBeVisible();
+	await row.hover();
+	await expect(preview).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(preview).toHaveCount(0);
+	await expect(card).toHaveCount(0);
 });
 
 test("Escape over a card row leaves the next preview its hover delay", async ({ page }) => {
-	const seeded = await openPreviewChat(page, "preview delay");
-	try {
-		await revealWorkbenchTool(page, "resources");
-		await page.getByTestId("chat-scroll").filter({ visible: true }).click();
-		await page.getByTestId("island-bubble-subagents").click();
-		const card = page.getByTestId("resources-card");
-		const preview = page.getByTestId("resource-preview");
-		await card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]').hover();
-		await expect(preview).toBeVisible();
-		await page.keyboard.press("Escape");
-		await expect(card).toHaveCount(0);
-		await page.waitForTimeout(600);
-		await page
-			.locator('[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]')
-			.hover();
-		await expect(preview).toHaveAttribute("data-state", "delayed-open");
-	} finally {
-		rmSync(seeded.path, { force: true });
-	}
+	await openPreviewChat(page, "preview delay");
+	await revealWorkbenchTool(page, "resources");
+	await page.getByTestId("chat-scroll").filter({ visible: true }).click();
+	await page.getByTestId("island-bubble-subagents").click();
+	const card = page.getByTestId("resources-card");
+	const preview = page.getByTestId("resource-preview");
+	await card.locator('[data-resource-id="c-worker"] [data-testid="resource-inspect"]').hover();
+	await expect(preview).toBeVisible();
+	await page.keyboard.press("Escape");
+	await expect(card).toHaveCount(0);
+	await page.waitForTimeout(600);
+	await page
+		.locator('[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]')
+		.hover();
+	await expect(preview).toHaveAttribute("data-state", "delayed-open");
 });
