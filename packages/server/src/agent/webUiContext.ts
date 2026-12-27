@@ -4,7 +4,12 @@ import type {
 	ExtensionUIContext,
 	ExtensionUIDialogOptions,
 } from "@earendil-works/pi-coding-agent";
-import type { ExtUiRequest, ExtUiResponse, ProviderWarning } from "@thinkrail/contracts";
+import type {
+	ExtUiDialogRequest,
+	ExtUiRequest,
+	ExtUiResponse,
+	ProviderWarning,
+} from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { plainText, stripAnsi } from "@thinkrail/shared/stripAnsi";
 import { plainTextTheme } from "./plainTextTheme";
@@ -52,11 +57,9 @@ function intercepted(sessionId: string, message: string, level: "info" | "warnin
 	return false;
 }
 
-type DialogRequest = Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>;
-
 interface Pending {
 	sessionId: string;
-	request: DialogRequest;
+	request: ExtUiDialogRequest;
 	finish: (value: string | boolean | null, dismiss: boolean) => void;
 }
 const pending = new Map<string, Pending>();
@@ -71,7 +74,7 @@ export function cancelExtUiForSession(sessionId: string): void {
 	}
 }
 
-export function pendingExtUiDialog(sessionId: string): DialogRequest | null {
+export function pendingExtUiDialog(sessionId: string): ExtUiDialogRequest | null {
 	for (const entry of pending.values()) {
 		if (entry.sessionId === sessionId) return entry.request;
 	}
@@ -118,7 +121,7 @@ export function notifyExtensionError(sessionId: string, error: ExtensionError): 
 
 function bridgeDialog(
 	sessionId: string,
-	request: DialogRequest,
+	request: ExtUiDialogRequest,
 	opts?: ExtensionUIDialogOptions,
 ): Promise<string | boolean | null> {
 	return new Promise((resolve) => {
@@ -171,7 +174,7 @@ export function createWebUiContext(
 		const toolCallId = currentToolCall();
 		return toolCallId ? { toolCallId } : {};
 	};
-	const dialog = (request: DialogRequest, opts?: ExtensionUIDialogOptions) =>
+	const dialog = (request: ExtUiDialogRequest, opts?: ExtensionUIDialogOptions) =>
 		bridgeDialog(sessionId, { ...request, ...anchor() }, opts);
 
 	return {

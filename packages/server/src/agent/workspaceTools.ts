@@ -5,6 +5,7 @@ import {
 	type ToolDefinition,
 	truncateHead,
 } from "@earendil-works/pi-coding-agent";
+import type { StartedWorkspace } from "@thinkrail/contracts";
 import { type Static, Type } from "typebox";
 
 export const START_WORKSPACE_TOOL_NAME = "start_workspace";
@@ -73,16 +74,7 @@ export const WorkspaceStatusSchema = Type.Object({
 
 export type WorkspaceStatusParams = Static<typeof WorkspaceStatusSchema>;
 
-export interface StartedWorkspace {
-	workspaceId: string;
-	projectId: string;
-	sessionId: string;
-	name: string;
-	branch: string;
-	baseBranch: string;
-	model: string | null;
-	effort: string;
-}
+export type { StartedWorkspace };
 
 export interface WorkspaceToolsHost {
 	start: (

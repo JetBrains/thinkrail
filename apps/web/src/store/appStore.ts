@@ -2531,9 +2531,7 @@ const REPLAYABLE_EXT_UI: ReadonlySet<ExtUiRequest["kind"]> = new Set([
 	"notice",
 ]);
 
-function isDialogRequest(
-	request: ExtUiRequest,
-): request is Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }> {
+function isDialogRequest(request: ExtUiRequest): request is ExtUiDialogRequest {
 	return (
 		request.kind === "select" ||
 		request.kind === "confirm" ||

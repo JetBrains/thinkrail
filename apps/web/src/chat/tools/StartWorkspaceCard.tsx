@@ -1,20 +1,10 @@
 import { RiGitBranchLine as GitBranch, RiLoader4Line as Loader2 } from "@remixicon/react";
+import type { StartedWorkspace } from "@thinkrail/contracts";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
 import type { ReactNode } from "react";
 import { useChatActions } from "../ChatActions";
 import { Collapsible, countLines } from "./Collapsible";
-
-export interface StartedWorkspaceDetails {
-	workspaceId: string;
-	projectId: string;
-	sessionId: string;
-	name: string;
-	branch: string;
-	baseBranch: string;
-	model: string | null;
-	effort: string;
-}
 
 const REQUIRED_STRINGS = [
 	"workspaceId",
@@ -25,14 +15,14 @@ const REQUIRED_STRINGS = [
 	"baseBranch",
 ] as const;
 
-export function readStartedWorkspace(result: unknown): StartedWorkspaceDetails | null {
+export function readStartedWorkspace(result: unknown): StartedWorkspace | null {
 	if (!result || typeof result !== "object" || !("details" in result)) return null;
 	const details = (result as { details: unknown }).details;
 	if (!details || typeof details !== "object") return null;
 	const record = details as Record<string, unknown>;
 	if (!REQUIRED_STRINGS.every((key) => typeof record[key] === "string")) return null;
 	return {
-		...(record as Omit<StartedWorkspaceDetails, "model" | "effort">),
+		...(record as Omit<StartedWorkspace, "model" | "effort">),
 		model: typeof record.model === "string" ? record.model : null,
 		effort: typeof record.effort === "string" ? record.effort : "",
 	};

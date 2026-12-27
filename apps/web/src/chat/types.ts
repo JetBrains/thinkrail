@@ -3,7 +3,6 @@ import type {
 	BackgroundCommandCompletionDetails,
 	ChatHandoffDetails,
 	ContinueInWorkspaceRequestDetails,
-	ExtUiRequest,
 	ImageContent,
 	ReviewFixDetails,
 	SubagentCompletionDetails,
@@ -17,10 +16,7 @@ export interface ChatAttachment {
 	content: ImageContent;
 }
 
-export type ExtUiDialogRequest = Extract<
-	ExtUiRequest,
-	{ kind: "select" | "confirm" | "input" | "editor" }
->;
+export type { ExtUiDialogRequest } from "@thinkrail/contracts";
 
 export type FailureRecovery = "try-again";
 
