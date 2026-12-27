@@ -17,7 +17,15 @@ export interface HeaderSkills {
 
 export function chatHeaderItems(
 	t: Translator,
-	{ resources, skills }: { resources: HeaderResources | null; skills: HeaderSkills | null },
+	{
+		resources,
+		actions = [],
+		skills,
+	}: {
+		resources: HeaderResources | null;
+		actions?: readonly ChatHeaderItem[];
+		skills: HeaderSkills | null;
+	},
 ): ChatHeaderItem[] {
 	const items: ChatHeaderItem[] = [];
 	if (resources) {
@@ -52,6 +60,7 @@ export function chatHeaderItems(
 			});
 		}
 	}
+	items.push(...actions);
 	if (skills) {
 		items.push({
 			id: "skills",

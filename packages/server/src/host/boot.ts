@@ -43,6 +43,7 @@ export interface BootHostOptions {
 	relay?: HostRelayOptions;
 	/** Keep a link to this relay (`serve --relay-url`). */
 	relayLink?: CreateServerOptions["relayLink"];
+	push?: CreateServerOptions["push"];
 }
 
 const log = logger("host");
@@ -127,6 +128,7 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 		...(options.publicUrls ? { publicUrls: options.publicUrls } : {}),
 		...(options.relay ? { relay: options.relay } : {}),
 		...(options.relayLink ? { relayLink: options.relayLink } : {}),
+		...(options.push ? { push: options.push } : {}),
 	});
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);

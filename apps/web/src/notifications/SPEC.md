@@ -5,6 +5,7 @@ status: active
 title: notifications — out-of-app attention notifications
 parent: module-web
 depends-on: [submodule-web-store, module-contracts]
+references: [remote-access, submodule-server-host, submodule-server-push, submodule-web-panels]
 ---
 
 ## Responsibility
@@ -66,8 +67,30 @@ channel-agnostic above it:
   Electrobun reports clicks on macOS only and the desktop does not subscribe, so a native notification
   carries no click action.
 
-Selection is capability-detection only (the bridge's presence), never a `desktop` branch. No Service
-Worker on either channel: a fully-closed app has no live client and raises nothing by design.
+Selection is capability-detection only (the bridge's presence), never a `desktop` branch. Neither
+channel uses the service worker: a fully-closed app has no live client and raises nothing through them.
+A closed app is reached only by Web Push (below), which the host sends.
+
+## Web Push
+
+A phone's installed PWA hears about a chat while ThinkRail is closed through standard Web Push
+([[remote-access]] Decision 10): the host decides when and to whom ([[submodule-server-host]] § Web Push),
+and `public/sw.js` shows the push's `{ title, body, route }` and, on a tap, focuses an open window and
+moves it to the route, or opens one there (only an app route, as contracts' `isAppRoute` accepts; anything
+else opens `/`). The worker never intercepts a fetch. `webPush.ts` is this device's subscription:
+
+- `browserWebPush()` is the browser's push pieces, or null without a secure context, a service worker
+  container, `PushManager` or `Notification`.
+- `webPushDevice(port, env)` over the host's `push.vapidKey` / `push.subscribe` / `push.unsubscribe` (the
+  injected `WebPushPort`): `state()` is `on` only while the browser holds a subscription made with the
+  host's current VAPID key ([[submodule-server-push]]: a new host key orphans old subscriptions), `denied`
+  when notifications are blocked; `subscribe()` asks notification permission first (the user's gesture),
+  replaces a subscription made with another key, subscribes with `userVisibleOnly` and hands its
+  `toJSON()` to the host; `unsubscribe()` tells the host, then drops the browser's subscription.
+
+Settings → Notifications → *Push to this device* drives it ([[submodule-web-panels]]). A push is not
+suppressed by window focus: the host waits a few seconds and drops a push whose chat was read or answered
+meanwhile.
 
 **OS-dependent (desktop).** The native rendering is the pinned Electrobun 2.0.8 backend, which takes
 `title` + `body` + `subtitle` + `silent` and renders per platform: macOS `UNUserNotificationCenter`
@@ -122,12 +145,14 @@ toggle is host-synced app config and defaults on (notifications still require th
 - **Owns:** the attention-notification pipeline, the `NotificationChannel` seam, and both channel
   implementations (browser Notifications API + the native desktop bridge wrapper).
 - **Public surface (`index.ts` barrel):** `useAttentionNotifications`, `NotificationPermissionPrompt`,
-  `selectNotificationChannel`, `NotificationChannel`, `NotificationPermissionState`, `ATTENTION_WINDOW_MS`.
+  `selectNotificationChannel`, `NotificationChannel`, `NotificationPermissionState`, `ATTENTION_WINDOW_MS`,
+  `browserWebPush`, `webPushDevice`, `WebPushDevice`, `WebPushState`.
 - **Allowed deps:** [[submodule-web-store]] (session-state reads, prompt state, `activateWorkspaceFromRoute`
   and `openSearch` actions), `ui` (the preface dialog), [[module-contracts]] (`SessionState` /
-  `SessionCompletion` / `NativeNotificationBridge` types), `@thinkrail/locales` (notification and preface
+  `SessionCompletion` / `NativeNotificationBridge` types; the push wire types and the base64url codec), `@thinkrail/locales` (notification and preface
   strings, resolved when each notification is built), React, Remix Icon.
 - **Forbidden:** a second source of truth for attention; raw agent-event listening; any host/`pi` import;
+  `transport` (the push port is injected);
   branching on `desktop` (channel choice is capability detection of the native bridge).
 
 The master toggle (`notificationsEnabled`) lives in app config; its Settings panel is

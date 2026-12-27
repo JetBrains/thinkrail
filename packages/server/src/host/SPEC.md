@@ -6,7 +6,7 @@ title: host — the browser↔host wire
 parent: module-server
 depends-on: [module-contracts, module-channel]
 tags: [host, public-surface-checked]
-references: [submodule-server-tls, submodule-web-access, remote-access, submodule-server-relay]
+references: [submodule-server-tls, submodule-web-access, remote-access, submodule-server-relay, submodule-server-push]
 ---
 
 ## Responsibility
@@ -299,6 +299,40 @@ Decision 5). `relayHost.ts` keeps the host's one link and `relayStreams.ts` serv
   one ACME order and one port 80 serve both; `RunningServer.relay` is the running relay. `bootRelay`
   does the same without a host for `thinkrail relay`: logging, the certificate manager (port 80 for
   http-01 and the redirect), the relay, and SIGINT / SIGTERM.
+
+## Web Push
+
+`push.ts` composes [[submodule-server-push]] into the `push.*` wire ([[module-contracts]] § Web Push) and
+the notifier; `createServer({ push: { fetch?, subject? } })` injects the push service's `fetch` (the e2e
+harness's fake, `dev.ts`'s `THINKRAIL_E2E_PUSH_OUTBOX`) and the VAPID contact (`vapidSubject`: the first
+https public URL, else `https://thinkrail.ai`). The VAPID key and the subscription file load on first use.
+
+- **Subscriptions are keyed by the connection's device** (`principal.deviceId`: a device id, or a
+  tailnet key, which all of that login's browsers share). `push.subscribe` refuses a connection without
+  one (`WEB_PUSH_NO_DEVICE`: the owner-token holder is no device), a subscription the store would not
+  keep (`WEB_PUSH_INVALID`) and an endpoint off the push-service allow-list (`WEB_PUSH_ENDPOINT_REFUSED`,
+  the SSRF guard of [[submodule-server-push]] § Rules), and the send skips and drops any such entry too.
+  `push.unsubscribe` drops the device's subscription; `push.vapidKey` answers the public key.
+- **Notifier.** Every published `session.state` record feeds the triggers ([[submodule-server-push]]
+  § Triggers); a trigger waits `PUSH_DELAY_MS` (5 s) and is sent only if `stillDue`, so a chat someone
+  watches — whose client acknowledges the completion at once, or who answers at once — buzzes no phone.
+  It goes to every device of each person whose grants pass the same `read` check a request naming the
+  session passes (`canReadSession`), and always to the owner person's devices. A deleted chat is
+  forgotten.
+- **Payload** `{ title, body, route }` (`PushPayload`): the chat's title (or first prompt, at most 100
+  characters, else ThinkRail), the reason in the words of the web notifications
+  (`notifications.reason.*` from `en.json`'s `EN`, so the text is English until the host learns a
+  device's language), and `chatRoute`. Urgency `high` for needs input and an open, `normal` otherwise;
+  TTL 24 h; the topic is a SHA-256 of the session id, opaque to the push service, so a newer push about a
+  chat replaces one the device has not fetched.
+- **Fan-out** sends to each recipient's subscription in parallel; a `gone` answer drops that
+  subscription (only while it is still the one sent to), any other failure is logged at debug and kept.
+  A subscription whose device no longer exists (revoked, its person removed) is dropped on the next
+  fan-out, so a revoked device never gets another push.
+- **`push.test`** sends `push.test.body` to the asking device alone (`WEB_PUSH_NOT_SUBSCRIBED` without a
+  subscription) and **`push.openChat`** sends the chat's route to every other subscribed device of the
+  caller's person (the owner person for the owner-token holder): Remote control's *Open on my devices*.
+  Both answer `{ sent }`, the devices whose push service accepted.
 
 ## Boundary
 

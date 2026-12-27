@@ -62,11 +62,13 @@ export function useResourcesCard({
 	sessionId,
 	available,
 	attention,
+	revealTool,
 }: {
 	workspaceId: string;
 	sessionId: string;
 	available: boolean;
 	attention: boolean;
+	revealTool: () => void;
 }) {
 	const pinned = useAppStore((state) => state.resourcesCardPinned);
 	const edge = useAppStore(selectResourcesCardEdge);
@@ -102,8 +104,6 @@ export function useResourcesCard({
 		cancelPreview();
 		setState(CLOSED);
 	};
-
-	const revealTool = () => useAppStore.getState().requestToolView(workspaceId, "resources");
 
 	const open = (column: ResourcesCardColumn, from: HTMLElement | null) => {
 		opener.current = from;

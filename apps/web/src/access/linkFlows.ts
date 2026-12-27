@@ -83,7 +83,7 @@ export async function signInAfterJoin(who: AccessWhoami): Promise<void> {
 	if (!(await signInWithStoredKey(who))) throw new AccessRequestError("unknown-device");
 }
 
-/** Leaves the link page for the app at the host's root, with the new session cookie. */
-export function openApp(): void {
-	location.replace("/");
+/** Leaves the link page for the app, at the route the link named or the host's root, with the new session cookie. */
+export function openApp(route = "/"): void {
+	location.replace(route);
 }
