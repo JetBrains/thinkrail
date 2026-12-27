@@ -17,11 +17,13 @@ import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import {
 	escapeStep,
 	focusSettingRow,
+	isSettingsSectionLoading,
 	jumpToSetting,
 	SettingsDialogContainer,
 	type SettingsJump,
 	SettingsJumpContext,
 	SettingsRowCursorContext,
+	settingsSectionLoaded,
 	useSettingsKeyboard,
 	walkKey,
 } from "@/settingsKit";
@@ -248,7 +250,18 @@ export default function SettingsFrame({
 	const enterContent = () => {
 		if (showResults) return focusResult(active);
 		const panel = panelRef.current;
-		if (panel) focusSettingRow<HTMLElement>(panel, lastFocused.current.get(selected) ?? null);
+		if (!panel) return;
+		const enter = () =>
+			focusSettingRow<HTMLElement>(panel, lastFocused.current.get(selected) ?? null);
+		if (!isSettingsSectionLoading(panel)) return enter();
+		if (jumpRun.current) return;
+		const run = new AbortController();
+		jumpRun.current = run;
+		void settingsSectionLoaded(panel, run.signal).then((loaded) => {
+			if (run.signal.aborted) return;
+			jumpRun.current = null;
+			if (loaded && document.activeElement?.id === settingsTabId(selected)) enter();
+		});
 	};
 
 	const focusSearch = () => {

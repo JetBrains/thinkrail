@@ -32,7 +32,7 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
   `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
-  `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
+  `jumpToSetting`, `isSettingsSectionLoading`, `settingsSectionLoaded`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,
   `NavAction`, `navIndex`, `escapeStep`, `EscapeStep`.
 - **Allowed deps:** `@thinkrail/ui/*` (`Button`, `input`, `local-keys`, `keyboard`, `focus`, `context-menu`),
@@ -319,3 +319,6 @@ the user collapsed meanwhile; `useSettingsJumpTarget()` is the id alone. The fla
 background keyframe in `index.css` (no ring, so `focusUsage.test.ts` holds), held static under
 `prefers-reduced-motion`: one step above the focused row's `primary-subtle` fill, so it shows on the row
 the jump focused and fades into that fill ([COLOR.md](../styles/COLOR.md), *Active region*).
+
+Entering a section from its tab waits for the section's code the same way (`isSettingsSectionLoading`,
+`settingsSectionLoaded`). It lands only if that tab still has focus, and a jump or a section change cancels it.

@@ -197,3 +197,35 @@ test("Settings keeps its name when its code cannot load", async ({ page }) => {
 	const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
 	await expect(dialog.getByRole("alert")).toBeVisible();
 });
+
+test("Enter on the tab of a section that is still loading enters it once it arrives", async ({
+	page,
+}) => {
+	const held = Promise.withResolvers<void>();
+	await page.route(/\/assets\/(?:Layout|Keyboard)Settings-[^/]+\.js$/, async (route) => {
+		await held.promise;
+		await route.continue();
+	});
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	const layout = dialog.getByTestId("settings-nav-layout");
+	await layout.click();
+	await page.keyboard.press("Enter");
+	await expect(dialog.getByTestId("settings-section-loading")).toBeVisible();
+	await expect(layout).toBeFocused();
+
+	const keyboard = dialog.getByTestId("settings-nav-keyboard");
+	await keyboard.click();
+	await page.keyboard.press("ArrowRight");
+	held.resolve();
+	const panel = dialog.locator("#settings-panel");
+	await expect
+		.poll(() => panel.evaluate((element) => element.contains(document.activeElement)))
+		.toBe(true);
+	await expect(keyboard).toHaveAttribute("aria-selected", "true");
+
+	await layout.click();
+	await expect(panel.locator('[data-setting-id="layout-presets"]')).toBeVisible();
+	await expect(layout).toBeFocused();
+});

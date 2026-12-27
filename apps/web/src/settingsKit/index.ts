@@ -1,9 +1,11 @@
 export {
+	isSettingsSectionLoading,
 	jumpToSetting,
 	revealSetting,
 	SETTING_FLASH_MS,
 	type SettingsJump,
 	SettingsJumpContext,
+	settingsSectionLoaded,
 	useSettingsJump,
 	useSettingsJumpTarget,
 } from "./jumpToSetting";
