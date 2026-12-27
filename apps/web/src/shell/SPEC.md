@@ -444,6 +444,11 @@ transition. ChatView's `/name` command is the independent keyboard entry point t
   hold nothing focusable, so the filter's ↑ / ↓ / PageUp / PageDown scroll the list. Esc closes it and so
   does `Mod+?` — handled by the dialog, since global chords are suppressed behind a modal — and focus
   returns to where it was.
+- **`SettingsHost`** mounts `SettingsDialog` and passes it shell's sections. `LayoutSettings` and
+  `KeyboardSettings` are split chunks; it fetches them and the settings frame when the page is idle, or at
+  once when Settings opens first. Each section has its own loading and error state, so a late or failed
+  one leaves the Settings nav usable. Code the entry chunk needs from them (`useShortcutSearchEntries`,
+  `areaTitle`) lives in its own module.
 - **Settings → Keyboard** is shell's `KeyboardSettings`, on the Settings kit ([[submodule-web-settingskit]]).
   The page description carries the `Mod+K` note (a sentence without a chord when the user unbound it) and
   where shortcuts are saved. A **Search** group (This computer) holds the double-Shift switch
@@ -475,7 +480,7 @@ transition. ChatView's `/name` command is the independent keyboard entry point t
     hides the rest; Esc in a filter with text clears it before the walk takes Esc. A Settings jump to
     `shortcut:<id>` opens the area holding it on every jump (`useSettingsJump`'s `seq`, at mount too) and
     clears the filter and the by-keys mode, so `jumpToSetting` reaches the row; Voice's "Change…" relies on
-    it. Shell passes `useShortcutSearchEntries` (one `SettingsSearchEntry` per row: title, chords or "Not
+    it. `SettingsHost` passes `useShortcutSearchEntries` (one `SettingsSearchEntry` per row: title, chords or "Not
     assigned", the area and chord labels as keywords) to `SettingsDialog`'s `searchEntries`, so Settings
     search finds individual shortcuts.
   - **Recording.** Enter (or Space) or a click on a row (or its **Change** button) records (`chordFromEvent`, the

@@ -123,3 +123,37 @@ test("Settings is as tall as the window allows, no wider than its nav and a read
 	await page.keyboard.press("Escape");
 	await expect(dialog).toBeHidden();
 });
+
+test("Settings opened before its code arrives shows a skeleton, then focuses the selected tab", async ({
+	page,
+}) => {
+	const held = Promise.withResolvers<void>();
+	await page.route(/\/assets\/SettingsFrame-[^/]+\.js$/, async (route) => {
+		await held.promise;
+		await route.continue();
+	});
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	await expect(dialog.getByTestId("settings-loading")).toBeVisible();
+	await expect(dialog).toBeFocused();
+
+	held.resolve();
+	await expect(dialog.getByRole("tab", { selected: true })).toBeFocused();
+	await expect(dialog.getByTestId("settings-loading")).toHaveCount(0);
+});
+
+test("a Settings section whose code cannot load leaves the other sections usable", async ({
+	page,
+}) => {
+	await page.route(/\/assets\/KeyboardSettings-[^/]+\.js$/, (route) => route.abort());
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	await dialog.getByTestId("settings-nav-keyboard").click();
+	await expect(dialog.getByRole("alert")).toBeVisible();
+
+	await dialog.getByTestId("settings-nav-appearance").click();
+	await expect(dialog.getByTestId("settings-appearance")).toBeVisible();
+	await expect(dialog.getByRole("alert")).toHaveCount(0);
+});
