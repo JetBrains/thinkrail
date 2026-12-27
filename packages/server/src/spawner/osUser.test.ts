@@ -1,0 +1,347 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
+import {
+	type CommandResult,
+	type CommandRunner,
+	createOsUserSpawner,
+	nodeSpawnerFs,
+	OS_USER_PATTERN,
+	osUserForPerson,
+	runtimeDirFor,
+	SOCKET_TIMEOUT_MS,
+	type SpawnerFileStat,
+	type SpawnerFs,
+} from "./osUser";
+import type { PersonHostSpec } from "./spawner";
+
+const BINARY = "/opt/thinkrail/bin/thinkrail";
+const PERSON = "person-olya";
+const USER = osUserForPerson(PERSON);
+const UNIT = `thinkrail-host-${USER}`;
+const SOCKET = `${runtimeDirFor(USER)}/host.sock`;
+
+const ok = (stdout = ""): CommandResult => ({ exitCode: 0, stdout, stderr: "" });
+
+interface WorldOptions {
+	platform?: NodeJS.Platform;
+	systemd?: boolean;
+	systemdRun?: boolean;
+	hostOpensSocket?: (uid: number) => SpawnerFileStat | null;
+	useraddFails?: string;
+	uids?: Record<string, number>;
+}
+
+function world(options: WorldOptions = {}) {
+	const users = new Map<string, number>(Object.entries(options.uids ?? {}));
+	const units = new Map<string, string>();
+	const files = new Map<string, SpawnerFileStat>();
+	const calls: string[][] = [];
+	let clock = 0;
+	let nextUid = 1001;
+	const opens = options.hostOpensSocket ?? ((uid) => ({ uid, mode: 0o600, isSocket: true }));
+
+	const flag = (argv: readonly string[], name: string) =>
+		argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ?? "";
+
+	const run: CommandRunner = async (argv) => {
+		calls.push([...argv]);
+		const [command, ...args] = argv;
+		if (command === "systemd-run") {
+			if (options.systemdRun === false) return { exitCode: null, stdout: "", stderr: "" };
+			if (args[0] === "--version") return ok("systemd 255 (255.4-1)\n");
+			units.set(flag(argv, "unit"), "active");
+			const socket = argv.at(-1) ?? "";
+			const opened = opens(users.get(flag(argv, "uid")) ?? -1);
+			if (opened) files.set(socket, opened);
+			return ok();
+		}
+		if (command === "getent") {
+			const name = args[1] ?? "";
+			const uid = users.get(name);
+			if (uid === undefined) return { exitCode: 2, stdout: "", stderr: "" };
+			return ok(`${name}:x:${uid}:${uid}::/home/${name}:/bin/bash\n`);
+		}
+		if (command === "useradd") {
+			if (options.useraddFails) return { exitCode: 9, stdout: "", stderr: options.useraddFails };
+			users.set(args.at(-1) ?? "", nextUid++);
+			return ok();
+		}
+		if (command === "install") return ok();
+		if (command === "systemctl") {
+			const unit = args[1] ?? "";
+			if (args[0] === "show") return ok(`ActiveState=${units.get(unit) ?? "inactive"}\n`);
+			if (args[0] === "stop") {
+				units.set(unit, "inactive");
+				return ok();
+			}
+		}
+		return { exitCode: null, stdout: "", stderr: "" };
+	};
+
+	const fs: SpawnerFs = {
+		stat: async (path) =>
+			path === "/run/systemd/system" && options.systemd !== false
+				? { uid: 0, mode: 0o755, isSocket: false }
+				: (files.get(path) ?? null),
+		remove: async (path) => {
+			files.delete(path);
+		},
+	};
+
+	const spawner = createOsUserSpawner({
+		run,
+		thinkrailBinary: BINARY,
+		platform: options.platform ?? "linux",
+		fs,
+		now: () => clock,
+		sleep: async (ms) => {
+			clock += ms;
+		},
+	});
+	return { spawner, calls, users, units, files, clock: () => clock };
+}
+
+const spec = (overrides: Partial<PersonHostSpec> = {}): PersonHostSpec => ({
+	personId: PERSON,
+	osUser: USER,
+	socketPath: SOCKET,
+	dataDir: `/home/${USER}/.thinkrail`,
+	env: {},
+	...overrides,
+});
+
+async function codeOf(work: Promise<unknown>): Promise<string | undefined> {
+	try {
+		await work;
+		return undefined;
+	} catch (error) {
+		return errorCodeOf(error) ?? String(error);
+	}
+}
+
+const startArgv = (env: string[] = []) => [
+	"systemd-run",
+	`--uid=${USER}`,
+	`--gid=${USER}`,
+	`--unit=${UNIT}`,
+	"--collect",
+	"--property=Restart=on-failure",
+	...env,
+	`--setenv=THINKRAIL_DATA_DIR=/home/${USER}/.thinkrail`,
+	"--",
+	BINARY,
+	"serve",
+	"--socket",
+	SOCKET,
+];
+
+describe("osUserForPerson", () => {
+	test("derives a valid, collision-free tr- user name from any id", () => {
+		const names = ["olya", "Olya", "a;rm -rf /", "x".repeat(500), "😀"].map(osUserForPerson);
+		for (const name of names) expect(name).toMatch(OS_USER_PATTERN);
+		expect(new Set(names).size).toBe(names.length);
+		expect(osUserForPerson("olya")).toBe(osUserForPerson("olya"));
+		expect(osUserForPerson("olya")).toHaveLength(27);
+	});
+
+	test("refuses an empty id", () => {
+		expect(() => osUserForPerson("")).toThrow();
+	});
+});
+
+describe("createOsUserSpawner", () => {
+	test("provisions a new person: user, runtime dir, transient unit, socket", async () => {
+		const { spawner, calls } = world();
+
+		expect(await spawner.ensure(spec())).toEqual({ socketPath: SOCKET });
+		expect(calls).toEqual([
+			["systemd-run", "--version"],
+			["getent", "passwd", USER],
+			["useradd", "--create-home", "--shell", "/bin/bash", "--user-group", USER],
+			["getent", "passwd", USER],
+			["install", "-d", "-m", "0755", "/run/thinkrail"],
+			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
+			["systemctl", "show", UNIT, "--property=ActiveState"],
+			startArgv(),
+		]);
+		expect(spawner.kind).toBe("os-user");
+	});
+
+	test("ensure is idempotent: a running host is neither re-created nor restarted", async () => {
+		const { spawner, calls } = world();
+		await spawner.ensure(spec());
+		calls.length = 0;
+
+		expect(await spawner.ensure(spec())).toEqual({ socketPath: SOCKET });
+		expect(calls).toEqual([
+			["getent", "passwd", USER],
+			["install", "-d", "-m", "0755", "/run/thinkrail"],
+			["install", "-d", "-m", "0700", "-o", USER, "-g", USER, `/run/thinkrail/${USER}`],
+			["systemctl", "show", UNIT, "--property=ActiveState"],
+		]);
+	});
+
+	test("restarts a stopped host after removing its stale socket", async () => {
+		const { spawner, calls, files } = world();
+		await spawner.ensure(spec());
+		await spawner.stop(PERSON);
+		files.set(SOCKET, { uid: 9999, mode: 0o666, isSocket: true });
+		calls.length = 0;
+
+		await spawner.ensure(spec());
+		expect(calls.filter(([command]) => command === "systemd-run")).toEqual([startArgv()]);
+		expect(files.get(SOCKET)?.uid).toBe(1001);
+	});
+
+	test("concurrent ensures for one person provision it once", async () => {
+		const { spawner, calls } = world();
+
+		await Promise.all([spawner.ensure(spec()), spawner.ensure(spec())]);
+		expect(calls.filter(([command]) => command === "useradd")).toHaveLength(1);
+		expect(
+			calls.filter(([command, flag]) => command === "systemd-run" && flag !== "--version"),
+		).toHaveLength(1);
+	});
+
+	test("passes the environment as sorted argv entries, verbatim", async () => {
+		const { spawner, calls } = world();
+
+		await spawner.ensure(
+			spec({ env: { ZED: "a b; $(id)", ANTHROPIC_BASE_URL: "http://gw/models" } }),
+		);
+		expect(calls.at(-1)).toEqual(
+			startArgv(["--setenv=ANTHROPIC_BASE_URL=http://gw/models", "--setenv=ZED=a b; $(id)"]),
+		);
+	});
+
+	test("refuses a forged or unsafe spec before running anything", async () => {
+		const { spawner, calls } = world();
+		const bad: Partial<PersonHostSpec>[] = [
+			{ osUser: "a;rm -rf" },
+			{ osUser: `${USER};rm -rf /` },
+			{ osUser: "root" },
+			{ osUser: USER.toUpperCase() },
+			{ osUser: osUserForPerson("someone-else") },
+			{ personId: "" },
+			{ socketPath: "/tmp/host.sock" },
+			{ socketPath: `/run/thinkrail/${USER}/../${osUserForPerson("x")}/host.sock` },
+			{ socketPath: `/run/thinkrail/${USER}/nested/host.sock` },
+			{ socketPath: "host.sock" },
+			{ dataDir: "relative/data" },
+			{ dataDir: `/home/${USER}/../other` },
+			{ env: { "A=B": "x" } },
+			{ env: { THINKRAIL_DATA_DIR: "/elsewhere" } },
+			{ env: { OK: "line\nbreak" } },
+		];
+
+		for (const overrides of bad) {
+			expect(await codeOf(spawner.ensure(spec(overrides)))).toBe("SPAWNER_INVALID_SPEC");
+		}
+		expect(calls).toEqual([]);
+	});
+
+	test("refuses a user that resolves to uid 0", async () => {
+		const { spawner, calls } = world({ uids: { [USER]: 0 } });
+
+		expect(await codeOf(spawner.ensure(spec()))).toBe("SPAWNER_INVALID_SPEC");
+		expect(calls.some(([command]) => command === "install")).toBe(false);
+	});
+
+	test("reports unsupported instead of improvising", async () => {
+		for (const options of [
+			{ platform: "darwin" as const },
+			{ platform: "win32" as const },
+			{ systemd: false },
+			{ systemdRun: false },
+		]) {
+			const { spawner, calls } = world(options);
+			expect(await codeOf(spawner.ensure(spec()))).toBe("SPAWNER_UNSUPPORTED");
+			expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+			expect(await codeOf(spawner.stop(PERSON))).toBe("SPAWNER_UNSUPPORTED");
+			expect(
+				calls.every(([command, flag]) => command === "systemd-run" && flag === "--version"),
+			).toBe(true);
+		}
+	});
+
+	test("gives up after 15 s without a socket and stops the unit", async () => {
+		const { spawner, calls, units, clock } = world({ hostOpensSocket: () => null });
+
+		expect(await codeOf(spawner.ensure(spec()))).toBe("SPAWNER_START_TIMEOUT");
+		expect(clock()).toBeGreaterThanOrEqual(SOCKET_TIMEOUT_MS);
+		expect(clock()).toBeLessThan(SOCKET_TIMEOUT_MS + 1_000);
+		expect(calls.at(-1)).toEqual(["systemctl", "stop", UNIT]);
+		expect(units.get(UNIT)).toBe("inactive");
+	});
+
+	test("accepts only a 0600-style socket owned by the person", async () => {
+		for (const opened of [
+			(uid: number) => ({ uid, mode: 0o666, isSocket: true }),
+			() => ({ uid: 4242, mode: 0o600, isSocket: true }),
+			(uid: number) => ({ uid, mode: 0o600, isSocket: false }),
+		]) {
+			const { spawner } = world({ hostOpensSocket: opened });
+			expect(await codeOf(spawner.ensure(spec()))).toBe("SPAWNER_START_TIMEOUT");
+		}
+	});
+
+	test("a failed command is a coded failure carrying its stderr", async () => {
+		const { spawner } = world({
+			useraddFails: "useradd: cannot lock /etc/passwd; try again later.",
+		});
+
+		const failure = spawner.ensure(spec());
+		expect(await codeOf(failure)).toBe("SPAWNER_COMMAND_FAILED");
+		await expect(failure).rejects.toThrow(
+			"useradd --create-home exited 9: useradd: cannot lock /etc/passwd",
+		);
+	});
+
+	test("status tells missing, stopped and running apart; stop only stops a running host", async () => {
+		const { spawner, calls } = world();
+		expect(await spawner.status(PERSON)).toBe("missing");
+		await spawner.ensure(spec());
+		expect(await spawner.status(PERSON)).toBe("running");
+
+		await spawner.stop(PERSON);
+		expect(await spawner.status(PERSON)).toBe("stopped");
+		calls.length = 0;
+		await spawner.stop(PERSON);
+		expect(calls).toEqual([["systemctl", "show", UNIT, "--property=ActiveState"]]);
+	});
+
+	test("refuses a relative thinkrail binary", () => {
+		expect(() =>
+			createOsUserSpawner({
+				run: async () => ok(),
+				thinkrailBinary: "thinkrail",
+				platform: "linux",
+			}),
+		).toThrow();
+	});
+});
+
+describe.skipIf(process.platform === "win32")("nodeSpawnerFs", () => {
+	let dir = "";
+	afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+	test("lstats a socket and removes it, ignoring an absent file", async () => {
+		dir = mkdtempSync(join(tmpdir(), "trsp-"));
+		const path = join(dir, "host.sock");
+		const server = Bun.serve({ unix: path, fetch: () => new Response("") });
+		try {
+			expect(await nodeSpawnerFs.stat(path)).toMatchObject({
+				uid: process.getuid?.(),
+				isSocket: true,
+			});
+		} finally {
+			server.stop(true);
+		}
+		await nodeSpawnerFs.remove(path);
+		await nodeSpawnerFs.remove(path);
+		expect(await nodeSpawnerFs.stat(path)).toBeNull();
+	});
+});

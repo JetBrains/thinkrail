@@ -30,18 +30,23 @@ export interface AccessPerson {
 	/** The host's owner person, created on first need; it cannot be removed or given another role. */
 	owner: boolean;
 	devices: AccessDevice[];
+	/** The tailnet logins that sign this person in without a device key, when they have any. */
+	tailnetLogins?: string[];
 }
 
-/** A device that opened an invite needing approval, waiting for an owner. */
+/** A device that opened an invite needing approval, or a new tailnet login, waiting for an owner. */
 export interface PendingJoin {
 	id: string;
 	personName: string;
+	/** The joining device's name; for a tailnet login its machine, empty when `tailscale serve` named none. */
 	deviceName: string;
 	/** Present when the invite adds a device to this existing person. */
 	forPersonId?: string;
 	role: AccessRole;
-	/** The six digits both the joining device and the owner see, from the join handshake. */
-	code: string;
+	/** The six digits both the joining device and the owner see, from the join handshake; absent for a tailnet login. */
+	code?: string;
+	/** The tailnet login asking to join, which WhoIs or `tailscale serve` vouched for. */
+	tailnetLogin?: string;
 	createdAt: number;
 	expiresAt: number;
 }
@@ -56,6 +61,61 @@ export interface AccessInviteSummary {
 	expiresAt: number;
 }
 
+/** What a tailnet login that is nobody yet becomes: a join the owner approves, or a person with that role. */
+export const TAILNET_NEW_PEOPLE = ["ask", "viewer", "prompter", "full"] as const;
+export type TailnetNewPeople = (typeof TAILNET_NEW_PEOPLE)[number];
+
+export function isTailnetNewPeople(value: unknown): value is TailnetNewPeople {
+	return typeof value === "string" && (TAILNET_NEW_PEOPLE as readonly string[]).includes(value);
+}
+
+/** The role an approved tailnet join gets when new tailnet people are asked about. */
+export const TAILNET_APPROVED_ROLE: AccessRole = "viewer";
+
+/** Tailscale mode, from `TAILSCALE_PROTOCOL_VERSION`. */
+export interface AccessTailscaleSettings {
+	/** Attribute a request from the tailnet to the person its login belongs to. */
+	enabled: boolean;
+	newPeople: TailnetNewPeople;
+	/** Trust the login `tailscale serve` passes on, from a loopback peer only. */
+	serve: boolean;
+}
+
+/** `access.setTailscale`: the fields to change; `ownerLogins` replaces the owner person's tailnet logins. */
+export interface AccessTailscaleParams {
+	enabled?: boolean;
+	newPeople?: TailnetNewPeople;
+	serve?: boolean;
+	ownerLogins?: string[];
+}
+
+/** `access.tailscaleStatus`: whether a logged-in tailscaled runs next to the host. */
+export interface AccessTailscaleStatus {
+	available: boolean;
+	selfDnsName?: string;
+	tailnet?: string;
+}
+
+/** What an anonymous tailnet request learns from whoami: its login waits for an owner, or was refused. */
+export interface AccessTailnetWait {
+	loginName: string;
+	status: "pending" | "denied";
+}
+
+export const TAILNET_LOGIN_MAX_LENGTH = 256;
+
+/** A tailnet login as the host keys it: trimmed, lowercased, without spaces or control characters; else null. */
+export function normalizeTailnetLogin(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const login = value.trim().toLowerCase();
+	if (login.length === 0 || login.length > TAILNET_LOGIN_MAX_LENGTH) return null;
+	for (let index = 0; index < login.length; index += 1) {
+		const code = login.charCodeAt(index);
+		if (code <= 32 || code === 127) return null;
+	}
+	return login;
+}
+
 /** `access.state` and the `access.changed` push: everything Settings → People & devices shows. */
 export interface AccessState {
 	hostId: string;
@@ -64,6 +124,7 @@ export interface AccessState {
 	people: AccessPerson[];
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
+	tailscale: AccessTailscaleSettings;
 }
 
 export interface AccessInviteParams {
@@ -161,6 +222,8 @@ export interface AccessWhoami {
 	hostPublicKey: string;
 	protocolVersion: number;
 	principal: AccessPrincipalSummary;
+	/** For an anonymous request from a tailnet login that waits for an owner or was refused. */
+	tailnet?: AccessTailnetWait;
 }
 
 /** `GET /access/challenge`: single use, short-lived. */

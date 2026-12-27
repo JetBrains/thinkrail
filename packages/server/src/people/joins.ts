@@ -5,21 +5,35 @@ export const JOIN_TTL_MS = 10 * 60_000;
 /** How long a decided join still answers its status, so the waiting device learns the outcome. */
 const DECIDED_RETENTION_MS = 10 * 60_000;
 
-export interface JoinRecord {
+interface JoinBase {
 	readonly id: string;
 	readonly personName: string;
 	readonly deviceName: string;
-	readonly devicePublicKey: string;
-	readonly forPersonId?: string;
 	readonly role: AccessRole;
-	readonly code: string;
 	readonly createdAt: number;
 	readonly expiresAt: number;
 	status: "pending" | "approved" | "denied";
 	decidedAt?: number;
 }
 
-export type JoinInput = Omit<JoinRecord, "id" | "createdAt" | "expiresAt" | "status" | "decidedAt">;
+/** A device that opened an invite needing approval. */
+export interface DeviceJoinRecord extends JoinBase {
+	readonly kind: "device";
+	readonly devicePublicKey: string;
+	readonly forPersonId?: string;
+	readonly code: string;
+}
+
+/** A tailnet login that is nobody on this host yet, asking while new tailnet people are asked about. */
+export interface TailnetJoinRecord extends JoinBase {
+	readonly kind: "tailnet";
+	readonly login: string;
+}
+
+export type JoinRecord = DeviceJoinRecord | TailnetJoinRecord;
+
+type Decided = "id" | "createdAt" | "expiresAt" | "status" | "decidedAt";
+export type JoinInput = Omit<DeviceJoinRecord, Decided> | Omit<TailnetJoinRecord, Decided>;
 
 /** Joins waiting for an owner's approval, in memory. */
 export class Joins {
@@ -69,6 +83,19 @@ export class Joins {
 		return join.status;
 	}
 
+	/** The login's join still waiting, or refused within the retention window; undefined lets it ask again. */
+	tailnetJoin(login: string): TailnetJoinRecord | undefined {
+		const now = this.#now();
+		this.#prune(now);
+		for (const join of this.#byId.values()) {
+			if (join.kind !== "tailnet" || join.login !== login) continue;
+			if (join.status === "denied" || (join.status === "pending" && join.expiresAt > now)) {
+				return join;
+			}
+		}
+		return undefined;
+	}
+
 	decide(id: string, status: "approved" | "denied"): void {
 		const join = this.#byId.get(id);
 		if (!join) return;
@@ -79,7 +106,7 @@ export class Joins {
 	/** Denies every waiting join of a person who was removed. */
 	forgetPerson(personId: string): void {
 		for (const join of this.#byId.values()) {
-			if (join.status === "pending" && join.forPersonId === personId) {
+			if (join.kind === "device" && join.status === "pending" && join.forPersonId === personId) {
 				this.decide(join.id, "denied");
 			}
 		}
@@ -94,9 +121,10 @@ export class Joins {
 				id: join.id,
 				personName: join.personName,
 				deviceName: join.deviceName,
-				...(join.forPersonId ? { forPersonId: join.forPersonId } : {}),
 				role: join.role,
-				code: join.code,
+				...(join.kind === "device"
+					? { code: join.code, ...(join.forPersonId ? { forPersonId: join.forPersonId } : {}) }
+					: { tailnetLogin: join.login }),
 				createdAt: join.createdAt,
 				expiresAt: join.expiresAt,
 			});

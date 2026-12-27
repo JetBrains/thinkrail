@@ -4,7 +4,6 @@ import {
 	type AccessErrorCode,
 	PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
-import type { Principal } from "../access";
 import {
 	AccessFlowError,
 	claim,
@@ -19,7 +18,12 @@ import {
 	summaryOf,
 	whoami,
 } from "../people";
-import { type AccessCookieNames, cookieValue, credentialCookie } from "./accessAuth";
+import {
+	type AccessCookieNames,
+	cookieValue,
+	credentialCookie,
+	type RequestAccess,
+} from "./accessAuth";
 import { RateWindow } from "./rateLimit";
 
 const MINUTE_MS = 60_000;
@@ -98,9 +102,8 @@ export interface AccessRoutesOptions {
 }
 
 /** Who sent an `/access/*` request, and the cookie names of the host it reached. */
-export interface AccessRequest {
+export interface AccessRequest extends RequestAccess {
 	readonly address: string;
-	readonly principal: Principal;
 	readonly cookies: AccessCookieNames;
 }
 
@@ -161,7 +164,7 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 	};
 
 	return {
-		async serve(req, url, { address, principal, cookies }) {
+		async serve(req, url, { address, principal, tailnet, cookies }) {
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const anonymous = principal.kind === "anonymous";
 			const polling = anonymous && req.method === "POST" && route === "join-status";
@@ -169,7 +172,9 @@ export function createAccessRoutes({ onChanged, now }: AccessRoutesOptions): Acc
 			const unlessOverBudget = (code: AccessErrorCode): Response =>
 				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
 			if (req.method === "GET" || req.method === "HEAD") {
-				if (route === "whoami") return reply(whoami(peopleState(), principal, PROTOCOL_VERSION));
+				if (route === "whoami") {
+					return reply(whoami(peopleState(), principal, PROTOCOL_VERSION, tailnet));
+				}
 				if (route === "challenge") return reply(issueChallenge(peopleState()));
 				return refuse("invalid-request");
 			}

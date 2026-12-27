@@ -5,17 +5,24 @@ import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
 import { closeSettings, openAppFresh, openSettingsSection } from "./fixtures/app";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
+import { fakeTailscaleServe } from "./fixtures/tailscaleServe";
 import { E2eWire } from "./fixtures/wire";
 
 const SHOTS = join(E2E_SCREENSHOT_DIR, "access");
 const shot = (page: Page, name: string) => page.screenshot({ path: join(SHOTS, `${name}.png`) });
 
-/** Removes everyone but the owner person, and every open invite and waiting join, so a repeat starts clean. */
+/** Turns Tailscale mode off and removes everyone but the owner person, every invite and join, for a clean repeat. */
 async function forgetPeople(): Promise<void> {
 	const { baseURL } = test.info().project.use;
 	if (!baseURL) throw new Error("access.spec needs the project's host baseURL");
 	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
 	try {
+		await wire.request("access.setTailscale", {
+			enabled: false,
+			newPeople: "ask",
+			serve: false,
+			ownerLogins: [],
+		});
 		const state: AccessState = await wire.request("access.state", {});
 		for (const join of state.pending) await wire.request("access.denyJoin", { joinId: join.id });
 		for (const invite of state.invites) {
@@ -177,5 +184,66 @@ test("a browser without credentials sees only the Locked page, and never opens t
 		expect(sockets).toEqual([]);
 	} finally {
 		await anonymous.close();
+	}
+});
+
+test("behind tailscale serve, a new tailnet login waits for the owner, then opens the host until the mode is off", async ({
+	browser,
+	page,
+}) => {
+	mkdirSync(SHOTS, { recursive: true });
+	await openAppFresh(page);
+	const settings = await openSettingsSection(page, "people");
+	const panel = settings.getByTestId("access-tailscale-group");
+	await expect(panel.getByTestId("access-tailscale-status")).not.toContainText("Looking for");
+	await panel.getByTestId("access-tailscale-toggle").click();
+	await expect(panel.getByTestId("access-tailscale-toggle")).toHaveAttribute(
+		"aria-checked",
+		"true",
+	);
+	await panel.getByTestId("access-tailscale-serve").click();
+	await expect(panel.getByTestId("access-tailscale-serve")).toHaveAttribute("aria-checked", "true");
+	await expect(panel.getByTestId("access-tailscale-new-people")).toHaveText("Ask me");
+	await shot(page, "tailscale");
+
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("access.spec needs the project's host baseURL");
+	const serve = await fakeTailscaleServe(Number(new URL(baseURL).port), {
+		login: "Olya@Example.com",
+		name: "Olya",
+	});
+	const olyaContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE });
+	try {
+		const olya = await olyaContext.newPage();
+		await olya.goto(`${serve.origin}/`);
+		await expect(olya.getByTestId("access-tailnet-pending")).toContainText("olya@example.com");
+		const pending = settings.getByTestId("access-pending");
+		await expect(pending).toContainText("olya@example.com");
+		await expect(pending.getByTestId("access-pending-code")).toHaveCount(0);
+		await shot(olya, "tailscale-pending");
+		await pending.scrollIntoViewIfNeeded();
+		await shot(page, "tailscale-people-pending");
+		await pending.getByTestId("access-approve").click();
+		await expect(olya.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{ timeout: 15_000 },
+		);
+		const person = settings.getByTestId("access-person").filter({ hasText: "Olya" });
+		await expect(person).toContainText("olya@example.com");
+		expect(await pageRequest(olya, "access.state")).toEqual({
+			ok: false,
+			errorCode: "ACCESS_DENIED",
+		});
+
+		await panel.getByTestId("access-tailscale-toggle").click();
+		await expect(panel.getByTestId("access-tailscale-toggle")).toHaveAttribute(
+			"aria-checked",
+			"false",
+		);
+		await expect(olya.getByTestId("access-locked")).toBeVisible({ timeout: 15_000 });
+	} finally {
+		await olyaContext.close();
+		await serve.close();
 	}
 });

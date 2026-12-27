@@ -334,4 +334,6 @@ export const METHOD_POLICIES: {
 	"access.removePerson": host("admin"),
 	"access.rotateOwnerToken": host("admin"),
 	"access.viewToken": on("read", WORKSPACE_ID),
+	"access.tailscaleStatus": host("admin"),
+	"access.setTailscale": host("admin"),
 };

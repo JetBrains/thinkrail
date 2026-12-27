@@ -112,6 +112,7 @@ import {
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
+	TAILSCALE_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
@@ -1011,7 +1012,8 @@ test("settling past attention and coordinated read/unread overrides are pinned t
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });
 
-test("access is pinned to v149", () => {
-	expect(PROTOCOL_VERSION).toBe(149);
+test("access is pinned to v149 and Tailscale mode to v150", () => {
+	expect(PROTOCOL_VERSION).toBe(150);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(149);
+	expect(TAILSCALE_PROTOCOL_VERSION).toBe(150);
 });

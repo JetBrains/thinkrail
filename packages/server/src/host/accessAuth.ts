@@ -1,12 +1,14 @@
 import {
+	type AccessTailnetWait,
 	type accessCookieNames,
 	OWNER_TOKEN_PARAM,
 	SPEECH_SOCKET_ROUTE,
 	WORKSPACE_VIEW_ROUTE,
 } from "@thinkrail/contracts";
 import { ANONYMOUS, type Principal } from "../access";
-import { ownerSignIn, peopleState, principalFor, viewPrincipal } from "../people";
+import { attributeTailnet, ownerSignIn, peopleState, principalFor, viewPrincipal } from "../people";
 import { viewTargetOf, viewTokenOf } from "./fileRoutes";
+import type { RequestPeer, TailnetIdentifier } from "./tailnetIdentity";
 
 /** Browsers cap a cookie's lifetime at 400 days; the owner session itself ends with the host process. */
 const OWNER_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -45,8 +47,7 @@ export function credentialCookie(
 	return `${name}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${isHttps(url) ? "; Secure" : ""}`;
 }
 
-/** Who the request acts as: the owner token (query or bearer) or an owner session, else a device session, else nobody. */
-export function requestPrincipal(req: Request, url: URL, cookies: AccessCookieNames): Principal {
+function credentialPrincipal(req: Request, url: URL, cookies: AccessCookieNames): Principal {
 	return principalFor(peopleState(), {
 		ownerTokens: [url.searchParams.get(OWNER_TOKEN_PARAM), bearerToken(req)],
 		ownerSession: cookieValue(req, cookies.owner),
@@ -63,6 +64,39 @@ export function viewTokenPrincipal(url: URL): Principal | null {
 	return target
 		? viewPrincipal(peopleState(), view.token, target.workspaceId, target.path)
 		: ANONYMOUS;
+}
+
+export interface RequestAccess {
+	readonly principal: Principal;
+	/** An anonymous tailnet login waiting for an owner, or refused, which whoami tells the page. */
+	readonly tailnet?: AccessTailnetWait;
+}
+
+export interface TailnetAttributionOptions {
+	readonly identifier: TailnetIdentifier;
+	/** Called when a tailnet login became a person or a waiting join. */
+	readonly onChanged: () => void;
+}
+
+/** Who the request acts as: its owner or device credentials, else (in Tailscale mode) its tailnet login, else nobody. */
+export async function requestAccess(
+	req: Request,
+	url: URL,
+	cookies: AccessCookieNames,
+	peer: RequestPeer | null,
+	tailnet: TailnetAttributionOptions,
+): Promise<RequestAccess> {
+	const principal = credentialPrincipal(req, url, cookies);
+	if (principal.kind !== "anonymous") return { principal };
+	const settings = peopleState().store.tailscale();
+	if (!settings.enabled) return { principal };
+	const identity = await tailnet.identifier.identify(req.headers, peer, settings.serve);
+	if (!identity) return { principal };
+	const attributed = attributeTailnet(peopleState(), identity);
+	if (attributed.changed) tailnet.onChanged();
+	return attributed.waiting
+		? { principal: attributed.principal, tailnet: attributed.waiting }
+		: { principal: attributed.principal };
 }
 
 /** Redirects a `?owner=<token>` page load to the same URL without it, setting an owner-session cookie. */
