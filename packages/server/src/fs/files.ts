@@ -15,6 +15,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { FileNode, ResourceMeta } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { holdsHostState, isHostState } from "../hostState";
 import { loadWorkspaces } from "../persistence";
 import { decodeText, resourceMeta } from "./content";
 
@@ -105,6 +106,16 @@ function containedRealPath(realRoot: string, abs: string): string {
 	}
 }
 
+function assertServable(real: string, unfollowedEntry: string | null): void {
+	const entry =
+		unfollowedEntry === null || isLink(unfollowedEntry)
+			? null
+			: join(real, basename(unfollowedEntry));
+	if (isHostState(real) || (entry !== null && (isHostState(entry) || holdsHostState(entry)))) {
+		throw new CodedError("HOST_STATE", "ThinkRail's and pi's own data is not served as files");
+	}
+}
+
 function resolveUnderRoot(
 	root: string,
 	path: string,
@@ -118,6 +129,7 @@ function resolveUnderRoot(
 	if (!followLeaf && isGitAliasLeaf(realRoot, abs)) {
 		throw new Error("The .git directory is not readable");
 	}
+	assertServable(real, followLeaf ? null : abs);
 	return { abs, real };
 }
 
@@ -138,7 +150,11 @@ export function readableFileSize(root: string, path: string): number | "missing"
 	} catch (error) {
 		const code =
 			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-		return code === undefined || code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
+		return code === undefined ||
+			code === "HOST_STATE" ||
+			code === "ENOENT" ||
+			code === "ENOTDIR" ||
+			code === "ELOOP"
 			? "missing"
 			: null;
 	}

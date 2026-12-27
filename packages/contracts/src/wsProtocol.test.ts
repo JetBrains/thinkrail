@@ -15,6 +15,7 @@ import {
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
 	ARTIFACT_OUTPUTS_PROTOCOL_VERSION,
@@ -1008,4 +1009,9 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("access is pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBe(149);
+	expect(ACCESS_PROTOCOL_VERSION).toBe(149);
 });

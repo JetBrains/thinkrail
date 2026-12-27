@@ -96,6 +96,7 @@ import { withChangeLock } from "./reviewLock";
 
 const CTX = { clientKey: "test-client" };
 
+let tempRoot: string;
 let dataDir: string;
 let repo: string;
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
@@ -105,7 +106,7 @@ let handlerFaux: ReturnType<typeof createFauxCore> | null = null;
 
 async function setupDefaultModelRuntime(authenticated = true): Promise<() => void> {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-	const agentDir = join(dataDir, "agent");
+	const agentDir = join(tempRoot, "agent");
 	mkdirSync(agentDir);
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	const runtime = await ModelRuntime.create({
@@ -152,7 +153,7 @@ function gitText(cwd: string, ...args: string[]): string {
 }
 
 function withFakeGh(script: string): void {
-	const bin = join(dataDir, "bin");
+	const bin = join(tempRoot, "bin");
 	mkdirSync(bin, { recursive: true });
 	writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
 	chmodSync(join(bin, "gh"), 0o755);
@@ -165,13 +166,15 @@ function withFakeGh(script: string): void {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-handlers-test-"));
+	tempRoot = mkdtempSync(join(tmpdir(), "trpi-handlers-test-"));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
-	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
+	process.env.PI_CODING_AGENT_DIR = join(tempRoot, "pi");
 	resetConfigCache();
 	resetFeedbackForTests();
 	resetSurveyForTests();
-	repo = join(dataDir, "repo");
+	repo = join(tempRoot, "repo");
 	mkdirSync(repo);
 	git(repo, "init", "-b", "main");
 	git(repo, "config", "user.email", "t@thinkrail.test");
@@ -194,7 +197,7 @@ afterEach(() => {
 	resetFeedbackForTests();
 	resetSurveyForTests();
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 	if (savedTestAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
@@ -219,17 +222,17 @@ test.skipIf(process.platform === "win32")(
 		];
 		const savedShellEnv = shellEnv.map((name) => [name, process.env[name]] as const);
 		Object.assign(process.env, {
-			HOME: dataDir,
-			ZDOTDIR: dataDir,
-			XDG_CONFIG_HOME: dataDir,
-			XDG_DATA_HOME: dataDir,
-			HISTFILE: join(dataDir, ".test_history"),
+			HOME: tempRoot,
+			ZDOTDIR: tempRoot,
+			XDG_CONFIG_HOME: tempRoot,
+			XDG_DATA_HOME: tempRoot,
+			HISTFILE: join(tempRoot, ".test_history"),
 			HISTSIZE: "0",
 		});
-		writeFileSync(join(dataDir, ".zshenv"), "");
+		writeFileSync(join(tempRoot, ".zshenv"), "");
 		mkdirSync(join(repo, "src"));
 		writeFileSync(join(repo, "src", "a.ts"), "export {};\n");
-		writeFileSync(join(dataDir, "secret.txt"), "secret\n");
+		writeFileSync(join(tempRoot, "secret.txt"), "secret\n");
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath: repo, createdAt: 1 }]),
@@ -249,7 +252,7 @@ test.skipIf(process.platform === "win32")(
 							"src/a.ts",
 							"./src",
 							"../secret.txt",
-							join(dataDir, "secret.txt"),
+							join(tempRoot, "secret.txt"),
 							"nope.ts",
 						],
 					},
@@ -392,7 +395,7 @@ test.skipIf(process.platform === "win32")(
 			JSON.stringify([{ id: "wa", projectId: "p1", name: "a", worktreePath: repo, createdAt: 1 }]),
 		);
 		const link = join(repo, "sheet.xlsx");
-		const outside = join(dataDir, "outside.xlsx");
+		const outside = join(tempRoot, "outside.xlsx");
 		writeFileSync(outside, "outside");
 		const launches: string[] = [];
 		const editors = await import("../editors");
@@ -534,7 +537,7 @@ test("clone handlers resolve the destination and return an opened local project"
 	const input = {
 		operationId: "clone-handler",
 		url: pathToFileURL(repo).href,
-		parentPath: dataDir,
+		parentPath: tempRoot,
 		name: "cloned",
 	};
 	const destination = (await handleRequest("project.cloneDestination", input, CTX)) as {
@@ -964,9 +967,9 @@ test.each([
 		{ projectId: "p1", name: "Compare work" },
 		CTX,
 	)) as Workspace;
-	const remote = join(dataDir, "origin.git");
+	const remote = join(tempRoot, "origin.git");
 	const origin = `https://${forge}/acme/widgets.git`;
-	git(dataDir, "init", "--bare", remote);
+	git(tempRoot, "init", "--bare", remote);
 	git(repo, "remote", "add", "origin", origin);
 	git(repo, "config", `url.${remote}.pushInsteadOf`, origin);
 	git(repo, "config", "protocol.https.allow", "never");
@@ -1024,7 +1027,7 @@ test("branch status reports a review-free branch, and workspace.push publishes i
 		review: null,
 	});
 
-	const remote = join(dataDir, "origin.git");
+	const remote = join(tempRoot, "origin.git");
 	mkdirSync(remote);
 	git(remote, "init", "--bare");
 	git(repo, "remote", "add", "origin", remote);
@@ -1059,7 +1062,7 @@ test("branch status measures the branch a managed workspace's terminal switched 
 		{ projectId: "p1", name: "Switched" },
 		CTX,
 	)) as Workspace;
-	const remote = join(dataDir, "switched.git");
+	const remote = join(tempRoot, "switched.git");
 	mkdirSync(remote);
 	git(remote, "init", "--bare");
 	git(repo, "remote", "add", "origin", remote);
@@ -1090,8 +1093,8 @@ test("a workspace on its base branch gets no review lookup and drops a stored fo
 		CTX,
 	)) as Workspace;
 	git(repo, "remote", "add", "origin", "https://github.com/fake-owner/fake-repo.git");
-	const bin = join(dataDir, "bin");
-	const ghCalls = join(dataDir, "gh-calls");
+	const bin = join(tempRoot, "bin");
+	const ghCalls = join(tempRoot, "gh-calls");
 	mkdirSync(bin);
 	writeFileSync(join(bin, "gh"), `#!/bin/sh\necho "$@" >> ${JSON.stringify(ghCalls)}\necho "[]"\n`);
 	chmodSync(join(bin, "gh"), 0o755);
@@ -1137,7 +1140,7 @@ test("a CI poll re-reads the review without fetching origin; a focus read still 
 		{ projectId: "p1", name: "Poll" },
 		CTX,
 	)) as Workspace;
-	const remote = join(dataDir, "poll.git");
+	const remote = join(tempRoot, "poll.git");
 	mkdirSync(remote);
 	git(remote, "init", "--bare");
 	git(repo, "remote", "add", "origin", remote);
@@ -1146,8 +1149,8 @@ test("a CI poll re-reads the review without fetching origin; a focus read still 
 		{ workspaceId: workspace.id, branch: workspace.branch },
 		CTX,
 	);
-	const other = join(dataDir, "poll-other");
-	git(dataDir, "clone", "--branch", workspace.branch, remote, other);
+	const other = join(tempRoot, "poll-other");
+	git(tempRoot, "clone", "--branch", workspace.branch, remote, other);
 	git(other, "config", "user.email", "t@thinkrail.test");
 	git(other, "config", "user.name", "test");
 	writeFileSync(join(other, "teammate.txt"), "teammate\n");
@@ -1176,8 +1179,8 @@ test("a split origin measures the branch against where it is pushed, not where i
 	writeFileSync(join(workspace.worktreePath, "ship.txt"), "ship\n");
 	git(workspace.worktreePath, "add", "-A");
 	git(workspace.worktreePath, "commit", "-m", "ship");
-	const fetchRepo = join(dataDir, "fetch.git");
-	const pushRepo = join(dataDir, "push.git");
+	const fetchRepo = join(tempRoot, "fetch.git");
+	const pushRepo = join(tempRoot, "push.git");
 	for (const bare of [fetchRepo, pushRepo]) {
 		mkdirSync(bare);
 		git(bare, "init", "--bare");
@@ -1191,8 +1194,8 @@ test("a split origin measures the branch against where it is pushed, not where i
 		CTX,
 	);
 
-	const other = join(dataDir, "other");
-	git(dataDir, "clone", fetchRepo, other);
+	const other = join(tempRoot, "other");
+	git(tempRoot, "clone", fetchRepo, other);
 	git(other, "config", "user.email", "t@thinkrail.test");
 	git(other, "config", "user.name", "test");
 	git(other, "switch", "-c", workspace.branch);
@@ -1207,8 +1210,8 @@ test("a split origin measures the branch against where it is pushed, not where i
 		await handleRequest("workspace.branchStatus", { workspaceId: workspace.id }, CTX),
 	).toMatchObject({ published: true, pushesElsewhere: true, ahead: 0, behind: 0 });
 
-	const pushed = join(dataDir, "pushed");
-	git(dataDir, "clone", "--branch", workspace.branch, pushRepo, pushed);
+	const pushed = join(tempRoot, "pushed");
+	git(tempRoot, "clone", "--branch", workspace.branch, pushRepo, pushed);
 	git(pushed, "config", "user.email", "t@thinkrail.test");
 	git(pushed, "config", "user.name", "test");
 	writeFileSync(join(pushed, "later.txt"), "later\n");
@@ -1233,13 +1236,13 @@ test("a split origin whose push repository can't be read reports publication as 
 		{ projectId: "p1", name: "Unreachable push" },
 		CTX,
 	)) as Workspace;
-	const fetchRepo = join(dataDir, "fetch-only.git");
+	const fetchRepo = join(tempRoot, "fetch-only.git");
 	mkdirSync(fetchRepo);
 	git(fetchRepo, "init", "--bare");
 	git(repo, "remote", "add", "origin", fetchRepo);
 	git(workspace.worktreePath, "push", fetchRepo, `HEAD:refs/heads/${workspace.branch}`);
 	git(workspace.worktreePath, "fetch", "origin");
-	git(repo, "remote", "set-url", "--push", "origin", join(dataDir, "missing.git"));
+	git(repo, "remote", "set-url", "--push", "origin", join(tempRoot, "missing.git"));
 
 	const status = await handleRequest("workspace.branchStatus", { workspaceId: workspace.id }, CTX);
 	expect(status).toMatchObject({ hasOrigin: true, pushesElsewhere: true, published: null });
@@ -1315,7 +1318,7 @@ test("the retired ask answer method and respondToTool both refuse an unknown ses
 
 test("template reads resolve a project's current checkout and reject ambiguous locations", async () => {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-	const agentDir = join(dataDir, "agent");
+	const agentDir = join(tempRoot, "agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	try {
 		const globalDir = join(agentDir, "prompts");
@@ -1645,7 +1648,7 @@ test("extension.query answers session insights' sessions.list over the host's se
 			{ id: "w1", projectId: "p1", name: "Default", worktreePath: repo, createdAt: 1 },
 		]),
 	);
-	const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(dataDir, "pi");
+	const agentDir = process.env.PI_CODING_AGENT_DIR ?? join(tempRoot, "pi");
 	const at = Date.parse("2026-11-01T10:00:00.000Z");
 	const fixture = writeFixtureSession(defaultSessionDirFor(agentDir, repo), {
 		cwd: repo,
@@ -1874,7 +1877,7 @@ test("a completion that cannot be saved still counts as sent and never sends the
 	expect(await handleRequest("feedback.survey", {}, CTX)).toMatchObject({
 		survey: { id: "survey-1" },
 	});
-	const blocked = join(dataDir, "blocked");
+	const blocked = join(tempRoot, "blocked");
 	writeFileSync(blocked, "not a directory");
 	process.env.THINKRAIL_DATA_DIR = blocked;
 	try {
@@ -2022,7 +2025,7 @@ test("workspace.rename locks the display name without changing Git or the worktr
 
 test("session.rename persists a bounded title into a closed Pi transcript", async () => {
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
-	const agentDir = join(dataDir, "rename-agent");
+	const agentDir = join(tempRoot, "rename-agent");
 	process.env.PI_CODING_AGENT_DIR = agentDir;
 	try {
 		const rows = (await handleRequest("workspace.list", { projectId: "p1" }, CTX)) as Workspace[];
@@ -2395,10 +2398,10 @@ test.each([true, false])(
 );
 
 test("removeSettled keeps a branch whose commits only the local base has when the push target lacks it", async () => {
-	const fetchRemote = join(dataDir, "fetch.git");
-	const pushRemote = join(dataDir, "push.git");
-	git(dataDir, "init", "--bare", "-q", fetchRemote);
-	git(dataDir, "init", "--bare", "-q", pushRemote);
+	const fetchRemote = join(tempRoot, "fetch.git");
+	const pushRemote = join(tempRoot, "push.git");
+	git(tempRoot, "init", "--bare", "-q", fetchRemote);
+	git(tempRoot, "init", "--bare", "-q", pushRemote);
 	git(repo, "remote", "add", "origin", fetchRemote);
 	git(repo, "push", "-q", "origin", "main");
 	git(repo, "config", "remote.origin.pushurl", pushRemote);
@@ -2509,7 +2512,7 @@ test.skipIf(process.platform === "win32").each([
 });
 
 test("removalCheck names a checkout with an initialised submodule, which removeSettled refuses", async () => {
-	const sub = join(dataDir, "sub");
+	const sub = join(tempRoot, "sub");
 	mkdirSync(sub);
 	git(sub, "init", "-q", "-b", "main");
 	git(sub, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "s");
@@ -2561,8 +2564,8 @@ test.skipIf(process.platform === "win32")(
 		)) as Workspace;
 		const executable = Bun.which("git");
 		if (!executable) throw new Error("Git is required for this test");
-		const marker = join(dataDir, "remove-started");
-		const bin = join(dataDir, "bin");
+		const marker = join(tempRoot, "remove-started");
+		const bin = join(tempRoot, "bin");
 		mkdirSync(bin);
 		writeFileSync(
 			join(bin, "git"),
@@ -2598,9 +2601,9 @@ test.skipIf(process.platform === "win32")(
 		setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd, { id: "removal-fence" }));
 		const executable = Bun.which("git");
 		if (!executable) throw new Error("Git is required for this test");
-		const started = join(dataDir, "move-started");
-		const release = join(dataDir, "move-release");
-		const bin = join(dataDir, "bin");
+		const started = join(tempRoot, "move-started");
+		const release = join(tempRoot, "move-release");
+		const bin = join(tempRoot, "bin");
 		mkdirSync(bin);
 		writeFileSync(
 			join(bin, "git"),
@@ -2662,8 +2665,8 @@ test.skipIf(process.platform === "win32")(
 		)) as Workspace;
 		const executable = Bun.which("git");
 		if (!executable) throw new Error("Git is required for this test");
-		const marker = join(dataDir, "remove-started");
-		const bin = join(dataDir, "bin");
+		const marker = join(tempRoot, "remove-started");
+		const bin = join(tempRoot, "bin");
 		mkdirSync(bin);
 		writeFileSync(
 			join(bin, "git"),
@@ -2789,7 +2792,7 @@ test("workspace mutation handlers reject the Default before any side effect", as
 test("resource handlers scope every read/control to a registered workspace and actual parent", async () => {
 	const priorAgentDir = process.env.PI_CODING_AGENT_DIR;
 	const priorOffline = process.env.PI_OFFLINE;
-	process.env.PI_CODING_AGENT_DIR = join(dataDir, "agent");
+	process.env.PI_CODING_AGENT_DIR = join(tempRoot, "agent");
 	process.env.PI_OFFLINE = "1";
 	configurePiRuntime(
 		await ModelRuntime.create({
@@ -2912,7 +2915,7 @@ test("subagent.list admits only pi-resource-trusted workspace metadata and never
 		);
 	};
 	define(
-		join(dataDir, "pi", "agents"),
+		join(tempRoot, "pi", "agents"),
 		"personal-role",
 		"model: provider/pinned\nthinking: high\n",
 	);

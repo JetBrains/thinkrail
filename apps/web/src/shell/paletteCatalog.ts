@@ -97,6 +97,8 @@ export interface PaletteCatalogDeps {
 	readonly activeWorkspace: Workspace | null;
 	readonly editors: readonly EditorInfo[];
 	readonly historyAvailable: boolean;
+	/** Whether this connection may add a project at all; `canCreateProject` is whether the host can start one. */
+	readonly mayAddProjects: boolean;
 	readonly canCreateProject: boolean;
 	readonly nativeShortcuts: boolean;
 	readonly keybindings: ResolvedKeybindings;
@@ -211,36 +213,38 @@ function workCommands(deps: PaletteCatalogDeps): Command[] {
 			run: actions.newProjectlessChat,
 		});
 	}
-	commands.push(
-		{
-			id: "project.open",
-			title: t("commands.project.open"),
-			group: "work",
-			icon: RiFolderOpenLine,
-			keywords: ["add", "repository", "folder"],
-			mutates: true,
-			run: actions.openProject,
-		},
-		{
-			id: "project.openPath",
-			title: t("commands.project.openPath"),
-			group: "work",
-			icon: RiEdit2Line,
-			keywords: ["add", "path", "folder", "remote", "host"],
-			mutates: true,
-			run: actions.openProjectPath,
-		},
-	);
-	if (deps.canCreateProject) {
-		commands.push({
-			id: "project.create",
-			title: t("commands.project.create"),
-			group: "work",
-			icon: RiSparkling2Line,
-			keywords: ["new", "create", "repository", "init"],
-			mutates: true,
-			run: actions.createProject,
-		});
+	if (deps.mayAddProjects) {
+		commands.push(
+			{
+				id: "project.open",
+				title: t("commands.project.open"),
+				group: "work",
+				icon: RiFolderOpenLine,
+				keywords: ["add", "repository", "folder"],
+				mutates: true,
+				run: actions.openProject,
+			},
+			{
+				id: "project.openPath",
+				title: t("commands.project.openPath"),
+				group: "work",
+				icon: RiEdit2Line,
+				keywords: ["add", "path", "folder", "remote", "host"],
+				mutates: true,
+				run: actions.openProjectPath,
+			},
+		);
+		if (deps.canCreateProject) {
+			commands.push({
+				id: "project.create",
+				title: t("commands.project.create"),
+				group: "work",
+				icon: RiSparkling2Line,
+				keywords: ["new", "create", "repository", "init"],
+				mutates: true,
+				run: actions.createProject,
+			});
+		}
 	}
 	if (contextProjectId !== null) {
 		commands.push({

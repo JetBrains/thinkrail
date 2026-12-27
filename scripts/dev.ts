@@ -1,5 +1,7 @@
 #!/usr/bin/env bun
 
+import { randomBytes } from "node:crypto";
+import { OWNER_TOKEN_PARAM } from "@thinkrail/contracts";
 import { findFreePort, parsePort } from "@thinkrail/shared/freePort";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 
@@ -17,7 +19,11 @@ const webPort = await findFreePort(24269, host);
 
 const openHost = host === "0.0.0.0" || host === "::" ? "localhost" : host;
 const webUrl = `http://${openHost}:${webPort}/`;
+const ownerToken =
+	process.env.THINKRAIL_OWNER_TOKEN?.trim() || randomBytes(32).toString("base64url");
+const ownerUrl = `${webUrl}?${OWNER_TOKEN_PARAM}=${encodeURIComponent(ownerToken)}`;
 printStartupMark({ status: "starting", endpoint: webUrl });
+console.log(`thinkrail dev: ${ownerUrl}`);
 
 const turbo = Bun.spawn(
 	["bunx", "turbo", "run", "dev", "--filter=@thinkrail/web", "--filter=@thinkrail/server"],
@@ -26,6 +32,7 @@ const turbo = Bun.spawn(
 			...process.env,
 			THINKRAIL_PORT: String(port),
 			THINKRAIL_WEB_PORT: String(webPort),
+			THINKRAIL_OWNER_TOKEN: ownerToken,
 		},
 		stdin: "inherit",
 		stdout: "inherit",
@@ -39,15 +46,15 @@ const stop = (): void => {
 process.on("SIGINT", stop);
 process.on("SIGTERM", stop);
 
-void openWhenReady(webUrl);
+void openWhenReady(webUrl, ownerUrl);
 
 process.exit(await turbo.exited);
 
-async function openWhenReady(url: string): Promise<void> {
+async function openWhenReady(url: string, signedInUrl: string): Promise<void> {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		try {
 			await fetch(url);
-			openBrowser(url);
+			openBrowser(signedInUrl);
 			return;
 		} catch {
 			await new Promise((resolve) => setTimeout(resolve, 200));

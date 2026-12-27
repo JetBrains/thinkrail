@@ -1,4 +1,5 @@
 import type {
+	AccessState,
 	Ack,
 	AppConfig,
 	ChatContinuation,
@@ -27,6 +28,7 @@ import type {
 	WsResult,
 } from "@thinkrail/contracts";
 import {
+	ACCESS_PROTOCOL_VERSION,
 	CHANGE_MUTATIONS_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
@@ -52,7 +54,7 @@ import {
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
 import { currentLocale } from "@thinkrail/locales/react";
-import { isChatsContainer, isConnectedGeneration, useAppStore } from "../store";
+import { isChatsContainer, isConnectedGeneration, selectHostAdmin, useAppStore } from "../store";
 import { githubStarToast } from "./githubStar";
 import { createPiEventBatcher, shouldFlushPiEventsBefore } from "./piEventBatcher";
 import { WsTransport } from "./transport";
@@ -305,6 +307,19 @@ export function refreshExtensionCatalog(
 		.catch(() => current()?.installExtensionCatalog("failed"));
 }
 
+/** People & devices for an admin connection; `access.changed` keeps it current afterwards. */
+function refreshAccessState(connectionGeneration: number): void {
+	const store = useAppStore.getState();
+	if ((store.protocolVersion ?? 0) < ACCESS_PROTOCOL_VERSION || !selectHostAdmin(store)) return;
+	void getTransport()
+		.request("access.state", {})
+		.then((state) => {
+			const current = useAppStore.getState();
+			if (isConnectedGeneration(current, connectionGeneration)) current.installAccessState(state);
+		})
+		.catch(() => {});
+}
+
 function refreshLoadedWorkspaceLists(connectionGeneration: number): void {
 	const snapshot = useAppStore.getState();
 	const openProjectIds = new Set(snapshot.projects.map((project) => project.id));
@@ -418,12 +433,14 @@ export function initTransport(): WsTransport {
 				welcome.hostUpdate,
 				typeof welcome.appVersion === "string" ? welcome.appVersion : undefined,
 				welcome.speech,
+				welcome.access,
 			);
 		const connectionGeneration = useAppStore.getState().connectionGeneration;
 		refreshLoadedWorkspaceLists(connectionGeneration);
 		refreshLocalLocales(connectionGeneration);
 		refreshUserThemes(connectionGeneration);
 		refreshUserFonts(connectionGeneration);
+		refreshAccessState(connectionGeneration);
 		if (welcome.protocolVersion >= INSTALLED_EXTENSIONS_PROTOCOL_VERSION)
 			void refreshExtensionCatalog(connectionGeneration);
 		if (welcome.protocolVersion >= WORKSPACE_CREATION_PROTOCOL_VERSION)
@@ -597,6 +614,10 @@ export function initTransport(): WsTransport {
 
 	transport.subscribe(WS_CHANNELS.turnChanged, (data) => {
 		useAppStore.getState().applyTurnChanged(data as TurnChangeSet);
+	});
+
+	transport.subscribe(WS_CHANNELS.accessChanged, (data) => {
+		useAppStore.getState().installAccessState(data as AccessState);
 	});
 
 	transport.subscribe(WS_CHANNELS.settingsChanged, (data) => {

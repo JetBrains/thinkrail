@@ -1,0 +1,215 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	type AccessState,
+	accessCookieNames,
+	PROTOCOL_VERSION,
+	WS_CHANNELS,
+	type WsResponse,
+} from "@thinkrail/contracts";
+import { configurePiRuntime } from "../agent";
+import { resetAnalyticsForTests } from "../analytics";
+import { resetJbcentralStateForTests } from "../auth";
+import { OWNER_TOKEN_ENV, peopleState, viewPrincipal } from "../people";
+import { resetConfigCache } from "../settings";
+import { createServer, type RunningServer } from "./server";
+import { CLOSE_OPCODE, rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
+
+const saved = {
+	agent: process.env.PI_CODING_AGENT_DIR,
+	data: process.env.THINKRAIL_DATA_DIR,
+	offline: process.env.PI_OFFLINE,
+	owner: process.env[OWNER_TOKEN_ENV],
+};
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-access-wire-")));
+let server: RunningServer;
+
+beforeAll(async () => {
+	process.env.THINKRAIL_DATA_DIR = join(root, "data");
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+	process.env.PI_OFFLINE = "1";
+	delete process.env[OWNER_TOKEN_ENV];
+	resetConfigCache();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	server = await createServer({ port: 0, host: "127.0.0.1", analytics: { mute: true } });
+});
+
+afterAll(async () => {
+	await server.shutdown();
+	resetAnalyticsForTests();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	resetConfigCache();
+	for (const [key, value] of [
+		["PI_CODING_AGENT_DIR", saved.agent],
+		["THINKRAIL_DATA_DIR", saved.data],
+		["PI_OFFLINE", saved.offline],
+		[OWNER_TOKEN_ENV, saved.owner],
+	] as const) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	rmSync(root, { recursive: true, force: true });
+});
+
+interface Client {
+	request(id: string, method: string, params: unknown): Promise<WsResponse>;
+	pushes(channel: string): unknown[];
+	closed(): boolean;
+	close(): void;
+}
+
+async function connect(
+	client: string,
+	headers: Record<string, string>,
+	query = "",
+): Promise<Client> {
+	const raw = rawSocketClient(
+		server.port,
+		`/ws?client=${client}&protocol=${PROTOCOL_VERSION}${query}`,
+		headers,
+	);
+	const frames = () => serverFrames(raw.received());
+	const messages = () =>
+		frames()
+			.filter((frame) => frame.opcode === 1)
+			.map((frame) => JSON.parse(frame.text) as { channel?: string; data?: unknown; id?: string });
+	await until(
+		() => messages().some((message) => message.channel === WS_CHANNELS.serverWelcome),
+		`${client}'s welcome`,
+	);
+	return {
+		async request(id, method, params) {
+			sendTextFrame(raw.socket, JSON.stringify({ id, method, params }));
+			await until(() => messages().some((message) => message.id === id), `the reply to ${id}`);
+			return messages().find((message) => message.id === id) as WsResponse;
+		},
+		pushes: (channel) =>
+			messages()
+				.filter((message) => message.channel === channel)
+				.map((message) => message.data),
+		closed: () => frames().some((frame) => frame.opcode === CLOSE_OPCODE),
+		close: () => raw.socket.destroy(),
+	};
+}
+
+function personSession(role: "prompter" | "owner", name: string) {
+	const state = peopleState();
+	const person = state.store.addPerson({ name, role });
+	const device = state.store.addDevice(person.id, {
+		name: "Phone",
+		publicKey: Buffer.alloc(32, name.charCodeAt(0)).toString("base64url"),
+	});
+	const session = state.sessions.create(person.id, device.id);
+	const cookie = accessCookieNames(server.port).session;
+	return { person, device, cookie: { Cookie: `${cookie}=${session.value}` } };
+}
+
+test("people are managed by admins only: pushes reach admins, and a revoke closes the device at once", async () => {
+	const owner = await connect("owner", {}, `&owner=${server.ownerToken}`);
+	const olya = personSession("prompter", "Olya");
+	const prompter = await connect("prompter", olya.cookie);
+	const admin = personSession("owner", "Ivan");
+	const adminDevice = await connect("admin", admin.cookie);
+	try {
+		const state = await owner.request("s1", "access.state", {});
+		expect(state.ok).toBe(true);
+		const people = (state.result as AccessState).people;
+		expect(people.map((person) => [person.name, person.role, person.owner])).toEqual([
+			["Owner", "owner", true],
+			["Olya", "prompter", false],
+			["Ivan", "owner", false],
+		]);
+
+		expect(await prompter.request("p1", "access.state", {})).toMatchObject({
+			ok: false,
+			errorCode: "ACCESS_DENIED",
+		});
+		expect(
+			await prompter.request("p2", "access.revokeDevice", { deviceId: olya.device.id }),
+		).toMatchObject({ ok: false, errorCode: "ACCESS_DENIED" });
+
+		const invite = await owner.request("s2", "access.invite", { role: "viewer", name: "Pat" });
+		expect(invite.result).toMatchObject({
+			inviteId: expect.any(String),
+			token: expect.any(String),
+		});
+		await until(
+			() => owner.pushes(WS_CHANNELS.accessChanged).length > 0,
+			"access.changed on the owner's socket",
+		);
+		await until(
+			() => adminDevice.pushes(WS_CHANNELS.accessChanged).length > 0,
+			"access.changed on an admin person's socket",
+		);
+		expect(prompter.pushes(WS_CHANNELS.accessChanged)).toEqual([]);
+
+		expect(
+			await owner.request("s3", "access.revokeDevice", { deviceId: olya.device.id }),
+		).toMatchObject({ ok: true });
+		await until(() => prompter.closed(), "the revoked device's socket to close");
+		expect(peopleState().store.findDevice(olya.device.id)).toBeUndefined();
+		expect(adminDevice.closed()).toBe(false);
+
+		expect(await owner.request("s4", "access.removePerson", { personId: "p_gone" })).toMatchObject({
+			ok: false,
+			errorCode: "ACCESS_UNKNOWN",
+		});
+		expect(
+			await owner.request("s5", "access.removePerson", { personId: admin.person.id }),
+		).toMatchObject({ ok: true });
+		await until(() => adminDevice.closed(), "the removed person's socket to close");
+	} finally {
+		owner.close();
+		prompter.close();
+		adminDevice.close();
+	}
+});
+
+test("rotating the owner token answers the new one, then signs every old-token socket out", async () => {
+	const before = server.ownerToken;
+	const owner = await connect("rotating-owner", {}, `&owner=${before}`);
+	try {
+		const rotated = await owner.request("r1", "access.rotateOwnerToken", {});
+		const { token } = rotated.result as { token: string };
+		expect(token).not.toBe(before);
+		expect(server.ownerToken).toBe(token);
+		await until(() => owner.closed(), "the old-token socket to close");
+		const refused = await fetch(`http://127.0.0.1:${server.port}/ws?owner=${before}`);
+		expect(refused.status).toBe(401);
+	} finally {
+		owner.close();
+	}
+});
+
+test("any principal that reads a workspace mints a view token for one of its folders over the wire", async () => {
+	const owner = await connect("view-owner", {}, `&owner=${server.ownerToken}`);
+	const pat = personSession("prompter", "Pat");
+	const prompter = await connect("view-prompter", pat.cookie);
+	try {
+		for (const [client, id] of [
+			[owner, "v1"],
+			[prompter, "v2"],
+		] as const) {
+			const minted = await client.request(id, "access.viewToken", {
+				workspaceId: "w1",
+				path: "site/index.html",
+			});
+			expect(minted.ok).toBe(true);
+			const { token, expiresAt } = minted.result as { token: string; expiresAt: number };
+			expect(typeof token).toBe("string");
+			expect(expiresAt).toBeGreaterThan(Date.now());
+			expect(viewPrincipal(peopleState(), token, "w1", "site/page.css").kind).not.toBe("anonymous");
+			expect(viewPrincipal(peopleState(), token, "w1", "notes.md").kind).toBe("anonymous");
+		}
+		expect(
+			await prompter.request("v3", "access.viewToken", { workspaceId: "w1", path: "../x.html" }),
+		).toMatchObject({ ok: false });
+	} finally {
+		owner.close();
+		prompter.close();
+	}
+});

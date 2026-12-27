@@ -6,7 +6,7 @@ import type { Project, TextSearchBatch, TextSearchMatch, Workspace } from "@thin
 import { TEXT_SEARCH_LIMITS } from "@thinkrail/contracts";
 import { classifyBytes } from "../fs";
 import { observeLoggedErrors } from "../log";
-import type { SearchRoot } from "./providers";
+import type { FileStat, SearchRoot } from "./providers";
 import { createSearchService } from "./service";
 import {
 	caseVariantsPattern,
@@ -23,9 +23,17 @@ async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
 
 const isText = (bytes: Uint8Array) => classifyBytes(bytes).text;
 
-async function collect(root: SearchRoot, query: TextQuery, signal = new AbortController().signal) {
+async function collect(
+	root: SearchRoot,
+	query: TextQuery,
+	signal = new AbortController().signal,
+	stat?: FileStat,
+) {
 	const batches: Omit<TextSearchBatch, "seq">[] = [];
-	await searchText(root, query, (batch) => batches.push(batch), signal, { isText });
+	await searchText(root, query, (batch) => batches.push(batch), signal, {
+		isText,
+		...(stat ? { stat } : {}),
+	});
 	const files = new Map<string, TextSearchMatch[]>();
 	for (const batch of batches) {
 		for (const file of batch.files)
@@ -150,6 +158,19 @@ describe("searchText", () => {
 	afterAll(() => {
 		rmSync(dir, { recursive: true, force: true });
 		rmSync(plain, { recursive: true, force: true });
+	});
+
+	test("a file the host would not serve is not quoted", async () => {
+		const { files } = await collect(
+			root,
+			query("needles and a needle"),
+			undefined,
+			(_root, path) => (path === "tracked.txt" ? "missing" : 1),
+		);
+		expect(files.size).toBe(0);
+		expect((await collect(root, query("needles and a needle"))).files.has("tracked.txt")).toBe(
+			true,
+		);
 	});
 
 	test("tracked and new files match; ignored, binary, non-UTF-8 and oversized files never do", async () => {

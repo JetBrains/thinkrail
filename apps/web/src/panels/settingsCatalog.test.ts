@@ -57,7 +57,7 @@ describe("the settings catalog", () => {
 	test("every entry lives in a live section", () => {
 		const live = new Set<SettingsSection>([
 			SettingsSection.Feedback,
-			...settingsNavGroups(Number.MAX_SAFE_INTEGER, true).flatMap((group) =>
+			...settingsNavGroups(Number.MAX_SAFE_INTEGER, true, true).flatMap((group) =>
 				group.sections.map((section) => section.id),
 			),
 		]);

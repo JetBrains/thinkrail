@@ -8,6 +8,7 @@ export {
 export {
 	acknowledgeProjectSkills,
 	approveProjectMcpServer,
+	assertFolderAdoptable,
 	assertOutsideChatsRoot,
 	closeProject,
 	createProject,

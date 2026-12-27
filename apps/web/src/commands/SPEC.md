@@ -54,9 +54,9 @@ not reproduce.
 | Start work from the typed text (the Start work row, `Mod+↵` from any row) | the same shell `NewWorkspaceDialog`, opened with the text as its prompt through `PaletteStart.openDialog` — nothing starts without the dialog | a context repository, or a host with chats without a project (the dialog then opens on its chat target); a typed query in All or Work | yes |
 | `workspace.openDefault` Work in project folder | `panels/defaultWorkspace.enterDefaultWorkspace` | context repository | yes |
 | `chat.new` New chat | `panels/openChat.startChatInTab` | active workspace, online | yes |
-| `project.open` Open project… | `panels/useOpenProject.pickAndOpen` (dialogs mounted by shell) | online | yes |
-| `project.openPath` Open project by path… | `panels/useOpenProject.enterHostPath` | online | yes |
-| `project.create` Start a new project… | `panels/useOpenProject.startNewProject` (`CreateProjectDialog`; a setup intent starts the setup chat) | a host serving `project.create` (v94), online | yes |
+| `project.open` Open project… | `panels/useOpenProject.pickAndOpen` (dialogs mounted by shell) | `selectMayAddProjects`, online | yes |
+| `project.openPath` Open project by path… | `panels/useOpenProject.enterHostPath` | `selectMayAddProjects`, online | yes |
+| `project.create` Start a new project… | `panels/useOpenProject.startNewProject` (`CreateProjectDialog`; a setup intent starts the setup chat) | `selectMayAddProjects`, a host serving `project.create` (v94), online | yes |
 | Reopen a recent project | `AddProjectMenu` recents | a recent path | Row UI |
 | `chat.history` Search chat history (`Ctrl+R`) | `shell/chordActions.openChatHistory` | a chat tab | yes |
 | `view.show.{specs,files,artifacts,review,plan}` (every `LayoutToolId` but `projects`) | `store.requestToolView` | active workspace | yes |

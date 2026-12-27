@@ -63,6 +63,7 @@ export default defineConfig(({ mode }) => {
 				"/attachments": { target: `http://localhost:${hostPort}` },
 				"/images": { target: `http://localhost:${hostPort}` },
 				"/view": { target: `http://localhost:${hostPort}` },
+				"/access": { target: `http://localhost:${hostPort}` },
 			},
 		},
 		worker: { format: "es", plugins: () => [diffsStub()] },

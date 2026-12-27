@@ -16,6 +16,8 @@ export interface DesktopHost {
 	};
 	port: number;
 	requested: number;
+	/** Opens the webview as the local owner (`?owner=`); the host redirects it into a cookie. */
+	ownerToken: string;
 	reportError(error: unknown, scope: string): void;
 }
 

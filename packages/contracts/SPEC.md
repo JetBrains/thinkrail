@@ -28,7 +28,7 @@ table (§ Method access), kept here so a client can hide what its principal may 
   bootstrapping into a repository — an expected, transient refusal Error Tracking must not count as a bug),
   `PROJECT_CLONE_INVALID`, `PROJECT_CLONE_FAILED`, and `PROJECT_CLONE_CLEANUP_FAILED` (input
   correction, Git failure, and incomplete cleanup requiring filesystem intervention),
-  `CHATS_CONTAINER` / `CHAT_WORKSPACE` / `NOT_A_CHAT` /
+  `HOST_STATE` (a folder or file of the host's own data), `CHATS_CONTAINER` / `CHAT_WORKSPACE` / `NOT_A_CHAT` /
   `CHATS_STORE_UNAVAILABLE` (a repository door asked of the Chats container or a chat without a project,
   a chat method asked of something else, and the chats store unavailable — names the retry), and the three
   ways a chat refuses to start something, which a client must not confuse: **`CHAT_HAS_SESSION`** (a second
@@ -297,7 +297,9 @@ or a path that is not in that method's params fails to compile.
   `read` observes state or refreshes a host cache; `write` changes domain state of the named resources
   (prompting included — what a guest-driven turn may then run is the agent's tool policy, not this
   table); `execute` runs commands or reaches host files directly (terminal attach/write/resize,
-  `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`); `admin` changes the host itself —
+  `attachments.copyLocal`, `fs.openExternally`, `workspace.openIn`) or points the host at a folder of the
+  caller's choice (`project.open` / `inspect` / `init` / `create` / `cloneDestination` / `clone` /
+  `cancelClone`, `dialog.selectDirectory`): a project makes its folder readable to every role; `admin` changes the host itself —
   settings, environment, credentials, installed code (packages, extensions, MCP servers, speech), trust,
   and personal skills/rules/templates, which every later session loads.
 - **Resources** (`ACCESS_RESOURCE_KINDS`): `project`, `workspace`, `session`, `terminal`, `dialog` (a pending
@@ -305,6 +307,42 @@ or a path that is not in that method's params fails to compile.
   whose params name none of its listed resources acts on the whole host.
 - **`ACCESS_DENIED`** is the `WsErrorCode` of a refused request.
 - `extension.query` is a host-level `write` until extensions declare their own query policies.
+
+## Access (v149)
+
+`access.ts` is the wire of who may connect ([[remote-access]], [[submodule-server-people]]), from
+**`ACCESS_PROTOCOL_VERSION`** (149):
+
+- **Roles** `ACCESS_ROLES` (`viewer`, `prompter`, `full`, `owner`; `isAccessRole`), the principal summary
+  `AccessPrincipalSummary { kind: "owner" | "person" | "anonymous", personId?, name?, role }` that
+  `server.welcome.access` (`ServerWelcomeAccess`) and `GET /access/whoami` carry, and
+  `normalizeAccessName` (one line, trimmed, at most `ACCESS_NAME_MAX_LENGTH`), shared by host and UI.
+- **HTTP** under `ACCESS_ROUTE` (`/access/`): `AccessWhoami`, `AccessChallenge`, `AccessSessionRequest`,
+  `AccessClaimRequest`, `AccessJoinRequest` → `AccessJoinResult`, `AccessJoinStatusRequest` →
+  `AccessJoinStatusResult`, `AccessSignedIn`; every `POST` carries `ACCESS_REQUEST_HEADER`; a refusal is
+  `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
+  the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
+  owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
+  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment key `ACCESS_LINK_TOKEN_KEY`.
+- **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,
+  expiresAt }`) is `read` on `workspaceId`, not admin: any principal that reads a workspace may lend that
+  read, briefly, to the folder of one page it opens at `/view/~<token>/<workspace>/<path>`
+  (`VIEW_TOKEN_PREFIX`), a URL that carries no cookie.
+- **Wire methods**, the rest all host `admin` in `METHOD_POLICIES`: `access.state` → `AccessState { hostId,
+  fingerprint, hostName, people: AccessPerson[], pending: PendingJoin[], invites: AccessInviteSummary[] }`;
+  `access.invite` (`AccessInviteParams { role, forPersonId?, requireApproval? (default true), name?,
+  ttlMinutes? (default 10, at most 7 days) }`) → `AccessInviteCreated { inviteId, token, expiresAt }`, the
+  client building `<origin>/join#k=<token>`; `access.cancelInvite`, `access.approveJoin`,
+  `access.denyJoin`, `access.renamePerson`, `access.renameDevice`, `access.setRole`,
+  `access.revokeDevice`, `access.removePerson` → `Ack`; `access.rotateOwnerToken` → `{ token }`. The push
+  channel **`access.changed`** carries `AccessState` to admin principals only. **`ACCESS_UNKNOWN`** is the
+  `WsErrorCode` of a request naming a person, device, invite or join that is gone.
+- **Proof bytes**, so the host (`node:crypto`) and the browser (`crypto.subtle`) build them identically:
+  `sessionTranscript`, `claimTranscript`, `joinTranscript` (`utf8("thinkrail/<purpose>/v1")` followed by
+  the raw 32-byte host key, challenge and token id), `tokenMacInput` (`devicePub || challenge`, the
+  HMAC-SHA256 input keyed by the link token), `joinCodeInput` + `joinCode` (six digits from the first four
+  bytes of its SHA-256), with `bytesToBase64Url` / `base64UrlToBytes` / `isAccessKey` (unpadded base64url
+  of exactly `ACCESS_KEY_BYTES`).
 
 ## Contents
 

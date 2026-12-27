@@ -154,10 +154,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
    403 to a `Host` that is not loopback, an IP literal, the bind host, a Tailscale `*.ts.net` name or a
    `THINKRAIL_ALLOWED_HOSTS` entry (DNS rebinding), and a WebSocket upgrade whose `Origin` is present but
    not that `Host` — `null` included — is refused too (cross-site hijacking). Non-browser clients send no
-   `Origin` and stay unaffected ([[submodule-server-host]]). Every connection is the local owner today, yet
-   every wire request, byte route and side socket already passes one authorization check
-   ([[submodule-server-access]]); the people, devices and grants that will make other principals, and why
-   loopback alone stops implying the owner, are decided in [[remote-access]].
+   `Origin` and stay unaffected ([[submodule-server-host]]). The local owner is whoever holds the host's
+   owner token, never whoever reached loopback, and other people connect as devices with a host role
+   ([[submodule-server-people]]); every wire request, byte route and side socket passes one authorization
+   check ([[submodule-server-access]]), and the rest of the design is in [[remote-access]].
 8. **Hydrate-then-stream (every client reconstructs domain state from the host).** A client never relies on
    having *witnessed* events to know domain state—on connect it **reads** current state, then **subscribes**
    to live deltas. The host exposes `project.list` / `workspace.list` / **`session.list`** /

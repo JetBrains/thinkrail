@@ -14,6 +14,7 @@ import { git } from "./fixtures/git";
 import {
 	E2E_DATA_DIR,
 	E2E_FIXTURE_REPO,
+	E2E_LANE_DIR,
 	E2E_PICK_DIR_POINTER,
 	E2E_PLAIN_DIR,
 } from "./fixtures/paths";
@@ -98,7 +99,7 @@ async function openProjectActions(page: Page, row: Locator): Promise<Locator> {
 }
 
 function seedSecondRepo(name = "second-project"): string {
-	const repo = join(E2E_DATA_DIR, name);
+	const repo = join(E2E_LANE_DIR, name);
 	rmSync(repo, { recursive: true, force: true });
 	mkdirSync(repo, { recursive: true });
 	git(repo, "init", "-b", "main");

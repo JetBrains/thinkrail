@@ -15,6 +15,7 @@ import {
 	writeE2eAgentSettings,
 } from "./fixtures/centralAgent";
 import { writeFakeGh, writeHermeticE2eShell } from "./fixtures/executables";
+import { writeOwnerStorageState } from "./fixtures/owner";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
 	E2E_CENTRAL_EXTENSION_SOURCE,
@@ -26,6 +27,7 @@ import {
 	E2E_GH_SCENARIO,
 	E2E_HOME_DIR,
 	E2E_INSTALLED_FONTS,
+	E2E_LANE_DIR,
 	E2E_PI_AGENT_DIR,
 	E2E_PI_MODELS_SEED,
 	E2E_PICK_DIR_POINTER,
@@ -61,7 +63,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 	const centralMode = isRealCentralE2e();
 	try {
 		const globalCentralArtifact = centralMode ? findGlobalCentralArtifact() : undefined;
-		removeTree(E2E_DATA_DIR);
+		removeTree(E2E_LANE_DIR);
 		mkdirSync(E2E_DATA_DIR, { recursive: true });
 		writeFileSync(join(E2E_DATA_DIR, "config.json"), JSON.stringify(E2E_BASE_CONFIG));
 		writeFileSync(
@@ -115,14 +117,15 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		declareStandaloneExtensions();
 	} catch (error) {
 		if (!centralMode) throw error;
-		removeTree(E2E_DATA_DIR);
+		removeTree(E2E_LANE_DIR);
 		throw centralSetupFailure(error);
 	}
 
 	const baseURL = config?.projects[0]?.use.baseURL;
 	if (!centralMode) {
 		if (!baseURL) return undefined;
-		return E2eWire.connect(Number(new URL(baseURL).port))
+		return writeOwnerStorageState(baseURL)
+			.then(() => E2eWire.connect(Number(new URL(baseURL).port)))
 			.then(async (wire) => {
 				try {
 					await waitForStandaloneExtensions(wire);
@@ -135,7 +138,8 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 			.then(() => seedAnalyticsConsent(baseURL, false, true))
 			.then(() => undefined);
 	}
-	return E2eWire.connect()
+	return (baseURL ? writeOwnerStorageState(baseURL) : Promise.resolve())
+		.then(() => E2eWire.connect())
 		.then(async (wire) => {
 			try {
 				await wire.request("settings.update", { config: E2E_BASE_CONFIG });
@@ -146,7 +150,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 			}
 		})
 		.catch((error: unknown) => {
-			removeTree(E2E_DATA_DIR);
+			removeTree(E2E_LANE_DIR);
 			throw centralSetupFailure(error);
 		});
 }

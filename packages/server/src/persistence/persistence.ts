@@ -97,7 +97,8 @@ export function isUnderChatsRoot(path: string): boolean {
 	return within(chatsRoot(), resolve(path));
 }
 
-function realThroughAncestors(path: string): string {
+/** A path with its nearest existing ancestor resolved through `realpath`. */
+export function realThroughAncestors(path: string): string {
 	const rest: string[] = [];
 	for (let current = resolve(path); ; ) {
 		try {

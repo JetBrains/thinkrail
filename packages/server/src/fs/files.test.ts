@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
@@ -290,3 +298,19 @@ test.skipIf(!caseInsensitiveTmp || process.platform === "win32")(
 		expect(() => resolveInWorktree("w1", "srcalias", false)).not.toThrow();
 	},
 );
+
+test("the host's own state is refused by reads, probes and entry operations of a workspace that holds it", () => {
+	const home = join(dataDir, "worktree");
+	const state = join(home, ".thinkrail-state");
+	mkdirSync(join(state, "access"), { recursive: true });
+	writeFileSync(join(state, "access", "owner-token"), "secret");
+	writeFileSync(join(state, "workspaces.json"), readFileSync(join(dataDir, "workspaces.json")));
+	process.env.THINKRAIL_DATA_DIR = state;
+
+	expect(readFile("w1", "src/auth/login.ts").content).toBe("export {};\n");
+	expect(() => readFile("w1", ".thinkrail-state/access/owner-token")).toThrow("is not served");
+	expect(() => readDir("w1", ".thinkrail-state")).toThrow("is not served");
+	expect(() => resolveInWorktree("w1", ".thinkrail-state", false)).toThrow("is not served");
+	expect(readableFileSize(home, ".thinkrail-state/access/owner-token")).toBe("missing");
+	expect(worktreeEntryKind(home, ".thinkrail-state/access")).toBeNull();
+});

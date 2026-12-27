@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { locateDesktopLauncher, waitForDocument, within } from "@thinkrail/artifact-tests";
 import { artifactHostEnvironment } from "./artifactPlaywright";
 import { buildExtensionFixtures } from "./extensionFixtures";
+import { writeOwnerStorageState } from "./fixtures/owner";
 import {
 	E2E_DESKTOP_CACHE,
 	E2E_DESKTOP_CONTROL_FILE,
@@ -156,6 +157,7 @@ try {
 	const started = await startDesktop();
 	desktop = started.desktop;
 	const { origin } = started;
+	await writeOwnerStorageState(origin);
 	const [laneArgs = []] = await testListArgs;
 	const playwright = Bun.spawn(
 		[process.execPath, "x", "playwright", "test", ...playwrightArgs, ...laneArgs],

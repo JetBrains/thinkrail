@@ -10,6 +10,7 @@ import {
 	resolveTerminalPaths,
 } from "./terminalPaths";
 
+let tempRoot: string;
 let dataDir: string;
 let root: string;
 let other: string;
@@ -24,7 +25,7 @@ function file(path: string, content = "x\n"): void {
 function locate(
 	candidates: readonly string[],
 	cwds: readonly string[] | (() => Promise<readonly string[]>) = [],
-	home = join(dataDir, "home"),
+	home = join(tempRoot, "home"),
 ) {
 	return locateTerminalPaths(
 		{ workspaceId: "w1", cwds: typeof cwds === "function" ? cwds : async () => cwds },
@@ -37,11 +38,13 @@ const found = (kind: "file" | "dir", relPath: string) => ({ kind, relPath });
 const none = { kind: null, relPath: null };
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-terminal-paths-"));
+	tempRoot = mkdtempSync(join(tmpdir(), "trpi-terminal-paths-"));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
-	root = join(dataDir, "repo");
+	root = join(tempRoot, "repo");
 	other = join(dataDir, "worktrees", "w2");
-	outside = join(dataDir, "outside");
+	outside = join(tempRoot, "outside");
 	file(join(root, "src", "auth", "login.ts"));
 	file(join(root, "sub", "y.py"));
 	file(join(root, "launcher.py"));
@@ -63,7 +66,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 });
@@ -130,12 +133,12 @@ describe("locateTerminalPaths", () => {
 	});
 
 	test("~ expands to the home directory before ownership is checked", async () => {
-		expect(await locate(["~/sub/y.py", "~"], [], dataDir)).toEqual([none, none]);
+		expect(await locate(["~/sub/y.py", "~"], [], tempRoot)).toEqual([none, none]);
 		expect(await locate(["~/sub/y.py", "~/src"], [], root)).toEqual([
 			found("file", "sub/y.py"),
 			found("dir", "src"),
 		]);
-		expect(await locate(["~/repo/launcher.py"], [], dataDir)).toEqual([
+		expect(await locate(["~/repo/launcher.py"], [], tempRoot)).toEqual([
 			found("file", "launcher.py"),
 		]);
 	});

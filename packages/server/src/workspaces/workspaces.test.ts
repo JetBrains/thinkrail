@@ -75,6 +75,7 @@ const canSymlink = (() => {
 
 const posix = test.skipIf(process.platform === "win32");
 
+let tempRoot: string;
 let dataDir: string;
 let repo: string;
 const savedDataDir = process.env.THINKRAIL_DATA_DIR;
@@ -89,9 +90,11 @@ async function worktrees(projectId = "p1") {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-ws-test-")));
+	tempRoot = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-ws-test-")));
+	dataDir = join(tempRoot, "data");
+	mkdirSync(dataDir);
 	process.env.THINKRAIL_DATA_DIR = dataDir;
-	repo = join(dataDir, "repo");
+	repo = join(tempRoot, "repo");
 	mkdirSync(repo);
 	git(repo, "init", "-b", "main");
 	git(repo, "config", "user.email", "t@thinkrail.test");
@@ -109,13 +112,13 @@ beforeEach(() => {
 afterEach(() => {
 	setWorkspacePublisher(null);
 	setWorktreeDirectoryResolver(null);
-	rmSync(dataDir, { recursive: true, force: true });
+	rmSync(tempRoot, { recursive: true, force: true });
 	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
 	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
 });
 
 test("a configured worktree directory takes new managed worktrees as <root>/<slug>/<branch>", async () => {
-	const root = join(dataDir, "nearby");
+	const root = join(tempRoot, "nearby");
 	setWorktreeDirectoryResolver(() => root);
 	const ws = await createWorkspace("p1");
 	expect(ws.worktreePath).toBe(join(root, "repo", ws.branch));
@@ -130,12 +133,12 @@ test("an empty or non-absolute worktree directory falls back to the data-dir def
 		const ws = await createWorkspace("p1");
 		expect(ws.worktreePath).toBe(join(dataDir, "worktrees", "repo", `workspace-${index + 1}`));
 	}
-	expect(existsSync(join(dataDir, "relative"))).toBe(false);
+	expect(existsSync(join(tempRoot, "relative"))).toBe(false);
 });
 
 test("changing the worktree directory never moves or deletes existing worktrees", async () => {
-	const first = join(dataDir, "first");
-	const second = join(dataDir, "second");
+	const first = join(tempRoot, "first");
+	const second = join(tempRoot, "second");
 	setWorktreeDirectoryResolver(() => first);
 	const a = await createWorkspace("p1");
 	writeFileSync(join(a.worktreePath, "work.txt"), "uncommitted\n");
@@ -174,10 +177,10 @@ test("a worktree directory inside a managed workspace is refused before anything
 });
 
 test("a worktree directory inside a user's checkout is refused", async () => {
-	const external = join(dataDir, "attached");
+	const external = join(tempRoot, "attached");
 	git(repo, "worktree", "add", external, "-b", "feature/attached", "main");
 	await openExistingWorktree("p1", external);
-	for (const root of [repo, join(repo, ".worktrees"), dataDir, join(external, "worktrees")]) {
+	for (const root of [repo, join(repo, ".worktrees"), tempRoot, join(external, "worktrees")]) {
 		setWorktreeDirectoryResolver(() => root);
 		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
 	}
@@ -191,7 +194,7 @@ test.skipIf(!canSymlink)(
 	"a worktree directory reached through a symlink is checked at its real location",
 	async () => {
 		const first = await createWorkspace("p1");
-		const alias = join(dataDir, "alias");
+		const alias = join(tempRoot, "alias");
 		symlinkSync(first.worktreePath, alias);
 		setWorktreeDirectoryResolver(() => join(alias, "worktrees"));
 		await expect(createWorkspace("p1")).rejects.toMatchObject({ code: "WORKSPACE_PATH_TAKEN" });
@@ -200,12 +203,12 @@ test.skipIf(!canSymlink)(
 );
 
 test("the default worktree root stays usable inside a user's checkout, such as a home-folder repo", async () => {
-	git(dataDir, "init", "-b", "main");
+	git(tempRoot, "init", "-b", "main");
 	writeFileSync(
 		join(dataDir, "projects.json"),
 		JSON.stringify([
 			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
+			{ id: "p0", name: "home", path: tempRoot, slug: "home", lastOpened: 0 },
 		]),
 	);
 	for (const configured of [undefined, join(dataDir, "worktrees")]) {
@@ -279,7 +282,7 @@ test("completing initial-terminal reservation clears the durable marker exactly 
 });
 
 test("createWorkspace branches off a locally-present remote ref without a network fetch", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
+	const remoteRepo = join(tempRoot, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -293,7 +296,7 @@ test("createWorkspace branches off a locally-present remote ref without a networ
 });
 
 test("createWorkspace checks out the remote-tracking ref, not a local branch of the same name", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
+	const remoteRepo = join(tempRoot, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -315,7 +318,7 @@ test("createWorkspace checks out the remote-tracking ref, not a local branch of 
 posix(
 	"a remote list that times out fails createWorkspace instead of checking out a local decoy",
 	async () => {
-		const remoteRepo = join(dataDir, "remote.git");
+		const remoteRepo = join(tempRoot, "remote.git");
 		git(repo, "init", "--bare", remoteRepo);
 		git(repo, "remote", "add", "origin", remoteRepo);
 		git(repo, "push", "origin", "main");
@@ -337,7 +340,7 @@ posix(
 );
 
 test("createWorkspace fails with git's own words when the base fetch fails", async () => {
-	git(repo, "remote", "add", "origin", join(dataDir, "missing.git"));
+	git(repo, "remote", "add", "origin", join(tempRoot, "missing.git"));
 
 	const create = createWorkspace("p1", undefined, "origin/main");
 
@@ -348,7 +351,7 @@ test("createWorkspace fails with git's own words when the base fetch fails", asy
 });
 
 test("createWorkspace names the refspec when a fetch succeeds without landing the ref", async () => {
-	const remoteRepo = join(dataDir, "narrow.git");
+	const remoteRepo = join(tempRoot, "narrow.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -367,7 +370,7 @@ test("createWorkspace names the refspec when a fetch succeeds without landing th
 });
 
 test("createWorkspace leaves the new branch with no upstream", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
+	const remoteRepo = join(tempRoot, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -382,9 +385,9 @@ test("createWorkspace leaves the new branch with no upstream", async () => {
 });
 
 test("listExistingWorktrees shows unattached branch and detached checkouts only", async () => {
-	const external = join(dataDir, "existing auth checkout");
+	const external = join(tempRoot, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
-	const detached = join(dataDir, "detached checkout");
+	const detached = join(tempRoot, "detached checkout");
 	git(repo, "worktree", "add", "--detach", detached, "main");
 	const managed = await createWorkspace("p1");
 
@@ -400,7 +403,7 @@ test("listExistingWorktrees shows unattached branch and detached checkouts only"
 });
 
 test("openExistingWorktree adopts idempotently and removal never reclaims the checkout", async () => {
-	const external = join(dataDir, "existing auth checkout");
+	const external = join(tempRoot, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
 	writeFileSync(join(external, "staged.txt"), "keep staged\n");
 	git(external, "add", "staged.txt");
@@ -450,13 +453,13 @@ test("openExistingWorktree adopts idempotently and removal never reclaims the ch
 });
 
 test("openExistingWorktree rejects detached and unrelated paths", async () => {
-	const detached = join(dataDir, "detached checkout");
+	const detached = join(tempRoot, "detached checkout");
 	git(repo, "worktree", "add", "--detach", detached, "main");
 	await expect(openExistingWorktree("p1", detached)).rejects.toThrow(
 		"Detached HEAD worktrees cannot be opened; create a branch first",
 	);
 
-	const unrelated = join(dataDir, "unrelated");
+	const unrelated = join(tempRoot, "unrelated");
 	mkdirSync(unrelated);
 	await expect(openExistingWorktree("p1", unrelated)).rejects.toThrow(
 		"The selected path is not a registered worktree of this project",
@@ -464,7 +467,7 @@ test("openExistingWorktree rejects detached and unrelated paths", async () => {
 });
 
 test("existing worktrees represented by another project are rejected before its Default exists", async () => {
-	const external = join(dataDir, "existing auth checkout");
+	const external = join(tempRoot, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
 	writeFileSync(
 		join(dataDir, "projects.json"),
@@ -483,7 +486,7 @@ test("existing worktrees represented by another project are rejected before its 
 });
 
 test("external workspace branch metadata converges on refresh and list", async () => {
-	const external = join(dataDir, "existing auth checkout");
+	const external = join(tempRoot, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
 	const workspace = await openExistingWorktree("p1", external);
 	await listWorkspaces("p1");
@@ -517,7 +520,7 @@ test("external workspace branch metadata converges on refresh and list", async (
 });
 
 async function withGitWrapper<T>(script: string, run: () => T | Promise<T>): Promise<T> {
-	const bin = join(dataDir, "wrapped-bin");
+	const bin = join(tempRoot, "wrapped-bin");
 	mkdirSync(bin, { recursive: true });
 	writeFileSync(join(bin, "git"), `#!/bin/sh\n${script}\nexec "${Bun.which("git")}" "$@"\n`);
 	chmodSync(join(bin, "git"), 0o755);
@@ -651,7 +654,7 @@ test.each([
 ])("published workspace branches keep their Git identity (%s)", async (_case, remote, upstream) => {
 	const ws = await createWorkspace("p1");
 	const sibling = await createWorkspace("p1", undefined, ws.branch);
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", remote, remoteRepo);
 	git(ws.worktreePath, "push", ...(upstream ? ["--set-upstream"] : []), remote, ws.branch);
@@ -696,7 +699,7 @@ test.each([
 
 test("published workspace branches keep an upstream whose tracking ref was pruned", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
@@ -716,7 +719,7 @@ test("published workspace branches keep an upstream whose tracking ref was prune
 
 test("published workspace branches keep an upstream with a different branch name", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(ws.worktreePath, "push", "--set-upstream", "origin", "HEAD:refs/heads/already-published");
@@ -732,7 +735,7 @@ test("published workspace branches keep an upstream with a different branch name
 
 test("a remote branch with only the same basename does not prevent workspace naming", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(ws.worktreePath, "push", "origin", `HEAD:refs/heads/feature/${ws.branch}`);
@@ -747,12 +750,12 @@ test("a remote branch with only the same basename does not prevent workspace nam
 test.each(["teammate", "squashed workspace"])(
 	"a fetched same-name branch from a %s does not prevent workspace naming",
 	async (source) => {
-		const remoteRepo = join(dataDir, "origin.git");
+		const remoteRepo = join(tempRoot, "origin.git");
 		git(repo, "init", "--bare", "-b", "main", remoteRepo);
 		git(repo, "remote", "add", "origin", remoteRepo);
 		git(repo, "push", "origin", "main");
-		const other = join(dataDir, "other");
-		git(dataDir, "clone", remoteRepo, other);
+		const other = join(tempRoot, "other");
+		git(tempRoot, "clone", remoteRepo, other);
 		git(other, "config", "user.name", "other");
 		git(other, "config", "user.email", "other@thinkrail.test");
 		git(other, "config", "commit.gpgsign", "false");
@@ -791,11 +794,11 @@ test.each(["teammate", "squashed workspace"])(
 test.each(["--depth=1", "--single-branch"])(
 	"an upstream pushed from a %s clone keeps the workspace branch without a tracking ref",
 	async (cloneOption) => {
-		const remoteRepo = join(dataDir, "origin.git");
+		const remoteRepo = join(tempRoot, "origin.git");
 		git(repo, "init", "--bare", "-b", "main", remoteRepo);
 		git(repo, "push", remoteRepo, "main");
-		const clone = join(dataDir, "clone");
-		git(dataDir, "clone", cloneOption, pathToFileURL(remoteRepo).href, clone);
+		const clone = join(tempRoot, "clone");
+		git(tempRoot, "clone", cloneOption, pathToFileURL(remoteRepo).href, clone);
 		git(clone, "config", "user.name", "test");
 		git(clone, "config", "user.email", "t@thinkrail.test");
 		git(clone, "config", "commit.gpgsign", "false");
@@ -836,7 +839,7 @@ test.each([
 	"a branch pushed without an upstream at its %s keeps its name after local commits",
 	async (_case, ownCommit) => {
 		const ws = await createWorkspace("p1");
-		const remoteRepo = join(dataDir, "published.git");
+		const remoteRepo = join(tempRoot, "published.git");
 		git(repo, "init", "--bare", remoteRepo);
 		git(repo, "remote", "add", "origin", remoteRepo);
 		if (ownCommit) git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
@@ -878,7 +881,7 @@ test.each(["remote", "merge"])(
 
 test("missing promised history keeps the branch unverified without fetching it", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
@@ -939,7 +942,7 @@ test.skipIf(process.platform === "win32").each(["for-each-ref", "remote", "confi
 );
 
 posix("a Git without --no-lazy-fetch still names past an unrelated same-name branch", async () => {
-	const remoteRepo = join(dataDir, "origin.git");
+	const remoteRepo = join(tempRoot, "origin.git");
 	git(repo, "init", "--bare", "-b", "main", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	const teammate = gitOut(
@@ -965,7 +968,7 @@ posix("a Git without --no-lazy-fetch still names past an unrelated same-name bra
 
 posix("an unreadable publication ancestry keeps the branch and allows a later retry", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
+	const remoteRepo = join(tempRoot, "published.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(ws.worktreePath, "push", "origin", ws.branch);
@@ -1175,7 +1178,7 @@ test("an option-shaped ref is refused at both mutation doors", async () => {
 test.skipIf(process.platform === "win32")(
 	"createWorkspace validates the RESOLVED base — including the one it reads off the repo's HEAD",
 	async () => {
-		const probe = join(dataDir, "head-pwn-probe.txt");
+		const probe = join(tempRoot, "head-pwn-probe.txt");
 		git(repo, "update-ref", `refs/heads/--output=${probe}`, "HEAD");
 		git(repo, "symbolic-ref", "HEAD", `refs/heads/--output=${probe}`);
 
@@ -1361,10 +1364,10 @@ test("removal counts against the split push target only: unknown until it has th
 	writeFileSync(join(ws.worktreePath, "work.txt"), "work\n");
 	git(ws.worktreePath, "add", "-A");
 	git(ws.worktreePath, "commit", "-m", "work");
-	const fetchRemote = join(dataDir, "fetch.git");
-	const pushRemote = join(dataDir, "push.git");
-	git(dataDir, "init", "--bare", fetchRemote);
-	git(dataDir, "init", "--bare", pushRemote);
+	const fetchRemote = join(tempRoot, "fetch.git");
+	const pushRemote = join(tempRoot, "push.git");
+	git(tempRoot, "init", "--bare", fetchRemote);
+	git(tempRoot, "init", "--bare", pushRemote);
 	git(repo, "remote", "add", "origin", fetchRemote);
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	git(repo, "config", "remote.origin.pushurl", pushRemote);
@@ -1384,8 +1387,8 @@ test.skipIf(process.platform === "win32").each([false, true])(
 		const ws = await createWorkspace("p1");
 		const executable = Bun.which("git");
 		if (!executable) throw new Error("Git is required for this test");
-		const marker = join(dataDir, "reclaim-started");
-		const bin = join(dataDir, "bin");
+		const marker = join(tempRoot, "reclaim-started");
+		const bin = join(tempRoot, "bin");
 		mkdirSync(bin);
 		writeFileSync(
 			join(bin, "git"),
@@ -1472,7 +1475,7 @@ test("listWorkspaces ensures exactly one Default workspace, pinned first, with f
 });
 
 test("the Default workspace's branch and base refresh from the folder on each list", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
+	const remoteRepo = join(tempRoot, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -1536,7 +1539,7 @@ test("syncWorkspaceBranch re-syncs and publishes Default drift off the list path
 });
 
 test("syncWorkspaceBranch drops an external worktree's branch-bound review", async () => {
-	const path = join(dataDir, "outside");
+	const path = join(tempRoot, "outside");
 	git(repo, "worktree", "add", "-b", "outside-a", path);
 	const external = await openExistingWorktree("p1", path);
 	setWorkspaceReview(
@@ -1650,10 +1653,10 @@ test("renameWorkspace never moves a branch the user just switched away from", as
 
 test("a managed folder that lost its .git never adopts an enclosing repo's branch", async () => {
 	const ws = await createWorkspace("p1");
-	git(dataDir, "init", "-b", "outer-branch");
-	git(dataDir, "config", "user.email", "t@thinkrail.test");
-	git(dataDir, "config", "user.name", "test");
-	git(dataDir, "commit", "--allow-empty", "-m", "outer");
+	git(tempRoot, "init", "-b", "outer-branch");
+	git(tempRoot, "config", "user.email", "t@thinkrail.test");
+	git(tempRoot, "config", "user.name", "test");
+	git(tempRoot, "commit", "--allow-empty", "-m", "outer");
 	rmSync(join(ws.worktreePath, ".git"), { force: true });
 
 	syncWorkspaceBranch(ws.id);
@@ -1746,7 +1749,7 @@ test("duplicate Default records (out-of-band corruption) collapse to the oldest"
 });
 
 test("a concurrent list's Default-ensure survives createWorkspace's awaited fallback fetch", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
+	const remoteRepo = join(tempRoot, "remote.git");
 	git(repo, "init", "--bare", remoteRepo);
 	git(repo, "remote", "add", "origin", remoteRepo);
 	git(repo, "push", "origin", "main");
@@ -1777,7 +1780,7 @@ test.skipIf(!canSymlink)(
 	async () => {
 		const def = (await listWorkspaces("p1"))[0];
 		if (!def) throw new Error("expected the ensured Default workspace");
-		const outside = join(dataDir, "outside");
+		const outside = join(tempRoot, "outside");
 		mkdirSync(outside);
 
 		symlinkSync(outside, join(repo, ".thinkrail"));
@@ -1802,7 +1805,7 @@ test("reclaimWorktree refuses a record pointing at the project folder even witho
 });
 
 test("an unborn repo's Default never persists the literal HEAD as its base", async () => {
-	const bare = join(dataDir, "unborn");
+	const bare = join(tempRoot, "unborn");
 	mkdirSync(bare);
 	git(bare, "init", "-b", "main");
 	const projects = JSON.parse(readFileSync(join(dataDir, "projects.json"), "utf8"));
@@ -1876,7 +1879,7 @@ test("a new workspace is live by construction: creation stamps lastActiveAt", as
 	const ws = await createWorkspace("p1");
 	expect(ws.lastActiveAt).toBeGreaterThanOrEqual(before);
 	const attached = await (async () => {
-		const path = join(dataDir, "outside");
+		const path = join(tempRoot, "outside");
 		git(repo, "worktree", "add", "-b", "outside", path);
 		return openExistingWorktree("p1", path);
 	})();
@@ -2067,4 +2070,11 @@ test("setWorkspaceReview persists a trimmed snapshot and stays silent when nothi
 	expect(setWorkspaceReview(ws.id, review, "some-other-branch")).toBeNull();
 	expect(listWorkspaceRecords("p1").find((row) => row.id === ws.id)?.review).toBeUndefined();
 	expect(events).toHaveLength(3);
+});
+
+test("a worktree registered inside the data dir is neither offered nor attached", async () => {
+	const inside = join(dataDir, "access");
+	git(repo, "worktree", "add", "-b", "inside", inside);
+	expect((await listExistingWorktrees("p1")).map((entry) => entry.path)).not.toContain(inside);
+	await expect(openExistingWorktree("p1", inside)).rejects.toMatchObject({ code: "HOST_STATE" });
 });

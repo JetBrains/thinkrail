@@ -42,8 +42,10 @@ import {
 	selectContextRepoProject,
 	selectHasTextSearchScope,
 	selectHistoryTarget,
+	selectHostAdmin,
 	selectHostReachable,
 	selectHostSearchAvailable,
+	selectMayAddProjects,
 	selectRecordFirstPrompts,
 	selectSettledRemovalCandidates,
 	selectSupportsOnboarding,
@@ -168,9 +170,11 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 	});
 	useWorkspaceBackfill();
 	const firstPrompts = useAppStore(useShallow(selectRecordFirstPrompts));
+	const hostAdmin = useAppStore(selectHostAdmin);
+	const mayAddProjects = useAppStore(selectMayAddProjects);
 	const settingsGroups = useMemo(
-		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings),
-		[protocolVersion, options.hasUpdateSettings],
+		() => settingsNavGroups(protocolVersion, options.hasUpdateSettings, hostAdmin),
+		[protocolVersion, options.hasUpdateSettings, hostAdmin],
 	);
 	const catalogContext = useSettingsCatalogContext();
 	const settingEntries = useMemo(
@@ -268,6 +272,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			activeWorkspace,
 			editors,
 			historyAvailable: historySessionId !== null,
+			mayAddProjects,
 			canCreateProject: selectSupportsOnboarding({ protocolVersion }),
 			nativeShortcuts,
 			keybindings,
@@ -375,6 +380,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		contextProject,
 		contextRepoProject,
 		canStartChat,
+		mayAddProjects,
 		textSearchScoped,
 		editors,
 		projects,

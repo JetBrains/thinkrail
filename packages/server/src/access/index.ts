@@ -2,10 +2,13 @@ export {
 	AccessDeniedError,
 	authorize,
 	authorizeAccess,
+	hasHostAccess,
+	hostRoleOf,
 	type ResourceLocator,
 } from "./authorize";
 export {
 	type AccessResource,
+	ANONYMOUS,
 	type Grant,
 	LOCAL_OWNER,
 	type Principal,

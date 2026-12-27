@@ -58,7 +58,11 @@ classification every content read in the host shares. Agent and review writes ar
   segment check alone. An unfollowed leaf (delete, rename, move, copy, `changes` writes) is validated as an
   entry, never by its target: a non-link leaf by its on-disk spelling, a link leaf by being the very entry
   its folder's `.git` names (same `dev`/`ino`), so a `.git` that is itself a link cannot be renamed or
-  trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias. **`workspaceRelativePath(root, path)`** is the one
+  trashed through an alias either. A leaf that cannot be resolved (it does not exist yet) is not an alias. The
+  host's own state ([[submodule-server-host-state]]) is refused the same way, with `CodedError("HOST_STATE")`,
+  whatever workspace holds it: a followed path inside it, and an unfollowed entry that is or holds it, so a
+  folder with the data dir in it cannot be copied, moved or renamed out of protection.
+  **`workspaceRelativePath(root, path)`** is the one
   conversion from a native or absolute path to the wire's worktree-relative POSIX form (architecture
   Decision 22): resolved against the root, `null` when outside (a name such as `..env` is inside), `""` for
   the root itself. `reviews` normalizes anchors through it. It keeps host
@@ -150,7 +154,7 @@ classification every content read in the host shares. Agent and review writes ar
   `copyWorktreeEntry`, `deleteWorktreeEntry`, `renameWorktreeEntry`, `moveWorktreeEntry`,
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
   `hashBytes`, `decodeText`, `resourceMeta`.
-- **Allowed deps:** `persistence` (workspace lookup); `trash` (`claimAndTrashFile`, the delete);
+- **Allowed deps:** `persistence` (workspace lookup); `hostState`; `trash` (`claimAndTrashFile`, the delete);
   `contracts` (`FileNode`, `ResourceMeta`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
   `fs`/`path`/`crypto`/`stream`/`timers`.
 - **Forbidden:** `host`; sibling features.

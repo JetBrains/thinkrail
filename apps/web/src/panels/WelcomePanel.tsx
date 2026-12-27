@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { PRODUCT_NAME } from "../constants/branding";
 import {
+	selectMayAddProjects,
 	selectOnboardingEligible,
 	selectRepoProjects,
 	selectSupportsOnboarding,
@@ -72,6 +73,7 @@ export function WelcomePanel() {
 	const recentProjects = useAppStore((s) => s.recentProjects);
 	const selectedProjectId = useAppStore((s) => s.selectedProjectId);
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const mayAddProjects = useAppStore(selectMayAddProjects);
 	const supportsOnboarding = useAppStore(selectSupportsOnboarding);
 	const onboardingEligible = useAppStore(selectOnboardingEligible);
 	const hasProvider = useHasProvider();
@@ -174,7 +176,9 @@ export function WelcomePanel() {
 		) : null;
 
 	const noProjectCards = () =>
-		supportsOnboarding ? (
+		!mayAddProjects ? (
+			chatCard()
+		) : supportsOnboarding ? (
 			<>
 				<Card
 					cta

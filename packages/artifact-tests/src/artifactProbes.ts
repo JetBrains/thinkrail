@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
@@ -138,7 +139,11 @@ async function assertInstalledExtensionLoaded(socket: WebSocket, origin: string)
 		[entry.web.url, "text/javascript", EXTENSION_WEB],
 		[entry.web.styles, "text/css", EXTENSION_STYLES],
 	] as const) {
-		const response = await within(fetch(`${origin}${url}`), 10_000, `GET ${url}`);
+		const response = await within(
+			fetch(`${origin}${url}`, { headers: PROBE_OWNER_HEADERS }),
+			10_000,
+			`GET ${url}`,
+		);
 		assert(response.ok, `${url} answered ${response.status}`);
 		assert(
 			response.headers.get("content-type")?.startsWith(type),
@@ -275,8 +280,12 @@ function assert(condition: unknown, message: string): asserts condition {
 	if (!condition) throw new Error(message);
 }
 
+/** The owner token every probed host starts with, so the probes reach its wire and byte routes. */
+const PROBE_OWNER_TOKEN = randomBytes(32).toString("base64url");
+const PROBE_OWNER_HEADERS = { Authorization: `Bearer ${PROBE_OWNER_TOKEN}` };
+
 async function connectRpc(baseUrl: string): Promise<WebSocket> {
-	const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws`);
+	const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws?owner=${PROBE_OWNER_TOKEN}`);
 	await new Promise<void>((resolve, reject) => {
 		socket.addEventListener("open", () => resolve(), { once: true });
 		socket.addEventListener("error", () => reject(new Error("WebSocket connection failed")), {
@@ -717,6 +726,7 @@ export default function syntheticExternalExtension(pi) {
 		...toolHomeEnv(homeDir),
 		PATH: noPiPath,
 		THINKRAIL_NO_ANALYTICS: "1",
+		THINKRAIL_OWNER_TOKEN: PROBE_OWNER_TOKEN,
 		CI: "1",
 	};
 	let defaultHost: RunningArtifactHost | undefined;
