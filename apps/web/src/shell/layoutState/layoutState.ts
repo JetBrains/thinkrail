@@ -3,6 +3,7 @@ import { t } from "@thinkrail/locales/react";
 import { useEffect, useLayoutEffect } from "react";
 import { getStablePreferenceAdapter, type StablePreferenceAdapter } from "../../clientPreferences";
 import {
+	isRecord,
 	type LayoutAttention,
 	layoutResourceIdentity,
 	randomId,
@@ -22,6 +23,7 @@ import {
 	applyWorkbenchPreset,
 	BUILTIN_LAYOUT_PRESETS,
 	changedToolSelections,
+	collectWorkbenchCenterGroups,
 	DEFAULT_LAYOUT_PRESET_ID,
 	emptyWorkspaceView,
 	ensureWorkbenchToolPlacementIds,
@@ -75,10 +77,6 @@ let pendingPanelViewPersist: ReturnType<typeof setTimeout> | null = null;
 let releaseSurfaceLease: (() => void) | null = null;
 let initialization: Promise<void> | null = null;
 const workspaceInitializations = new Map<string, Promise<WorkspaceLayoutDocument>>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function stores(): StoragePair | null {
 	if (storageOverride) return storageOverride;
@@ -423,20 +421,12 @@ function retainedWorkspaceView(view: WorkspaceViewState): WorkspaceViewState {
 }
 
 function frameGroupIds(frame: WorkbenchFrame): Set<string> {
-	const ids = new Set<string>();
-	const visitCenter = (node: WorkbenchFrame["center"]): void => {
-		if (node.kind === "group") {
-			ids.add(node.id);
-			return;
-		}
-		visitCenter(node.children[0]);
-		visitCenter(node.children[1]);
-	};
-	visitCenter(frame.center);
-	for (const region of [frame.left, frame.right, frame.bottom]) {
-		for (const group of region.groups) ids.add(group.id);
-	}
-	return ids;
+	return new Set([
+		...collectWorkbenchCenterGroups(frame.center).map((group) => group.id),
+		...[frame.left, frame.right, frame.bottom].flatMap((region) =>
+			region.groups.map((group) => group.id),
+		),
+	]);
 }
 
 function parsePreferences(value: unknown): LocalLayoutPreferences | undefined {

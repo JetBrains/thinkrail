@@ -61,20 +61,7 @@ import { pillClass, Segment } from "./Segment";
 
 export function useActiveWorkspaceSettled(workspace: Workspace | null, now: number): boolean {
 	return useAppStore((s) =>
-		workspace
-			? selectWorkspaceSettledReason(
-					{
-						workspaceSettlingSupported: s.workspaceSettlingSupported,
-						workspaceSettleAttentionSupported: s.workspaceSettleAttentionSupported,
-						sessionStateByWorkspace: s.sessionStateByWorkspace,
-						activeWorkspaceId: s.activeWorkspaceId,
-						activeWorkspaceLiveLatch: s.activeWorkspaceLiveLatch,
-						settleIdleDays: s.settleIdleDays,
-					},
-					workspace,
-					now,
-				) !== null
-			: false,
+		workspace ? selectWorkspaceSettledReason(s, workspace, now) !== null : false,
 	);
 }
 

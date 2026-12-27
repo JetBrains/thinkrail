@@ -4,7 +4,7 @@ import {
 	focusTarget,
 	TABBABLE_SELECTOR,
 } from "@thinkrail/ui/focus";
-import { REGION_SELECTOR, regionLandingTarget } from "./regions";
+import { firstFocusableIn, REGION_SELECTOR, regionLandingTarget } from "./regions";
 
 const LIST_ATTRIBUTE = "data-focus-list";
 const ROW_ATTRIBUTE = "data-focus-row";
@@ -247,13 +247,6 @@ function nearestSibling(element: HTMLElement, boundary: HTMLElement | null): HTM
 	return null;
 }
 
-function firstTabbable(container: HTMLElement): HTMLElement | null {
-	for (const control of container.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)) {
-		if (canFocus(control)) return control;
-	}
-	return null;
-}
-
 function slotCandidates(
 	source: FocusRecord,
 	scope: ParentNode,
@@ -296,7 +289,7 @@ function domLookup(
 			}),
 		listShown: (key) => lists(key).length > 0,
 		nearestSibling: () => (anchor ? nearestSibling(anchor, layer ?? region) : null),
-		layerStart: () => (layer ? firstTabbable(layer) : null),
+		layerStart: () => (layer ? firstFocusableIn(layer, TABBABLE_SELECTOR) : null),
 		regionLanding: () => (source.region ? regionLandingTarget(source.region) : null),
 	};
 }

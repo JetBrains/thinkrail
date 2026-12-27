@@ -122,12 +122,7 @@ export interface LayoutSideRegion {
 	groups: LayoutSideGroup[];
 }
 
-export interface LayoutBottomGroup {
-	id: string;
-	weight: number;
-	folded: boolean;
-	tabs: LayoutAuxiliaryTab[];
-}
+export type LayoutBottomGroup = LayoutSideGroup;
 
 export interface LayoutBottomRegion {
 	visible: boolean;

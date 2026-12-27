@@ -38,6 +38,7 @@ import {
 	findTabLocation,
 	hideBottom,
 	hideSide,
+	isAuxiliaryRegionShown,
 	isLayoutUnavailable,
 	keepPreview,
 	LAYOUT_LIMITS,
@@ -449,9 +450,8 @@ export function Workbench({
 		apply(result);
 	};
 
-	const leftVisible = document.left.visible && document.left.groups.some((group) => !group.folded);
-	const rightVisible =
-		document.right.visible && document.right.groups.some((group) => !group.folded);
+	const leftVisible = isAuxiliaryRegionShown(document.left);
+	const rightVisible = isAuxiliaryRegionShown(document.right);
 	const visibleSideMinimums = (leftVisible ? 8 : 0) + (rightVisible ? 8 : 0);
 	const centerMinimumPercent = Math.min(
 		Math.max(10, 100 - visibleSideMinimums),
@@ -618,8 +618,7 @@ export function Workbench({
 	const outerRightResize = bindSideResize("right", outerResize);
 	const alignedLeftResize = bindSideResize("left", alignedRowResize);
 	const alignedRightResize = bindSideResize("right", alignedRowResize);
-	const bottomVisible =
-		document.bottom.visible && document.bottom.groups.some((group) => !group.folded);
+	const bottomVisible = isAuxiliaryRegionShown(document.bottom);
 	const hiddenBottomTargetGroupId = (() => {
 		if (!draggingTab) return undefined;
 		const panes = document.bottom.groups.filter((group) =>

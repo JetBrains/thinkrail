@@ -48,7 +48,6 @@ import {
 	RiZoomOutLine,
 } from "@remixicon/react";
 import type { EditorInfo, NativePageZoomBridge, Workspace } from "@thinkrail/contracts";
-import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import type { Command, CommandShortcut } from "../commands";
 import { panelKey, type RegisteredPanel } from "../extensions";
@@ -65,19 +64,9 @@ import type { SettingsNavGroup } from "../panels/settingsNav";
 import type { PaletteItem } from "../search";
 import type { SettingsSection } from "../store";
 import { panelCommandId } from "./keybindingState";
-import type { LayoutToolId, TabAction } from "./layout";
+import { type LayoutToolId, layoutTabName, type TabAction, toolTab } from "./layout";
 
 export type PaletteTool = Exclude<LayoutToolId, "projects">;
-
-const TOOL_LABELS: Record<PaletteTool, MessageKey> = {
-	specs: "workbench.tool.specs",
-	files: "workbench.tool.files",
-	review: "workbench.tool.review",
-	plan: "workbench.tool.plan",
-	artifacts: "workbench.tool.artifacts",
-	context: "workbench.tool.context",
-	resources: "workbench.tool.resources",
-};
 
 const TOOL_ICONS: Record<PaletteTool, RemixiconComponentType> = {
 	specs: RiNodeTree,
@@ -395,10 +384,10 @@ function viewCommands(deps: PaletteCatalogDeps): Command[] {
 	}
 	commands.push(...focusCommands(deps));
 	if (activeWorkspace) {
-		for (const tool of Object.keys(TOOL_LABELS) as PaletteTool[]) {
+		for (const tool of Object.keys(TOOL_ICONS) as PaletteTool[]) {
 			commands.push({
 				id: `view.show.${tool}`,
-				title: t("commands.view.showTool", { tool: t(TOOL_LABELS[tool]) }),
+				title: t("commands.view.showTool", { tool: layoutTabName(t, toolTab(tool)) }),
 				group: "view",
 				icon: TOOL_ICONS[tool],
 				keywords: ["panel", "tool", tool],

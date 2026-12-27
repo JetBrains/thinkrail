@@ -6,6 +6,7 @@ import {
 	type ChatFirstPrompts,
 	canCreateAuxiliaryGroup,
 	canJoinAuxiliaryGroup,
+	canPlaceLayoutTab,
 	collectAllGroups,
 	collectCenterGroups,
 	createAuxiliaryGroup,
@@ -390,11 +391,7 @@ function moveActions(t: Translator, context: TabActionContext): TabAction[] {
 	for (const group of collectAllGroups(document)) {
 		const target = group.location;
 		if (target.groupId === location.groupId) continue;
-		const allowed =
-			tab.kind === "terminal" || target.area === "center"
-				? tab.kind !== "tool"
-				: tab.kind === "tool";
-		if (!allowed) continue;
+		if (!canPlaceLayoutTab(tab, target.area)) continue;
 		const label = t(MOVE_TO_PANE_LABELS[target.area], {
 			group: describeLayoutGroup(t, group.tabs, chatFirstPrompts),
 		});
