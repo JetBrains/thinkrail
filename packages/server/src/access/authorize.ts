@@ -1,0 +1,130 @@
+import {
+	type AccessResourceParam,
+	accessIncludes,
+	METHOD_POLICIES,
+	type MethodAccess,
+	type MethodPolicy,
+	type WsMethodName,
+} from "@thinkrail/contracts";
+import { CodedError } from "@thinkrail/shared/codedError";
+import { type AccessResource, type Grant, type Principal, ROLE_ACCESS } from "./principal";
+
+/** Where a resource lives, so a grant on a project or workspace covers what is inside it. */
+export interface ResourceLocator {
+	projectOfWorkspace(workspaceId: string): string | undefined;
+	workspaceOfSession(sessionId: string): string | undefined;
+	workspaceOfTerminal(terminalId: string): string | undefined;
+	sessionOfDialog(dialogId: string): string | undefined;
+}
+
+export class AccessDeniedError extends CodedError<"ACCESS_DENIED"> {
+	constructor() {
+		super("ACCESS_DENIED", "This connection is not allowed to make this request.");
+		this.name = "AccessDeniedError";
+	}
+}
+
+const policyOf = (method: string): MethodPolicy | undefined =>
+	Object.hasOwn(METHOD_POLICIES, method) ? METHOD_POLICIES[method as WsMethodName] : undefined;
+
+const allows = (grant: Grant, access: MethodAccess, now: number): boolean =>
+	(grant.expiresAt === undefined || grant.expiresAt > now) &&
+	accessIncludes(ROLE_ACCESS[grant.role], access);
+
+function valueAt(params: unknown, path: string): unknown {
+	let value = params;
+	for (const key of path.split(".")) {
+		if (typeof value !== "object" || value === null || !Object.hasOwn(value, key)) return undefined;
+		value = (value as Record<string, unknown>)[key];
+	}
+	return value;
+}
+
+function namedResources(
+	params: unknown,
+	on: readonly AccessResourceParam[] | undefined,
+): AccessResource[] {
+	const resources: AccessResource[] = [];
+	for (const [kind, path] of on ?? []) {
+		const value = valueAt(params, path);
+		const ids = Array.isArray(value) ? value : [value];
+		for (const id of ids) if (typeof id === "string") resources.push({ kind, id });
+	}
+	return resources;
+}
+
+/** Every resource the given one lives in, nearest first, or undefined when the host does not know it. */
+function ancestorsOf(
+	resource: AccessResource,
+	locator: ResourceLocator,
+): AccessResource[] | undefined {
+	const within = (kind: AccessResource["kind"], id: string | undefined) => {
+		if (id === undefined) return undefined;
+		const parent: AccessResource = { kind, id };
+		const above = ancestorsOf(parent, locator);
+		return above && [parent, ...above];
+	};
+	switch (resource.kind) {
+		case "project":
+			return [];
+		case "workspace":
+			return within("project", locator.projectOfWorkspace(resource.id));
+		case "session":
+			return within("workspace", locator.workspaceOfSession(resource.id));
+		case "terminal":
+			return within("workspace", locator.workspaceOfTerminal(resource.id));
+		case "dialog":
+			return within("session", locator.sessionOfDialog(resource.id));
+	}
+}
+
+const sameResource = (a: AccessResource, b: AccessResource | "host"): boolean =>
+	b !== "host" && a.kind === b.kind && a.id === b.id;
+
+/** Refuses access the principal's grants do not cover; the rules are in this module's SPEC. */
+export function authorizeAccess(
+	principal: Principal,
+	access: MethodAccess,
+	resources: readonly AccessResource[],
+	locator: ResourceLocator,
+	now: number = Date.now(),
+): void {
+	const usable = principal.grants.filter((grant) => allows(grant, access, now));
+	if (usable.some((grant) => grant.on === "host")) return;
+	if (resources.length === 0) throw new AccessDeniedError();
+	const named = resources.map((resource) => ({
+		resource,
+		ancestors: ancestorsOf(resource, locator),
+	}));
+	for (const { resource, ancestors } of named) {
+		if (!ancestors) throw new AccessDeniedError();
+		const locatesAnother = named.some(
+			(other) =>
+				other.resource !== resource &&
+				other.ancestors?.some((ancestor) => sameResource(ancestor, resource)),
+		);
+		if (locatesAnother) continue;
+		const covered = usable.some((grant) =>
+			[resource, ...ancestors].some((candidate) => sameResource(candidate, grant.on)),
+		);
+		if (!covered) throw new AccessDeniedError();
+	}
+}
+
+/** Refuses a wire request its method's policy (`METHOD_POLICIES`) and the principal's grants do not allow. */
+export function authorize(
+	principal: Principal,
+	method: string,
+	params: unknown,
+	locator: ResourceLocator,
+	now: number = Date.now(),
+): void {
+	const policy = policyOf(method);
+	authorizeAccess(
+		principal,
+		policy?.access ?? "admin",
+		policy ? namedResources(params, policy.on) : [],
+		locator,
+		now,
+	);
+}

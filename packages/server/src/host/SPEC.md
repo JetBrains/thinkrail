@@ -72,6 +72,25 @@ name collision to another file, so a reload alone proves nothing. The
 file is written first, so a reload that throws (a closed or unknown chat) is logged and answered as
 `none`, never as a failed save — a retry would otherwise hit "already exists".
 
+## Access
+
+Every connection carries a principal ([[submodule-server-access]]): `SocketData.principal` for a socket,
+and the principal an HTTP request is served for. Today both are always `LOCAL_OWNER` — the wire stays
+unauthenticated (Decision 7) — and the two places that pick it are the only ones a transport with real
+authentication changes.
+
+- **Wire:** each request is checked by `access.authorize(principal, method, params, resourceLocator)`
+  before the replay cache and `handleRequest`; a refusal answers `ACCESS_DENIED` at once, is never cached,
+  and is not reported to Error Tracking.
+- **HTTP and side sockets:** `fetch` asks `refusedRoute` (`accessGate.ts`) first. `routeAccess.ts` names
+  what each route needs: `/files`, `/blob`, `/view` read the workspace in their path; `PUT /attachments`
+  writes its `?workspace=` (or the host); fonts are read host-wide and uploaded at `admin`; `/images` and
+  `/extensions` are host-wide reads; `/speech` is a host-wide write; the static app, `/health` and the
+  `/ws` upgrade are public (the wire is checked per request). A refusal is a plain 403.
+- **`resourceLocator`** places a resource from live state: `getWorkspace` (workspace → project),
+  `getSessionWorkspaceId` (a loaded session → workspace), `terminalWorkspaceId`, `extUiSessionId` (a
+  pending extension dialog → session).
+
 ## Boundary
 
 - **Owns:** `server.ts` (async `createServer` first asks auth to start Central artifact watching and publish
@@ -138,13 +157,17 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   other method; no CORS, like every route (a cross-origin UI would need it); the **`/speech` socket**
   (`SPEECH_SOCKET_ROUTE`, refused below `SPEECH_PROTOCOL_VERSION`), which shares the one `Bun.serve`
   websocket handler but is tagged at upgrade. Its `open` / `message` / `close` go straight to that
-  socket's [[submodule-server-speech]] relay, so it never joins the `clientKey → socket` registry, the
+  socket's [[submodule-server-speech]] relay, so it never joins the client registry, the
   replay cache or any channel: binary 20 ms audio frames would otherwise be hashed and retained
   per request. `host` publishes
   `speech.changed` whole to v107 sockets, which also get `ServerWelcome.speech`; static serving with
   `index.html` fallback, the `server.welcome` push, the **`?client=` page identity** read off the socket URL at
   upgrade (threaded to every handler as `RequestContext`; it addresses terminal output but no longer *owns*
-  PTYs — see [[submodule-server-terminal]]) plus the `clientKey → socket` registry and the **replay-namespace
+  PTYs — see [[submodule-server-terminal]]) plus the **client registry** (`clientRegistry.ts`: one live
+  `HostClient` per client key, a newer connection displacing the older; `HostClient` is the
+  transport-free face — `ClientData` with its principal, `OutboundSocket` sends, `isSubscribed` — that
+  fan-out, every targeted push, backpressure and the reap use, so a client on another transport joins
+  without any publisher changing) and the **replay-namespace
   retention timer** that outlives a reconnect (terminals are deliberately untouched by it); the
   **request replay cache** keyed by `(clientKey, requestId)` (the first frame
   owns one handler promise + its
