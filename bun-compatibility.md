@@ -18,9 +18,37 @@ the root `packageManager` field, not a second pin here.
 
 ## Last re-check
 
-Baseline at Bun 1.4.4, when this registry was created. Entries were collected from the module specs; the
-probes named below were run on macOS arm64 and in the `oven/bun` Linux image. Windows entries are
-source and CI evidence only.
+Bun 1.4.4 → 1.5.0 (through 1.4.5), every entry. Probes ran under both binaries on macOS arm64 and, for the
+Linux entries, in the `oven/bun` images. Windows outcomes are source, issue and pull-request evidence only.
+
+**Gates met, workaround removed** (see *Removed*): shared Linux watch paths, `--outdir` for one output file.
+
+**Gate met, code kept by choice:** *account name*. `USER=fake` now prints the real account on both platforms;
+the reasons to keep `id -un` are in [[submodule-server-terminal]], and it is no longer listed as a workaround.
+
+**Gate met upstream, Windows check pending:** *icon frame order*. 1.5.0 fixes oven-sh/bun#32428
+([#50136](https://github.com/oven-sh/bun/pull/50136)): `IDI_MYICON` receives the whole icon. The frame order
+stays until a Windows build's resources confirm it.
+
+**Retained**, with the evidence:
+
+- *Cooperative yield on a timer*: oven-sh/bun#46558 is closed by work in 1.5.0, but session insights is a
+  published package and older Bun versions still run it. The bug has no minimal reproduction to probe.
+- *One Linux watcher per directory*: 1.5.0's `fs.watch` lists no way to skip a directory.
+- *First evaluation of a module path*: a second import of an edited path returned the old module under both.
+  New in 1.5.0: a `file:` URL with a new query evaluates the file again, but not the modules it imports.
+- *`process.env` writes*: libc `getenv` still returned null.
+- *`homedir()`*: unchanged after a `process.env.HOME` write.
+- *Deleted source map after compile*: `--compile --sourcemap` still writes the external file.
+- *Output deleted before compile*: oven-sh/bun#24079 is open.
+- *Windows identity*: a cross-compile still refuses the flags ("only available when compiling on Windows").
+- *Skipped patches*: a key for another version still installs with exit code 0. All five patches were
+  confirmed applied after the bump.
+- *npm publishing*: `bun publish --provenance` is an error since 1.4.4, per its notes; not run.
+- *Terminal latch reconciler* and *marker file*: not re-run (they need a macOS sleep and a Windows host).
+
+**Upstream change decided by the user:** Bun's executable grew by 50 MB on macOS arm64, and the CLI and desktop
+with it. `--trim` was measured and not adopted ([[module-cli]], Bytecode).
 
 ## Upgrade contract
 
@@ -33,15 +61,6 @@ goes. The step-by-step procedure is the repo skill `.agents/skills/upgrading-cor
 
 ## Runtime
 
-- **Account name from `id -un`.** Owner [[submodule-server-terminal]], `ptyEnv.ts`. `os.userInfo().username`
-  reads `$USER`, so it repeats a wrong inherited value. **Removal gate:** `userInfo()` resolves the uid.
-  Probe: `USER=fake bun -p 'os.userInfo().username'` prints the real account on macOS and Linux. Verify
-  `ptyEnv.test.ts`.
-- **Linux watchers never share a path.** Owner [[submodule-server-watch]], `tree.ts`. A second `fs.watch`
-  joins an open watcher by path, so a folder deleted and made again while an old watcher holds it gets a
-  dead watch. **Removal gate:** a watch opened on a recreated path reports events while the old watcher is
-  still open. Verify `tree.test.ts` on Linux. The locales poll ([[submodule-server-locales]]) cites the same
-  defect, but a watcher there would still need reattach logic.
 - **One Linux watcher per directory.** Owner [[submodule-server-watch]], `tree.ts`. Bun's recursive watch
   puts an inotify watch on every directory, ignored ones included. **Removal gate:** `fs.watch` skips
   directories the caller ignores.
@@ -63,9 +82,6 @@ goes. The step-by-step procedure is the repo skill `.agents/skills/upgrading-cor
 
 ## Bundler and compiler
 
-- **`--outdir` plus `--entry-naming` for one file.** Owner [[module-desktop]], `preBuild.ts`. `bun build`
-  refuses an external source map with `--outfile`. **Removal gate:** `--outfile` with
-  `--sourcemap=external` writes both files.
 - **Deleted source map after compile.** Owner [[module-cli]], `build-binary.ts`. `--compile --sourcemap`
   embeds the map and also writes it beside the binary. **Removal gate:** no external file is written.
 - **Output deleted before compile.** Owner [[module-cli]], `build-binary.ts`. Writing Windows metadata into an
@@ -88,10 +104,19 @@ goes. The step-by-step procedure is the repo skill `.agents/skills/upgrading-cor
 - **npm publishes the packages.** Owner [[module-pi-extensions]]. `bun publish` has no OIDC trusted publishing
   or provenance. **Removal gate:** it has both.
 
+## Removed
+
+- **Linux watchers never share a path.** Through 1.4, a second `fs.watch` joined an open watcher by path and
+  stayed on the old inode when the folder was deleted and made again. 1.5.0 joins only on the same inode
+  ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)). The Linux tests in `tree.test.ts` and
+  `watch.test.ts` stay as the contract ([[submodule-server-watch]]).
+- **`--outdir` plus `--entry-naming` for one file.** Through 1.4, `bun build` refused an external source map
+  with `--outfile`. 1.5.0 writes both files.
+
 ## Not temporary workarounds
 
 `realpathSync.native` on Windows, `windowsHide` on every spawn, refusing cmd.exe metacharacters in `.cmd`
-arguments, and `EPERM` on a directory `fsync` follow Node. The explicit WebSocket limits
-(`maxPayloadLength`, the outbound buffer), per-socket sends instead of `server.publish`, rolldown in the
-extension SDK (authors may not have Bun), and compiling without minification are product decisions. An
-upgrade does not remove them silently.
+arguments, and `EPERM` on a directory `fsync` follow Node. The account name from `id -un`
+([[submodule-server-terminal]]), the explicit WebSocket limits (`maxPayloadLength`, the outbound buffer),
+per-socket sends instead of `server.publish`, rolldown in the extension SDK (authors may not have Bun), and
+compiling without minification or `--trim` are product decisions. An upgrade does not remove them silently.

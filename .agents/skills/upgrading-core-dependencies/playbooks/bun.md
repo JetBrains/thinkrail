@@ -59,6 +59,12 @@ them. `bun-pty` is a separate package and not part of this.
 
 - **Baseline first.** Take the unit-test result, the CLI binary size and its time to `/health` on the old
   version before the bump. Without them a slow test or a larger binary cannot be judged.
+- **Test and typecheck before adapting.** Run both on the new Bun with only the pins changed, with
+  `TURBO_FORCE=true`: Turbo can otherwise replay the old version's pass. What fails then is Bun's change.
+- **Fixtures that hold a process open.** Since 1.5.0 a top-level `await` that nothing can settle exits with
+  code 13. A child that must stay alive needs a timer or a server.
+- **Async assertions.** Since 1.5.0 an unawaited `.rejects` / `.resolves` checks nothing and passes. A green
+  run does not show it; search the syntax tree, because the chains span lines.
 - **Size.** The CLI binary and the desktop app each contain a whole Bun. Compare both.
 - **Bytecode and source maps.** `bun build --compile --bytecode` has crashed in past releases, and error
   reports depend on remapped frames. Only a booted artifact shows it.
@@ -70,8 +76,8 @@ them. `bun-pty` is a separate package and not part of this.
 1. `bun run test`, compared with the baseline.
 2. Fast gates: `bun run check:deps`, `check:boundaries`, `check:seams`, `check:spec-surface`,
    `check:compiler`, `bun run lint`, `bun run typecheck`.
-3. `tree.test.ts` and the rest of `packages/server/src/watch` in the Linux image: the per-directory
-   watchers run only there.
+3. All of `packages/server/src/watch` in the Linux image (it needs `git` installed), several times: the
+   per-directory watchers run only there, and one test file alone misses the overlapping-workspace cases.
 4. `bun run build:binary`, then `bun run smoke:binary`. Measure size and time to `/health`.
 5. `bun run desktop:build`, then `bun run smoke:desktop`.
 6. `bun run check:extension-packages` and `bun run check:pi-packages`.
