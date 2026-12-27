@@ -61,7 +61,7 @@ async function unlinkRelay(): Promise<void> {
 	}
 }
 
-test("the owner makes the host reachable through a relay, where a browser without a session gets the Locked page", async ({
+test("the owner makes the host reachable through a relay, where a browser without a session gets the Locked page, then unpairs it", async ({
 	browser,
 	page,
 }) => {
@@ -91,6 +91,18 @@ test("the owner makes the host reachable through a relay, where a browser withou
 		} finally {
 			await visitorContext.close();
 		}
+
+		await group.getByTestId("access-relay-unpair").click();
+		await expect(group.getByTestId("access-relay-status")).toHaveCount(0);
+		await expect(group.getByTestId("access-relay-unpair")).toBeDisabled();
+		const forgotten = await fetch(`${browserUrl}/`).then(
+			() => "answered",
+			() => "refused",
+		);
+		expect(forgotten).toBe("refused");
+		await group.getByTestId("access-relay-url").fill(relay.url);
+		await group.getByTestId("access-relay-connect").click();
+		await expect(status).toHaveAttribute("data-status", "refused", { timeout: 15_000 });
 
 		await group.getByTestId("access-relay-unlink").click();
 		await expect(group.getByTestId("access-relay-status")).toHaveCount(0);

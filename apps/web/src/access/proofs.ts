@@ -1,10 +1,12 @@
 import {
 	type AccessClaimRequest,
+	type AccessGatewayJoinRequest,
 	type AccessJoinRequest,
 	type AccessSessionRequest,
 	base64UrlToBytes,
 	bytesToBase64Url,
 	claimTranscript,
+	gatewayJoinTranscript,
 	joinCode,
 	joinCodeInput,
 	joinTranscript,
@@ -101,6 +103,35 @@ export async function joinRequest(
 			...(names.personName ? { personName: names.personName } : {}),
 			signature: await signed(key, joinTranscript(hostPublicKey, challenge, inviteId)),
 			mac: await tokenMac(token, key.publicKey, challenge),
+		},
+		code: joinCode(new Uint8Array(digest)),
+	};
+}
+
+/** A gateway person's join: no device key, the invite token's MAC over `gatewayJoinTranscript`, whose hash is the code. */
+export async function gatewayJoinRequest(
+	hostPublicKey: string,
+	challenge: string,
+	token: string,
+	personName: string | undefined,
+): Promise<{ request: AccessGatewayJoinRequest; code: string }> {
+	const inviteId = await tokenIdOf(token);
+	const transcript = gatewayJoinTranscript(hostPublicKey, challenge, inviteId);
+	const key = await crypto.subtle.importKey(
+		"raw",
+		encoder.encode(token),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const mac = await crypto.subtle.sign("HMAC", key, transcript);
+	const digest = await crypto.subtle.digest("SHA-256", transcript);
+	return {
+		request: {
+			inviteId,
+			challenge,
+			...(personName ? { personName } : {}),
+			mac: bytesToBase64Url(new Uint8Array(mac)),
 		},
 		code: joinCode(new Uint8Array(digest)),
 	};

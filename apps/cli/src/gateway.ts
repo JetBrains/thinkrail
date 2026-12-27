@@ -1,4 +1,5 @@
 import { type BuildKind, bootGateway, detectPublicIp, gatewayClaimUrl } from "@thinkrail/server";
+import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 import { version } from "@thinkrail/shared/version";
 import { GATEWAY_USAGE, type GatewayCliOptions, parseGatewayArgs } from "./args";
@@ -43,26 +44,34 @@ export async function runGateway(
 		return 1;
 	}
 	const acmeDirectory = process.env[ACME_DIRECTORY_ENV]?.trim();
-	const gateway = await bootGateway({
-		port: options.port,
-		hostname: plan.hostname,
-		hostPorts: options.hostPorts,
-		llmPort: options.llmPort,
-		staticDir: context.staticDir,
-		thinkrailBinary,
-		appVersion: version,
-		publicUrls: plan.publicUrls,
-		...(options.verbose ? { verbose: true } : {}),
-		...(options.mode === "proxy" ? { behindProxy: true } : {}),
-		...(options.mode === "public"
-			? {
-					acme: {
-						identifiers: plan.identifiers,
-						...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
-					},
-				}
-			: {}),
-	});
+	let gateway: Awaited<ReturnType<typeof bootGateway>>;
+	try {
+		gateway = await bootGateway({
+			port: options.port,
+			hostname: plan.hostname,
+			hostPorts: options.hostPorts,
+			llmPort: options.llmPort,
+			staticDir: context.staticDir,
+			thinkrailBinary,
+			appVersion: version,
+			publicUrls: plan.publicUrls,
+			...(options.spawner ? { spawnerSetting: options.spawner } : {}),
+			...(options.verbose ? { verbose: true } : {}),
+			...(options.mode === "proxy" ? { behindProxy: true } : {}),
+			...(options.mode === "public"
+				? {
+						acme: {
+							identifiers: plan.identifiers,
+							...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
+						},
+					}
+				: {}),
+		});
+	} catch (err) {
+		if (errorCodeOf(err) !== "SPAWNER_INVALID_SPEC") throw err;
+		console.error(err instanceof Error ? err.message : String(err));
+		return 1;
+	}
 	const origin = plan.publicUrls[0] ?? plan.localUrl;
 	printStartupMark({ status: "gateway ready", endpoint: origin });
 	console.log(`thinkrail gateway → ${origin}/gateway/`);
@@ -71,6 +80,7 @@ export async function runGateway(
 	console.log(
 		`people's hosts: ports ${options.hostPorts.first}-${options.hostPorts.last}, one each; open them in your firewall`,
 	);
+	console.log(`spawner: ${gateway.spawner}`);
 	const claim = gateway.claimToken;
 	console.log(
 		claim

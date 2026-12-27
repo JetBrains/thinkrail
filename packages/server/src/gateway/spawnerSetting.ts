@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { GatewaySpawnerSetting } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { writeSecretFile } from "../people";
 import {
 	CONTAINER_HOME,
 	type CommandRunner,
-	type ContainerEngine,
 	createSpawner,
 	type HostSpawner,
 	isSpawnerKind,
@@ -16,16 +17,6 @@ const SETTING_FILE = "spawner.json";
 const SOCKET_NAME = "host.sock";
 /** The container backend's root-only socket root, one directory per person under it. */
 export const CONTAINER_SOCKET_ROOT = "/run/thinkrail-containers";
-
-/** The gateway's "Spawner: OS users / containers" setting. */
-export type GatewaySpawnerSetting =
-	| { readonly kind: "os-user" }
-	| {
-			readonly kind: "container";
-			readonly engine: ContainerEngine;
-			readonly image: string;
-			readonly network?: string;
-	  };
 
 /** The backend a setting names, and where each person's socket and data directory live under it. */
 export interface GatewaySpawner {
@@ -55,6 +46,18 @@ export function parseSpawnerSetting(value: unknown): GatewaySpawnerSetting {
 	if (network !== undefined && typeof network !== "string")
 		return invalid("network must be a string");
 	return { kind, engine, image, ...(network === undefined ? {} : { network }) };
+}
+
+/** Keeps the setting in `<dir>/spawner.json` (0600), for every later start. */
+export function writeSpawnerSetting(dir: string, setting: GatewaySpawnerSetting): void {
+	writeSecretFile(join(dir, SETTING_FILE), `${JSON.stringify(setting, null, "\t")}\n`);
+}
+
+/** The Spawner setting the admin page shows and changes: the one in use, and how another becomes a backend. */
+export interface SpawnerChoice {
+	readonly setting: GatewaySpawnerSetting;
+	/** Builds the setting's backend; an invalid one (an image the backend refuses) is `SPAWNER_INVALID_SPEC`. */
+	build(setting: GatewaySpawnerSetting): GatewaySpawner;
 }
 
 /** The setting `<dir>/spawner.json` holds; OS users while there is none. */

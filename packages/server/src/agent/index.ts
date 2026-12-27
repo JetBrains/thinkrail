@@ -55,10 +55,12 @@ export {
 } from "./extensions";
 export { setGatewayModels } from "./gatewayModels";
 export {
+	type GuestApprovalStore,
 	type GuestDriver,
 	guestCallNeedsOwner,
 	guestDriversOf,
 	guestsDriving,
+	setGuestApprovalStore,
 } from "./guestPolicy";
 export {
 	effectiveMcpServerConfig,

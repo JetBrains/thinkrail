@@ -9,6 +9,7 @@ import { hasHostAccess } from "../access";
 import {
 	AccessFlowError,
 	claim,
+	gatewayJoin,
 	issueChallenge,
 	join,
 	joinStatus,
@@ -59,7 +60,13 @@ const GUESSES: ReadonlySet<AccessErrorCode> = new Set([
 	"unknown-token",
 	"unknown-join",
 ]);
-const PROOF_ROUTES: ReadonlySet<string> = new Set(["session", "claim", "join", "join-status"]);
+const PROOF_ROUTES: ReadonlySet<string> = new Set([
+	"session",
+	"claim",
+	"join",
+	"gateway-join",
+	"join-status",
+]);
 
 const JSON_HEADERS = {
 	"Content-Type": "application/json",
@@ -135,7 +142,7 @@ export function createAccessRoutes({
 		req: Request,
 		url: URL,
 		route: string,
-		{ principal, cookies }: AccessRequest,
+		{ principal, cookies, gatewayGuest }: AccessRequest,
 		body: unknown,
 	): Promise<Response> => {
 		const signedInReply = (signed: SignedIn, body: unknown): Response =>
@@ -164,6 +171,12 @@ export function createAccessRoutes({
 				return joined.signedIn
 					? signedInReply(joined.signedIn, joined.result)
 					: reply(joined.result);
+			}
+			case "gateway-join": {
+				if (gatewayGuest === undefined) return refuse("invalid-request");
+				const joined = gatewayJoin(state, gatewayGuest, body);
+				onChanged();
+				return reply(joined.result);
 			}
 			case "join-status":
 				return reply(joinStatus(state, body));
@@ -200,7 +213,7 @@ export function createAccessRoutes({
 
 	return {
 		async serve(req, url, request) {
-			const { address, principal, tailnet } = request;
+			const { address, principal, tailnet, gatewayGuest } = request;
 			const route = url.pathname.slice(ACCESS_ROUTE.length);
 			const anonymous = principal.kind === "anonymous";
 			const polling = anonymous && req.method === "POST" && route === "join-status";
@@ -209,7 +222,12 @@ export function createAccessRoutes({
 				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
 			if (req.method === "GET" || req.method === "HEAD") {
 				if (route === "whoami") {
-					return reply(await whoami(stateOf(), principal, PROTOCOL_VERSION, publicUrls(), tailnet));
+					return reply(
+						await whoami(stateOf(), principal, PROTOCOL_VERSION, publicUrls(), {
+							...(tailnet ? { tailnet } : {}),
+							...(gatewayGuest !== undefined ? { gatewayGuest: true } : {}),
+						}),
+					);
 				}
 				if (route === "challenge") return reply(issueChallenge(stateOf()));
 				return refuse("invalid-request");

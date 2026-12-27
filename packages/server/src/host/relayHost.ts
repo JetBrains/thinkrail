@@ -30,6 +30,8 @@ export interface RelayHosting {
 	/** Pairs with (or returns to) the relay at `url`, replacing any other link. */
 	link(url: string, token?: string): void;
 	unlink(): void;
+	/** Asks the relay, over the open link, to forget this host, then forgets the link here too. */
+	unpair(): Promise<void>;
 	stop(): void;
 }
 
@@ -37,6 +39,16 @@ export class RelayUrlError extends CodedError {
 	constructor() {
 		super("RELAY_URL_INVALID", "Not a relay URL: paste the wss://… URL `thinkrail relay` printed.");
 		this.name = "RelayUrlError";
+	}
+}
+
+export class RelayUnpairError extends CodedError {
+	constructor() {
+		super(
+			"RELAY_UNPAIR_FAILED",
+			"The relay did not confirm the unpairing: it is not connected now. Try again once it is, or stop using it here.",
+		);
+		this.name = "RelayUnpairError";
 	}
 }
 
@@ -109,6 +121,15 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 		link: start,
 		unlink() {
 			link?.close();
+			link = null;
+			record = null;
+			writeLinkRecord(null, dir);
+			options.onChange();
+		},
+		async unpair() {
+			const current = link;
+			if (!current || !(await current.unpair())) throw new RelayUnpairError();
+			if (link !== current) return;
 			link = null;
 			record = null;
 			writeLinkRecord(null, dir);

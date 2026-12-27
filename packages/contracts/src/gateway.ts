@@ -12,6 +12,13 @@ export const GATEWAY_HANDOFF_ROUTE = "/gateway/handoff";
 export const GATEWAY_HOST_SIGN_IN_PATH = "/gateway/sign-in";
 /** The form field the handoff token rides in. */
 export const GATEWAY_HANDOFF_TOKEN_FIELD = "token";
+/** The form field naming the path the host origin opens once signed in, `/` when absent. */
+export const GATEWAY_HANDOFF_NEXT_FIELD = "next";
+/** On the gateway page's URL: the host port a visitor without a session there was sent from, and its path. */
+export const GATEWAY_HOST_PORT_PARAM = "port";
+export const GATEWAY_NEXT_PARAM = "next";
+/** On a person's host's socket only, asked as its owner: whether another gateway person may reach it. */
+export const GATEWAY_GUEST_ROUTE = "/gateway/guest";
 /** The model proxy: `/llm/<provider>/…` with a person's token, on the gateway's loopback listener. */
 export const GATEWAY_LLM_ROUTE = "/llm/";
 /** On a person's host's unix socket only: the gateway hands it the shared providers' pi entries. */
@@ -65,7 +72,20 @@ export interface GatewayHost {
 	personId: string;
 	status: GatewayHostStatus | null;
 	error?: GatewayHostError;
+	/** The backend running this host, while this gateway started it; it keeps that one until restarted. */
+	spawner?: GatewaySpawnerKind;
 }
+
+/** How the gateway runs each person's host: under their own OS user, or in their own container. */
+export const GATEWAY_SPAWNER_KINDS = ["os-user", "container"] as const;
+export type GatewaySpawnerKind = (typeof GATEWAY_SPAWNER_KINDS)[number];
+export const GATEWAY_CONTAINER_ENGINES = ["docker", "podman"] as const;
+export type GatewayContainerEngine = (typeof GATEWAY_CONTAINER_ENGINES)[number];
+
+/** The gateway's Spawner setting (`spawner.json`), for hosts it starts from now on. */
+export type GatewaySpawnerSetting =
+	| { kind: "os-user" }
+	| { kind: "container"; engine: GatewayContainerEngine; image: string; network?: string };
 
 /** What one person spent through one shared provider, as the provider's responses reported it. */
 export interface GatewayUsage {
@@ -87,15 +107,44 @@ export interface GatewayState {
 	revoked: string[];
 	providers: GatewayProvider[];
 	usage: GatewayUsage[];
+	/** The Spawner setting new hosts start under; absent when this gateway's backend is fixed. */
+	spawner?: GatewaySpawnerSetting;
 }
 
 export type GatewayHostAction = "start" | "stop" | "restart";
 
-/** `POST /gateway/handoff`: the person's host origin, and the token that signs this browser in there once. */
+/** `POST /gateway/handoff`'s body: another person's host port to open, by a grant or a live invite there. */
+export interface GatewayHandoffRequest {
+	/** Absent, or the person's own port: their own host. */
+	port?: number;
+	/** base64url SHA-256 of a Share link's token, which lets a guest without a grant reach the join flow. */
+	inviteId?: string;
+}
+
+/** `POST /gateway/handoff`: the host origin, and the token that signs this browser in there once. */
 export interface GatewayHandoff {
 	origin: string;
 	token: string;
 	expiresAt: number;
+}
+
+/** `GET /gateway/guest?person=<id>[&invite=<id>]`: whether that gateway person holds a live grant on the host, or the invite is live. */
+export interface GatewayGuest {
+	granted: boolean;
+	invited: boolean;
+}
+
+const MAX_NEXT_PATH = 2048;
+
+/** A path a host origin may open after the sign-in: same-origin, absolute, no scheme-relative `//` or backslash. */
+export function isGatewayNextPath(value: unknown): value is string {
+	if (typeof value !== "string" || value.length > MAX_NEXT_PATH) return false;
+	if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return false;
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 32 || code === 127) return false;
+	}
+	return !value.includes("#");
 }
 
 /** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
@@ -109,6 +158,7 @@ export interface GatewayApiParams {
 	provider: GatewayProviderDraft;
 	"remove-provider": { providerId: string };
 	"model-access": { personId: string; enabled: boolean };
+	spawner: GatewaySpawnerSetting;
 }
 
 export type GatewayApiRoute = keyof GatewayApiParams;

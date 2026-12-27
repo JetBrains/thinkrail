@@ -10,7 +10,15 @@ import {
 } from "@thinkrail/channel";
 import { type HostLinkBackoff, reconnectDelay } from "@thinkrail/channel/link";
 import { base64UrlToBytes, type RelayAddress } from "@thinkrail/contracts";
-import { decodeAssignment, encodeHello, type RelayAssignment } from "./protocol";
+import {
+	decodeAssignment,
+	encodeHello,
+	type RelayAssignment,
+	UNPAIR_STREAM_KIND,
+	UNPAIRED_CLOSE_CODE,
+} from "./protocol";
+
+const UNPAIR_TIMEOUT_MS = 10_000;
 
 export interface RelayLinkOptions {
 	readonly relay: RelayAddress;
@@ -39,12 +47,17 @@ export type RelayLinkState =
 			readonly delayMs: number;
 			readonly error: ChannelErrorCode;
 	  }
-	| { readonly kind: "stopped"; readonly reason: "closed" | "refused" | "identity_mismatch" };
+	| {
+			readonly kind: "stopped";
+			readonly reason: "closed" | "refused" | "identity_mismatch" | "unpaired";
+	  };
 
 export interface RelayLink {
 	readonly state: RelayLinkState;
 	/** Calls `listener` on every change; returns the unsubscribe. */
 	onState(listener: (state: RelayLinkState) => void): () => void;
+	/** Asks the relay over the open link to forget this host; true once it did (the link then stops for good). */
+	unpair(timeoutMs?: number): Promise<boolean>;
 	close(): void;
 }
 
@@ -117,7 +130,8 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 		channel.onClose((event) => {
 			if (current !== channel) return;
 			current = undefined;
-			if (!stopped()) retry(0, event.error?.code ?? "closed");
+			if (event.code === UNPAIRED_CLOSE_CODE) set({ kind: "stopped", reason: "unpaired" });
+			else if (!stopped()) retry(0, event.error?.code ?? "closed");
 		});
 	};
 
@@ -130,6 +144,27 @@ export function openRelayLink(options: RelayLinkOptions): RelayLink {
 		onState(listener) {
 			listeners.add(listener);
 			return () => listeners.delete(listener);
+		},
+		unpair(timeoutMs = UNPAIR_TIMEOUT_MS) {
+			const channel = current;
+			if (!channel || state.kind !== "open") return Promise.resolve(false);
+			return new Promise<boolean>((resolve) => {
+				const timer = setTimeout(() => resolve(false), timeoutMs);
+				const settle = (unpaired: boolean): void => {
+					clearTimeout(timer);
+					resolve(unpaired);
+				};
+				channel.onClose((event) => settle(event.code === UNPAIRED_CLOSE_CODE));
+				try {
+					const stream = channel.openStream(UNPAIR_STREAM_KIND);
+					stream.onReset((code) => {
+						if (code !== UNPAIRED_CLOSE_CODE) settle(false);
+					});
+					stream.end();
+				} catch {
+					settle(false);
+				}
+			});
 		},
 		close() {
 			if (stopped()) return;

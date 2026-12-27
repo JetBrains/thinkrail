@@ -204,6 +204,7 @@ export function revokeGrant(state: PeopleState, personId: string, scope: unknown
 	if (!isAccessScope(scope)) throw new Error("Invalid share.");
 	const left = gone(() => state.store.removeGrant(personId, scope));
 	if (left === false) throw new AccessTargetGoneError();
+	state.guestApprovals.forgetPerson(personId, scope.kind === "session" ? scope.id : undefined);
 	if (left === 0) return removePerson(state, personId);
 	return { personId };
 }
@@ -221,6 +222,7 @@ export function removePerson(state: PeopleState, personId: string): Revoked {
 	state.viewTokens.dropPerson(personId);
 	state.invites.forgetPerson(personId);
 	state.joins.forgetPerson(personId);
+	state.guestApprovals.forgetPerson(personId);
 	return { personId };
 }
 

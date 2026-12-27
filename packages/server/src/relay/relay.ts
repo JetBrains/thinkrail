@@ -40,6 +40,8 @@ import {
 	encodeAssignment,
 	RELAYED_FOR_HEADER,
 	type RelayAssignment,
+	UNPAIR_STREAM_KIND,
+	UNPAIRED_CLOSE_CODE,
 } from "./protocol";
 import {
 	mintPairingToken,
@@ -540,7 +542,13 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 		const previous = links.get(admitted.hostId);
 		links.set(admitted.hostId, linked);
 		previous?.channel.close(REPLACED, "replaced");
-		channel.onStream((stream) => stream.reset(PROTOCOL_ERROR, "unexpected stream"));
+		channel.onStream((stream) => {
+			if (stream.kind !== UNPAIR_STREAM_KIND) {
+				stream.reset(PROTOCOL_ERROR, "unexpected stream");
+				return;
+			}
+			unpair(linked);
+		});
 		channel.onClose(() => {
 			if (links.get(linked.host.hostId) === linked) links.delete(linked.host.hostId);
 		});
@@ -602,6 +610,15 @@ export async function startRelay(options: RelayOptions): Promise<RunningRelay> {
 			if (data.kind === "link") data.transport?.closed(code);
 			else data.pipe?.socketClosed(code);
 		},
+	};
+
+	const unpair = ({ channel, host: relayed }: Linked): void => {
+		hosts.unpair(relayed.hostId);
+		hostListeners.get(relayed.hostId)?.stop(true);
+		hostListeners.delete(relayed.hostId);
+		links.delete(relayed.hostId);
+		log.info(`unpaired host ${relayed.name} (${fingerprintOf(relayed.publicKey)}) at its request`);
+		channel.close(UNPAIRED_CLOSE_CODE, "unpaired");
 	};
 
 	const addressOf = (req: Request, srv: Server<RelaySocket>): string =>

@@ -352,6 +352,7 @@ export const METHOD_POLICIES: {
 	"access.setTailscale": host("admin"),
 	"access.relayLink": host("admin"),
 	"access.relayUnlink": host("admin"),
+	"access.relayUnpair": host("admin"),
 	"access.revokeGrant": host("admin"),
 	"presence.update": shared("read", SESSION_ID),
 	"client.subscribe": shared("read"),

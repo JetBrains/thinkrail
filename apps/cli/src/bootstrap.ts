@@ -62,7 +62,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		return;
 	}
 	if (subcommand === "relay") {
-		const exitCode = await runRelay(argv.slice(1));
+		const exitCode = await runRelay(argv.slice(1), { build });
 		if (exitCode !== null) process.exit(exitCode);
 		return;
 	}
