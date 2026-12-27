@@ -53,6 +53,16 @@ seeded by shared's `seedArtifactsDir`; it and `attachments/` must be real direct
 below the worktree root is `unwritable`) whose real path stays inside the worktree. A workspace write
 nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its files, and Artifacts shows them.
 
+## Static files
+
+`staticRoutes.ts` serves the built web app. Files under `assets/` carry a content hash in their name, so they
+answer `Cache-Control: public, max-age=31536000, immutable`. Every other file and the `index.html` fallback
+answer `no-cache`, so a page load after an update always finds the new asset names.
+
+Text assets go out gzipped when the request accepts it, compressed once off the main thread and kept in memory.
+Gzip only: browsers offer Brotli and Zstandard only over HTTPS or on localhost, and a remote host is often plain
+HTTP. Loopback is compressed too, because SSH and Tailscale tunnels arrive there.
+
 ## Repeat hint
 
 A chat without a project (`isChatWorkspace`) resolves to no save location: `authoring.targets`,
@@ -142,7 +152,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   replay cache or any channel: binary 20 ms audio frames would otherwise be hashed and retained
   per request. `host` publishes
   `speech.changed` whole to v107 sockets, which also get `ServerWelcome.speech`; static serving with
-  `index.html` fallback, the `server.welcome` push, the **`?client=` page identity** read off the socket URL at
+  `index.html` fallback (`staticRoutes.ts`, § Static files), the `server.welcome` push, the **`?client=` page identity** read off the socket URL at
   upgrade (threaded to every handler as `RequestContext`; it addresses terminal output but no longer *owns*
   PTYs — see [[submodule-server-terminal]]) plus the `clientKey → socket` registry and the **replay-namespace
   retention timer** that outlives a reconnect (terminals are deliberately untouched by it); the

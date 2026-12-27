@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { join, normalize } from "node:path";
+import { join } from "node:path";
 import type {
 	HostPlatform,
 	HostUpdateNotice,
@@ -266,6 +266,7 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
+import { serveStatic } from "./staticRoutes";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { taskObservation } from "./taskAnalytics";
 import {
@@ -520,7 +521,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				return serveWorktreeView(req.method, url);
 			}
 			if (staticDir) {
-				return serveStatic(url.pathname, staticDir);
+				return serveStatic(req, url.pathname, staticDir);
 			}
 			return new Response("not found", { status: 404 });
 		},
@@ -1430,14 +1431,4 @@ function restoreSeamDefaults(): void {
 	setLogoutPublisher(() => {});
 	setModelsFilePublisher(null);
 	setModelListingPublisher(null);
-}
-
-async function serveStatic(pathname: string, staticDir: string): Promise<Response> {
-	const safe = normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, "");
-	const requested = safe === "/" || safe === "" ? "index.html" : safe;
-	const file = Bun.file(join(staticDir, requested));
-	if (await file.exists()) return new Response(file);
-	const index = Bun.file(join(staticDir, "index.html"));
-	if (await index.exists()) return new Response(index);
-	return new Response("not found", { status: 404 });
 }
