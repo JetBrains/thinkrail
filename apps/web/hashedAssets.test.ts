@@ -41,6 +41,12 @@ async function buildWith(names: {
 				name: "fixed-name",
 				generateBundle() {
 					this.emitFile({ type: "asset", fileName: "assets/fixed-ChatView.txt", source: "fixed" });
+					this.emitFile({
+						type: "asset",
+						name: "config.json",
+						fileName: "assets/config.json",
+						source: "{}",
+					});
 				},
 			},
 		],
@@ -68,7 +74,9 @@ async function buildWith(names: {
 test("lists every hashed script, style and worker, and no file with a fixed name", async () => {
 	const { listed, emitted } = await buildWith({});
 	expect(emitted.some((name) => name.startsWith("assets/job-"))).toBe(true);
-	expect(listed).toEqual(emitted.filter((name) => name !== "assets/fixed-ChatView.txt").sort());
+	const fixed = ["assets/config.json", "assets/fixed-ChatView.txt"];
+	expect(emitted).toEqual(expect.arrayContaining(fixed));
+	expect(listed).toEqual(emitted.filter((name) => !fixed.includes(name)).sort());
 });
 
 test("leaves out scripts, styles and workers that a build names without a hash", async () => {
