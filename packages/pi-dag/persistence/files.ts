@@ -45,11 +45,8 @@ export function isSafeId(id: string): boolean {
 	return id.length <= 128 && /^[a-zA-Z0-9]/.test(id) && !/[^a-zA-Z0-9._-]/.test(id);
 }
 
-export function safeId(
-	id: string,
-	code: "invalid-command" | "corrupt-state" = "invalid-command",
-): void {
-	if (!isSafeId(id)) fail(code, "Unsafe DAG id");
+export function safeId(id: string): void {
+	if (!isSafeId(id)) fail("invalid-command", "Unsafe DAG id");
 }
 
 export async function directory(path: string, create = false): Promise<boolean> {

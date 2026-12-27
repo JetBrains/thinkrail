@@ -73,16 +73,17 @@ export function OverviewBody({
 	onOpen: (link: OverviewLink) => void;
 }) {
 	const t = useT();
+	const loading = (
+		<LoadingRegion
+			rows={8}
+			label={t("sessionInsights.overview.loading")}
+			testId="session-insights-overview-loading"
+			className="p-16"
+		/>
+	);
 	switch (query.kind) {
 		case "loading":
-			return (
-				<LoadingRegion
-					rows={8}
-					label={t("sessionInsights.overview.loading")}
-					testId="session-insights-overview-loading"
-					className="p-16"
-				/>
-			);
+			return loading;
 		case "version":
 			return (
 				<Notice testId="session-insights-update-host">{t("sessionInsights.updateHost")}</Notice>
@@ -97,15 +98,7 @@ export function OverviewBody({
 				</Notice>
 			);
 		case "ready":
-			if (query.value === PENDING)
-				return (
-					<LoadingRegion
-						rows={8}
-						label={t("sessionInsights.overview.loading")}
-						testId="session-insights-overview-loading"
-						className="p-16"
-					/>
-				);
+			if (query.value === PENDING) return loading;
 			if (query.value === null)
 				return (
 					<Notice testId="session-insights-overview-missing">

@@ -91,7 +91,7 @@ detection (Android, iPhone/iPad/iPod, or a touch Mac), the share URL, and native
 `src/installCommands.ts` owns the install commands and `installCommandFor`, the title-bar command for a detected
 OS (PowerShell on Windows, `install.sh` otherwise). `src/githubStars.ts` fetches the repository's star count from
 the GitHub API and formats it (thousands as `1.2k`) for the title bar, the hero, and the promo header; nothing
-shows until it returns. All three import nothing, so the vibecoding island can reuse them without reaching the
+shows until it returns. None of the three imports anything at runtime, so the vibecoding island can reuse them without reaching the
 IDE shell.
 
 - **Fonts are self-hosted; the site makes no external font request.** Packages and stacks are copied

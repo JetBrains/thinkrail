@@ -334,9 +334,7 @@ export interface WindowsUpdatePlan {
 export function resolveWindowsUpdatePlan(input: ResolveUpdateInput): WindowsUpdatePlan {
 	const runningPrefix = inferRunningPrefix(input);
 	const trustMetadata = runningPrefix === undefined || trustedWindowsMetadata(input, runningPrefix);
-	const prefix = runningPrefix
-		? resolveWindowsInstallPrefix(runningPrefix, input.home)
-		: resolveWindowsInstallPrefix(input.installMeta.prefix, input.home);
+	const prefix = resolveWindowsInstallPrefix(runningPrefix ?? input.installMeta.prefix, input.home);
 	const channel = resolveUpdateChannel(
 		input.args,
 		trustMetadata ? input.installMeta.channel : undefined,
@@ -349,9 +347,7 @@ export function resolveWindowsUpdatePlan(input: ResolveUpdateInput): WindowsUpda
 		version,
 		prefix,
 		psArgs: ["-Channel", channel, "-Version", version, "-Prefix", prefix],
-		manualPrefix: sameWindowsPath(prefix, resolveWindowsInstallPrefix(undefined, input.home))
-			? undefined
-			: prefix,
+		manualPrefix: resolveWindowsPrefix(prefix, input.home),
 	};
 }
 

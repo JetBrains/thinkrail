@@ -4,6 +4,7 @@ import type { IndexState } from "./core.ts";
 import { type ChildTranscriptLocator, listJsonlFiles } from "./discovery.ts";
 import { parseLine, readRange, scanFile, sliceYielder, tailHash, type Yielder } from "./lines.ts";
 import { createRedactor, type Redactor } from "./redact.ts";
+import { byText } from "./stats.ts";
 import {
 	PARSER_VERSION,
 	promptExcerpt,
@@ -446,7 +447,7 @@ export class SessionIndex {
 		if (!cache) return;
 		const files: Record<string, unknown> = {};
 		for (const [path, record] of [...this.parents, ...this.children].sort(([a], [b]) =>
-			a < b ? -1 : a > b ? 1 : 0,
+			byText(a, b),
 		))
 			files[path] = persisted(record);
 		try {

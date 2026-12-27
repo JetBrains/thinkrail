@@ -103,7 +103,7 @@ async function hostClasses(dist: string): Promise<void> {
 	writeFileSync(join(dist, "host-classes.json"), JSON.stringify(classes));
 }
 
-function files(dir: string): string[] {
+export function files(dir: string): string[] {
 	return readdirSync(dir).flatMap((name) => {
 		const path = join(dir, name);
 		return statSync(path).isDirectory() ? files(path) : [path];

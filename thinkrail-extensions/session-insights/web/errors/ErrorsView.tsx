@@ -17,7 +17,6 @@ import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ChainOutcome,
-	DiffSegment,
 	ErrorDetail,
 	RecoveryChain,
 	SessionAnalysis,
@@ -25,6 +24,7 @@ import type {
 } from "@thinkrail/pi-session-insights/core";
 import { useState } from "react";
 import { DetailsSplit, type SplitSizes } from "../DetailsSplit";
+import { DiffSegments } from "../DiffSegments";
 import { CappedTextView } from "../details/CappedTextView";
 import { FigureDetails, type Sources } from "../FigureCell";
 import { formatClock, formatCount, formatDateTime, formatShare, formatSpan } from "../format";
@@ -93,17 +93,6 @@ function outcomeText(t: Translator, locale: string, chain: RecoveryChain): strin
 		outcome: base,
 		duration: formatSpan(t, locale, chain.recoveredIn.value),
 	});
-}
-
-/** Diff segments keyed by where they start in the joined text: stable without an index key. */
-function keyedSegments(diff: readonly DiffSegment[]): (DiffSegment & { key: string })[] {
-	const out: (DiffSegment & { key: string })[] = [];
-	let offset = 0;
-	for (const segment of diff) {
-		out.push({ ...segment, key: `${segment.op}:${offset}` });
-		offset += segment.text.length;
-	}
-	return out;
 }
 
 export function chainFocus(t: Translator, chain: RecoveryChain): TraceFocus {
@@ -380,20 +369,7 @@ function ChainDetail({
 													{t("sessionInsights.errors.diffTitle", { n: at })}
 												</span>
 												<p className="whitespace-pre-wrap break-all tr-code-text-small text-text-muted">
-													{keyedSegments(attempt.diff).map((segment) => (
-														<span
-															key={segment.key}
-															data-op={segment.op}
-															className={cn(
-																segment.op === "added" &&
-																	"rounded-sm bg-feedback-success-subtle text-feedback-success",
-																segment.op === "removed" &&
-																	"rounded-sm bg-feedback-error-subtle text-feedback-error line-through",
-															)}
-														>
-															{segment.text}
-														</span>
-													))}
+													<DiffSegments segments={attempt.diff} />
 												</p>
 											</div>
 										) : null}

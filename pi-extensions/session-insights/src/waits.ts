@@ -46,7 +46,7 @@ function triggerOf(event: TraceEvent): WaitActor | null {
 	return null;
 }
 
-function lowerBound(values: readonly number[], target: number): number {
+export function lowerBound(values: readonly number[], target: number): number {
 	let lo = 0;
 	let hi = values.length;
 	while (lo < hi) {

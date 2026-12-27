@@ -44,7 +44,7 @@ import {
 import { Fig } from "../../stats/Fig";
 import { SeverityTally } from "../../stats/FindingsBadge";
 import { findingCopy } from "../../stats/FindingsView";
-import { fileKey } from "../../stats/HotspotsView";
+import { fileKey, touchesFigure } from "../../stats/HotspotsView";
 import { dayLabel, valueText } from "../../stats/UsageChart";
 import type { ProjectLink } from "./ProjectOverview";
 
@@ -586,21 +586,7 @@ function HotspotRow({ file, sources }: { file: HotspotFile; sources: Sources }) 
 					sources={sources}
 					testId="project-overview-hotspot-touches"
 					className="text-text-muted"
-					figures={[
-						{
-							metric: "hotspots",
-							origin: file.touches.origin,
-							exact: touches,
-							detail: t("sessionInsights.hotspots.touchesDetail", {
-								reads: formatCount(locale, file.reads),
-								edits: formatCount(locale, file.edits),
-								writes: formatCount(locale, file.writes),
-								failed: formatCount(locale, file.failed),
-								added: formatCount(locale, file.added),
-								removed: formatCount(locale, file.removed),
-							}),
-						},
-					]}
+					figures={[touchesFigure(t, locale, file)]}
 				/>
 				{file.reworkSessions > 0 ? (
 					<span data-testid="project-overview-hotspot-rework" className="text-text-muted">

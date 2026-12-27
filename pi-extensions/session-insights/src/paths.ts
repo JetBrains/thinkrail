@@ -129,7 +129,7 @@ export function slashed(path: string, paths: WorkspacePaths): string {
 	return paths.windows ? path.replaceAll("\\", "/") : path;
 }
 
-function escapeRegExp(text: string): string {
+export function escapeRegExp(text: string): string {
 	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 

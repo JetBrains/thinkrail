@@ -2,7 +2,6 @@ import {
 	CACHE_TTL_MS,
 	type ContextLimit,
 	type ContextPoint,
-	type Figure,
 	type LaneTrack,
 	type LlmEvent,
 	type SessionTimeline,
@@ -12,8 +11,9 @@ import {
 	type TraceEvent,
 	type TurnSummary,
 } from "./core.ts";
-import { costOrigin, emptySpend, tokensOf, tokenTotals } from "./totals.ts";
-import type { BuiltTrace, CatalogModel } from "./trace.ts";
+import { byText } from "./stats.ts";
+import { costOrigin, counted, emptySpend, tokensOf, tokenTotals } from "./totals.ts";
+import { type BuiltTrace, type CatalogModel, isFailure } from "./trace.ts";
 import { type PackItem, packTracks, waitedWithin, waitTotals } from "./waits.ts";
 
 /** A model reports caching only when some call read from cache; under this many tokens a miss is noise. */
@@ -39,10 +39,6 @@ export function contextOf(event: LlmEvent): number {
 	return event.tokens.input + event.tokens.cacheRead + event.tokens.cacheWrite;
 }
 
-function isFailure(event: TraceEvent): boolean {
-	return event.error === true && (event.kind === "tool" || event.kind === "llm");
-}
-
 /**
  * Heuristic cache misses: a call with a context of at least 4,096 tokens that read under half of the
  * smaller of its own and the previous call's context from cache, counted only for models that read from
@@ -66,10 +62,6 @@ export function cacheMisses(calls: readonly LlmEvent[]): Set<string> {
 		previous = context;
 	}
 	return misses;
-}
-
-function counted(value: number): Figure {
-	return { value, origin: "counted" };
 }
 
 function turnSummaries(trace: BuiltTrace): TurnSummary[] {
@@ -158,7 +150,7 @@ export async function contextLimits(
 		observed.set(model, Math.max(observed.get(model) ?? 0, contextOf(call)));
 	}
 	const limits: ContextLimit[] = [];
-	for (const [model, max] of [...observed].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+	for (const [model, max] of [...observed].sort(([a], [b]) => byText(a, b))) {
 		if (max <= 0) continue;
 		const catalog = models.get(model);
 		let host: number | null = null;
@@ -229,7 +221,7 @@ export async function buildSessionTimeline(
 			? cumulative([
 					...own,
 					...[...outside]
-						.sort((a, b) => (a.childId < b.childId ? -1 : a.childId > b.childId ? 1 : 0))
+						.sort((a, b) => byText(a.childId, b.childId))
 						.map((item) => ({
 							t: ends.get(item.childId) ?? sessionEnd,
 							tokens: item.tokens,

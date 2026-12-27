@@ -93,20 +93,13 @@ export async function buildSessionCost(
 
 	const building: Building[] = [];
 	const compactions: { id: string; t: number; after: string | null }[] = [];
-	const openCompactions: { id: string; t: number; after: string | null }[] = [];
 	let current: Building | null = null;
 	let epoch = 0;
 	for (const event of events) {
 		if (event.kind === "mark" && event.mark === "compaction") {
 			epoch += 1;
 			current = null;
-			const item: { id: string; t: number; after: string | null } = {
-				id: event.id,
-				t: event.t0,
-				after: null,
-			};
-			compactions.push(item);
-			openCompactions.push(item);
+			compactions.push({ id: event.id, t: event.t0, after: null });
 			continue;
 		}
 		if (event.kind === "turn") {
@@ -114,7 +107,7 @@ export async function buildSessionCost(
 			continue;
 		}
 		if (event.kind !== "llm" && event.kind !== "tool") continue;
-		if (event.kind === "llm") for (const item of openCompactions.splice(0)) item.after = event.id;
+		if (event.kind === "llm") for (const item of compactions) item.after ??= event.id;
 		const turnId = turnOf.get(event.id) ?? null;
 		const stepId = analysis.stepOf.get(event.id) ?? null;
 		const key = `${turnId}\u0000${stepId}\u0000${epoch}`;

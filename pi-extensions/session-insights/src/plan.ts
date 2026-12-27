@@ -1,5 +1,4 @@
 import type {
-	Figure,
 	Interval,
 	PlanChange,
 	PlanNote,
@@ -10,8 +9,15 @@ import type {
 	TurnBadges,
 } from "./core.ts";
 import type { TodoItem } from "./facts.ts";
-import { addSpend, costOrigin, emptySpend, type SpendTotals, tokenTotals } from "./totals.ts";
-import { type BuiltTrace, succeeded } from "./trace.ts";
+import {
+	addSpend,
+	costOrigin,
+	counted,
+	emptySpend,
+	type SpendTotals,
+	tokenTotals,
+} from "./totals.ts";
+import { type BuiltTrace, isFailure, succeeded } from "./trace.ts";
 
 /** Skills that shape a session (routing, planning, shipping) rather than one task, by name. */
 const WORKFLOW_SKILLS: ReadonlySet<string> = new Set([
@@ -41,14 +47,6 @@ interface StepState {
 	toolCalls: number;
 	errors: number;
 	spend: SpendTotals;
-}
-
-function failed(event: TraceEvent): boolean {
-	return event.error === true && (event.kind === "tool" || event.kind === "llm");
-}
-
-function counted(value: number): Figure {
-	return { value, origin: "counted" };
 }
 
 /** The depth-0 turn of every event, by event id (`null` before the first turn). */
@@ -230,7 +228,7 @@ export function analysePlan(trace: BuiltTrace): PlanAnalysis {
 				cost: event.cost,
 			});
 		if (step && event.kind === "tool") step.toolCalls += 1;
-		if (step && failed(event)) step.errors += 1;
+		if (step && isFailure(event)) step.errors += 1;
 		const planCall = event.kind === "tool" && event.tool.startsWith("todo_");
 		const changesBefore = planCall
 			? new Map(

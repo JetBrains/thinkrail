@@ -23,7 +23,7 @@ import { analysePlan, turnsOf } from "./plan.ts";
 import type { Redactor } from "./redact.ts";
 import { byText } from "./stats.ts";
 import { costOrigin, isRecord, type SpendTotals, tokensOf } from "./totals.ts";
-import { type BuiltTrace, contentText } from "./trace.ts";
+import { type BuiltTrace, contentText, isFailure } from "./trace.ts";
 import type { TraceStore } from "./traceStore.ts";
 import { packTracks } from "./waits.ts";
 
@@ -69,10 +69,6 @@ export class SubagentActivityCache {
 	}
 }
 
-function failed(event: TraceEvent): boolean {
-	return event.error === true && (event.kind === "tool" || event.kind === "llm");
-}
-
 /** A subagent transcript's model and tool calls as ticks on its own clock, at most `ACTIVITY_TICKS`. */
 export function childActivity(trace: BuiltTrace): SubagentActivity | null {
 	const { meta, events } = trace;
@@ -94,7 +90,7 @@ export function childActivity(trace: BuiltTrace): SubagentActivity | null {
 	let model: string | null = null;
 	for (const event of events) {
 		if (event.kind !== "llm" && event.kind !== "tool") continue;
-		const error = failed(event) ? 1 : 0;
+		const error = isFailure(event) ? 1 : 0;
 		errors += error;
 		if (event.kind === "llm") {
 			llmCalls += 1;
@@ -298,11 +294,7 @@ function spendFigures(
 	};
 }
 
-async function runOf(
-	input: SubagentsInput,
-	draft: RunDraft,
-	withActivity: boolean,
-): Promise<SubagentRun> {
+async function runOf(input: SubagentsInput, draft: RunDraft): Promise<SubagentRun> {
 	const { event } = draft;
 	const transcript = input.transcripts.get(event.childId);
 	const state: SubagentTranscript = transcript
@@ -313,7 +305,7 @@ async function runOf(
 	const [rationale, result, activity] = await Promise.all([
 		rationaleOf(input, draft),
 		resultOf(input, event.childId),
-		withActivity && transcript ? input.activity.of(input.store, transcript.file) : null,
+		transcript ? input.activity.of(input.store, transcript.file) : null,
 	]);
 	const redactor = input.store.redaction;
 	const consumer = event.consumedBy
@@ -392,7 +384,7 @@ function maxParallel(runs: readonly SubagentRun[]): number {
 export async function buildSessionSubagents(input: SubagentsInput): Promise<SessionSubagents> {
 	const drafts = waveDrafts(input.trace);
 	const runs: SubagentRun[] = [];
-	for (const draft of drafts) runs.push(await runOf(input, draft, true));
+	for (const draft of drafts) runs.push(await runOf(input, draft));
 	const turnN = new Map<string, number>();
 	for (const event of input.trace.events) if (event.kind === "turn") turnN.set(event.id, event.n);
 	const waves: SpawnWave[] = [];
@@ -453,7 +445,7 @@ export async function buildSubagentDetail(
 	const drafts = waveDrafts(input.trace);
 	const draft = drafts.find((candidate) => candidate.event.childId === childId);
 	if (!draft) return null;
-	const run = await runOf(input, draft, true);
+	const run = await runOf(input, draft);
 	const redactor = input.store.redaction;
 	const [rationale, result, spawn] = await Promise.all([
 		rationaleOf(input, draft),
@@ -492,7 +484,7 @@ export async function buildSubagentDetail(
 			if (event.error) row.errors += 1;
 			tools.set(event.tool, row);
 		}
-		if (failures.length < FAILURES_SHOWN && failed(event))
+		if (failures.length < FAILURES_SHOWN && isFailure(event))
 			failures.push({
 				eventId: event.id,
 				tool: event.kind === "tool" ? event.tool : null,

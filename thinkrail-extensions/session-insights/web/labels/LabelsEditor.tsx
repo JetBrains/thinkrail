@@ -25,23 +25,21 @@ const CHIPS = 3;
 const CHIP =
 	"inline-flex max-w-160 min-w-0 shrink-0 items-center gap-2 rounded-full border border-border-default bg-control-bg px-6 tr-text-metadata text-text-default";
 
-/** A session's labels as chips: the first `max`, then "+N" (all of them with `all`). */
+/** A session's labels as chips: the first `max`, then "+N". */
 export function LabelChips({
 	labels,
-	all = false,
 	max = CHIPS,
 	testId = "session-insights-label",
 	className,
 }: {
 	labels: readonly string[];
-	all?: boolean;
 	max?: number;
 	testId?: string;
 	className?: string;
 }) {
 	const t = useT();
 	if (labels.length === 0) return null;
-	const shown = all ? labels : labels.slice(0, max);
+	const shown = labels.slice(0, max);
 	return (
 		<span className={cn("flex min-w-0 flex-wrap items-center gap-4", className)}>
 			{shown.map((label) => (
@@ -319,8 +317,6 @@ export function LabelsButton({
 	labels,
 	noted,
 	vocabulary,
-	testId = "session-insights-labels",
-	className,
 	trigger,
 	...grid
 }: {
@@ -329,8 +325,6 @@ export function LabelsButton({
 	labels: readonly string[];
 	noted: boolean;
 	vocabulary: readonly LabelCount[];
-	testId?: string;
-	className?: string;
 	/** A custom trigger (a text button) instead of the icon. */
 	trigger?: ReactNode;
 	"data-grid-row"?: number;
@@ -350,10 +344,9 @@ export function LabelsButton({
 						icon={marked ? RiPriceTag3Fill : RiPriceTag3Line}
 						size="s"
 						label={t("sessionInsights.labels.button")}
-						data-testid={testId}
+						data-testid="session-insights-labels"
 						aria-haspopup="dialog"
 						wrapTrigger
-						className={className}
 						{...grid}
 					/>
 				)}

@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import type { CappedJson, CappedText, ExportCheckFinding, JsonCut } from "./core.ts";
-import { isWindowsPath } from "./paths.ts";
+import { escapeRegExp, isWindowsPath } from "./paths.ts";
 
 /** What every masked secret becomes. */
 export const REDACTED = "[redacted]";
@@ -230,10 +230,6 @@ export function stripControls(text: string): string {
 		at += 1;
 	}
 	return out;
-}
-
-function escapeRegExp(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**

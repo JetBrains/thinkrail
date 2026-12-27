@@ -36,6 +36,7 @@ import type {
 } from "@thinkrail/pi-session-insights/core";
 import { useState } from "react";
 import { SEVERITY_TONE, sessionName } from "../copy";
+import { DiffSegments } from "../DiffSegments";
 import { FigureDetails, type FigureView, Pill } from "../FigureCell";
 import { formatCost, formatCount, formatShare, formatTokens } from "../format";
 import {
@@ -83,31 +84,12 @@ const RULE_ICON = {
 	unverifiedClaim: RiTestTubeLine,
 } as const satisfies Record<FindingRule, RemixiconComponentType>;
 
-const EXIT_MEANINGS: readonly string[] = [
-	"checksPending",
-	"noMatch",
-	"differences",
-	"conditionFalse",
-] satisfies readonly ExitMeaning[];
-
 function isMeaning(value: string): value is ExitMeaning {
-	return EXIT_MEANINGS.includes(value);
+	return Object.hasOwn(EXIT_MEANING, value);
 }
 
-const CAUSES: readonly string[] = [
-	"modelChange",
-	"modelReselected",
-	"systemPrompt",
-	"tools",
-	"compaction",
-	"contextEdit",
-	"thinkingLevel",
-	"pause",
-	"none",
-] satisfies readonly (MissCause | "none")[];
-
 function isCause(value: string): value is MissCause | "none" {
-	return CAUSES.includes(value);
+	return Object.hasOwn(MISS_CAUSE_LABEL, value);
 }
 
 function percent(locale: string, share: number): string {
@@ -302,34 +284,10 @@ function RateBar({
 	);
 }
 
-/** Diff segments keyed by where they start in the joined text: stable without an index key. */
-function keyedSegments(segments: readonly DiffSegment[]): (DiffSegment & { key: string })[] {
-	const out: (DiffSegment & { key: string })[] = [];
-	let offset = 0;
-	for (const segment of segments) {
-		out.push({ ...segment, key: `${segment.op}:${offset}` });
-		offset += segment.text.length;
-	}
-	return out;
-}
-
 function DiffText({ segments }: { segments: readonly DiffSegment[] }) {
-	const keyed = keyedSegments(segments);
 	return (
 		<code className="min-w-0 whitespace-pre-wrap break-all tr-code-text-small text-text-default">
-			{keyed.map((segment) => (
-				<span
-					key={segment.key}
-					data-op={segment.op}
-					className={cn(
-						segment.op === "added" && "rounded-sm bg-feedback-success-subtle text-feedback-success",
-						segment.op === "removed" &&
-							"rounded-sm bg-feedback-error-subtle text-feedback-error line-through",
-					)}
-				>
-					{segment.text}
-				</span>
-			))}
+			<DiffSegments segments={segments} />
 		</code>
 	);
 }

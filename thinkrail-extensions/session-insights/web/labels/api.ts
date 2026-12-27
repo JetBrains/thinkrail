@@ -8,7 +8,7 @@ import type {
 	LabelsSetResult,
 } from "@thinkrail/pi-session-insights/core";
 import { useEffect, useState } from "react";
-import { API_VERSION } from "../load";
+import { API_VERSION, isObject } from "../load";
 import { VersionSkew } from "../session/api";
 
 export const LABELS_GET: LabelsGetQuery = "labels.get";
@@ -16,10 +16,6 @@ export const LABELS_SET: LabelsSetQuery = "labels.set";
 
 /** Offered as one-click labels beside the user's own. */
 export const QUICK_LABELS: readonly string[] = ["good", "bad"];
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
 
 function isLabels(value: unknown): value is LabelsGetResult {
 	return (

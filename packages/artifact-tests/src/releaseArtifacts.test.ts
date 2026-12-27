@@ -405,14 +405,11 @@ test.each(["stable", "nightly"] as const)(
 	},
 );
 
-test.each([
-	["manifest", "manifest"],
-	["archive", "archive"],
-] as const)(
+test.each(["manifest", "archive"] as const)(
 	"refuses a missing requested update %s instead of falling back to another artifact",
-	(kind, field) => {
+	(kind) => {
 		const root = fixture();
-		const expected = targets[2].updates.nightly[field];
+		const expected = targets[2].updates.nightly[kind];
 		const expectedPath = `apps/desktop/artifacts/${expected}`;
 		rmSync(join(root, expectedPath));
 		const result = collect(root, targets[2].target, "nightly");
@@ -424,9 +421,6 @@ test.each([
 	},
 );
 
-test.each([["bun-darwin-arm64", "production"]])(
-	"refuses an unsupported target/channel: %s %s",
-	(target, channel) => {
-		expect(collect(fixture(), target, channel).exitCode).not.toBe(0);
-	},
-);
+test("refuses an unsupported target/channel: bun-darwin-arm64 production", () => {
+	expect(collect(fixture(), "bun-darwin-arm64", "production").exitCode).not.toBe(0);
+});

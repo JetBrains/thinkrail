@@ -5,7 +5,6 @@ import type {
 	SessionAnalysis,
 	SessionTimeline,
 	SpendPoint,
-	WaitActor,
 } from "@thinkrail/pi-session-insights/core";
 import { AXIS_HEIGHT, OVERVIEW_HEIGHT } from "../chartBands";
 import {
@@ -17,8 +16,8 @@ import {
 	strokeDashedRect,
 	type Visible,
 } from "../trace/bands";
-import { mergePixels, type PixelSpan } from "../trace/frame";
-import { FAMILY_SERIES, isFailure, LLM_SERIES, type TraceModel } from "../trace/model";
+import { barLabel, mergePixels, type PixelSpan } from "../trace/frame";
+import { FAMILY_SERIES, isFailure, LLM_SERIES, seriesOf, type TraceModel } from "../trace/model";
 import type { Palette } from "../trace/palette";
 import { type AxisScale, stepTicks, tickMemo, type View } from "../trace/scale";
 import {
@@ -349,18 +348,14 @@ export class TimelineEngine {
 	): void {
 		const top = lane.y + 3;
 		const tall = lane.height - 6;
-		const spans: { x0: number; x1: number; actor: WaitActor }[] = [];
 		for (const band of state.timeline.bands) {
 			const x0 = this.x(band.t0);
 			const x1 = this.x(band.t1);
 			if (x1 < GUTTER || x0 > this.size.width) continue;
-			spans.push({ x0, x1: Math.max(x0 + 0.6, x1), actor: band.actor });
-		}
-		for (const span of spans) {
-			const series = WAIT_SERIES[span.actor];
+			const series = WAIT_SERIES[band.actor];
 			context.fillStyle = series ? palette.series[series] : palette.rule;
 			context.globalAlpha = series ? 0.9 : 0.6;
-			context.fillRect(span.x0, top, span.x1 - span.x0, tall);
+			context.fillRect(x0, top, Math.max(x0 + 0.6, x1) - x0, tall);
 		}
 		context.globalAlpha = 1;
 	}
@@ -445,12 +440,7 @@ export class TimelineEngine {
 				const x0 = this.x(item.t0);
 				const x1 = Math.max(x0, this.x(item.t1));
 				if (x1 < GUTTER - 1 || x0 > width) continue;
-				const series =
-					event.kind === "tool"
-						? FAMILY_SERIES[event.family]
-						: event.kind === "subagent"
-							? FAMILY_SERIES.subagent
-							: LLM_SERIES;
+				const series = seriesOf(event) ?? LLM_SERIES;
 				const failed = isFailure(event) || (event.kind === "subagent" && event.error === true);
 				const dim =
 					state.highlight !== null &&
@@ -485,14 +475,7 @@ export class TimelineEngine {
 					);
 				}
 				if (x1 - x0 > 46 && tall >= 10) {
-					const label =
-						event.kind === "tool"
-							? (event.head ?? event.tool)
-							: event.kind === "subagent"
-								? (event.role ?? "")
-								: event.kind === "llm"
-									? (event.model?.split("/").pop() ?? "")
-									: "";
+					const label = barLabel(event);
 					context.fillStyle = failed ? palette.text : palette.canvas;
 					clipText(
 						context,

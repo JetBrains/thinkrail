@@ -80,11 +80,7 @@ function context() {
 	return { kind: "runtime" as const, modelRuntime: runtime, cwd, model };
 }
 function gate() {
-	let resolve = () => {};
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
+	return Promise.withResolvers<void>();
 }
 async function code(promise: Promise<unknown>, expected: DelegationErrorCode) {
 	await expect(promise).rejects.toBeInstanceOf(DelegationError);

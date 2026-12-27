@@ -1,11 +1,6 @@
-export type RuntimeTarget =
-	| "darwin-arm64"
-	| "darwin-x64"
-	| "linux-arm64"
-	| "linux-x64"
-	| "win32-x64";
+import type { DesktopRuntimeTarget } from "@thinkrail/server/build-support";
 
-export function runtimeTarget(platform: NodeJS.Platform, arch: string): RuntimeTarget {
+export function runtimeTarget(platform: NodeJS.Platform, arch: string): DesktopRuntimeTarget {
 	const target = `${platform}-${arch}`;
 	if (
 		target === "darwin-arm64" ||
@@ -19,7 +14,7 @@ export function runtimeTarget(platform: NodeJS.Platform, arch: string): RuntimeT
 	throw new Error(`unsupported desktop runtime target: ${target}`);
 }
 
-export function ptyLibraryName(target: RuntimeTarget): string {
+export function ptyLibraryName(target: DesktopRuntimeTarget): string {
 	if (target === "darwin-arm64") return "librust_pty_arm64.dylib";
 	if (target === "darwin-x64") return "librust_pty.dylib";
 	if (target === "linux-arm64") return "librust_pty_arm64.so";

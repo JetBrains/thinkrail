@@ -9,6 +9,7 @@ import {
 	TRACE_LABEL_CHARS,
 } from "./core.ts";
 import { failureFacts } from "./facts.ts";
+import { escapeRegExp } from "./paths.ts";
 import { REDACTED, type Redactor, safeCut, safeStart, secretUnder } from "./redact.ts";
 import {
 	eventIdAt,
@@ -49,10 +50,6 @@ export interface CompiledTerm {
 function isAscii(text: string): boolean {
 	for (let at = 0; at < text.length; at++) if (text.charCodeAt(at) > 0x7f) return false;
 	return true;
-}
-
-function escapeRegExp(text: string): string {
-	return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 export function compileTerms(terms: readonly SearchTerm[]): CompiledTerm[] {

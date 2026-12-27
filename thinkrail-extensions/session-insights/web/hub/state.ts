@@ -1,6 +1,11 @@
 import type { ScopeKind } from "../load";
 import { requestedView, type SessionJump, type SessionRequest } from "../session/navigation";
-import { INITIAL_VIEW, parseViewState, type SessionViewState } from "../session/viewState";
+import {
+	INITIAL_VIEW,
+	isRecord,
+	parseViewState,
+	type SessionViewState,
+} from "../session/viewState";
 import { DEFAULT_LIST_VIEW, type ListViewState, readListViewState } from "../viewState";
 import { type HubIntent, PROJECT_VIEWS, type ProjectView } from "./intents";
 
@@ -322,10 +327,6 @@ export function hubReducer(state: HubState, action: HubAction): HubState {
 		case "intent":
 			return hubReducer(state, fromIntent(action.intent));
 	}
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function id(value: unknown): string | null {

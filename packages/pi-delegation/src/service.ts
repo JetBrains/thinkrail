@@ -1359,16 +1359,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			for (const semaphore of semaphores.values()) semaphore.resize(slots);
 		},
 		findChild: (sessionId) => children.get(sessionId)?.handle,
-		childrenOf: (parentSessionId) => {
-			const ids = byParent.get(parentSessionId);
-			if (!ids) return [];
-			const handles: ChildHandle[] = [];
-			for (const id of ids) {
-				const handle = children.get(id)?.handle;
-				if (handle) handles.push(handle);
-			}
-			return handles;
-		},
+		childrenOf: (parentSessionId) =>
+			[...(byParent.get(parentSessionId) ?? [])].flatMap((id) => children.get(id)?.handle ?? []),
 		onLifecycle: (listener) => {
 			lifecycleListeners.add(listener);
 			return () => lifecycleListeners.delete(listener);

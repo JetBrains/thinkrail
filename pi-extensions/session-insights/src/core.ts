@@ -1552,13 +1552,7 @@ export interface CostMoment {
 }
 
 /** A call that wrote most of a large context to the cache again. */
-export interface CostSpike {
-	id: string;
-	n: number;
-	t: number;
-	cost: number;
-	tokens: number;
-	context: number;
+export interface CostSpike extends CostCall {
 	cacheRead: number;
 	cacheWrite: number;
 	gapMs: number | null;
@@ -3205,14 +3199,9 @@ export interface OverviewContext {
 	compactions: Figure;
 }
 
-export interface OverviewFile {
-	/** As `FileRow.path`: relative to the session's folder when inside it, else redacted. */
-	path: string;
-	inside: boolean;
-	added: number;
-	removed: number;
+export interface OverviewFile
+	extends Pick<FileRow, "path" | "inside" | "added" | "removed" | "rework"> {
 	failed: boolean;
-	rework: boolean;
 }
 
 export interface OverviewFiles {
@@ -3237,25 +3226,24 @@ export interface OverviewTurns {
 }
 
 /** This session's part in a finding: how often, up to three calls, and an outlier's value. */
-export interface OverviewFindingLink {
-	count: number;
-	events: readonly string[];
-	value?: number;
-}
+export type OverviewFindingLink = Omit<FindingLink, "session">;
 
 /** A finding of the session's scope that links it, with what its one-line sentence needs. */
-export interface OverviewFinding {
-	id: string;
-	rule: FindingRule;
-	group: FindingGroup;
-	severity: FindingSeverity;
-	heuristic: boolean;
-	subject: string | null;
-	count: number;
-	total: number | null;
-	ratio: number | null;
-	figures: Partial<Readonly<Record<FindingFigure, Figure>>>;
-	names: readonly string[];
+export interface OverviewFinding
+	extends Pick<
+		Finding,
+		| "id"
+		| "rule"
+		| "group"
+		| "severity"
+		| "heuristic"
+		| "subject"
+		| "count"
+		| "total"
+		| "ratio"
+		| "figures"
+		| "names"
+	> {
 	/** Sessions behind the finding in its scope. */
 	sessions: number;
 	link: OverviewFindingLink | null;

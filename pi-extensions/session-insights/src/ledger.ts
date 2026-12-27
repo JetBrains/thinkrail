@@ -1,6 +1,6 @@
 import { CONTEXT_CATEGORIES, type ContextCategory } from "./core.ts";
 import { digest } from "./facts.ts";
-import { isRecord } from "./totals.ts";
+import { finite, isRecord } from "./totals.ts";
 
 /** pi's own estimate (`estimateTokens` in its compaction): four characters a token, an image as 4,800. */
 const CHARS_PER_TOKEN = 4;
@@ -94,10 +94,6 @@ function serialized(value: unknown): string {
 	} catch {
 		return "";
 	}
-}
-
-function finite(value: unknown): number | null {
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
 function systemPatch(message: Record<string, unknown>): SystemPatch {

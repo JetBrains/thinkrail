@@ -13,7 +13,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { currentTranslator, TooltipProvider } from "../../../../../scripts/extensionTestHost";
 import { FigureDetails } from "../../FigureCell";
-import { SOURCES, sessionRow, tokenTotals } from "../../fixtures.test";
+import { FINDING_RULES, SOURCES, sessionRow, tokenTotals } from "../../fixtures.test";
 import { API_VERSION } from "../../load";
 import { VersionSkew } from "../../session/api";
 import type { Polled } from "../../usePolled";
@@ -134,33 +134,7 @@ const HEAVY: ProjectOverviewHeavy = {
 	findings: {
 		top: [COMMAND_FAILING, NEVER_LOADED],
 		tally: { total: 3, error: 1, warning: 2, info: 0 },
-		rules: {
-			failingFailures: 3,
-			failingShare: 0.08,
-			failingSessions: 2,
-			failingShown: 4,
-			failingStrong: 0.3,
-			toolCards: 3,
-			falseErrors: 2,
-			loopCalls: 3,
-			loops: 2,
-			recoveryChains: 5,
-			recoverySessions: 2,
-			recoveryShare: 0.5,
-			oversizedChars: 50_000,
-			oversizedCalls: 3,
-			cacheMisses: 5,
-			outlierFactor: 3,
-			outlierSessions: 5,
-			outsideCost: 0.005,
-			reworkFiles: 3,
-			reworkChanges: 5,
-			repeatWords: 6,
-			repeatSimilarity: 0.6,
-			repeatSessions: 3,
-			repeatFindings: 3,
-			unverifiedClaims: 2,
-		},
+		rules: FINDING_RULES,
 	},
 	hotspots: {
 		top: [

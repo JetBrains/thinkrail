@@ -139,10 +139,7 @@ export function createBackgroundCommands(
 					if (snapshot.finishedAt !== undefined) record.pending = false;
 				},
 			};
-			let settle = () => {};
-			const settlement = new Promise<void>((resolve) => {
-				settle = resolve;
-			});
+			const { promise: settlement, resolve: settle } = Promise.withResolvers<void>();
 			const record = { handle, output, pending: false, settlement };
 			records.set(id, record);
 			changed();
@@ -226,10 +223,8 @@ export function createBackgroundCommands(
 				throw new Error("Invalid disposal timeout");
 			disposed = true;
 			completionBinding = undefined;
-			let resolveDisposal = () => {};
-			disposal = new Promise<void>((resolve) => {
-				resolveDisposal = resolve;
-			});
+			const { promise, resolve: resolveDisposal } = Promise.withResolvers<void>();
+			disposal = promise;
 			const captured = [...records.values()];
 			for (const record of captured) record.handle.stop();
 			const timer = setTimeout(resolveDisposal, timeoutMs);

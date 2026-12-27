@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { parseSync, Visitor } from "oxc-parser";
 
@@ -42,13 +42,9 @@ function packageRoot(name: string, entry: string): string {
 }
 
 function listJsFiles(dir: string): string[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir)) {
-		const full = join(dir, entry);
-		if (statSync(full).isDirectory()) out.push(...listJsFiles(full));
-		else if (full.endsWith(".js")) out.push(full);
-	}
-	return out;
+	return readdirSync(dir, { recursive: true, encoding: "utf8" })
+		.filter((entry) => entry.endsWith(".js"))
+		.map((entry) => join(dir, entry));
 }
 
 function opaqueImportsIn(fileName: string, source: string): string[] {

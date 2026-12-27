@@ -1,6 +1,6 @@
 import type { CappedJson, EventBody, IssuedCall, TraceEvent } from "./core.ts";
 import type { Redactor } from "./redact.ts";
-import { isRecord } from "./totals.ts";
+import { count, isRecord } from "./totals.ts";
 import { contentText, type EventSource } from "./trace.ts";
 
 /** Character caps after redaction; the original sizes travel with the capped text. */
@@ -41,10 +41,6 @@ function message(entry: Record<string, unknown> | null): Record<string, unknown>
 function blocks(entry: Record<string, unknown> | null): unknown[] {
 	const content = message(entry).content;
 	return Array.isArray(content) ? content : [];
-}
-
-function count(value: unknown): number {
-	return typeof value === "number" && Number.isFinite(value) ? value : 0;
 }
 
 function imageCount(content: unknown): number {

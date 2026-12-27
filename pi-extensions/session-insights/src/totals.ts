@@ -1,4 +1,4 @@
-import type { Origin, TokenTotals } from "./core.ts";
+import type { Figure, Origin, TokenTotals } from "./core.ts";
 
 export interface SpendTotals {
 	input: number;
@@ -17,12 +17,30 @@ export interface Spend {
 	cost: number;
 }
 
+export function counted(value: number | null): Figure {
+	return { value, origin: "counted" };
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function count(value: unknown): number {
-	return typeof value === "number" && Number.isFinite(value) ? value : 0;
+export function text(value: unknown): string | null {
+	return typeof value === "string" ? value : null;
+}
+
+export function finite(value: unknown): number | null {
+	return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function count(value: unknown): number {
+	return finite(value) ?? 0;
+}
+
+export function timeOf(value: unknown): number | null {
+	if (typeof value !== "string") return null;
+	const time = Date.parse(value);
+	return Number.isFinite(time) ? time : null;
 }
 
 export function emptySpend(): SpendTotals {

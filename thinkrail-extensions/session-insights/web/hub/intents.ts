@@ -2,7 +2,7 @@ import type { Translator } from "@thinkrail/extension-sdk/i18n";
 import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { ComparedSession, ScopeKind } from "../load";
 import type { SessionJump } from "../session/navigation";
-import { SECTIONS, type Section, type SessionViewState } from "../session/viewState";
+import { isRecord, SECTIONS, type Section, type SessionViewState } from "../session/viewState";
 import type { InsightsSection } from "../viewState";
 import type { HubAction, HubComparison } from "./state";
 
@@ -41,10 +41,6 @@ export interface HubLinks {
 	session: (session: { sessionId: string; name: string | null }, eventId?: string | null) => void;
 	compare: (a: ComparedSession, b: ComparedSession) => void;
 	project: (view: ProjectView, scope?: ScopeKind) => void;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function id(value: unknown): string | null {

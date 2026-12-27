@@ -4,14 +4,10 @@ import type {
 	SessionsSearchQuery,
 	SessionsSearchResult,
 } from "@thinkrail/pi-session-insights/core";
-import { API_VERSION } from "../load";
+import { API_VERSION, isObject } from "../load";
 import { VersionSkew } from "../session/api";
 
 export const SESSIONS_SEARCH: SessionsSearchQuery = "search";
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
 
 function isSearch(value: unknown): value is SessionsSearchResult {
 	return (

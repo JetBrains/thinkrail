@@ -35,7 +35,7 @@ import type {
 	TraceSearchQuery,
 	TraceSearchResult,
 } from "@thinkrail/pi-session-insights/core";
-import { API_VERSION } from "../load";
+import { isCurrent, isObject } from "../load";
 
 export const SESSION_SUMMARY: SessionSummaryQuery = "session.summary";
 export const SESSION_TRACE: SessionTraceQuery = "session.trace";
@@ -65,14 +65,6 @@ export class VersionSkew extends Error {
 		super("The session insights payload version differs from this client's");
 		this.name = "VersionSkew";
 	}
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
-function isCurrent(value: unknown): value is Record<string, unknown> {
-	return isObject(value) && value.apiVersion === API_VERSION;
 }
 
 function isSummary(value: unknown): value is SessionSummaryResult {

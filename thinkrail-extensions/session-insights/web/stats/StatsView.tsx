@@ -5,7 +5,7 @@ import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { DigestProgress, IndexState, SessionRef } from "@thinkrail/pi-session-insights/core";
 import { type ReactNode, useState } from "react";
 import { formatCount } from "../format";
-import { listScope, type ScopeKind } from "../load";
+import { FAILURE_TEXT, listScope, type ScopeKind } from "../load";
 import { type Polled, usePolled } from "../usePolled";
 import type { InsightsSection, StatsViewState } from "../viewState";
 import { loadCompare, loadHotspots, loadSequences, loadUsage, stillReading } from "./api";
@@ -15,12 +15,6 @@ import { HotspotsView } from "./HotspotsView";
 import { SequencesView } from "./SequencesView";
 import { UsageView } from "./UsageView";
 import type { FindingsControls } from "./useFindings";
-
-const FAILURE_TEXT = {
-	disabled: "sessionInsights.error.disabled",
-	updateHost: "sessionInsights.updateHost",
-	failed: "sessionInsights.error.failed",
-} as const;
 
 export interface StatsActions {
 	onShowSessions: (label: string, ids: readonly string[]) => void;

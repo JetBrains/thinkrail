@@ -1,6 +1,8 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { isRecord } from "./extensionManifest";
+
 export interface PagesDeployment {
 	id: string;
 	url?: string;
@@ -27,10 +29,6 @@ export interface GateDecision {
 
 const API = "https://api.cloudflare.com/client/v4";
 const fetchAttempts = 3;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function succeeded(deployment: PagesDeployment): boolean {
 	return (

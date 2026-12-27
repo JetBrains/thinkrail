@@ -2,6 +2,7 @@ import type { Denylist } from "./extensionDenylist";
 import {
 	type ExtensionHalf,
 	isPackageName,
+	isRecord,
 	manifestHalves,
 	parseExtensionManifest,
 } from "./extensionManifest";
@@ -56,10 +57,6 @@ interface SearchHit {
 }
 
 type EntryResult = { entry: CatalogEntry } | { rejected: string };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function nonEmptyText(value: unknown, maxLength: number): string | undefined {
 	if (typeof value !== "string") return undefined;

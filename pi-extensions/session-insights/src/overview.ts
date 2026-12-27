@@ -29,7 +29,7 @@ import { sliceYielder } from "./lines.ts";
 import { parseSessionParams } from "./list.ts";
 import { labelOf } from "./redact.ts";
 import { buildSessionTimeline, type ContextWindowLookup } from "./timeline.ts";
-import { isRecord } from "./totals.ts";
+import { counted, isRecord } from "./totals.ts";
 import type { BuiltTrace } from "./trace.ts";
 import { parseRevision } from "./traceQueries.ts";
 import { buildSessionSubagents, childActivity, type SubagentsInput, waveDrafts } from "./waves.ts";
@@ -72,10 +72,6 @@ const RECOVERED: ReadonlySet<RecoveryChain["outcome"]> = new Set([
 	"sameModel",
 	"afterSwitch",
 ]);
-
-function counted(value: number | null): Figure {
-	return { value, origin: "counted" };
-}
 
 function notMeasured(): Figure {
 	return { value: null, origin: "notMeasured" };

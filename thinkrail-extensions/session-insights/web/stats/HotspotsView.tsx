@@ -20,8 +20,10 @@ import type {
 } from "@thinkrail/pi-session-insights/core";
 import { Fragment, useState } from "react";
 import { sessionName } from "../copy";
+import type { FigureView } from "../FigureCell";
 import { formatCount, formatDay } from "../format";
 import { InfoHint } from "../InfoHint";
+import { splitPath } from "../overview/cards";
 import { ShareBar } from "../ShareBar";
 import { ACTION_LABEL, ACTION_RULE, ACTION_SIGNAL, ACTION_STEPS, SORT_LABEL } from "./copy";
 import { Fig } from "./Fig";
@@ -47,9 +49,20 @@ export function fileKey(file: Pick<HotspotFile, "projectId" | "path">): string {
 	return `${file.projectId ?? ""}\u0000${file.path}`;
 }
 
-function split(path: string): { dir: string; name: string } {
-	const at = path.lastIndexOf("/");
-	return at < 0 ? { dir: "", name: path } : { dir: path.slice(0, at), name: path.slice(at + 1) };
+export function touchesFigure(t: Translator, locale: string, file: HotspotFile): FigureView {
+	return {
+		metric: "hotspots",
+		origin: file.touches.origin,
+		exact: formatCount(locale, file.touches.value ?? 0),
+		detail: t("sessionInsights.hotspots.touchesDetail", {
+			reads: formatCount(locale, file.reads),
+			edits: formatCount(locale, file.edits),
+			writes: formatCount(locale, file.writes),
+			failed: formatCount(locale, file.failed),
+			added: formatCount(locale, file.added),
+			removed: formatCount(locale, file.removed),
+		}),
+	};
 }
 
 function changesOf(file: HotspotFile): number {
@@ -251,7 +264,7 @@ function HotspotRow({
 }) {
 	const t = useT();
 	const locale = localeOf(t);
-	const { dir, name } = split(file.path);
+	const { folder, name } = splitPath(file.path);
 	return (
 		<tr
 			data-testid="hotspot-row"
@@ -267,7 +280,7 @@ function HotspotRow({
 				<span className="flex min-w-0 flex-col">
 					<span className="truncate tr-code-text-small text-text-default">{name}</span>
 					<span className="truncate tr-code-text-small text-text-subtle">
-						{[projectName, dir ? `${dir}/` : "./"].filter(Boolean).join(" · ")}
+						{[projectName, folder || "./"].filter(Boolean).join(" · ")}
 					</span>
 				</span>
 			</td>
@@ -277,21 +290,7 @@ function HotspotRow({
 					origin={file.touches.origin}
 					sources={result.sources}
 					testId="hotspot-touches"
-					figures={[
-						{
-							metric: "hotspots",
-							origin: file.touches.origin,
-							exact: formatCount(locale, file.touches.value ?? 0),
-							detail: t("sessionInsights.hotspots.touchesDetail", {
-								reads: formatCount(locale, file.reads),
-								edits: formatCount(locale, file.edits),
-								writes: formatCount(locale, file.writes),
-								failed: formatCount(locale, file.failed),
-								added: formatCount(locale, file.added),
-								removed: formatCount(locale, file.removed),
-							}),
-						},
-					]}
+					figures={[touchesFigure(t, locale, file)]}
 				/>
 			</td>
 			<td className="w-96 px-8 py-2">

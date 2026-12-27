@@ -162,7 +162,7 @@ function xOf(scale: TimeScale, view: View, width: number, time: number): number 
 	return ((scale.toUnit(time) - view.u0) / (view.u1 - view.u0)) * width;
 }
 
-function barLabel(event: TraceEvent): string {
+export function barLabel(event: TraceEvent): string {
 	switch (event.kind) {
 		case "tool":
 			return event.head ?? event.tool;

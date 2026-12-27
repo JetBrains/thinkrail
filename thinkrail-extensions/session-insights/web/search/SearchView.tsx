@@ -23,6 +23,7 @@ import type {
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 import { sessionName } from "../copy";
 import { formatClock, formatCount, formatStart } from "../format";
+import { FAILURE_TEXT } from "../load";
 import {
 	FACET_NONE,
 	FACET_TITLE,
@@ -34,12 +35,6 @@ import {
 } from "./copy";
 import { facetFilterValue, hasFilter, removeFilter, toggleFilter } from "./query";
 import type { SearchControls, SearchGroupView, SearchState } from "./useSearch";
-
-const FAILURE_TEXT = {
-	disabled: "sessionInsights.error.disabled",
-	updateHost: "sessionInsights.updateHost",
-	failed: "sessionInsights.error.failed",
-} as const;
 
 const EXAMPLE = "tool:bash error:yes lint";
 

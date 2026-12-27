@@ -1,4 +1,4 @@
-import { isPackageName } from "./extensionManifest";
+import { isPackageName, isRecord } from "./extensionManifest";
 
 export interface DenylistEntry {
 	name: string;
@@ -10,10 +10,6 @@ export type Denylist = ReadonlyMap<string, DenylistEntry>;
 
 const entryKeys = new Set(["name", "reason", "date"]);
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function validDay(value: string): boolean {
 	return isoDay.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);

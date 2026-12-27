@@ -11,12 +11,11 @@ interface Props {
 	title: string;
 	description?: string | undefined;
 	article?: { publishedTime: Date } | undefined;
-	workspace: string;
 	nav: "blog" | "docs" | "extensions";
 	files: readonly ShellFile[];
 }
 
-const { title, description, article, workspace, nav, files } = Astro.props;
+const { title, description, article, nav, files } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
 const normalizePath = (path: string) => path.replace(/\/+$/, "");
 const isCurrent = (path: string) => normalizePath(Astro.url.pathname) === normalizePath(path);
@@ -39,7 +38,7 @@ const isCurrent = (path: string) => normalizePath(Astro.url.pathname) === normal
 		<slot name="head" />
 	</head>
 	<body>
-		<IdeShell workspace={workspace} nav={nav} skipHref="#page-content">
+		<IdeShell workspace={nav} nav={nav} skipHref="#page-content">
 			<main class="editor" id="editor-scroll" aria-label="Page content">
 				<div class="page-main" id="page-content">
 					<slot />

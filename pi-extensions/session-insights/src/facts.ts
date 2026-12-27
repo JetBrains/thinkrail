@@ -8,8 +8,8 @@ import {
 } from "./core.ts";
 import { resolvePath, slashed, toolPath, type WorkspacePaths, workspacePaths } from "./paths.ts";
 import { maskSecretFields, type Redactor, safeCut } from "./redact.ts";
-import { shellWrites } from "./toolFamily.ts";
-import { isRecord } from "./totals.ts";
+import { SHELL_TOOLS, shellWrites } from "./toolFamily.ts";
+import { isRecord, text } from "./totals.ts";
 
 const WORD_LIMIT = 256;
 const TITLE_CHARS = 200;
@@ -21,7 +21,6 @@ const SKILL_FILE_ANY_CASE = new RegExp(SKILL_FILE.source, "i");
 const PROMPT_SKILL = /^<skill name="([^"]+)"|^\/skill:([A-Za-z0-9._-]+)/;
 const EDIT_TOOLS: readonly string[] = ["edit", "write"];
 const FILE_TOOLS: readonly string[] = ["read", "edit", "write"];
-const SHELL_TOOLS: readonly string[] = ["bash", "background_command"];
 const PATH_CHARS = 400;
 export interface TodoArgs {
 	id: string | null;
@@ -83,10 +82,6 @@ export interface ResultFacts {
 	errorLine: string | null;
 	todo: TodoResult | null;
 	edit: EditLines | null;
-}
-
-function text(value: unknown): string | null {
-	return typeof value === "string" ? value : null;
 }
 
 function normalized(value: unknown): unknown {
@@ -168,25 +163,6 @@ function wordHashes(value: string): number[] {
 		if (set.size >= WORD_LIMIT) break;
 	}
 	return [...set].sort((a, b) => a - b);
-}
-
-/** Jaccard overlap of two sorted, unique hash lists. */
-export function sharedWords(a: readonly number[], b: readonly number[]): number {
-	if (a.length === 0 || b.length === 0) return 0;
-	let i = 0;
-	let j = 0;
-	let common = 0;
-	while (i < a.length && j < b.length) {
-		const left = a[i] ?? 0;
-		const right = b[j] ?? 0;
-		if (left === right) {
-			common += 1;
-			i += 1;
-			j += 1;
-		} else if (left < right) i += 1;
-		else j += 1;
-	}
-	return common / (a.length + b.length - common);
 }
 
 function skillOf(
@@ -279,7 +255,7 @@ export function callFacts(
 		skill: skillOf(name, record, redactor, paths),
 		todo,
 		edit: EDIT_TOOLS.includes(name),
-		writes: SHELL_TOOLS.includes(name) && shellWrites(text(record.command) ?? ""),
+		writes: SHELL_TOOLS.has(name) && shellWrites(text(record.command) ?? ""),
 		file,
 	};
 }
