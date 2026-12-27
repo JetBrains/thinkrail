@@ -28,7 +28,7 @@ config `testIgnore`s this directory).
 - *Binding:* deterministic checks + signals over the captured event log and workspace — a skill load
   is the `read` of its `SKILL.md`; artifacts are asserted on disk; forbidden tools/paths are absent.
 - *Input/diagnosis only:* the persona responder and user simulator (cheap LLM) generate user-side
-  input; the watchdog's on-track assessment only aborts-with-diagnosis (a test then fails via its
+  input; the watchdog's budget tripwires only abort-with-diagnosis (a test then fails via its
   unfired stop-signal); the judge grades a per-scenario rubric **advisorily** (warn + run log, never
   a test failure).
 
@@ -84,7 +84,7 @@ user?, dialog?, stopWhen?, forbid?, watchdog?, expect, judge?, record? }`.
 - `signals` — predicates over the log; `stopWhen` (pass → abort, the main cost control) and `forbid`
   (fail → abort immediately).
 - `watchdog` — deterministic budget tripwires (turns / tool calls / wall time, defaults on every
-  scenario) + optional between-turns on-track assessment.
+  scenario).
 - `userSim` — the simulated human (shares the scenario's persona brief with `dialog`): composes the
   opening and follow-up chat messages until a signal, budget, or `DONE`.
 - `checks` / `judge` / `runlog` — binding verdicts; the advisory rubric grader; one JSON line per run
@@ -100,7 +100,7 @@ user?, dialog?, stopWhen?, forbid?, watchdog?, expect, judge?, record? }`.
 
 Dependency direction is one-way: `scenario` → everything; `dialog`/`signals`/`userSim`/`watchdog` →
 `events`/`session`; `checks`/`judge` read the frozen log; only `session`/`presets`/`dialog`/`judge`/
-`userSim`/`watchdog` touch the server barrel (sessions, the answer bridge, `completeOnce`).
+`userSim` touch the server barrel (sessions, the answer bridge, `completeOnce`).
 
 ## Boundary
 

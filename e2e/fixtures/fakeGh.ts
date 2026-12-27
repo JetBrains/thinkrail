@@ -17,10 +17,7 @@ export interface FakePr {
 	mergedAt?: string | null;
 	closedAt?: string | null;
 	createdAt?: string;
-	mergeError?: string;
-	queued?: boolean;
 	mergedWith?: string | undefined;
-	headOwner?: string;
 	title?: string;
 	author?: string;
 	additions?: number;
@@ -70,7 +67,7 @@ function main(): void {
 	const slug = /github\.com[:/](.+?)(?:\.git)?$/.exec(origin)?.[1] ?? "acme/sample";
 	const [owner = "", name = ""] = slug.split("/");
 	const shape = (pr: FakePr): Record<string, unknown> => ({
-		headRepositoryOwner: { login: pr.headOwner ?? owner },
+		headRepositoryOwner: { login: owner },
 		headRepository: { name },
 		url: `https://github.com/${slug}/pull/${pr.number}`,
 		baseRefName: "main",
@@ -140,12 +137,9 @@ function main(): void {
 		}
 		case "merge": {
 			const pr = find(selector);
-			if (pr.mergeError) fail(pr.mergeError);
 			pr.mergedWith = argv.find((arg) => ["--squash", "--merge", "--rebase"].includes(arg));
-			if (!pr.queued) {
-				pr.state = "MERGED";
-				pr.mergedAt = new Date().toISOString();
-			}
+			pr.state = "MERGED";
+			pr.mergedAt = new Date().toISOString();
 			save();
 			return;
 		}

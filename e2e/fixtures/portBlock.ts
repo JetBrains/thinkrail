@@ -68,10 +68,7 @@ function writeClaim(path: string, owner: PortBlockOwner): void {
 }
 
 function spinFor(ms: number): void {
-	const until = Date.now() + ms;
-	let noop = 0;
-	while (Date.now() < until) noop += 1;
-	void noop;
+	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 interface LockOwner {
@@ -102,18 +99,14 @@ function pidAlive(pid: number): boolean {
 	}
 }
 
-function removeIfAged(path: string): boolean {
+function removeIfAged(path: string): void {
 	let ageMs = Number.NaN;
 	try {
 		ageMs = Date.now() - statSync(path).mtimeMs;
 	} catch {
-		return false;
+		return;
 	}
-	if (ageMs > STALE_LOCK_MS) {
-		removeLockTree(path);
-		return true;
-	}
-	return false;
+	if (ageMs > STALE_LOCK_MS) removeLockTree(path);
 }
 
 export function tryBreakLock(lockPath: string): void {
