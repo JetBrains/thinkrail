@@ -19,7 +19,3 @@ export function errorCodeOf(err: unknown): WsErrorCode | undefined {
 export function errorDetailOf(err: unknown): WsErrorDetail | undefined {
 	return err instanceof CodedError ? err.detail : undefined;
 }
-
-export function errnoCodeOf(err: unknown): unknown {
-	return typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
-}

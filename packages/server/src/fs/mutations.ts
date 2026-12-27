@@ -19,7 +19,7 @@ import { readdir } from "node:fs/promises";
 import { basename, dirname, extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import { CodedError, errnoCodeOf } from "@thinkrail/shared/codedError";
+import { CodedError } from "@thinkrail/shared/codedError";
 import { DELETE_CLAIM_PREFIX } from "@thinkrail/shared/paths";
 import { claimAndTrashFile } from "../trash";
 import { isWorktreeContent, posixRelative, resolveInWorktree } from "./files";
@@ -61,6 +61,10 @@ interface CopyWorktreeEntryParams {
 	destinationDirectory: string;
 }
 
+function errorCode(error: unknown): unknown {
+	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
 function entryKind(entry: BigIntStats): EntryKind | null {
 	if (entry.isSymbolicLink()) return "symlink";
 	if (entry.isDirectory()) return "dir";
@@ -80,7 +84,7 @@ function changed(label: string): CodedError {
 
 function asChanged(label: string, codes = VANISHED): (error: unknown) => never {
 	return (error) => {
-		throw codes.has(errnoCodeOf(error)) ? changed(label) : error;
+		throw codes.has(errorCode(error)) ? changed(label) : error;
 	};
 }
 
@@ -128,7 +132,7 @@ function firstFree(parent: TrackedDirectory, name: string, kind: EntryKind): Pla
 			try {
 				return { path, made: guarded(name, () => make(path)) };
 			} catch (error) {
-				if (errnoCodeOf(error) !== "EEXIST") throw error;
+				if (errorCode(error) !== "EEXIST") throw error;
 			}
 		}
 		throw new Error(`No free name for a copy of ${name}`);
@@ -375,7 +379,7 @@ export function moveWorktreeEntry(params: CopyWorktreeEntryParams): MovedEntry {
 	try {
 		renameSync(from, target);
 	} catch (error) {
-		if (errnoCodeOf(error) !== "EXDEV") throw error;
+		if (errorCode(error) !== "EXDEV") throw error;
 		throw new CodedError(
 			"MOVE_ACROSS_DEVICES",
 			`${name} is on another file system than the destination, so it was not moved`,

@@ -11,7 +11,6 @@ import {
 	hasControlCharacter,
 } from "@thinkrail/contracts";
 import { seedArtifactsDir } from "@thinkrail/shared/artifactsDir";
-import { errnoCodeOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
 import { logger } from "../log";
 import { dataDir } from "../persistence";
@@ -53,6 +52,10 @@ class AttachmentRefused extends Error {
 	}
 }
 
+function errorCode(error: unknown): unknown {
+	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
 function isContained(root: string, candidate: string): boolean {
 	const rel = relative(root, candidate);
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
@@ -92,7 +95,7 @@ function realDirectory(path: string): void {
 		try {
 			mkdirSync(path);
 		} catch (error) {
-			if (errnoCodeOf(error) !== "EEXIST") throw error;
+			if (errorCode(error) !== "EEXIST") throw error;
 		}
 	}
 	if (!lstatSync(path).isDirectory()) throw new Error(`Not a real directory: ${path}`);
@@ -139,7 +142,7 @@ async function createExclusive(
 		try {
 			return { handle: await open(join(dir, fileName), CREATE_EXCLUSIVE, 0o644), fileName };
 		} catch (error) {
-			if (errnoCodeOf(error) !== "EEXIST") throw error;
+			if (errorCode(error) !== "EEXIST") throw error;
 		}
 	}
 	throw new Error(`No free name for the attachment ${name}`);
