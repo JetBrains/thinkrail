@@ -1,5 +1,4 @@
 ---
-"@thinkrail/pi-ask-user-question": patch
 "@thinkrail/pi-session-insights": patch
 ---
 
