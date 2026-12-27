@@ -13,7 +13,7 @@ import type {
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TooltipProvider } from "../../../../scripts/extensionTestHost";
-import { listResult, SOURCES, sessionRow } from "../fixtures.test";
+import { FINDING_RULES, listResult, SOURCES, sessionRow } from "../fixtures.test";
 import { SessionsBody } from "../SessionsList";
 import { VersionSkew } from "../session/api";
 import { DEFAULT_STATS_VIEW } from "../viewState";
@@ -76,34 +76,6 @@ function finding(overrides: Partial<Finding>): Finding {
 	};
 }
 
-const RULES: FindingsListResult["rules"] = {
-	failingFailures: 3,
-	failingShare: 0.08,
-	failingSessions: 2,
-	failingShown: 4,
-	failingStrong: 0.3,
-	toolCards: 3,
-	falseErrors: 2,
-	loopCalls: 3,
-	loops: 2,
-	recoveryChains: 5,
-	recoverySessions: 2,
-	recoveryShare: 0.5,
-	oversizedChars: 50_000,
-	oversizedCalls: 3,
-	cacheMisses: 5,
-	outlierFactor: 3,
-	outlierSessions: 5,
-	outsideCost: 0.005,
-	reworkFiles: 3,
-	reworkChanges: 5,
-	repeatWords: 6,
-	repeatSimilarity: 0.6,
-	repeatSessions: 3,
-	repeatFindings: 3,
-	unverifiedClaims: 2,
-};
-
 function findingsResult(findings: Finding[]): FindingsListResult {
 	return {
 		apiVersion: 12,
@@ -111,7 +83,7 @@ function findingsResult(findings: Finding[]): FindingsListResult {
 		digests: { ready: 2, total: 2, stale: 0 },
 		sessions: SESSIONS,
 		findings,
-		rules: RULES,
+		rules: FINDING_RULES,
 		exits: [{ head: "gh pr checks", exit: "8", meaning: "checksPending" }],
 		sources: SOURCES,
 	};

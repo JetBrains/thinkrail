@@ -7,6 +7,20 @@ interface Look {
 	text: string;
 }
 
+const SHELL = {
+	bg: "bg-series-4",
+	fill: "fill-series-4",
+	stroke: "stroke-series-4",
+	text: "text-series-4",
+} as const satisfies Look;
+
+const PLANNING = {
+	bg: "bg-series-7",
+	fill: "fill-series-7",
+	stroke: "stroke-series-7",
+	text: "text-series-7",
+} as const satisfies Look;
+
 /** Activities on the categorical series: runs share the shell series, plans and specs the planning one. */
 export const ACTIVITY_LOOK = {
 	search: {
@@ -27,48 +41,13 @@ export const ACTIVITY_LOOK = {
 		stroke: "stroke-series-2",
 		text: "text-series-2",
 	},
-	test: {
-		bg: "bg-series-4",
-		fill: "fill-series-4",
-		stroke: "stroke-series-4",
-		text: "text-series-4",
-	},
-	build: {
-		bg: "bg-series-4",
-		fill: "fill-series-4",
-		stroke: "stroke-series-4",
-		text: "text-series-4",
-	},
-	lint: {
-		bg: "bg-series-4",
-		fill: "fill-series-4",
-		stroke: "stroke-series-4",
-		text: "text-series-4",
-	},
-	git: {
-		bg: "bg-series-4",
-		fill: "fill-series-4",
-		stroke: "stroke-series-4",
-		text: "text-series-4",
-	},
-	run: {
-		bg: "bg-series-4",
-		fill: "fill-series-4",
-		stroke: "stroke-series-4",
-		text: "text-series-4",
-	},
-	plan: {
-		bg: "bg-series-7",
-		fill: "fill-series-7",
-		stroke: "stroke-series-7",
-		text: "text-series-7",
-	},
-	specs: {
-		bg: "bg-series-7",
-		fill: "fill-series-7",
-		stroke: "stroke-series-7",
-		text: "text-series-7",
-	},
+	test: SHELL,
+	build: SHELL,
+	lint: SHELL,
+	git: SHELL,
+	run: SHELL,
+	plan: PLANNING,
+	specs: PLANNING,
 	subagent: {
 		bg: "bg-series-6",
 		fill: "fill-series-6",

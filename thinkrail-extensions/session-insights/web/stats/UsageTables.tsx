@@ -53,10 +53,7 @@ export const TABLE_NOTE = {
 export type ShowSessions = (label: string, ids: readonly string[]) => void;
 
 function idsOf(sessions: readonly SessionRef[], indices: readonly number[]): string[] {
-	return indices.flatMap((index) => {
-		const ref = sessions[index];
-		return ref ? [ref.sessionId] : [];
-	});
+	return indices.flatMap((index) => sessions[index]?.sessionId ?? []);
 }
 
 export function costText(t: Translator, locale: string, figure: Figure, tokens: number): string {

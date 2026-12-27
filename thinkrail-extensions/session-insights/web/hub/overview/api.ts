@@ -5,15 +5,11 @@ import type {
 	ProjectOverviewResult,
 	SessionsListScope,
 } from "@thinkrail/pi-session-insights/core";
-import { API_VERSION } from "../../load";
+import { API_VERSION, isObject } from "../../load";
 import { VersionSkew } from "../../session/api";
 import type { Polled } from "../../usePolled";
 
 export const PROJECT_OVERVIEW: ProjectOverviewQuery = "project.overview";
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
 
 function isProjectOverview(value: unknown): value is ProjectOverviewResult {
 	return (

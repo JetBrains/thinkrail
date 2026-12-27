@@ -41,7 +41,7 @@ export const INITIAL_VIEW: SessionViewState = {
 export const MAX_FOLDS = 2000;
 const SAVE_DELAY_MS = 250;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

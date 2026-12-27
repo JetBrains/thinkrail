@@ -276,10 +276,7 @@ export function TransitionMatrix({
 	const activities = sequences.activities;
 	const byKey = new Map(sequences.cells.map((cell) => [cellKey(cell.source, cell.target), cell]));
 	const largest = largestCell(sequences);
-	const selected =
-		(picked ? byKey.get(picked) : undefined) ??
-		(largest ? byKey.get(cellKey(largest.source, largest.target)) : undefined) ??
-		null;
+	const selected = (picked ? byKey.get(picked) : undefined) ?? largest;
 	const max = largest?.count ?? 1;
 	const widths = activities.map(() => activities.length);
 	const cellOf = (row: number, col: number): GridCell => ({

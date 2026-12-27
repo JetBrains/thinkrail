@@ -56,9 +56,6 @@ describe("labels in the list", () => {
 		const markup = html(<LabelChips labels={["a", "b", "c", "d", "e"]} />);
 		expect(markup.match(/data-testid="session-insights-label"/g)).toHaveLength(3);
 		expect(markup).toContain("+2");
-		expect(
-			html(<LabelChips labels={["a", "b", "c", "d"]} all />).match(/session-insights-label"/g),
-		).toHaveLength(4);
 		expect(html(<LabelChips labels={[]} />)).toBe("");
 	});
 

@@ -841,20 +841,12 @@ export function SessionView({
 						{lead ? (
 							<div className="flex h-panel-header-row shrink-0 items-center px-12">{lead}</div>
 						) : null}
-						{summary.kind === "failed" ? (
-							<Failure
-								testId="session-insights-session-error"
-								onRetry={() => setAttempt(attempt + 1)}
-							/>
-						) : summary.kind === "version" ? (
-							<Notice testId="session-insights-update-host">
-								{t("sessionInsights.updateHost")}
-							</Notice>
-						) : (
-							<Notice testId="session-insights-session-missing">
-								{t("sessionInsights.session.missing")}
-							</Notice>
-						)}
+						<Unready
+							state={summary.kind === "ready" ? { kind: "missing" } : summary}
+							testId="session-insights-session"
+							loading={t("sessionInsights.session.loading")}
+							onRetry={() => setAttempt(attempt + 1)}
+						/>
 					</>
 				)}
 				{tabs ? (

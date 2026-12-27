@@ -15,6 +15,12 @@ export type ScopeKind = SessionsListScope["kind"];
 
 export type ListFailure = "disabled" | "updateHost" | "failed";
 
+export const FAILURE_TEXT = {
+	disabled: "sessionInsights.error.disabled",
+	updateHost: "sessionInsights.updateHost",
+	failed: "sessionInsights.error.failed",
+} as const satisfies Record<ListFailure, string>;
+
 export type ListOutcome = { kind: "ok"; result: SessionsListResult } | { kind: "version" };
 
 export function hostServesThisVersion(host: PanelHost): boolean {
@@ -25,8 +31,12 @@ export function listScope(host: PanelHost, kind: ScopeKind): SessionsListScope {
 	return kind === "all" ? { kind: "all" } : { kind: "project", projectId: host.scope.projectId };
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
+}
+
+export function isCurrent(value: unknown): value is Record<string, unknown> {
+	return isObject(value) && value.apiVersion === API_VERSION;
 }
 
 function isSessionsList(value: unknown): value is SessionsListResult {

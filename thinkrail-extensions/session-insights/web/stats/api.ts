@@ -22,7 +22,7 @@ import type {
 	StatsUsageQuery,
 	StatsUsageResult,
 } from "@thinkrail/pi-session-insights/core";
-import { API_VERSION } from "../load";
+import { API_VERSION, isObject } from "../load";
 import { VersionSkew } from "../session/api";
 
 export const STATS_USAGE: StatsUsageQuery = "stats.usage";
@@ -31,10 +31,6 @@ export const FINDINGS_LIST: FindingsListQuery = "findings.list";
 export const FINDINGS_HIDE: FindingsHideQuery = "findings.hide";
 export const STATS_SEQUENCES: StatsSequencesQuery = "stats.sequences";
 export const SLICES_COMPARE: SlicesCompareQuery = "slices.compare";
-
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
 
 function isStats(value: unknown): value is Record<string, unknown> {
 	return (

@@ -16,6 +16,7 @@ import type {
 	SliceBy,
 	UsageMarkerKind,
 } from "@thinkrail/pi-session-insights/core";
+import { CAUSE_LABEL } from "../context/look";
 export const ACTIVITY_LABEL = {
 	search: "sessionInsights.activity.search",
 	read: "sessionInsights.activity.read",
@@ -207,14 +208,7 @@ export const EXIT_TEMPLATE = {
 } as const satisfies Record<ExitMeaning, MessageKey>;
 
 export const MISS_CAUSE_LABEL = {
-	modelChange: "sessionInsights.context.cause.modelChange",
-	modelReselected: "sessionInsights.context.cause.modelReselected",
-	systemPrompt: "sessionInsights.context.cause.systemPrompt",
-	tools: "sessionInsights.context.cause.tools",
-	compaction: "sessionInsights.context.cause.compaction",
-	contextEdit: "sessionInsights.context.cause.contextEdit",
-	thinkingLevel: "sessionInsights.context.cause.thinkingLevel",
-	pause: "sessionInsights.context.cause.pause",
+	...CAUSE_LABEL,
 	none: "sessionInsights.context.cause.unexplained",
 } as const satisfies Record<MissCause | "none", MessageKey>;
 

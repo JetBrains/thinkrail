@@ -51,19 +51,14 @@ function strokeOf(link: FlowLink, last: number): { stroke: string; opacity: numb
 	if (target === "recovered") return { stroke: "stroke-feedback-success", opacity: 0.45 };
 	if (target === "repeatFailed" || target === "otherError")
 		return { stroke: "stroke-feedback-error", opacity: 0.35 };
-	const passing = link.source === target && (target === "end" || target === "recovered");
+	const passing = link.source === target && target === "end";
 	if (link.column === 0) {
 		const look = isActivity(link.source, 0) ? ACTIVITY_LOOK[link.source].stroke : "stroke-series-8";
 		return { stroke: look, opacity: 0.3 };
 	}
-	if (link.column + 1 === last)
-		return {
-			stroke: STATE_LOOK[link.source as FlowState]?.stroke ?? "stroke-series-8",
-			opacity: 0.25,
-		};
 	return {
 		stroke: STATE_LOOK[link.source as FlowState]?.stroke ?? "stroke-series-8",
-		opacity: passing ? 0.18 : 0.28,
+		opacity: link.column + 1 === last ? 0.25 : passing ? 0.18 : 0.28,
 	};
 }
 

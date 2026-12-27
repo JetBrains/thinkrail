@@ -8,7 +8,7 @@ import type {
 	ExportResult,
 	ExportTraceQuery,
 } from "@thinkrail/pi-session-insights/core";
-import { API_VERSION } from "../load";
+import { isCurrent } from "../load";
 import { VersionSkew } from "../session/api";
 
 export const EXPORT_HTML: ExportHtmlQuery = "export.html";
@@ -21,12 +21,8 @@ const QUERY = {
 	fixture: EXPORT_FIXTURE,
 } as const satisfies Record<ExportKind, string>;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null;
-}
-
 function isExport(value: unknown): value is ExportResult {
-	return isObject(value) && value.apiVersion === API_VERSION && typeof value.ok === "boolean";
+	return isCurrent(value) && typeof value.ok === "boolean";
 }
 
 export interface ExportRequest {

@@ -25,6 +25,7 @@ import { ORIGIN_LABEL } from "./copy";
 import { FigureBadge } from "./FigureCell";
 import { formatCount } from "./format";
 import {
+	FAILURE_TEXT,
 	hostServesThisVersion,
 	type ListFailure,
 	listFailure,
@@ -180,12 +181,6 @@ function Notice({
 		</div>
 	);
 }
-
-const FAILURE_TEXT = {
-	disabled: "sessionInsights.error.disabled",
-	updateHost: "sessionInsights.updateHost",
-	failed: "sessionInsights.error.failed",
-} as const;
 
 function filtered(result: SessionsListResult, filter: SessionFilter | null): SessionsListResult {
 	return filter

@@ -4,7 +4,7 @@ import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
 import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { ProjectOverviewResult } from "@thinkrail/pi-session-insights/core";
 import { type ReactNode, useEffect, useState } from "react";
-import { listScope, type ScopeKind } from "../../load";
+import { FAILURE_TEXT, listScope, type ScopeKind } from "../../load";
 import { type Polled, usePolled } from "../../usePolled";
 import type { ProjectView } from "../intents";
 import type { HubAction } from "../state";
@@ -36,12 +36,6 @@ export function projectLinkAction(link: ProjectLink): HubAction {
 			return { type: "openSession", sessionId: link.sessionId, name: link.name };
 	}
 }
-
-const FAILURE_TEXT = {
-	disabled: "sessionInsights.error.disabled",
-	updateHost: "sessionInsights.updateHost",
-	failed: "sessionInsights.error.failed",
-} as const;
 
 function Notice({
 	testId,
