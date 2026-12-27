@@ -64,8 +64,10 @@ async function enclosingGitDir(worktreePath: string) {
 }
 
 async function likelyMatch(worktreePath: string, paths: readonly string[]) {
+	const ignoreFile = join(worktreePath, ".gitignore");
+	if (!constants.O_NOFOLLOW && !(await lstat(ignoreFile)).isFile()) return false;
 	const file = await open(
-		join(worktreePath, ".gitignore"),
+		ignoreFile,
 		constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
 	);
 	try {
@@ -91,39 +93,21 @@ async function likelyMatch(worktreePath: string, paths: readonly string[]) {
 	}
 }
 
-async function checkPlan(
-	worktreePath: string,
-	group?: readonly string[],
-): Promise<"index" | "rules" | "discover" | { separate: string }> {
-	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
-		return "index";
-	const direct = group && smallListing(group);
-	let gitDir = gitDirOf(worktreePath);
-	if (!gitDir && !direct && !existsSync(join(worktreePath, ".git")))
-		gitDir = await enclosingGitDir(worktreePath).catch(() => null);
-	if (!gitDir) return direct ? "index" : "discover";
-	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
-	let fd: number;
+function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
+	let fd: number | undefined;
 	try {
 		fd = openSync(join(gitDir, "index"), constants.O_RDONLY | constants.O_NONBLOCK);
-	} catch (error) {
-		return !direct && (error as NodeJS.ErrnoException).code === "ENOENT" ? "rules" : "index";
-	}
-	try {
 		const stat = fstatSync(fd);
 		if (!stat.isFile()) return "index";
-		if (direct && stat.size < LARGE_INDEX_BYTES) {
-			if (group.length < MIN_RETRY_PATHS) {
-				const prefix = Buffer.alloc(Math.min(stat.size, HINT_BYTES));
-				readSync(fd, prefix);
-				if (prefix.includes(GITLINK_MODE)) {
-					const dir = group
-						.map(directory)
-						.find((name) => prefix.includes(`${name.slice(0, -1)}\0`));
-					if (dir) return { separate: dir };
-				}
-			}
-			return "index";
+		if (smallGroup && stat.size < LARGE_INDEX_BYTES) {
+			if (smallGroup.length >= MIN_RETRY_PATHS) return "index";
+			const prefix = Buffer.alloc(Math.min(stat.size, HINT_BYTES));
+			readSync(fd, prefix);
+			if (!prefix.includes(GITLINK_MODE)) return "index";
+			const dir = smallGroup
+				.map(directory)
+				.find((name) => prefix.includes(`${name.slice(0, -1)}\0`));
+			return dir ? { separate: dir } : "index";
 		}
 		const header = Buffer.alloc(stat.size <= HINT_BYTES ? stat.size : 8);
 		if (
@@ -133,18 +117,37 @@ async function checkPlan(
 			header.readUInt32BE(4) !== 2
 		)
 			return "index";
-		if (header.length === stat.size && !header.includes("link")) return "rules";
-	} catch {
-		return "index";
+		return header.length === stat.size && !header.includes("link") ? "rules" : "check-split";
+	} catch (error) {
+		return fd === undefined && !smallGroup && (error as NodeJS.ErrnoException).code === "ENOENT"
+			? "rules"
+			: "index";
 	} finally {
-		closeSync(fd);
+		if (fd !== undefined) closeSync(fd);
 	}
+}
+
+async function checkPlan(
+	worktreePath: string,
+	group?: readonly string[],
+): Promise<"index" | "rules" | "discover" | { separate: string }> {
+	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
+		return "index";
+	const small = group && smallListing(group) ? group : undefined;
+	let gitDir = gitDirOf(worktreePath);
+	if (!gitDir && !small && !existsSync(join(worktreePath, ".git")))
+		gitDir = await enclosingGitDir(worktreePath).catch(() => null);
+	if (!gitDir) return small ? "index" : "discover";
+	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
+
+	const plan = inspectIndex(gitDir, small);
+	if (plan !== "check-split") return plan;
 	try {
 		if ((await readdir(gitDir)).some((file) => file.startsWith("sharedindex."))) return "index";
 	} catch {
 		return "index";
 	}
-	return direct && (await likelyMatch(worktreePath, group).catch(() => false)) ? "index" : "rules";
+	return small && (await likelyMatch(worktreePath, small).catch(() => false)) ? "index" : "rules";
 }
 
 function unquoteGitPath(line: string): string {
@@ -169,16 +172,17 @@ function unquoteGitPath(line: string): string {
 	return decoder.decode(new Uint8Array(bytes));
 }
 
+function fitsCommand(count: number, chars: number) {
+	return count <= PATHS_PER_RUN && chars <= MAX_ARGS_CHARS;
+}
+
 function argBatches(paths: readonly string[]): string[][] {
 	const batches: string[][] = [];
 	let current: string[] = [];
 	let length = 0;
 	for (const path of paths) {
 		const arg = `./${path}`;
-		if (
-			current.length === PATHS_PER_RUN ||
-			(current.length > 0 && length + arg.length + 1 > MAX_ARGS_CHARS)
-		) {
+		if (current.length && !fitsCommand(current.length + 1, length + arg.length + 1)) {
 			batches.push(current);
 			current = [];
 			length = 0;
@@ -206,6 +210,30 @@ function argSize(paths: readonly string[]) {
 	return paths.reduce((n, p) => n + p.length + 3, 0);
 }
 
+function groupDirectories(paths: readonly string[]) {
+	const listings = new Map<string, string[]>();
+	for (const path of paths) {
+		const dir = directory(path);
+		const listing = listings.get(dir);
+		if (listing) listing.push(path);
+		else listings.set(dir, [path]);
+	}
+
+	const groups: { dirs: string[]; paths: string[]; chars: number }[] = [];
+	for (const [dir, listing] of listings) {
+		const chars = argSize(listing);
+		let group = groups.at(-1);
+		if (!group || !fitsCommand(group.paths.length + listing.length, group.chars + chars)) {
+			group = { dirs: [], paths: [], chars: 0 };
+			groups.push(group);
+		}
+		group.dirs.push(dir);
+		group.paths.push(...listing);
+		group.chars += chars;
+	}
+	return groups;
+}
+
 function smallListing(paths: readonly string[]) {
 	return paths.length <= 128 && argSize(paths) <= 16_000;
 }
@@ -221,8 +249,10 @@ async function runIgnore(worktreePath: string, args: string[], stdin?: Blob) {
 	if (activeChecks < MAX_ACTIVE_CHECKS) activeChecks++;
 	else await new Promise<void>((resolve) => waiting.push(resolve));
 	try {
+		const env = nonInteractiveGitEnv();
+		env.LC_ALL = "C";
 		return await gitAsync(worktreePath, args, {
-			env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
+			env,
 			timeoutMs: TIMEOUT_MS,
 			raw: true,
 			...(stdin ? { stdin } : {}),
@@ -323,36 +353,13 @@ async function sharedChecks(
 	}
 
 	async function indexed(candidates: readonly string[]): Promise<Lookup> {
-		if (candidates.length <= PATHS_PER_RUN && argSize(candidates) <= MAX_ARGS_CHARS)
-			return confirm(candidates);
+		if (fitsCommand(candidates.length, argSize(candidates))) return confirm(candidates);
 
 		const pending = new Map<string, Promise<Lookup>>();
-		const byDirectory = new Map<string, string[]>();
-		for (const path of candidates) {
-			const dir = directory(path);
-			const listing = byDirectory.get(dir);
-			if (listing) listing.push(path);
-			else byDirectory.set(dir, [path]);
+		for (const group of groupDirectories(candidates)) {
+			const result = confirm(group.paths);
+			for (const dir of group.dirs) pending.set(dir, result);
 		}
-		let group: string[] = [];
-		let dirs: string[] = [];
-		let size = 0;
-		function start() {
-			if (!group.length) return;
-			const result = confirm(group);
-			for (const dir of dirs) pending.set(dir, result);
-			group = [];
-			dirs = [];
-			size = 0;
-		}
-		for (const [dir, listing] of byDirectory) {
-			const chars = argSize(listing);
-			if (group.length + listing.length > PATHS_PER_RUN || size + chars > MAX_ARGS_CHARS) start();
-			dirs.push(dir);
-			group.push(...listing);
-			size += chars;
-		}
-		start();
 		return async (listing) => {
 			const job = pending.get(directory(listing[0] ?? ""));
 			return job ? (await job)(listing) : isolated(listing);
@@ -369,10 +376,9 @@ async function sharedChecks(
 	if (plan === "index") return indexed(paths);
 	const { matched, failedRun } = await checkStdin(worktreePath, paths, plan);
 	if (failedRun) return recover(failedRun);
-	const empty = new Set<string>();
-	if (!matched.length) return () => empty;
 	const candidates = new Set(matched);
-	if (plan === "discover") return () => candidates;
+	if (plan === "discover" || !candidates.size) return () => candidates;
+	const empty = new Set<string>();
 	const confirmed = indexed(matched);
 	return (listing) =>
 		listing.some((path) => candidates.has(path))

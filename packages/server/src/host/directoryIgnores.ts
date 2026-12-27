@@ -12,13 +12,24 @@ const pending = new Map<
 	{ paths: Set<string>; requests: number; result: ReturnType<typeof prepareSiblingIgnores> }
 >();
 
+function fitsGroup(group: ReadonlySet<string>, paths: readonly string[]) {
+	let remaining = MAX_PATHS - group.size;
+	if (paths.length <= remaining) return true;
+	for (const path of paths) {
+		if (group.has(path)) continue;
+		if (!remaining) return false;
+		remaining--;
+	}
+	return true;
+}
+
 async function checkDirectory(worktree: string, paths: string[]): Promise<Set<string>> {
 	const first = paths[0];
 	if (!first?.includes("/") || paths.length >= MAX_PATHS) return ignoredPaths(worktree, paths);
 	const parent = posix.dirname(posix.dirname(first));
 	const key = `${worktree}\0${parent}\0${paths.length > SMALL_LISTING_LIMIT}`;
 	const batch = pending.get(key);
-	if (batch && batch.requests < MAX_REQUESTS && batch.paths.size + paths.length <= MAX_PATHS) {
+	if (batch && batch.requests < MAX_REQUESTS && fitsGroup(batch.paths, paths)) {
 		batch.requests++;
 		for (const path of paths) batch.paths.add(path);
 		return (await batch.result)(paths);

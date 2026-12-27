@@ -799,9 +799,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   reads workspace records once for the watcher, contained listing and Git lookup. The root listing starts
   immediately so the tree can paint. Sibling listings in one worktree collect distinct paths until the
   next event loop turn, capped at 4,096 entries and 128 requests.
-  Listings over 512 entries group separately so that
-  a directory large enough to need multiple index runs by count cannot hold up its smaller siblings.
-  Large listings still share checks with one another. Each response marks only its own nodes. Detach the
+  Listings over 512 entries group separately to keep wide directories off the critical path for
+  small ones. This scheduling threshold is independent of Git's per-command argument budget.
+  Overlapping listings count only new paths toward the group limit. Each response marks only its own nodes. Detach the
   group before starting Git so a refresh always gets a fresh check, even while a prior one runs.
   Chat workspaces and empty listings skip Git. The Linux watcher keeps its own scheduling.
 - **Change mutations are serialized per workspace, on their own chain** (`reviewLock.ts`'s

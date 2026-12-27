@@ -394,45 +394,31 @@ additions remain visible; the host never rewrites the user's repository or globa
   `null`. Returning the canonical sha lets the adopted-commit review resolver reject an abbreviated /
   non-canonical id, and the shared cap guarantees it never accepts a commit past the newest
   `COMMIT_LIST_MAX` — for which no adopted item is ever emitted. Kept in lock-step with `listCommits`.
-  **`ignoredPaths(worktreePath, paths)`** → the subset git ignores (tracked files never count, and a path
-  inside an ignored folder does). Every path is passed as `./<path>`, so `:!x` is never read as pathspec
-  magic, which would fail the run (`check-ignore` refuses `--literal-pathspecs`). One `--no-index` run
-  reads every path from `--stdin -z`; only its matches get the index check, which takes them as arguments
-  (one index pass per run, about 3× faster than `--stdin`, which rescans the index per path) in batches
-  of at most 1,024 paths and 24,000 characters, four at a time per listing group. All ignore checks
-  (including rule passes, watcher requests and retries) share eight FIFO slots per host process.
-  Each command's 10 s deadline starts on dispatch. Time in the queue is additional. That
-  check's output C-quotes a name with a `"`, `\` or control character (`-z` needs `--stdin`), so each
-  line is unquoted before use. The rule pass cannot see an index-only `.gitignore` (skip-worktree),
-  even outside sparse checkout. Only a missing index in a new repository or an ordinary v2 index
-  permits that pass. A complete small index without a `link` extension cannot be split.
-  Extended flags require v3 or later. Sparse, split (including a v2 delta),
-  redirected and uncertain indexes use Git's indexed checks for every group size. No index state
-  survives a request. For a workspace inside a repository, look for the nearest enclosing
-  Git directory before filtering. Indexed stdin rescans that parent's index for every path.
-  If there is no known root, a single indexed stdin pass still lets Git decide without launching
-  many failing commands for a plain folder. The host uses
-  it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
-  timeout adds only what git printed before it stopped. For Files, `prepareSiblingIgnores` uses one
-  indexed check for small shared listings within a conservative command-line budget, unless the
-  index is at least 1 MiB and allows filtering. Reading a large index costs more than launching
-  Git for a few clean siblings. For a large index names and simple globs in the first 4 KiB
-  of the root ignore file hint that a small group may need the index anyway.
-  In that case use one indexed command. The hint never decides a path's status. In larger groups, a successful rule filter
-  releases listings with no matches immediately. Only listings with candidates wait for the
-  shared index check or its recovery. When candidates exceed one command, pack whole directories
-  together within the argument budget. A directory that needs several commands owns its own result
-  and never waits for another directory's final wave. Sparse checkouts always consult the index. A failed
-  filter cannot rule out any listing, even if Git printed some paths. A repository discovery
-  failure with no output affects the whole worktree, so it doesn't fan out into per-listing retries.
-  For groups too small for a targeted retry, a bounded index prefix can hint at a gitlink by
-  its mode and a matching directory name. This only schedules checks separately. False positives
-  cost extra checks and misses use normal recovery. Only Git decides a path's status.
-  Within a failed group a diagnostic can separate one directory for an isolated check while
-  the rest share at most one retry. Unresolved listings
-  each get their own check. No listing is dropped based on diagnostic text or another listing's timeout.
-  Known limit: the index check still reads glob characters, so
-  `a*` is not reported while a tracked `ab` exists.
+  **`ignoredPaths(worktreePath, paths)`** returns the subset Git ignores, including paths inside
+  ignored folders and excluding tracked files. Files uses the result to dim `gitignored` nodes.
+  Paths start with `./` to neutralize leading pathspec magic such as `:!x`. Git refuses
+  `--literal-pathspecs` here and still reads glob characters, so a tracked `ab` can mask `a*`.
+  Unquote Git's C-quoted output for names with quotes, backslashes or control characters.
+  - **Index safety.** A `--no-index --stdin -z` rule pass can miss an index-only `.gitignore`.
+    Use it only for new repositories without an index or ordinary v2 indexes. Extended flags
+    require v3 or later. A complete small v2 index without a `link` extension cannot be split.
+    Sparse, split (including v2 deltas), redirected and uncertain indexes use indexed checks.
+    Look for the enclosing Git directory in nested workspaces. With no known root, one indexed
+    stdin pass lets Git discover a parent or reject a plain directory. No index state is cached.
+  - **Scheduling.** `prepareSiblingIgnores` returns a lookup for each sibling listing. A small
+    group normally uses one indexed command. For indexes of at least 1 MiB, prefer a safe rule
+    pass unless a name or simple glob in the first 4 KiB of the root ignore file suggests a match.
+    For tiny groups, a gitlink mode and matching directory name in the index prefix can schedule
+    a separate check. These hints only affect scheduling. Git decides every path's status.
+  - **Limits.** After a successful filter, clean listings return immediately. Pack candidates by
+    whole directory so a multi-command directory can finish independently. Indexed checks pass
+    arguments in batches of 1,024 paths or 24,000 characters to avoid rescanning the index per
+    stdin path. Up to four commands run per group. All checks including retries and the Linux
+    watcher share eight FIFO slots per host process. Each command's 10 s timeout starts on dispatch.
+  - **Recovery.** A failed filter cannot rule out any listing, even with partial output. A clear
+    repository discovery failure without output ends the group. Otherwise a diagnostic can isolate
+    one directory while the rest share at most one retry. Each unresolved listing gets its own
+    best-effort check. Failure or timeout preserves only the paths Git reported.
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,
