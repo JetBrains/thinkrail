@@ -1,4 +1,3 @@
-import { ActionButton } from "./ActionButton";
 import { GithubIcon } from "./GithubIcon";
 import { HeroQuickStart } from "./HeroQuickStart";
 import type { Positioning } from "./positioning";
@@ -48,10 +47,13 @@ export function Hero({ title, positioning }: { title: string; positioning: Posit
 
 						<Reveal delay={200}>
 							<div className="mt-9 flex flex-wrap items-center justify-center gap-3 sm:justify-start">
-								<ActionButton href="https://github.com/JetBrains/thinkrail" variant="light">
+								<a
+									href="https://github.com/JetBrains/thinkrail"
+									className="inline-flex items-center justify-center gap-2 rounded-md bg-text-strong px-5 py-2.5 text-sm font-[450] text-background transition-colors transition-opacity hover:opacity-90"
+								>
 									<GithubIcon className="h-6 w-6 shrink-0" />
 									Explore on GitHub
-								</ActionButton>
+								</a>
 							</div>
 						</Reveal>
 					</div>

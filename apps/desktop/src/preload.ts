@@ -38,11 +38,7 @@ import {
 	readWindowChromeFlag,
 } from "./windowChrome";
 
-interface DesktopPreferenceAdapter {
-	getItem(key: string): string | null;
-	setItem(key: string, value: string): void;
-	removeItem(key: string): void;
-}
+type DesktopPreferenceAdapter = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const initialWindowChrome = takePreloadGlobal(INITIAL_WINDOW_CHROME_GLOBAL);
 const windowChromeStyle = createWindowChromeStyleWriter(() => document.documentElement ?? null);

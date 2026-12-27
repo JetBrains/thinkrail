@@ -15,12 +15,7 @@ type CommandResult = { exitCode: number; stdout: string; stderr: string };
 type HttpResult = { status: number; body: unknown };
 
 async function execute(command: readonly string[]): Promise<CommandResult> {
-	const child = Bun.spawn([...command], {
-		cwd: websiteDirectory,
-		env: { ...process.env, CI: "true" },
-		stdout: "pipe",
-		stderr: "pipe",
-	});
+	const child = spawnPages([...command]);
 	const [exitCode, stdout, stderr] = await Promise.all([
 		child.exited,
 		new Response(child.stdout).text(),

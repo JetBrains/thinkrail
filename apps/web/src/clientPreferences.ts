@@ -1,8 +1,4 @@
-export interface StablePreferenceAdapter {
-	getItem(key: string): string | null;
-	setItem(key: string, value: string): void;
-	removeItem(key: string): void;
-}
+export type StablePreferenceAdapter = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const STABLE_PREFERENCES_GLOBAL = "__THINKRAIL_STABLE_PREFERENCES__";
 

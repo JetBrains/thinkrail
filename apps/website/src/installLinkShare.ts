@@ -1,9 +1,4 @@
-export type MobileDeviceHints = {
-	userAgentDataPlatform?: string | undefined;
-	platform?: string | undefined;
-	userAgent?: string | undefined;
-	maxTouchPoints?: number | undefined;
-};
+import type { BrowserPlatformHints } from "./installPlatform";
 
 export type InstallLinkShareResult = "shared" | "copied" | "cancelled" | "failed";
 
@@ -14,7 +9,7 @@ export type InstallLinkShareNavigator = {
 
 const shareCampaign = { utm_source: "send_to_computer", utm_medium: "share" } as const;
 
-export function isMobileDevice(hints: MobileDeviceHints): boolean {
+export function isMobileDevice(hints: BrowserPlatformHints): boolean {
 	const platform = hints.userAgentDataPlatform?.trim() || hints.platform?.trim() || "";
 	const combined = `${platform} ${hints.userAgent ?? ""}`.toLowerCase();
 	if (/android|iphone|ipad|ipod/.test(combined)) return true;

@@ -6,10 +6,9 @@ export function setDesktopErrorReporter(next: DesktopErrorReporter | null): void
 	reporter = next;
 }
 
-export function desktopError(scope: string, message: string, error?: unknown): void {
-	if (error === undefined) console.error(`[desktop] ${message}`);
-	else console.error(`[desktop] ${message}`, error);
-	if (error === undefined || !reporter) return;
+export function desktopError(scope: string, message: string, error: unknown): void {
+	console.error(`[desktop] ${message}`, error);
+	if (!reporter) return;
 	try {
 		reporter(error, scope);
 	} catch {}

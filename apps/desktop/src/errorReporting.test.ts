@@ -14,9 +14,8 @@ test("desktop errors with a cause reach the host reporter once it is installed",
 			throw new Error("reporter failure must not escape");
 		});
 		desktopError("updates", "update lifecycle failed", boom);
-		desktopError("preferences", "could not save a local preference");
 		expect(seen).toEqual([[boom, "updates"]]);
-		expect(consoleError).toHaveBeenCalledTimes(3);
+		expect(consoleError).toHaveBeenCalledTimes(2);
 	} finally {
 		consoleError.mockRestore();
 	}
