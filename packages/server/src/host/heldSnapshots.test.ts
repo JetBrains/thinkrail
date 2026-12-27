@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PiEvent, SessionEventPayload } from "@thinkrail/contracts";
-import { HeldSnapshots, snapshotKey, terminalsMayResume } from "./heldSnapshots";
+import { HeldSnapshots, LiveSnapshots, snapshotKey, terminalsMayResume } from "./heldSnapshots";
 import type { SendOutcome } from "./socketSend";
 
 const partial = { role: "assistant", content: [], timestamp: 0 } as never;
@@ -175,7 +175,8 @@ test("a re-held stream moves behind the snapshots that arrived after its older o
 
 test("an opportunistic flush stops at backpressure and keeps the unsent rest", () => {
 	const socket = fakeSocket(["backpressured"]);
-	const held = new HeldSnapshots(socket, noTimer);
+	const timer = manualTimer();
+	const held = new HeldSnapshots(socket, timer.schedule);
 	socket.buffered = 1;
 	held.deliver(event("s", toolUpdate("t1", "a")), () => "a");
 	held.deliver(event("s", toolUpdate("t2", "b")), () => "b");
@@ -183,7 +184,8 @@ test("an opportunistic flush stops at backpressure and keeps the unsent rest", (
 	expect(held.drain()).toBe("backpressured");
 	expect(socket.sent).toEqual(["a"]);
 	expect(held.size).toBe(1);
-	expect(held.drain()).toBe("flushed");
+	expect(held.drain()).toBe("idle");
+	timer.fire();
 	expect(socket.sent).toEqual(["a", "b"]);
 });
 
@@ -281,4 +283,54 @@ test("a snapshot that cannot be serialized is skipped, wherever it would have be
 	held.watch(["s"]);
 	held.deliver(event("s", { type: "agent_settled", terminal: null }), () => "settled");
 	expect(socket.sent).toEqual(["settled"]);
+});
+
+test("a drain or a repeated watch inside the interval waits for its end", () => {
+	const socket = fakeSocket();
+	const timer = manualTimer();
+	const held = new HeldSnapshots(socket, timer.schedule);
+	held.watch(["s"]);
+	held.deliver(event("s", toolUpdate("t1", "a")), () => "a");
+	held.deliver(event("s", toolUpdate("t1", "b")), () => "b");
+	expect(held.drain()).toBe("idle");
+	held.watch(["s"]);
+	held.watch(["s", "other"]);
+	expect(socket.sent).toEqual(["a"]);
+	socket.buffered = 1;
+	expect(held.drain()).toBe("waiting");
+	socket.buffered = 0;
+	timer.fire();
+	expect(socket.sent).toEqual(["a", "b"]);
+});
+
+test("a replacement socket is seeded with the newest snapshot of every stream still running", () => {
+	const live = new LiveSnapshots();
+	const seen = (sessionId: string, piEvent: PiEvent, text = "", workspaceId = "w") =>
+		live.observe(event(sessionId, piEvent), workspaceId, () => text);
+	seen("s", toolUpdate("quiet", "1"), "quiet-1");
+	seen("s", toolUpdate("quiet", "2"), "quiet-2");
+	seen("s", toolUpdate("ended", "1"), "ended");
+	seen("s", {
+		type: "tool_execution_end",
+		toolCallId: "ended",
+		toolName: "bash",
+		result: {},
+		isError: false,
+	});
+	seen("s", message("text_delta", { partial }), "answer");
+	seen("s", { type: "message_end", message: partial });
+	seen("writing", message("text_delta", { partial }), "writing");
+	seen("settled", toolUpdate("t", "1"), "settled");
+	seen("settled", { type: "agent_settled", terminal: null });
+	seen("deleted", toolUpdate("t", "1"), "deleted");
+	live.forgetSession("deleted");
+	seen("private", toolUpdate("t", "1"), "private", "not-admitted");
+
+	const socket = fakeSocket();
+	const held = new HeldSnapshots(socket, noTimer);
+	live.seed(held, (workspaceId) => workspaceId === "w");
+	held.watch([]);
+	expect(socket.sent).toEqual([]);
+	held.watch(["s", "writing", "settled", "deleted", "private"]);
+	expect(socket.sent).toEqual(["quiet-2", "writing"]);
 });

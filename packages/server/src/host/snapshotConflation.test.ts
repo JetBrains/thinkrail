@@ -200,3 +200,30 @@ test("a page gets no streaming snapshots for a session it does not watch, and th
 	expect(toolFrames(frames, "t3")).toEqual(["w3", "w5", "tool_execution_end"]);
 	page.close();
 });
+
+test("a page that reconnects still gets the output a quiet tool printed while its chat was hidden", async () => {
+	const connect = async () => {
+		const page = new WebSocket(
+			`ws://127.0.0.1:${server.port}/ws?client=reconnecting&protocol=${PROTOCOL_VERSION}`,
+		);
+		const frames: { text: string }[] = [];
+		page.addEventListener("message", (event) => frames.push({ text: String(event.data) }));
+		await new Promise((resolve) => page.addEventListener("open", resolve, { once: true }));
+		page.send(JSON.stringify({ watch: [] }));
+		page.send(JSON.stringify({ id: crypto.randomUUID(), method: "session.stateList", params: {} }));
+		await until(() => frames.some(({ text }) => text.includes('"ok":')), "the watch to be read");
+		return { page, frames };
+	};
+	const first = await connect();
+	emit(toolUpdate("t4", "x1"));
+	emit(toolUpdate("t4", "x2"));
+	first.page.close();
+
+	const second = await connect();
+	expect(toolFrames(second.frames, "t4")).toEqual([]);
+	second.page.send(JSON.stringify({ watch: [SESSION] }));
+	await until(() => toolFrames(second.frames, "t4").length > 0, "the seeded snapshot");
+	expect(toolFrames(second.frames, "t4")).toEqual(["x2"]);
+	emit(toolEnd("t4"));
+	second.page.close();
+});

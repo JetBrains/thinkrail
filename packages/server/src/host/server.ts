@@ -232,7 +232,7 @@ import {
 	requestMethodDiagnostic,
 	workspaceCreationHandoff,
 } from "./handlers";
-import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
+import { HeldSnapshots, LiveSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
@@ -470,6 +470,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	};
 
+	const liveSnapshots = new LiveSnapshots();
 	const server = Bun.serve<SocketData, never>({
 		port,
 		hostname: host,
@@ -540,6 +541,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					send: (frame) =>
 						sendOrQuarantine(ws, frame, `${WS_CHANNELS.piEvent} push`, warnSlowConsumer),
 				});
+				liveSnapshots.seed(ws.data.held, (workspaceId) => admitsScope({ workspaceId })(ws));
 				if (replaced && replaced !== ws) replaced.close();
 				terminalBackpressured.delete(ws.data.clientKey);
 				const pendingReap = reapTimers.get(ws.data.clientKey);
@@ -1151,6 +1153,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 
 	setSessionStatePublisher((record: SessionStateRecord) => {
 		stampSessionActivity(record);
+		if (record.state.execution === "idle") liveSnapshots.forgetSession(record.sessionId);
 		publishScoped(
 			WS_CHANNELS.sessionState,
 			record,
@@ -1163,6 +1166,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		forgetImageSession(payload.sessionId);
 		runObservation.forget(payload.sessionId);
 		taskObservation.forget(payload.sessionId);
+		liveSnapshots.forgetSession(payload.sessionId);
 		for (const socket of sockets.values()) socket.data.held?.forgetSession(payload.sessionId);
 		publishScoped(WS_CHANNELS.sessionDeleted, payload, { workspaceId: payload.workspaceId });
 	});
@@ -1231,6 +1235,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			serialized ??= JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
 			return serialized;
 		};
+		liveSnapshots.observe(payload, workspaceId, frame);
 		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
 			if (socket.data.held) socket.data.held.deliver(payload, frame);
 			else pushTo(WS_CHANNELS.piEvent, frame())(socket);

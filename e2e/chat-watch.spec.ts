@@ -23,14 +23,14 @@ test("the page asks the host for live text only of the chat it shows", async ({ 
 		}).id,
 	}));
 	await enterDefaultWorkspace(page);
+	const tab = (title: string) =>
+		page.locator('[data-testid="editor-tab"][data-kind="chat"]').filter({ hasText: title });
 	for (const { title, id } of chats) {
 		await openPersistedChat(page, title);
+		await tab(title).click();
 		await expect.poll(() => watched.at(-1)).toEqual([id]);
 	}
-	await page
-		.locator('[data-testid="editor-tab"][data-kind="chat"]')
-		.filter({ hasText: "Watched one" })
-		.click();
+	await tab("Watched one").click();
 	await expect.poll(() => watched.at(-1)).toEqual([chats[0]?.id]);
 
 	await page.reload();

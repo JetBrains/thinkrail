@@ -6,14 +6,60 @@ const log = logger("host");
 
 export const SNAPSHOT_INTERVAL_MS = 40;
 
+const toolKey = (sessionId: string, toolCallId: string): string =>
+	JSON.stringify([sessionId, "tool", toolCallId]);
+const messageKey = (sessionId: string): string => JSON.stringify([sessionId, "message"]);
+
 export function snapshotKey({ sessionId, event }: SessionEventPayload): string | undefined {
 	if (event.type === "tool_execution_update") {
-		return JSON.stringify([sessionId, "tool", event.toolCallId]);
+		return toolKey(sessionId, event.toolCallId);
 	}
 	if (event.type === "message_update" && "partial" in event.assistantMessageEvent) {
-		return JSON.stringify([sessionId, "message"]);
+		return messageKey(sessionId);
 	}
 	return undefined;
+}
+
+interface Snapshot {
+	readonly sessionId: string;
+	readonly frame: () => string;
+}
+
+export class LiveSnapshots {
+	private readonly live = new Map<string, Snapshot & { readonly workspaceId: string }>();
+
+	observe(payload: SessionEventPayload, workspaceId: string, frame: () => string): void {
+		const { sessionId, event } = payload;
+		const key = snapshotKey(payload);
+		if (key !== undefined) {
+			this.live.delete(key);
+			this.live.set(key, { sessionId, workspaceId, frame });
+			return;
+		}
+		switch (event.type) {
+			case "tool_execution_end":
+				this.live.delete(toolKey(sessionId, event.toolCallId));
+				return;
+			case "message_start":
+			case "message_update":
+			case "message_end":
+				this.live.delete(messageKey(sessionId));
+				return;
+			case "agent_end":
+			case "agent_settled":
+				this.forgetSession(sessionId);
+		}
+	}
+
+	seed(held: HeldSnapshots, admits: (workspaceId: string) => boolean): void {
+		for (const [key, { sessionId, workspaceId, frame }] of this.live) {
+			if (admits(workspaceId)) held.hold(key, { sessionId, frame });
+		}
+	}
+
+	forgetSession(sessionId: string): void {
+		for (const [key, entry] of this.live) if (entry.sessionId === sessionId) this.live.delete(key);
+	}
 }
 
 export interface SnapshotSocket {
@@ -36,7 +82,7 @@ const afterInterval: Schedule = (run) => {
 };
 
 export class HeldSnapshots {
-	private readonly held = new Map<string, { sessionId: string; frame: () => string }>();
+	private readonly held = new Map<string, Snapshot>();
 	private readonly socket: SnapshotSocket;
 	private readonly schedule: Schedule;
 	private watched: ReadonlySet<string> | null = null;
@@ -51,9 +97,15 @@ export class HeldSnapshots {
 		return this.held.size;
 	}
 
+	hold(key: string, snapshot: Snapshot): void {
+		this.held.set(key, snapshot);
+	}
+
 	watch(sessionIds: Iterable<string>): void {
-		this.watched = new Set(sessionIds);
-		this.drain();
+		const before = this.watched;
+		const watched = new Set(sessionIds);
+		this.watched = watched;
+		this.flush((sessionId) => watched.has(sessionId) && !before?.has(sessionId));
 	}
 
 	deliver(payload: SessionEventPayload, frame: () => string): SendOutcome | "held" {
@@ -94,9 +146,14 @@ export class HeldSnapshots {
 	}
 
 	drain(): HeldFlush {
-		const due = [...this.held].filter(([, { sessionId }]) => this.watches(sessionId));
+		return this.flush((sessionId) => this.watches(sessionId), this.cancelInterval !== null);
+	}
+
+	private flush(wants: (sessionId: string) => boolean, intervalOpen = false): HeldFlush {
+		const due = [...this.held].filter(([, { sessionId }]) => wants(sessionId));
 		if (due.length === 0) return "idle";
 		if (this.socket.getBufferedAmount() > 0) return "waiting";
+		if (intervalOpen) return "idle";
 		this.startInterval();
 		for (const [key, entry] of due) {
 			this.held.delete(key);

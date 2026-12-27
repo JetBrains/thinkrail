@@ -1,6 +1,7 @@
 import type {
 	AppConfig,
 	AppSurvey,
+	AssistantMessage,
 	ChatContinuation,
 	ComposerGrowthLimit,
 	ExtensionCatalogEntry,
@@ -847,6 +848,13 @@ function invalidatesSessionStats(event: PiEvent): boolean {
 	);
 }
 
+function hydratedTurnId(turns: readonly ChatTurn[], message: AssistantMessage): string | null {
+	const last = turns.at(-1);
+	return last?.kind === "assistant" && last.message.timestamp === message.timestamp
+		? last.id
+		: null;
+}
+
 export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionRuntime {
 	switch (event.type) {
 		case "agent_start":
@@ -910,7 +918,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							? ame.error
 							: null;
 			if (!snapshot) return rt;
-			const id = rt.currentAssistantId ?? randomUuid();
+			const id = rt.currentAssistantId ?? hydratedTurnId(rt.turns, snapshot) ?? randomUuid();
 			const streaming = !(ame.type === "done" || ame.type === "error");
 			const turn: ChatTurn = { kind: "assistant", id, message: snapshot, streaming };
 			return {

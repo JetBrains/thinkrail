@@ -1359,7 +1359,8 @@ enabled/confirmed choice before entering analytics attribution.
     session becomes watched, its held snapshots go out at once.
   - **Interval.** After a snapshot is sent, the socket holds every later one for `SNAPSHOT_INTERVAL_MS`,
     then sends the newest per key. The first snapshot after a pause is never delayed. 40 ms sits just above
-    the page's own 32 ms batch, which would drop the difference anyway.
+    the page's own 32 ms batch, which would drop the difference anyway. A drain, the reconciler or a repeated
+    `watch` inside the interval waits for its end. Only a newly watched session and the barrier send sooner.
   - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
     applies after subscription and audience admission. For an unwatched session, inside the interval, or
     while `getBufferedAmount() > 0`, it keeps the newest frame per session's assistant message or tool
@@ -1378,8 +1379,12 @@ enabled/confirmed choice before entering analytics attribution.
     either, so continuous terminal output cannot keep the buffer from ever emptying
     (`terminalsMayResume`).
   - **Clearing.** Held frames clear on close or replacement, on `session.deleted`, and on quarantine:
-    a quarantined socket takes no new snapshot, and the reconciler clears what it held. They never
-    carry over to a reconnect.
+    a quarantined socket takes no new snapshot, and the reconciler clears what it held. A socket's
+    held frames never carry over to a reconnect. Instead `LiveSnapshots` keeps the newest snapshot of every stream
+    still running, once for the host, and a new socket starts with those its audience admits as held. Without it, a
+    tool that printed while its chat was hidden and then went quiet would show old output after a reconnect.
+    An entry goes when its message or tool call ends, when the run ends or the session turns idle, and on
+    `session.deleted`.
   - **Rejected.** Assistant `message_end` does not discard a held partial. A mid-stream client that
     missed `message_start` needs that partial to create the turn; `message_end` alone renders nothing.
     Stateless skipping was rejected too, because a tool that goes quiet would show stale output until
