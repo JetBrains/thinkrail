@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Principal } from "../access";
 import type { HeldSnapshots } from "./heldSnapshots";
 import type { OutboundSocket } from "./socketSend";
@@ -11,10 +12,40 @@ export interface ClientData {
 	held?: HeldSnapshots;
 }
 
+/** A connection outside the client registry (voice input, a whole channel) that a revocation still closes. */
+export interface SideConnection {
+	readonly principal: Principal;
+	close(): void;
+}
+
+/** The `?protocol=` a socket or stream advertised; anything else reads as 0. */
+export function clientProtocolVersion(value: string | null): number {
+	const parsed = Number(value);
+	return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+/** A wire client's identity from its `?client=` and `?protocol=`, acting as `principal`. */
+export function clientDataOf(query: URLSearchParams, principal: Principal): ClientData {
+	return {
+		clientKey: query.get("client") ?? `anon-${randomUUID()}`,
+		protocolVersion: clientProtocolVersion(query.get("protocol")),
+		principal,
+	};
+}
+
 /** A connected client as publishers, targeted pushes and the reap see it, whatever its transport. */
 export interface HostClient extends OutboundSocket {
 	readonly data: ClientData;
+	subscribe(channel: string): void;
 	isSubscribed(channel: string): boolean;
+}
+
+/** The one implementation of a client's life, which every transport's adapter drives. */
+export interface ClientLifecycle {
+	open(client: HostClient): void;
+	message(client: HostClient, raw: string): Promise<void>;
+	drain(client: HostClient): void;
+	close(client: HostClient): void;
 }
 
 /** The one live client per client key; a newer connection under the same key replaces the older one. */

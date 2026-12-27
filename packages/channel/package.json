@@ -1,0 +1,24 @@
+{
+	"name": "@thinkrail/channel",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./link": "./src/link/index.ts"
+	},
+	"scripts": {
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"@noble/ciphers": "catalog:",
+		"@noble/curves": "catalog:",
+		"@noble/hashes": "catalog:",
+		"@thinkrail/contracts": "workspace:*"
+	},
+	"devDependencies": {
+		"@types/bun": "catalog:",
+		"typescript": "catalog:"
+	}
+}

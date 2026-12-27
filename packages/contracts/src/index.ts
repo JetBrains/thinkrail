@@ -43,6 +43,20 @@ export {
 	isChatAttachmentResult,
 	withAttachedFiles,
 } from "./attachments";
+export type * from "./channel";
+export {
+	CHANNEL_REFUSED_CODE,
+	CHANNEL_REVOKED,
+	CHANNEL_ROUTE,
+	CHANNEL_VERSION_MISMATCH,
+	decodeChannelAdmission,
+	decodeChannelRelease,
+	encodeChannelAdmission,
+	encodeChannelRelease,
+	SPEECH_STREAM_KIND,
+	sameRelease,
+	WIRE_STREAM_KIND,
+} from "./channel";
 export type * from "./domain";
 export {
 	ACCEPTED_IMAGE_TYPES,

@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: people — the host's identity, owner token, people and devices
 parent: module-server
-references: [remote-access, submodule-server-access, module-contracts, submodule-server-tailscale]
+references: [remote-access, submodule-server-access, module-contracts, submodule-server-tailscale, module-channel]
 ---
 
 ## Responsibility
@@ -17,6 +17,12 @@ owns the stored facts a principal is built from and the flows that hand one out.
   `hostId` the first 16 base32 characters of its SHA-256 (lowercase), `fingerprint` four groups of four hex
   digits of the same hash for a person to compare with the terminal. A corrupt or inconsistent file is
   regenerated (devices then re-join: their keys are filed under the old `hostId`).
+- **Channel key** (`channel-key.json`, `channelKey.ts`): the X25519 static key of the host's end-to-end
+  channel ([[module-channel]]) with its binding, the identity's Ed25519 signature over it. It is loaded on
+  first use (`state.channelKey.keys()`, asynchronous because `channelKeysFrom` takes an asynchronous
+  signer), created when missing or corrupt, and rewritten when the stored binding no longer matches the
+  identity; a regenerated identity keeps the X25519 key and rebinds it. `whoami` advertises
+  `channelPublicKey` and `channelBinding` beside `hostPublicKey`, which a pairing device pins.
 - **Owner token** (`owner-token`): 32 random bytes, base64url. Its holder is `LOCAL_OWNER`
   ([[remote-access]] Decision 3: authority is a credential, never "it came from loopback").
   `THINKRAIL_OWNER_TOKEN` overrides it for one process (dev, e2e); a rotation writes a new file token and
@@ -92,6 +98,9 @@ outcome, never reported to Error Tracking.
   survived it (a role change keeps sessions). The counters need no persistence: a restart drops every
   principal with them. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
+- **Channel devices:** `devicePrincipal(devicePublicKey)` is the person principal of the device holding
+  that key, or null; a channel's handshake is the device's proof, so it needs no session. It writes
+  nothing: the host calls `deviceSeen` once the channel is open ([[submodule-server-host]] § Channel).
 
 ## Tailscale mode
 
@@ -142,7 +151,7 @@ shape and the mtime-cached registry, without the Nostr derivation.
 
 - **Public surface:** the `index.ts` barrel.
 - **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `hostRoleOf`), `persistence`
-  (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/shared` (`CodedError`), `node:crypto`,
-  `node:fs`, `node:os` (the host name).
+  (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/channel` (`channelKeysFrom`, the binding),
+  `@thinkrail/shared` (`CodedError`), `node:crypto`, `node:fs`, `node:os` (the host name).
 - **Forbidden:** transports, requests, sockets and the client registry (`host` owns them); deciding what a
   principal may do (`access`).
