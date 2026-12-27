@@ -1,5 +1,8 @@
+import { isIP } from "node:net";
+
 export const DEFAULT_PORT = 24242;
 export const DEFAULT_HOST = "127.0.0.1";
+export const HTTPS_PORT = 443;
 
 export interface CliOptions {
 	port: number;
@@ -15,7 +18,7 @@ export interface CliOptions {
 
 export type ParseEnv = Record<string, string | undefined>;
 
-const SUBCOMMANDS = ["update", "uninstall"] as const;
+const SUBCOMMANDS = ["update", "uninstall", "serve", "claim-link"] as const;
 
 export type Subcommand = (typeof SUBCOMMANDS)[number];
 
@@ -23,14 +26,24 @@ export function parseSubcommand(argv: readonly string[]): Subcommand | undefined
 	return SUBCOMMANDS.find((name) => name === argv[0]);
 }
 
+/** Whether this command line boots the host, so the compiled entry stages its assets first. */
+export function bootsHost(argv: readonly string[]): boolean {
+	const subcommand = parseSubcommand(argv);
+	return subcommand === undefined || subcommand === "serve";
+}
+
 export const USAGE = `Usage: thinkrail [options] [project-dir]
+       thinkrail serve [--public [--ip <address>] [--domain <name>] | --behind-proxy [--domain <name>]]
+                       [--port <n>] [--socket <path>] [--install]
+       thinkrail claim-link [--url <origin>]
        thinkrail update [--channel stable|nightly] [--version X.Y.Z|X.Y.Z-nightly.N|latest]
        thinkrail uninstall [--remove-data|--keep-data] [-y]
 
 Boots the ThinkRail engine host in-process and opens the browser to the app.
-The \`update\` subcommand re-downloads + installs the latest build for your channel;
-\`uninstall\` removes ThinkRail from this machine (your app state, ~/.thinkrail or
-THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Both take \`--help\`.
+\`serve\` runs a headless host for other devices to reach; \`claim-link\` prints a new
+link that claims it. The \`update\` subcommand re-downloads + installs the latest build
+for your channel; \`uninstall\` removes ThinkRail from this machine (your app state,
+~/.thinkrail or THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Each takes \`--help\`.
 
 Options:
   --port <n>     Listen port (default ${DEFAULT_PORT}; falls back to a free port if taken).
@@ -136,4 +149,183 @@ export function parseArgs(argv: readonly string[], env: ParseEnv = {}): CliOptio
 		help,
 		version,
 	};
+}
+
+export type ServeMode = "local" | "public" | "proxy";
+
+export interface ServeIdentifier {
+	type: "ip" | "dns";
+	value: string;
+}
+
+export interface ServeOptions {
+	mode: ServeMode;
+	port: number;
+	/** `--ip` / `--domain`, in order; with `--public` and none given, the detected public IP is used. */
+	identifiers: ServeIdentifier[];
+	socket: string | undefined;
+	install: boolean;
+	noAnalytics: boolean;
+	verbose: boolean;
+	help: boolean;
+}
+
+export const SERVE_USAGE = `Usage: thinkrail serve [options]
+
+Runs a headless ThinkRail host that never opens a browser. It prints the host's
+fingerprint, its public URLs and, while nobody owns it yet, a claim link and QR
+code: open it on the device that will own the host.
+
+Options:
+  --public           Listen on 443 with a Let's Encrypt certificate, plus 80 for
+                     its challenge and a redirect to https.
+  --ip <address>     The public IP address to certify (with --public; repeatable).
+                     Default: this machine's public address, when it has one.
+  --domain <name>    A domain name pointing at this machine (with --public, certified;
+                     with --behind-proxy, the origin your proxy serves). Repeatable.
+  --behind-proxy     Listen on 127.0.0.1 only, behind your own reverse proxy, and trust
+                     its X-Forwarded-Proto / -Host / -For headers.
+  --port <n>         Listen port (default ${HTTPS_PORT} with --public, else ${DEFAULT_PORT}).
+  --socket <path>    Also listen on a unix socket, created 0600.
+  --install          Install a user service (systemd on Linux, launchd on macOS)
+                     that runs \`thinkrail serve\` with the same options.
+  --no-analytics     Disable additional usage analytics this run.
+  --verbose          Debug-level logging.
+  -h, --help         Show this help.
+
+Without --public or --behind-proxy the host listens on 127.0.0.1 (reach it through
+an SSH tunnel). Behind a proxy without --domain, list the name it serves in
+THINKRAIL_ALLOWED_HOSTS.
+
+Env:
+  THINKRAIL_ACME_DIRECTORY   ACME directory URL (default Let's Encrypt; e.g. its staging).`;
+
+export const CLAIM_LINK_USAGE = `Usage: thinkrail claim-link [--url <origin>]
+
+Asks the \`thinkrail serve\` running on this data dir for a new claim link and prints
+it with a QR code. The link works once, for 10 minutes, while nobody owns the host.
+
+Options:
+  --url <origin>   The host to ask (default: the running \`thinkrail serve\`).
+  -h, --help       Show this help.`;
+
+const DOMAIN =
+	/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+export function parseServeArgs(argv: readonly string[]): ServeOptions {
+	let publicMode = false;
+	let behindProxy = false;
+	let port: number | undefined;
+	let socket: string | undefined;
+	let install = false;
+	let noAnalytics = false;
+	let verbose = false;
+	let help = false;
+	const identifiers: ServeIdentifier[] = [];
+
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i] as string;
+		const value = (): string => {
+			const read = readFlagValue(arg, argv[i + 1]);
+			i += read.consumed - 1;
+			return read.value;
+		};
+		if (arg === "--public") publicMode = true;
+		else if (arg === "--behind-proxy") behindProxy = true;
+		else if (arg === "--install") install = true;
+		else if (arg === "--no-analytics") noAnalytics = true;
+		else if (arg === "--verbose") verbose = true;
+		else if (arg === "-h" || arg === "--help") help = true;
+		else if (arg === "--port" || arg.startsWith("--port=")) {
+			const raw = value();
+			port = parsePort(raw);
+			if (port === undefined) throw new Error(`Invalid --port: ${raw}`);
+		} else if (arg === "--ip" || arg.startsWith("--ip=")) {
+			const raw = value();
+			if (isIP(raw) === 0) throw new Error(`Invalid --ip: ${raw}`);
+			identifiers.push({ type: "ip", value: raw });
+		} else if (arg === "--domain" || arg.startsWith("--domain=")) {
+			const raw = value();
+			if (!DOMAIN.test(raw)) throw new Error(`Invalid --domain: ${raw}`);
+			identifiers.push({ type: "dns", value: raw.toLowerCase() });
+		} else if (arg === "--socket" || arg.startsWith("--socket=")) {
+			socket = value();
+			if (socket.trim() === "") throw new Error("Invalid --socket: value is empty");
+		} else throw new Error(`Unknown option: ${arg}`);
+	}
+
+	if (publicMode && behindProxy) throw new Error("--public and --behind-proxy exclude each other");
+	if (!publicMode && identifiers.some((identifier) => identifier.type === "ip")) {
+		throw new Error("--ip needs --public");
+	}
+	if (!publicMode && !behindProxy && identifiers.length > 0) {
+		throw new Error("--domain needs --public or --behind-proxy");
+	}
+	const mode: ServeMode = publicMode ? "public" : behindProxy ? "proxy" : "local";
+	return {
+		mode,
+		port: port ?? (mode === "public" ? HTTPS_PORT : DEFAULT_PORT),
+		identifiers,
+		socket,
+		install,
+		noAnalytics,
+		verbose,
+		help,
+	};
+}
+
+/** The `https://` origin of each identifier; the default port is left out. */
+export function publicUrlsOf(identifiers: readonly ServeIdentifier[], port: number): string[] {
+	const suffix = port === HTTPS_PORT ? "" : `:${port}`;
+	return identifiers.map(
+		({ type, value }) =>
+			`https://${type === "ip" && value.includes(":") ? `[${value}]` : value}${suffix}`,
+	);
+}
+
+/** The same options as a command line, for a service that runs them. */
+export function serveArgv(options: ServeOptions, socketPath: string | undefined): string[] {
+	const flag = (identifier: ServeIdentifier): string[] =>
+		identifier.type === "ip" ? ["--ip", identifier.value] : ["--domain", identifier.value];
+	return [
+		"serve",
+		...(options.mode === "public"
+			? ["--public"]
+			: options.mode === "proxy"
+				? ["--behind-proxy"]
+				: []),
+		...options.identifiers.flatMap(flag),
+		"--port",
+		String(options.port),
+		...(socketPath ? ["--socket", socketPath] : []),
+		...(options.noAnalytics ? ["--no-analytics"] : []),
+		...(options.verbose ? ["--verbose"] : []),
+	];
+}
+
+export function parseClaimLinkArgs(argv: readonly string[]): {
+	url: string | undefined;
+	help: boolean;
+} {
+	let url: string | undefined;
+	let help = false;
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i] as string;
+		if (arg === "-h" || arg === "--help") help = true;
+		else if (arg === "--url" || arg.startsWith("--url=")) {
+			const read = readFlagValue(arg, argv[i + 1]);
+			i += read.consumed - 1;
+			let parsed: URL;
+			try {
+				parsed = new URL(read.value);
+			} catch {
+				throw new Error(`Invalid --url: ${read.value}`);
+			}
+			if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+				throw new Error(`Invalid --url: ${read.value}`);
+			}
+			url = parsed.origin;
+		} else throw new Error(`Unknown option: ${arg}`);
+	}
+	return { url, help };
 }

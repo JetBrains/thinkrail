@@ -1,0 +1,102 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { findFreePort } from "@thinkrail/shared/freePort";
+import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
+import { parseServeArgs } from "./args";
+import { servePlan } from "./serve";
+
+describe("servePlan", () => {
+	test("--public certifies the given identifiers, else the detected public address", () => {
+		expect(servePlan(parseServeArgs(["--public", "--domain", "host.example.com"]), null)).toEqual({
+			hostname: "0.0.0.0",
+			identifiers: [{ type: "dns", value: "host.example.com" }],
+			publicUrls: ["https://host.example.com"],
+			localUrl: "https://127.0.0.1:443",
+		});
+		const detected = servePlan(parseServeArgs(["--public", "--port", "8443"]), "2001:4860::8");
+		expect(detected).toMatchObject({
+			hostname: "::",
+			identifiers: [{ type: "ip", value: "2001:4860::8" }],
+			publicUrls: ["https://[2001:4860::8]:8443"],
+		});
+		expect(() => servePlan(parseServeArgs(["--public"]), null)).toThrow("--ip <address>");
+	});
+
+	test("behind a proxy or local, the host listens on loopback only", () => {
+		expect(servePlan(parseServeArgs(["--behind-proxy", "--domain", "a.example"]), null)).toEqual({
+			hostname: "127.0.0.1",
+			identifiers: [],
+			publicUrls: ["https://a.example"],
+			localUrl: "http://127.0.0.1:24242",
+		});
+		expect(servePlan(parseServeArgs([]), "198.51.100.1")).toMatchObject({
+			hostname: "127.0.0.1",
+			publicUrls: [],
+		});
+	});
+});
+
+const root = mkdtempSync(join(tmpdir(), "thinkrail-serve-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+function cliEnv(): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const [key, value] of Object.entries(process.env)) {
+		if (value !== undefined && !key.startsWith("THINKRAIL_")) env[key] = value;
+	}
+	return {
+		...env,
+		...toolHomeEnv(join(root, "home")),
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		THINKRAIL_STATIC_DIR: join(root, "no-web"),
+		THINKRAIL_NO_ANALYTICS: "1",
+		PI_CODING_AGENT_DIR: join(root, "agent"),
+		PI_OFFLINE: "1",
+	};
+}
+
+const entry = join(import.meta.dir, "index.ts");
+const CLAIM_LINE = /^claim → (http:\/\/127\.0\.0\.1:\d+\/claim#k=([\w-]{43}))$/m;
+
+async function readUntil(
+	stream: ReadableStream<Uint8Array>,
+	pattern: RegExp,
+): Promise<RegExpExecArray> {
+	const decoder = new TextDecoder();
+	let text = "";
+	for await (const chunk of stream) {
+		text += decoder.decode(chunk, { stream: true });
+		const match = pattern.exec(text);
+		if (match) return match;
+	}
+	throw new Error(`the output ended without ${pattern}:\n${text}`);
+}
+
+test("serve on an unclaimed host prints a claim link, and claim-link mints a new one", async () => {
+	const port = await findFreePort(45_200, "127.0.0.1");
+	const env = cliEnv();
+	const serve = Bun.spawn([process.execPath, entry, "serve", "--port", String(port)], {
+		env,
+		stdout: "pipe",
+		stderr: "inherit",
+	});
+	try {
+		const printed = await readUntil(serve.stdout, CLAIM_LINE);
+		expect(printed[1]).toStartWith(`http://127.0.0.1:${port}/claim#k=`);
+
+		const claimLink = Bun.spawnSync([process.execPath, entry, "claim-link"], { env });
+		expect(claimLink.exitCode).toBe(0);
+		const minted = CLAIM_LINE.exec(claimLink.stdout.toString());
+		expect(minted?.[1]).toStartWith(`http://127.0.0.1:${port}/claim#k=`);
+		expect(minted?.[2]).not.toBe(printed[2]);
+	} finally {
+		serve.kill("SIGTERM");
+		await serve.exited;
+	}
+	if (process.platform !== "win32") {
+		expect(existsSync(join(root, "data", "serve.json"))).toBe(false);
+		expect(Bun.spawnSync([process.execPath, entry, "claim-link"], { env }).exitCode).toBe(1);
+	}
+}, 60_000);

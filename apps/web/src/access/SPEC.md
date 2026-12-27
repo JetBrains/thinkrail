@@ -60,12 +60,14 @@ Full-window, one centered card, owned UI primitives, every string from `en.json`
   to Locked.
 
 A refused step shows the error for its closed code. `inviteLink(origin, token, …)` builds the link the
-owner shares: the token travels only in the fragment.
+owner shares: the token travels only in the fragment. `linkOrigin(pageOrigin, publicUrls)` picks its
+origin: the page's own when it is one of the host's public URLs (`AccessState.publicUrls`) or none is
+known, else the first public URL — an owner on `localhost` or an SSH tunnel shares a link others can open.
 
 ## Boundary
 
-- **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `watchAccess`,
-  `AccessScreen`.
+- **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
+  `watchAccess`, `AccessScreen`.
 - **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status the watch
   follows), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
 - **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin

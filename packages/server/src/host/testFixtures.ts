@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { connect, type Socket } from "node:net";
+import { connect as connectTls } from "node:tls";
 import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
 
 export const CLOSE_OPCODE = 0x8;
@@ -54,9 +55,12 @@ export function rawSocketClient(
 	port: number,
 	path: string,
 	headers: Readonly<Record<string, string>> = {},
+	secure = false,
 ): { socket: Socket; received: () => Buffer } {
 	const chunks: Buffer[] = [];
-	const socket = connect(port, "127.0.0.1");
+	const socket = secure
+		? connectTls({ port, host: "127.0.0.1", rejectUnauthorized: false })
+		: connect(port, "127.0.0.1");
 	socket.on("data", (chunk: Buffer) => chunks.push(chunk));
 	socket.write(
 		[

@@ -8,7 +8,7 @@ import {
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { AccessRequestError } from "./api";
-import { inviteLink, takeAccessLink } from "./boot";
+import { inviteLink, linkOrigin, takeAccessLink } from "./boot";
 import type { DeviceKey } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
 import { accessErrorKey } from "./linkFlows";
@@ -52,6 +52,13 @@ test("an invite link carries its token, name and device flag in the fragment onl
 	});
 	expect(takeAccessLink({ pathname: "/join", hash: "" })).toBeNull();
 	expect(takeAccessLink({ pathname: "/", hash: "#k=abc" })).toBeNull();
+});
+
+test("a link opens on a public URL of the host unless the page is already on one", () => {
+	const urls = ["https://203.0.113.7", "https://host.example"];
+	expect(linkOrigin("http://localhost:24242", urls)).toBe("https://203.0.113.7");
+	expect(linkOrigin("https://host.example", urls)).toBe("https://host.example");
+	expect(linkOrigin("http://localhost:24242", [])).toBe("http://localhost:24242");
 });
 
 test("proofs sign the shared transcripts and MAC with the link token", async () => {

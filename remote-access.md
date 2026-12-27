@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner]
+references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli]
 tags: [architecture, remote]
 ---
 
@@ -28,9 +28,16 @@ once. **Tailscale mode** ([[submodule-server-tailscale]], [[submodule-server-peo
 when the owner turns it on, a request from a tailnet address is attributed through LocalAPI WhoIs — and,
 behind `tailscale serve` with serve trust on, by the headers serve sets, from loopback only — to the person
 its login belongs to; the owner's own logins are the owner, and an unknown login becomes a person with
-the chosen role or a join the owner approves. Scoped grants, the other device kinds and every route but
-same-origin HTTP are decided but not built; the spawner module ([[submodule-server-spawner]]) exists for
-the gateway but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
+the chosen role or a join the owner approves. **A host on a VPS** ([[module-cli]] § Headless host,
+[[submodule-server-tls]], [[submodule-server-host]] § Listeners): `thinkrail serve` runs headless and prints
+its fingerprint, public URLs and, while unowned, a claim link with a terminal QR (`thinkrail claim-link`
+mints another); `--public` serves https with a Let's Encrypt certificate for the public IP or a domain
+(renewed and swapped in without a restart, port 80 for http-01 and the redirect), `--behind-proxy` trusts a
+loopback reverse proxy's forwarded headers, and `--install` makes it a user service. `whoami` and
+`access.state` advertise the public URLs, invite links use them, and credential cookies are `Secure` on
+https. Scoped grants, other device kinds and every route but same-origin HTTP(S) are decided but not built;
+the spawner module ([[submodule-server-spawner]]) exists for the gateway but nothing runs it yet. Everything
+else below moves into the owning module specs as it lands.
 
 ## Decisions
 

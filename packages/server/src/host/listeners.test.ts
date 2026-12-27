@@ -1,0 +1,217 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync, X509Certificate } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "node:tls";
+import { type AccessWhoami, PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
+import { findFreePort } from "@thinkrail/shared/freePort";
+import { configurePiRuntime } from "../agent";
+import { resetAnalyticsForTests } from "../analytics";
+import { resetJbcentralStateForTests } from "../auth";
+import { OWNER_TOKEN_ENV } from "../people";
+import { resetConfigCache } from "../settings";
+import type { CertificateManager, ServedCertificate } from "../tls";
+import { issueTestCertificate } from "../tls/testAcme";
+import { httpsRedirect } from "./listeners";
+import { createServer, type RunningServer } from "./server";
+import { rawSocketClient, sendTextFrame, serverFrames, until } from "./testFixtures";
+
+const HOUR = 60 * 60_000;
+const PUBLIC_URLS = ["https://203.0.113.7", "https://host.example.com"];
+const CHALLENGE = "/.well-known/acme-challenge/token-1";
+const insecure = { tls: { rejectUnauthorized: false } };
+
+function selfSignedCertificate(): ServedCertificate {
+	const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+	const now = Math.floor(Date.now() / 1000) * 1000;
+	return {
+		cert: issueTestCertificate({
+			publicKey,
+			identifiers: [{ type: "ip", value: "127.0.0.1" }],
+			notBefore: now - HOUR,
+			notAfter: now + 24 * HOUR,
+		}),
+		key: String(privateKey.export({ type: "pkcs8", format: "pem" })),
+		notAfter: now + 24 * HOUR,
+	};
+}
+
+/** A certificate manager that serves what the test hands it and renews on demand. */
+function injectedCertificates(first: ServedCertificate) {
+	const listeners = new Set<(certificate: ServedCertificate) => void>();
+	let current = first;
+	let stopped = false;
+	const certificates: CertificateManager = {
+		start: async () => current,
+		current: () => current,
+		onChange(listener) {
+			listeners.add(listener);
+			return () => listeners.delete(listener);
+		},
+		http01Handler: (request) =>
+			new URL(request.url).pathname === CHALLENGE ? new Response("token-1.thumbprint") : null,
+		stop: () => {
+			stopped = true;
+		},
+	};
+	return {
+		certificates,
+		renew(next: ServedCertificate) {
+			current = next;
+			for (const listener of listeners) listener(next);
+		},
+		stopped: () => stopped,
+	};
+}
+
+const fingerprintOf = (certificate: ServedCertificate): string =>
+	new X509Certificate(certificate.cert).fingerprint256;
+
+function servedFingerprint(port: number): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const socket = connect({ host: "127.0.0.1", port, rejectUnauthorized: false }, () => {
+			resolve(socket.getPeerCertificate().fingerprint256);
+			socket.destroy();
+		});
+		socket.on("error", reject);
+	});
+}
+
+const saved = {
+	agent: process.env.PI_CODING_AGENT_DIR,
+	data: process.env.THINKRAIL_DATA_DIR,
+	offline: process.env.PI_OFFLINE,
+	owner: process.env[OWNER_TOKEN_ENV],
+};
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-listeners-")));
+const socketPath = join(root, "host.sock");
+const first = selfSignedCertificate();
+const injected = injectedCertificates(first);
+let server: RunningServer;
+let origin: string;
+let httpPort: number;
+
+beforeAll(async () => {
+	process.env.THINKRAIL_DATA_DIR = join(root, "data");
+	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
+	process.env.PI_OFFLINE = "1";
+	delete process.env[OWNER_TOKEN_ENV];
+	resetConfigCache();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	httpPort = await findFreePort(41_080, "127.0.0.1");
+	server = await createServer({
+		port: 0,
+		host: "127.0.0.1",
+		analytics: { mute: true },
+		tls: { certificates: injected.certificates, httpPort },
+		socket: socketPath,
+		publicUrls: PUBLIC_URLS,
+	});
+	origin = `https://127.0.0.1:${server.port}`;
+});
+
+afterAll(async () => {
+	await server.shutdown();
+	resetAnalyticsForTests();
+	await resetJbcentralStateForTests();
+	configurePiRuntime(null);
+	resetConfigCache();
+	for (const [key, value] of [
+		["PI_CODING_AGENT_DIR", saved.agent],
+		["THINKRAIL_DATA_DIR", saved.data],
+		["PI_OFFLINE", saved.offline],
+		[OWNER_TOKEN_ENV, saved.owner],
+	] as const) {
+		if (value === undefined) delete process.env[key];
+		else process.env[key] = value;
+	}
+	rmSync(root, { recursive: true, force: true });
+});
+
+describe("https from an injected certificate", () => {
+	test("serves the app over https and advertises its public URLs", async () => {
+		expect(await (await fetch(`${origin}/health`, insecure)).text()).toBe("ok");
+		expect(await servedFingerprint(server.port)).toBe(fingerprintOf(first));
+		const who = (await (await fetch(`${origin}/access/whoami`, insecure)).json()) as AccessWhoami;
+		expect(who.publicUrls).toEqual(PUBLIC_URLS);
+		expect(who.fingerprint).toBe(server.fingerprint);
+	});
+
+	test("the request guard admits the public URLs' host names", async () => {
+		const withHost = (host: string) =>
+			fetch(`${origin}/health`, { ...insecure, headers: { Host: host } });
+		expect((await withHost("host.example.com")).status).toBe(200);
+		expect((await withHost("other.example.com")).status).toBe(403);
+	});
+
+	test("sets Secure credential cookies on https", async () => {
+		const response = await fetch(`${origin}/?owner=${server.ownerToken}`, {
+			...insecure,
+			redirect: "manual",
+		});
+		expect(response.status).toBe(302);
+		expect(response.headers.get("set-cookie")).toContain("; Secure");
+	});
+
+	test("a renewal swaps the served certificate and keeps an open socket working", async () => {
+		const client = rawSocketClient(
+			server.port,
+			`/ws?client=renewal&protocol=${PROTOCOL_VERSION}&owner=${server.ownerToken}`,
+			{},
+			true,
+		);
+		const texts = () => serverFrames(client.received()).map((frame) => frame.text);
+		await until(
+			() => texts().some((text) => text.includes(WS_CHANNELS.serverWelcome)),
+			"the welcome",
+		);
+
+		const second = selfSignedCertificate();
+		injected.renew(second);
+		expect(await servedFingerprint(server.port)).toBe(fingerprintOf(second));
+		expect(await (await fetch(`${origin}/health`, insecure)).text()).toBe("ok");
+
+		sendTextFrame(
+			client.socket,
+			JSON.stringify({ id: "after-renewal", method: "project.list", params: {} }),
+		);
+		const reply = () => texts().find((text) => text.includes('"after-renewal"'));
+		await until(() => reply() !== undefined, "the reply");
+		expect(JSON.parse(reply() ?? "{}")).toMatchObject({ id: "after-renewal", ok: true });
+		client.socket.destroy();
+	});
+});
+
+describe("the plain-http port", () => {
+	test("answers ACME challenges and redirects everything else to https", async () => {
+		const challenge = await fetch(`http://127.0.0.1:${httpPort}${CHALLENGE}`);
+		expect(await challenge.text()).toBe("token-1.thumbprint");
+		const redirected = await fetch(`http://127.0.0.1:${httpPort}/deep/path?x=1`, {
+			redirect: "manual",
+		});
+		expect(redirected.status).toBe(308);
+		expect(redirected.headers.get("location")).toBe(
+			`https://127.0.0.1:${server.port}/deep/path?x=1`,
+		);
+	});
+
+	test("the redirect omits the default https port", () => {
+		const response = httpsRedirect(new Request("http://host.example.com/a?b=1"), 443);
+		expect(response.headers.get("location")).toBe("https://host.example.com/a?b=1");
+	});
+});
+
+describe("the unix socket", () => {
+	test("serves the same handlers, created 0600", async () => {
+		const response = await fetch("http://localhost/health", { unix: socketPath });
+		expect(await response.text()).toBe("ok");
+		if (process.platform !== "win32") expect(statSync(socketPath).mode & 0o777).toBe(0o600);
+	});
+});
+
+test("stopping the host stops the certificate manager", async () => {
+	await server.shutdown();
+	expect(injected.stopped()).toBe(true);
+});

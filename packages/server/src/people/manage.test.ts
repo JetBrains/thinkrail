@@ -40,7 +40,7 @@ function olya() {
 
 test("the state lists the owner person first, created on first need", () => {
 	const first = olya();
-	const listed = accessState(state);
+	const listed = accessState(state, []);
 	expect(listed).toMatchObject({ hostId: state.identity.hostId, hostName: "box" });
 	expect(listed.people.map((person) => [person.name, person.owner, person.role])).toEqual([
 		["Owner", true, "owner"],
@@ -98,11 +98,11 @@ test("invites validate their role and person and expire after their minutes", ()
 	);
 	const created = createInvite(state, { role: "viewer", name: " Pat ", ttlMinutes: 30 });
 	expect(created.expiresAt).toBe(5_000 + 30 * 60_000);
-	expect(accessState(state).invites).toEqual([
+	expect(accessState(state, []).invites).toEqual([
 		expect.objectContaining({ id: created.inviteId, name: "Pat", requireApproval: true }),
 	]);
 	now = created.expiresAt;
-	expect(accessState(state).invites).toEqual([]);
+	expect(accessState(state, []).invites).toEqual([]);
 });
 
 test("revoking a device or removing a person ends its sessions and the person's links", () => {
@@ -128,6 +128,6 @@ test("revoking a device or removing a person ends its sessions and the person's 
 	expect(removePerson(state, person.id)).toEqual({ personId: person.id });
 	expect(principalFor(state, { session }).kind).toBe("anonymous");
 	expect(viewPrincipal(state, ivanView, "w1", "index.html").kind).toBe("anonymous");
-	expect(accessState(state).invites).toEqual([]);
+	expect(accessState(state, []).invites).toEqual([]);
 	expect(() => removePerson(state, person.id)).toThrow(AccessTargetGoneError);
 });

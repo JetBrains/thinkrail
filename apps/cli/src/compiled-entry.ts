@@ -2,7 +2,7 @@
 
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { parseSubcommand } from "./args";
+import { bootsHost } from "./args";
 import {
 	bundledExtensionFactories,
 	bundledSkillsVersion,
@@ -31,7 +31,7 @@ async function stage(
 	return dir;
 }
 
-if (parseSubcommand(Bun.argv.slice(2)) === undefined) {
+if (bootsHost(Bun.argv.slice(2))) {
 	const staticDir = await stage("web", webAssetsVersion, embeddedWebAssets);
 	const skillsDir = await stage("skills", bundledSkillsVersion, embeddedSkillFiles);
 	const runtimeDir = await stage("runtime", runtimeAssetsVersion, embeddedRuntimeAssets);
