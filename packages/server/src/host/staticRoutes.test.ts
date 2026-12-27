@@ -16,6 +16,8 @@ beforeEach(() => {
 	writeFileSync(join(directory, "index.html"), "<h1>app</h1>");
 	writeFileSync(join(directory, "favicon.svg"), "<svg/>");
 	writeFileSync(join(directory, "assets", "index-abcd1234.js"), SCRIPT);
+	writeFileSync(join(directory, "assets", "app.js"), SCRIPT);
+	writeFileSync(join(directory, "assets", "user-settings.js"), SCRIPT);
 	writeFileSync(join(directory, "assets", "font-abcd1234.woff2"), FONT);
 	server = Bun.serve({
 		port: 0,
@@ -74,11 +76,14 @@ test("the page, other files and the fallback are never kept without asking the h
 	for (const [pathname, body] of [
 		["/", "<h1>app</h1>"],
 		["/favicon.svg", "<svg/>"],
+		["/assets/app.js", SCRIPT],
+		["/assets/user-settings.js", SCRIPT],
 		["/some/route", "<h1>app</h1>"],
 		["/assets/index-gone0000.js", "<h1>app</h1>"],
 	] as const) {
 		const response = await get(pathname, "gzip");
 		expect(response.headers.get("Cache-Control"), pathname).toBe("no-cache");
+		expect(response.headers.get("Content-Encoding"), pathname).toBeNull();
 		expect(await response.text()).toBe(body);
 	}
 });

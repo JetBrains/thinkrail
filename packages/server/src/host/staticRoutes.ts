@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 
 const ASSETS_DIR = "assets";
+const HASHED_NAME = /-(?=[\w-]*[A-Z\d])[\w-]{8}\.\w+$/;
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const COMPRESSIBLE = /^(?:text\/|application\/json|image\/svg\+xml|font\/ttf)/;
 
@@ -49,7 +50,9 @@ export async function serveStatic(
 	const requested = safe === "/" || safe === "" ? "index.html" : safe;
 	const path = join(staticDir, requested);
 	if (await Bun.file(path).exists()) {
-		if (path.startsWith(join(staticDir, ASSETS_DIR, "/"))) return serveAsset(req, path);
+		if (path.startsWith(join(staticDir, ASSETS_DIR, "/")) && HASHED_NAME.test(path)) {
+			return serveAsset(req, path);
+		}
 		return new Response(Bun.file(path), { headers: { "Cache-Control": "no-cache" } });
 	}
 	const index = Bun.file(join(staticDir, "index.html"));

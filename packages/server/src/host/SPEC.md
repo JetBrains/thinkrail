@@ -55,8 +55,9 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
 
 ## Static files
 
-`staticRoutes.ts` serves the built web app. Files under `assets/` carry a content hash in their name, so they
-answer `Cache-Control: public, max-age=31536000, immutable`. Every other file and the `index.html` fallback
+`staticRoutes.ts` serves the built web app. Files under `assets/` whose name ends in the
+build's eight-character content hash answer `Cache-Control: public, max-age=31536000, immutable`. Every other
+file, including a stable name under `assets/` in a `THINKRAIL_STATIC_DIR` build, and the `index.html` fallback
 answer `no-cache`, so a page load after an update always finds the new asset names.
 
 Text assets go out gzipped when the request accepts it, compressed once off the main thread and kept in memory.
