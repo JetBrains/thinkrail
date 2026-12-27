@@ -1,0 +1,101 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CodedError } from "@thinkrail/shared/codedError";
+import {
+	CONTAINER_HOME,
+	type CommandRunner,
+	type ContainerEngine,
+	createSpawner,
+	type HostSpawner,
+	isSpawnerKind,
+	runtimeDirFor,
+} from "../spawner";
+import { runCommand } from "./command";
+
+const SETTING_FILE = "spawner.json";
+const SOCKET_NAME = "host.sock";
+/** The container backend's root-only socket root, one directory per person under it. */
+export const CONTAINER_SOCKET_ROOT = "/run/thinkrail-containers";
+
+/** The gateway's "Spawner: OS users / containers" setting. */
+export type GatewaySpawnerSetting =
+	| { readonly kind: "os-user" }
+	| {
+			readonly kind: "container";
+			readonly engine: ContainerEngine;
+			readonly image: string;
+			readonly network?: string;
+	  };
+
+/** The backend a setting names, and where each person's socket and data directory live under it. */
+export interface GatewaySpawner {
+	readonly spawner: HostSpawner;
+	readonly personSocket: (osUser: string) => string;
+	readonly personDataDir: (osUser: string) => string;
+}
+
+/** Where the OS-user backend keeps a person's socket and their host's data directory. */
+export const OS_USER_LAYOUT = {
+	personSocket: (osUser: string): string => `${runtimeDirFor(osUser)}/${SOCKET_NAME}`,
+	personDataDir: (osUser: string): string => `/home/${osUser}/.thinkrail`,
+} as const;
+
+const invalid = (message: string): never => {
+	throw new CodedError("SPAWNER_INVALID_SPEC", `${SETTING_FILE}: ${message}`);
+};
+
+/** Reads an untrusted setting; the container backend validates the engine, image and network itself. */
+export function parseSpawnerSetting(value: unknown): GatewaySpawnerSetting {
+	if (typeof value !== "object" || value === null) return invalid("not an object");
+	const { kind, engine, image, network } = value as Record<string, unknown>;
+	if (!isSpawnerKind(kind)) return invalid("kind must be os-user or container");
+	if (kind === "os-user") return { kind };
+	if (engine !== "docker" && engine !== "podman") return invalid("engine must be docker or podman");
+	if (typeof image !== "string") return invalid("image must be a string");
+	if (network !== undefined && typeof network !== "string")
+		return invalid("network must be a string");
+	return { kind, engine, image, ...(network === undefined ? {} : { network }) };
+}
+
+/** The setting `<dir>/spawner.json` holds; OS users while there is none. */
+export function readSpawnerSetting(dir: string): GatewaySpawnerSetting {
+	let text: string;
+	try {
+		text = readFileSync(join(dir, SETTING_FILE), "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { kind: "os-user" };
+		throw error;
+	}
+	let value: unknown;
+	try {
+		value = JSON.parse(text);
+	} catch {
+		return invalid("not JSON");
+	}
+	return parseSpawnerSetting(value);
+}
+
+/** Builds the setting's backend through `createSpawner`, with the command runner the gateway runs as root. */
+export function gatewaySpawner(
+	setting: GatewaySpawnerSetting,
+	thinkrailBinary: string,
+	run: CommandRunner = runCommand,
+): GatewaySpawner {
+	if (setting.kind === "os-user") {
+		return {
+			spawner: createSpawner("os-user", { run, thinkrailBinary }),
+			...OS_USER_LAYOUT,
+		};
+	}
+	return {
+		spawner: createSpawner("container", {
+			engine: setting.engine,
+			image: setting.image,
+			run,
+			socketRoot: CONTAINER_SOCKET_ROOT,
+			...(setting.network === undefined ? {} : { network: setting.network }),
+		}),
+		personSocket: (osUser) => `${CONTAINER_SOCKET_ROOT}/${osUser}/${SOCKET_NAME}`,
+		personDataDir: () => `${CONTAINER_HOME}/.thinkrail`,
+	};
+}

@@ -1,4 +1,4 @@
-import { type CommandRunner, createOsUserSpawner, type HostSpawner } from "../spawner";
+import type { CommandRunner } from "../spawner";
 
 /** Runs one argv as this process (the gateway runs as root), reporting the real exit code, or null when it could not start. */
 export const runCommand: CommandRunner = async (argv) => {
@@ -14,8 +14,3 @@ export const runCommand: CommandRunner = async (argv) => {
 		return { exitCode: null, stdout: "", stderr: "" };
 	}
 };
-
-/** The production spawner: one Linux user and transient systemd unit per person, running this binary. */
-export function osUserSpawner(thinkrailBinary: string): HostSpawner {
-	return createOsUserSpawner({ run: runCommand, thinkrailBinary });
-}
