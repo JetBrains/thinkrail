@@ -1,14 +1,9 @@
 #!/usr/bin/env bun
+import { exitOnErrors } from "./generatedFiles";
 import { allStyles, loadTypography, validate } from "./typography";
 
 const typography = loadTypography();
-const errors = validate(typography);
-
-if (errors.length > 0) {
-	console.error(`typography: INVALID (${errors.length})`);
-	for (const e of errors) console.error(`  - ${e}`);
-	process.exit(1);
-}
+exitOnErrors("typography", validate(typography));
 
 const styles = allStyles(typography);
 console.log(

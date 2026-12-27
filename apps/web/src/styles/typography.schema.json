@@ -50,14 +50,7 @@
 				"$ref": "#/definitions/tokenId"
 			},
 			"additionalProperties": {
-				"oneOf": [
-					{
-						"$ref": "#/definitions/fontFamily"
-					},
-					{
-						"$ref": "#/definitions/ref"
-					}
-				]
+				"$ref": "#/definitions/fontFamily"
 			}
 		},
 		"fontWeights": {
