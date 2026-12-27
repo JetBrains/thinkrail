@@ -26,6 +26,7 @@ const SUBCOMMANDS = [
 	"relay",
 	"relay-token",
 	"gateway",
+	"attach",
 ] as const;
 
 export type Subcommand = (typeof SUBCOMMANDS)[number];
@@ -49,6 +50,7 @@ export const USAGE = `Usage: thinkrail [options] [project-dir]
        thinkrail claim-link [--url <origin>]
        thinkrail relay [--ip <address>] [--domain <name>] [--port <n>] [--host-ports <a>-<b>]
        thinkrail relay-token
+       thinkrail attach [<host> | --pair <link> | --url <origin>]
        thinkrail update [--channel stable|nightly] [--version X.Y.Z|X.Y.Z-nightly.N|latest]
        thinkrail uninstall [--remove-data|--keep-data] [-y]
 
@@ -56,7 +58,8 @@ Boots the ThinkRail engine host in-process and opens the browser to the app.
 \`serve\` runs a headless host for other devices to reach; \`claim-link\` prints a new
 link that claims it. \`relay\` runs a relay on your own server, through which a host
 behind NAT is reachable; \`relay-token\` mints another token to pair a host with it;
-\`gateway\` runs a team server that starts one host per person. The \`update\` subcommand re-downloads + installs the latest build
+\`gateway\` runs a team server that starts one host per person; \`attach\` drives a host's
+chats from this terminal. The \`update\` subcommand re-downloads + installs the latest build
 for your channel; \`uninstall\` removes ThinkRail from this machine (your app state,
 ~/.thinkrail or THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Each takes \`--help\`.
 
@@ -94,7 +97,10 @@ export function openOrigin(host: string, port: number): string {
 	return host.includes(":") ? `http://[${host}]:${port}` : `http://${host}:${port}`;
 }
 
-function readFlagValue(arg: string, next: string | undefined): { value: string; consumed: number } {
+export function readFlagValue(
+	arg: string,
+	next: string | undefined,
+): { value: string; consumed: number } {
 	const eq = arg.indexOf("=");
 	if (eq !== -1) return { value: arg.slice(eq + 1), consumed: 1 };
 	if (next === undefined) throw new Error(`Missing value for ${arg}`);

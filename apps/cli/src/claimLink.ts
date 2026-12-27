@@ -49,6 +49,12 @@ export function readServeRecord(): ServeRecord | null {
 	}
 }
 
+/** The `thinkrail serve` running with this data dir, if its record names a live process. */
+export function runningServe(): ServeRecord | null {
+	const record = readServeRecord();
+	return record && alive(record.pid) ? record : null;
+}
+
 /** The claim link block `serve` and `claim-link` print: the link, until when it works, and its QR. */
 export async function claimLinkText(link: string, expiresAt: number): Promise<string> {
 	const until = new Date(expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -77,8 +83,7 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 		console.error(`No ThinkRail host has run with the data dir ${dataDir()}.`);
 		return 1;
 	}
-	const record = options.url ? null : readServeRecord();
-	const target = options.url ? { url: options.url } : record && alive(record.pid) ? record : null;
+	const target = options.url ? { url: options.url } : runningServe();
 	if (!target) {
 		console.error("No `thinkrail serve` is running with this data dir; start one, or pass --url.");
 		return 1;
