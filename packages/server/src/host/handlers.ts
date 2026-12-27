@@ -1178,9 +1178,11 @@ const handlers: WsHandlers = {
 	"dialog.selectDirectory": () =>
 		observeSetupAction("directory_pick", selectDirectory, directoryPickOutcome),
 	"fs.readDir": async (p) => {
-		void ensureWatch(p.workspaceId);
-		const nodes = readDir(p.workspaceId, p.path);
-		const workspace = getWorkspace(p.workspaceId);
+		const workspaces = listAllWorkspaceRecords();
+		void ensureWatch(p.workspaceId, { workspaces });
+		const workspace = workspaces.find((row) => row.id === p.workspaceId);
+		if (!workspace) throw new Error(`Unknown workspace: ${p.workspaceId}`);
+		const nodes = readDir(workspace, p.path);
 		if (isChatWorkspace(workspace)) return nodes;
 		return markIgnoredNodes(workspace.worktreePath, nodes);
 	},

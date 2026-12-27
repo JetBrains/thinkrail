@@ -19,7 +19,8 @@ classification every content read in the host shares. Agent and review writes ar
 
 ## Boundary
 
-- **Owns:** `readDir`/`readFile(workspaceId, path)` — every path resolved + contained to the worktree
+- **Owns:** `readDir(workspace, path)` takes the worktree path from the caller's resolved workspace.
+  Both `readDir` and `readFile(workspaceId, path)` resolve and contain every path to the worktree
   root; `.git` hidden; directories sorted first; a symlink lists as `dir` only when its target is a
   directory inside the worktree, otherwise as `file`. `readDir` reports worktree-relative paths with `/`
   separators on every OS — the same form git status and watch events use — so a browser can match a

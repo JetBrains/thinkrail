@@ -110,6 +110,11 @@ test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the i
 		expect([...(await ignoredPaths(tree, ["packages/b/dist", "packages/a"]))]).toEqual([
 			"packages/b/dist",
 		]);
+		const lookup = await prepareSiblingIgnores(tree, [
+			...Array.from({ length: 128 }, (_, i) => `packages/a/${i}`),
+			"packages/b/dist",
+		]);
+		expect((await lookup(["packages/b/dist"])).has("packages/b/dist")).toBe(true);
 	}
 });
 
@@ -201,6 +206,64 @@ test.each([
 	},
 );
 
+test.each([false, true])(
+	"a clean listing finishes before the shared index result and never retries (index failure: %o)",
+	async (fails) => {
+		const dir = repo();
+		const clean = Array.from({ length: 127 }, (_, i) => `docs/${i}.md`);
+		const order: string[] = [];
+		const spy = spyOn(gitExec, "gitAsync")
+			.mockResolvedValueOnce({ ok: true, out: "./src/x.log\0./dist/y.log\0", err: "" })
+			.mockImplementationOnce(async () => {
+				await new Promise<void>((resolve) => setImmediate(resolve));
+				order.push("index");
+				return fails
+					? { ok: false, out: "", err: "fatal: unknown" }
+					: { ok: true, out: "./src/x.log\n./dist/y.log\n", err: "" };
+			});
+		onTestFinished(() => {
+			spy.mockRestore();
+		});
+		const lookup = await prepareSiblingIgnores(dir, [...clean, "src/x.log", "dist/y.log"]);
+		const src = lookup(["src/x.log"]);
+		const dist = lookup(["dist/y.log"]);
+		const docs = await lookup(clean);
+		order.push("clean");
+		expect((await src).has("src/x.log")).toBe(true);
+		expect((await dist).has("dist/y.log")).toBe(true);
+		expect(order).toEqual(["clean", "index"]);
+		expect(docs).toEqual(new Set());
+		expect(await lookup(clean)).toEqual(new Set());
+		expect(spy.mock.calls[0]?.[1]).toContain("--no-index");
+		expect(spy.mock.calls[1]?.[1].slice(-3)).toEqual(["--", "./src/x.log", "./dist/y.log"]);
+		expect(spy.mock.calls).toHaveLength(fails ? 4 : 2);
+	},
+);
+
+test("an index retry only resubmits the remaining candidates after a successful rule check", async () => {
+	const dir = repo();
+	const clean = Array.from({ length: 128 }, (_, i) => `docs/${i}.md`);
+	const healthy = Array.from({ length: 16 }, (_, i) => `src/${i}.log`);
+	const refused = "sub/x.log";
+	const spy = spyOn(gitExec, "gitAsync")
+		.mockResolvedValueOnce({
+			ok: true,
+			out: [refused, ...healthy].map((p) => `./${p}\0`).join(""),
+			err: "",
+		})
+		.mockResolvedValueOnce({ ok: false, out: "", err: `fatal: './${refused}'` });
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, [...clean, refused, ...healthy]);
+	expect(await lookup(clean)).toEqual(new Set());
+	expect(await lookup(healthy)).toEqual(new Set(healthy));
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls[2]?.[1].slice(4)).toEqual(healthy.map((path) => `./${path}`));
+	expect(await lookup([refused])).toEqual(new Set([refused]));
+	expect(spy.mock.calls).toHaveLength(4);
+});
+
 test("a failed shared rule pass falls back to the full listing including tracked paths", async () => {
 	const dir = repo();
 	const add = Bun.spawnSync(["git", "-C", dir, "add", "-f", "src/x.log"]);
@@ -209,7 +272,7 @@ test("a failed shared rule pass falls back to the full listing including tracked
 	const expected = await ignoredPaths(dir, listing);
 	const spy = spyOn(gitExec, "gitAsync").mockResolvedValueOnce({
 		ok: false,
-		out: "",
+		out: "./src/x.log\0",
 		err: "fatal: failed",
 	});
 	onTestFinished(() => {

@@ -76,7 +76,7 @@ import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from 
 import { listTerminals, resetTerminalState } from "../terminal";
 import { todoReviewRecord } from "../todos";
 import { setTrashImplementationForTests } from "../trash";
-import { setWatchPublisher, stopAllWatches } from "../watch";
+import { setWatchPublisher, setWatchStartedPublisher, stopAllWatches } from "../watch";
 import {
 	awaitWorkspaceCreation,
 	getWorkspace,
@@ -321,6 +321,33 @@ test("fs.readDir shares Git checks across child listings and refreshes after a r
 	expect(checks).toHaveLength(1);
 	writeFileSync(join(repo, ".gitignore"), "");
 	expect((await list("a"))[0]?.gitignored).toBeUndefined();
+});
+
+test("fs.readDir shares one workspace snapshot with the watcher and refreshes it on each request", async () => {
+	const records = join(dataDir, "workspaces.json");
+	const moved = join(dataDir, "moved");
+	mkdirSync(moved);
+	const setRoot = (worktreePath: string) =>
+		writeFileSync(
+			records,
+			JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath, createdAt: 1 }]),
+		);
+	const list = () => handleRequest("fs.readDir", { workspaceId: "w1", path: "." }, CTX);
+	setRoot(repo);
+	const started: string[] = [];
+	setWatchStartedPublisher((id) => {
+		started.push(id);
+		if (started.length === 1) setRoot(moved);
+	});
+	onTestFinished(() => setWatchStartedPublisher(null));
+
+	expect(await list()).toEqual([{ path: "README.md", name: "README.md", kind: "file" }]);
+	expect(await list()).toEqual([]);
+	writeFileSync(records, "[]");
+	await expect(list()).rejects.toThrow("Unknown workspace: w1");
+	setRoot(moved);
+	expect(await list()).toEqual([]);
+	expect(started).toEqual(["w1", "w1", "w1"]);
 });
 
 test("fs.readDir keeps identical relative paths in different worktrees independent", async () => {

@@ -795,7 +795,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
     plan/baseline writes land before the reclaim that sweeps them, never after it into a resurrected dir. Best-effort by contract —
     a failed background teardown is warn-logged, never thrown into the void (nothing awaits it). **Archive keeps the branch but not the chat:** the git branch stays (code is
     recoverable), yet chat history is purged with the worktree — a deliberate scope choice, not a leak.
-- **Files shares Git ignore checks across concurrent directory listings.** The root listing starts
+- **Files shares Git ignore checks across concurrent directory listings.** Each `fs.readDir` request
+  reads workspace records once for the watcher, contained listing and Git lookup. The root listing starts
   immediately so the tree can paint. Sibling listings in one worktree collect distinct paths until the
   next event loop turn, capped at 4,096 entries and 128 requests.
   Listings over 512 entries group separately so that

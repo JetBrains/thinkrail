@@ -407,8 +407,10 @@ additions remain visible; the host never rewrites the user's repository or globa
   it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
   timeout adds only what git printed before it stopped. For Files, `prepareSiblingIgnores` uses one
   indexed check for small shared listings within a conservative command-line budget. This avoids
-  making a clean sibling wait through both phases. Larger lists use the usual rule filter.
-  The resulting lookup answers each listing independently on failure. A diagnostic can separate
+  making a clean sibling wait through both phases. In larger groups, a successful rule filter
+  releases listings with no matches immediately. Only listings with candidates wait for the
+  shared index check or its recovery. Sparse checkouts always consult the index. A failed
+  filter cannot rule out any listing, even if Git printed some paths. A diagnostic can separate
   one directory for an isolated check while the rest share at most one retry. Unresolved listings
   each get their own check. No listing is dropped based on diagnostic text or another listing's timeout.
   Known limit: the index check still reads glob characters, so

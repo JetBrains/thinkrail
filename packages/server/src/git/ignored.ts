@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { gitAsync } from "./gitExec";
+import { type GitResult, gitAsync } from "./gitExec";
 
 const TIMEOUT_MS = 10_000;
 const PATHS_PER_RUN = 512;
@@ -79,17 +79,6 @@ function argBatches(paths: readonly string[]): string[][] {
 	return batches;
 }
 
-async function ignoredByIndex(worktreePath: string, args: readonly string[]): Promise<string[]> {
-	return indexMatches((await checkIndex(worktreePath, args)).out);
-}
-
-function checkIndex(worktreePath: string, args: readonly string[]) {
-	return gitAsync(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...args], {
-		timeoutMs: TIMEOUT_MS,
-		raw: true,
-	});
-}
-
 function indexMatches(out: string) {
 	return out
 		.split("\n")
@@ -102,69 +91,96 @@ function smallListing(paths: readonly string[]) {
 	return paths.length <= 128 && paths.reduce((n, p) => n + p.length + 3, 0) <= 16_000;
 }
 
-async function checkPaths(worktreePath: string, paths: readonly string[], shared: boolean) {
-	type Result = Awaited<ReturnType<typeof gitAsync>>;
-	let failedRun: Result | undefined;
-	function output(run: Result) {
-		if (!run.ok && (run.failure || run.err || run.out)) failedRun = run;
-		return run.out;
-	}
+function failed(run: GitResult): boolean {
+	return !run.ok && Boolean(run.failure || run.err || run.out);
+}
 
-	async function matchingAnyRule(cwd: string, input: readonly string[]) {
-		if (shared && smallListing(input)) return input;
-		const run = await gitAsync(cwd, ["check-ignore", "--no-index", "--stdin", "-z"], {
-			timeoutMs: TIMEOUT_MS,
-			raw: true,
-			stdin: new Blob(["./", input.join("\0./"), "\0"]),
-		});
-		return output(run)
-			.split("\0")
-			.filter((path) => path.startsWith("./"))
-			.map((path) => path.slice(2));
-	}
+async function matchingAnyRule(worktreePath: string, paths: readonly string[]) {
+	const run = await gitAsync(worktreePath, ["check-ignore", "--no-index", "--stdin", "-z"], {
+		timeoutMs: TIMEOUT_MS,
+		raw: true,
+		stdin: new Blob(["./", paths.join("\0./"), "\0"]),
+	});
+	const matched = run.out
+		.split("\0")
+		.filter((path) => path.startsWith("./"))
+		.map((path) => path.slice(2));
+	return { matched, failedRun: failed(run) ? run : undefined };
+}
 
+async function checkIndex(worktreePath: string, paths: readonly string[], shared: boolean) {
 	const ignored = new Set<string>();
-	if (paths.length === 0) return { ignored, failedRun };
-	const matched = mayBeSparse(worktreePath) ? paths : await matchingAnyRule(worktreePath, paths);
-	const batches = argBatches(matched);
+	let failedRun: GitResult | undefined;
+	const batches = argBatches(paths);
 	for (let at = 0; at < batches.length; at += PARALLEL_RUNS) {
+		const runs = batches.slice(at, at + PARALLEL_RUNS).map((batch) =>
+			gitAsync(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...batch], {
+				timeoutMs: TIMEOUT_MS,
+				raw: true,
+			}),
+		);
+		for (const run of await Promise.all(runs)) {
+			if (failed(run)) failedRun = run;
+			for (const path of indexMatches(run.out)) ignored.add(path);
+		}
 		if (shared && failedRun) break;
-		const runs = batches.slice(at, at + PARALLEL_RUNS).map(async (batch) => {
-			const run = await checkIndex(worktreePath, batch);
-			return indexMatches(output(run));
-		});
-		for (const found of await Promise.all(runs)) for (const path of found) ignored.add(path);
 	}
 	return { ignored, failedRun };
 }
 
 export async function ignoredPaths(worktreePath: string, paths: readonly string[]) {
-	return (await checkPaths(worktreePath, paths, false)).ignored;
+	if (!paths.length) return new Set<string>();
+	const matched = mayBeSparse(worktreePath)
+		? paths
+		: (await matchingAnyRule(worktreePath, paths)).matched;
+	return (await checkIndex(worktreePath, matched, false)).ignored;
 }
 
-async function isolatedPaths(worktreePath: string, paths: readonly string[]) {
-	const first = paths[0];
-	if (!first || paths.length !== 1 || !smallListing(paths))
-		return ignoredPaths(worktreePath, paths);
-	return new Set(await ignoredByIndex(worktreePath, [`./${first}`]));
+type Lookup = (listing: readonly string[]) => Set<string> | Promise<Set<string>>;
+
+async function sharedChecks(
+	worktreePath: string,
+	paths: readonly string[],
+	retry?: "rules" | "index",
+): Promise<Lookup> {
+	async function isolated(listing: readonly string[]) {
+		if (listing.length === 1 && smallListing(listing))
+			return (await checkIndex(worktreePath, listing, false)).ignored;
+		return ignoredPaths(worktreePath, listing);
+	}
+
+	function recover(run: GitResult, indexed?: readonly string[]): Lookup {
+		if (retry || run.failure || paths.length < 16) return isolated;
+		const failedPaths = indexed ?? paths;
+		const refused = failedPaths.find((path) => run.err.includes(`'./${path}'`));
+		if (!refused) return isolated;
+		const dir = refused.slice(0, refused.lastIndexOf("/") + 1);
+		const rest = failedPaths.filter((path) => !path.startsWith(dir));
+		if (rest.length < PARALLEL_RUNS) return isolated;
+
+		const remaining = sharedChecks(worktreePath, rest, indexed ? "index" : "rules");
+		return async (listing) =>
+			listing[0]?.startsWith(dir) ? isolated(listing) : (await remaining)(listing);
+	}
+
+	async function confirm(candidates: readonly string[]): Promise<Lookup> {
+		const { ignored, failedRun } = await checkIndex(worktreePath, candidates, true);
+		return failedRun ? recover(failedRun, candidates) : () => ignored;
+	}
+
+	if (retry === "index" || smallListing(paths) || mayBeSparse(worktreePath)) return confirm(paths);
+	const { matched, failedRun } = await matchingAnyRule(worktreePath, paths);
+	if (failedRun) return recover(failedRun);
+	const empty = new Set<string>();
+	if (!matched.length) return () => empty;
+	const candidates = new Set(matched);
+	const confirmed = confirm(matched);
+	return (listing) =>
+		listing.some((path) => candidates.has(path))
+			? confirmed.then((lookup) => lookup(listing))
+			: empty;
 }
 
-export async function prepareSiblingIgnores(worktreePath: string, paths: readonly string[]) {
-	const { ignored, failedRun } = await checkPaths(worktreePath, paths, true);
-	if (!failedRun) return () => ignored;
-
-	const isolated = (listing: readonly string[]) => isolatedPaths(worktreePath, listing);
-	if (failedRun.failure || paths.length < 16) return isolated;
-	const refused = paths.find((path) => failedRun.err.includes(`'./${path}'`));
-	if (!refused) return isolated;
-	const dir = refused.slice(0, refused.lastIndexOf("/") + 1);
-	const rest = paths.filter((path) => !path.startsWith(dir));
-	if (rest.length < PARALLEL_RUNS) return isolated;
-
-	const retry = checkPaths(worktreePath, rest, true);
-	return async (listing: readonly string[]) => {
-		if (listing[0]?.startsWith(dir)) return isolated(listing);
-		const checked = await retry;
-		return checked.failedRun ? isolated(listing) : checked.ignored;
-	};
+export function prepareSiblingIgnores(worktreePath: string, paths: readonly string[]) {
+	return sharedChecks(worktreePath, paths);
 }

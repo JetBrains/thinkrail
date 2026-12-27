@@ -1,6 +1,7 @@
 import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import type {
+	Workspace,
 	WorkspaceFsChangedPayload,
 	WorkspaceSkillChange,
 	WorkspaceWatchReadyResult,
@@ -383,10 +384,10 @@ function evictExcessPrewarmOnlyWatches(): void {
 
 export function ensureWatch(
 	workspaceId: string,
-	options?: { prewarm?: boolean },
+	options?: { prewarm?: boolean; readonly workspaces?: readonly Workspace[] },
 ): Promise<WorkspaceWatchReadyResult> {
 	const prewarm = options?.prewarm === true;
-	const workspaces = loadWorkspaces();
+	const workspaces = options?.workspaces ?? loadWorkspaces();
 	for (const id of new Set([...entries.keys(), ...retries.keys()])) {
 		if (!workspaces.some((w) => w.id === id)) stopWatch(id);
 	}
