@@ -68,11 +68,8 @@ function defaultTrashImplementation(): TrashImplementation {
 	};
 }
 
-export async function trashFile(
-	path: string,
-	implementation: TrashImplementation = testImplementation ?? defaultTrashImplementation(),
-): Promise<void> {
-	await implementation(path, { glob: false });
+export async function trashFile(path: string): Promise<void> {
+	await (testImplementation ?? defaultTrashImplementation())(path, { glob: false });
 }
 
 function recoveryError(error: unknown, recovery: string): Error {

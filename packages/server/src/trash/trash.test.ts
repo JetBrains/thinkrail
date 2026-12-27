@@ -19,7 +19,6 @@ import {
 	type ClaimedEntry,
 	claimAndTrashFile,
 	setTrashImplementationForTests,
-	type TrashImplementation,
 	trashFile,
 } from "./trash";
 
@@ -34,18 +33,19 @@ test("trashFile reports an OS-trash failure without permanently deleting the fil
 	writeFileSync(path, "recoverable transcript");
 	let receivedInput: string | readonly string[] | undefined;
 	let receivedGlob: boolean | undefined;
-	const failingTrash: TrashImplementation = async (input, options) => {
+	setTrashImplementationForTests(async (input, options) => {
 		receivedInput = input;
 		receivedGlob = options?.glob;
 		throw new Error("recycle bin unavailable");
-	};
+	});
 
 	try {
-		await expect(trashFile(path, failingTrash)).rejects.toThrow("recycle bin unavailable");
+		await expect(trashFile(path)).rejects.toThrow("recycle bin unavailable");
 		expect(receivedInput).toBe(path);
 		expect(receivedGlob).toBe(false);
 		expect(readFileSync(path, "utf8")).toBe("recoverable transcript");
 	} finally {
+		setTrashImplementationForTests(undefined);
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
