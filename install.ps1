@@ -142,6 +142,29 @@ public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wP
     }
 }
 
+function Get-ThinkRailChecksum {
+    # The SHA-256 listed for $Name, or $null. sha256sum line format: "<64 hex chars><whitespace>[*]<name>".
+    param([string]$SumsPath, [string]$Name)
+    foreach ($line in (Get-Content -Path $SumsPath)) {
+        if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$' -and $matches[2].Trim() -eq $Name) {
+            return $matches[1].ToLowerInvariant()
+        }
+    }
+    return $null
+}
+
+function Expand-ThinkRailGzip {
+    param([string]$Source, [string]$Dest)
+    $from = [System.IO.File]::OpenRead($Source)
+    try {
+        $gzip = New-Object System.IO.Compression.GZipStream($from, [System.IO.Compression.CompressionMode]::Decompress)
+        $to = [System.IO.File]::Create($Dest)
+        try { $gzip.CopyTo($to) } finally { $to.Dispose(); $gzip.Dispose() }
+    } finally {
+        $from.Dispose()
+    }
+}
+
 function Install-ThinkRailBinary {
     # Put the verified download at $Dest so that no failure can leave the user without a working exe:
     #   1. Stage the asset *inside* $Dest's own directory first. Crossing volumes (a custom prefix on
@@ -245,26 +268,28 @@ function Install-ThinkRail {
     try {
         $assetPath = Join-Path $tmp $assetName
         $sumsPath = Join-Path $tmp 'SHA256SUMS'
-        Write-Host "Downloading $assetName (may take a minute) ..."
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$repo/releases/download/$tag/$assetName" -OutFile $assetPath
         Write-Host 'Downloading SHA256SUMS ...'
         Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$repo/releases/download/$tag/SHA256SUMS" -OutFile $sumsPath
 
-        Write-Host 'Verifying checksum ...'
-        $expected = $null
-        foreach ($line in (Get-Content -Path $sumsPath)) {
-            # sha256sum line format: "<64 hex chars><whitespace>[*]<name>".
-            if ($line -match '^([0-9a-fA-F]{64})\s+\*?(.+)$' -and $matches[2].Trim() -eq $assetName) {
-                $expected = $matches[1].ToLowerInvariant()
-                break
-            }
+        # Releases published before compressed downloads list only the plain executable.
+        $downloadName = "$assetName.gz"
+        $expected = Get-ThinkRailChecksum -SumsPath $sumsPath -Name $downloadName
+        if (-not $expected) {
+            $downloadName = $assetName
+            $expected = Get-ThinkRailChecksum -SumsPath $sumsPath -Name $downloadName
         }
         if (-not $expected) { throw "Checksum entry not found for $assetName in SHA256SUMS" }
-        $actual = (Get-FileHash -Algorithm SHA256 -Path $assetPath).Hash.ToLowerInvariant()
+        $downloadPath = Join-Path $tmp $downloadName
+        Write-Host "Downloading $downloadName (may take a minute) ..."
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$repo/releases/download/$tag/$downloadName" -OutFile $downloadPath
+
+        Write-Host 'Verifying checksum ...'
+        $actual = (Get-FileHash -Algorithm SHA256 -Path $downloadPath).Hash.ToLowerInvariant()
         if ($actual -ne $expected) {
             throw "Checksum mismatch!`n  expected: $expected`n  actual:   $actual"
         }
         Write-Host '  -> ok'
+        if ($downloadName -ne $assetName) { Expand-ThinkRailGzip -Source $downloadPath -Dest $assetPath }
 
         New-Item -ItemType Directory -Path $binDir -Force | Out-Null
         # Leftovers from earlier installs: `.old` (a renamed-aside running exe) and `.new` (a staged

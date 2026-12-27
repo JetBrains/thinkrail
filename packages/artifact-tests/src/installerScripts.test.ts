@@ -91,6 +91,10 @@ case "$url" in
         ;;
     */SHA256SUMS)
         printf '%s  %s\\n' "$FAKE_BINARY_HASH" "$FAKE_ASSET_NAME" > "$out"
+        [ -z "\${FAKE_GZIP_FILE:-}" ] || printf '%s  %s\\n' "$FAKE_GZIP_HASH" "$FAKE_ASSET_NAME.gz" >> "$out"
+        ;;
+    https://github.com/*/releases/download/*.gz)
+        cat "$FAKE_GZIP_FILE" > "$out"
         ;;
     https://github.com/*/releases/download/*)
         printf '%s' "$FAKE_BINARY_BODY" > "$out"
@@ -174,6 +178,16 @@ function runInstaller(
 	};
 }
 
+function gzipDownload(fixture: Fixture, hash?: string): Record<string, string> {
+	const file = join(fixture.root, "binary.gz");
+	const body = Bun.gzipSync(binaryBody);
+	writeFileSync(file, body);
+	return {
+		FAKE_GZIP_FILE: shellPath(file),
+		FAKE_GZIP_HASH: hash ?? createHash("sha256").update(body).digest("hex"),
+	};
+}
+
 function curlRequests(fixture: Fixture): string[] {
 	if (!existsSync(fixture.curlLog)) return [];
 	return readFileSync(fixture.curlLog, "utf8").trim().split("\n").filter(Boolean);
@@ -197,7 +211,8 @@ function runPowerShellInstaller(
 function global:Invoke-WebRequest {
     param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
     Add-Content -LiteralPath $env:FAKE_NETWORK_LOG -Value ("artifact:" + $Uri)
-    throw "controlled artifact stop"
+    if ($Uri -notlike "*/SHA256SUMS") { throw "controlled artifact stop" }
+    Set-Content -LiteralPath $OutFile -Value (("0" * 64) + "  thinkrail-windows-x64.exe")
 }
 & $env:THINKRAIL_INSTALLER -Channel $env:TEST_CHANNEL -Version $env:TEST_VERSION -Prefix $env:TEST_PREFIX -NoModifyPath
 `,
@@ -211,7 +226,11 @@ function global:Invoke-WebRequest {
 	});
 }
 
-function runPowerShellInstall(fixture: Fixture, version: string): ScriptResult {
+function runPowerShellInstall(
+	fixture: Fixture,
+	version: string,
+	extraEnv: Record<string, string> = {},
+): ScriptResult {
 	const wrapper = join(fixture.root, "run-installer.ps1");
 	writeFileSync(
 		wrapper,
@@ -221,14 +240,19 @@ function runPowerShellInstall(fixture: Fixture, version: string): ScriptResult {
 function global:Invoke-WebRequest {
     param([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile)
     if ($Uri -like "*/SHA256SUMS") {
-        Set-Content -LiteralPath $OutFile -Value ("$env:FAKE_HASH  thinkrail-windows-x64.exe")
+        $sums = @("$env:FAKE_HASH  thinkrail-windows-x64.exe")
+        if ($env:FAKE_GZIP_FILE) { $sums += "$env:FAKE_GZIP_HASH  thinkrail-windows-x64.exe.gz" }
+        Set-Content -LiteralPath $OutFile -Value $sums
+    } elseif ($Uri -like "*.gz") {
+        Copy-Item -LiteralPath $env:FAKE_GZIP_FILE -Destination $OutFile
     } else {
         Set-Content -LiteralPath $OutFile -Value $env:FAKE_BODY -NoNewline
     }
 }
 function global:Get-FileHash {
     param([string]$Algorithm, [string]$Path)
-    return [pscustomobject]@{ Hash = $env:FAKE_HASH }
+    $hash = if ($Path -like "*.gz") { $env:FAKE_GZIP_HASH } else { $env:FAKE_HASH }
+    return [pscustomobject]@{ Hash = $hash }
 }
 & $env:THINKRAIL_INSTALLER -Channel "stable" -Version $env:TEST_VERSION -Prefix $env:TEST_PREFIX -NoModifyPath
 `,
@@ -240,6 +264,7 @@ function global:Get-FileHash {
 		FAKE_TAG: `v${version}`,
 		FAKE_HASH: binaryHash,
 		FAKE_BODY: binaryBody,
+		...extraEnv,
 	});
 }
 
@@ -439,8 +464,27 @@ describe.skipIf(process.platform !== "win32" || !powershell)("install.ps1 valida
 			const requests = readFileSync(join(fixture.root, "powershell-network.log"), "utf8")
 				.trim()
 				.split(/\r?\n/);
-			expect(requests).toHaveLength(1);
-			expect(requests[0]).toContain(`/releases/download/${tag}/thinkrail-windows-x64.exe`);
+			expect(requests).toHaveLength(2);
+			expect(requests[0]).toEndWith(`/releases/download/${tag}/SHA256SUMS`);
+			expect(requests[1]).toEndWith(`/releases/download/${tag}/thinkrail-windows-x64.exe`);
+		},
+		POWERSHELL_TEST_TIMEOUT_MS,
+	);
+
+	test(
+		"downloads and unpacks the compressed CLI when the release lists one",
+		() => {
+			const fixture = makeFixture();
+			const file = join(fixture.root, "binary.gz");
+			writeFileSync(file, Bun.gzipSync("unpacked executable"));
+			const result = runPowerShellInstall(fixture, "1.0.0", {
+				FAKE_GZIP_FILE: file,
+				FAKE_GZIP_HASH: createHash("sha256").update(readFileSync(file)).digest("hex"),
+			});
+			expect(result.exitCode).toBe(0);
+			expect(readFileSync(join(fixture.prefix, "bin", "thinkrail.exe"), "utf8")).toBe(
+				"unpacked executable",
+			);
 		},
 		POWERSHELL_TEST_TIMEOUT_MS,
 	);
@@ -498,8 +542,8 @@ describe("install.sh controlled installation", () => {
 			expect(result.exitCode).toBe(0);
 			const requests = curlRequests(fixture);
 			expect(requests).toHaveLength(2);
-			expect(requests[0]).toContain(`/releases/download/${tag}/${assetName}`);
-			expect(requests[1]).toContain(`/releases/download/${tag}/SHA256SUMS`);
+			expect(requests[0]).toContain(`/releases/download/${tag}/SHA256SUMS`);
+			expect(requests[1]).toEndWith(`/releases/download/${tag}/${assetName}`);
 			const metadata = JSON.parse(
 				readFileSync(join(fixture.home, ".config", "thinkrail", "install.json"), "utf8"),
 			);
@@ -511,6 +555,30 @@ describe("install.sh controlled installation", () => {
 			).toEqual([]);
 		},
 	);
+
+	test("downloads and unpacks the compressed CLI when the release lists one", () => {
+		const fixture = makeFixture();
+		const args = ["--version", "1.2.3", "--prefix", shellPath(fixture.prefix), "--no-modify-path"];
+		const result = runInstaller(fixture, args, gzipDownload(fixture));
+		expect(result.exitCode).toBe(0);
+		expect(curlRequests(fixture).map((url) => url.split("/").at(-1))).toEqual([
+			"SHA256SUMS",
+			"thinkrail-linux-x64.gz",
+		]);
+		expect(readFileSync(join(fixture.prefix, "bin", "thinkrail"), "utf8")).toBe(binaryBody);
+	});
+
+	test("a compressed CLI with the wrong checksum leaves the installed one unchanged", () => {
+		const fixture = makeFixture();
+		const installed = join(fixture.prefix, "bin", "thinkrail");
+		mkdirSync(join(fixture.prefix, "bin"), { recursive: true });
+		writeFileSync(installed, "old binary\n");
+		const args = ["--version", "1.2.3", "--prefix", shellPath(fixture.prefix), "--no-modify-path"];
+		const result = runInstaller(fixture, args, gzipDownload(fixture, "0".repeat(64)));
+		expect(result.exitCode).not.toBe(0);
+		expect(result.stderr).toContain("Checksum mismatch");
+		expect(readFileSync(installed, "utf8")).toBe("old binary\n");
+	});
 
 	test("installs the native arm64 CLI from a Rosetta shell on Apple Silicon", () => {
 		const fixture = makeFixture();
@@ -525,7 +593,7 @@ describe("install.sh controlled installation", () => {
 			},
 		);
 		expect(result.exitCode).toBe(0);
-		expect(curlRequests(fixture)[0]).toContain("/releases/download/v1.2.3/thinkrail-darwin-arm64");
+		expect(curlRequests(fixture)[1]).toEndWith("/releases/download/v1.2.3/thinkrail-darwin-arm64");
 	});
 
 	test("installs under a Unix prefix containing Unicode and safe punctuation", () => {
