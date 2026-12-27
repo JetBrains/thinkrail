@@ -163,14 +163,12 @@ function Segments<T extends string>({
 	label,
 	options,
 	testId,
-	disabled,
 	onChange,
 }: {
 	value: T;
 	label: string;
 	options: readonly { id: T; label: string; disabled?: boolean }[];
 	testId: string;
-	disabled?: boolean;
 	onChange: (value: T) => void;
 }) {
 	return (
@@ -185,7 +183,7 @@ function Segments<T extends string>({
 					testid={`${testId}-${option.id}`}
 					label={option.label}
 					active={value === option.id}
-					disabled={disabled || option.disabled === true}
+					disabled={option.disabled === true}
 					onClick={() => onChange(option.id)}
 				/>
 			))}

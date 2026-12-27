@@ -33,11 +33,6 @@ const BUILTIN_COPY: Record<string, { title: MessageKey; description: MessageKey 
 	},
 };
 
-function builtinTitle(t: Translator, name: string): string {
-	const copy = BUILTIN_COPY[name];
-	return copy ? t(copy.title) : name;
-}
-
 /** Names each settings file that decides a row once: the user file, the repository's, or both. */
 function savedInText(
 	t: Translator,
@@ -96,7 +91,7 @@ export function PiBuiltinsGroup({
 					const copy = BUILTIN_COPY[builtin.name];
 					const key = `builtin:${builtin.name}`;
 					const error = errors.get(key);
-					const title = builtinTitle(t, builtin.name);
+					const title = copy ? t(copy.title) : builtin.name;
 					return (
 						<SettingsRow
 							key={builtin.name}

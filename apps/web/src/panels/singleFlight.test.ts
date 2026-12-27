@@ -1,23 +1,13 @@
 import { expect, test } from "bun:test";
 import { createSingleFlight } from "./singleFlight";
 
-function deferred() {
-	let resolve = () => {};
-	let reject = (_error: unknown) => {};
-	const promise = new Promise<void>((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
-	return { promise, resolve, reject };
-}
-
 const flush = async () => {
 	for (let i = 0; i < 5; i += 1) await Promise.resolve();
 };
 
 test("triggers during a flight fold into exactly one follow-up that runs the latest task", async () => {
 	const flight = createSingleFlight();
-	const first = deferred();
+	const first = Promise.withResolvers<void>();
 	const ran: string[] = [];
 	flight.run(() => {
 		ran.push("first");
@@ -35,7 +25,7 @@ test("triggers during a flight fold into exactly one follow-up that runs the lat
 
 test("stop during a flight drops the follow-up and blocks later runs", async () => {
 	const flight = createSingleFlight();
-	const first = deferred();
+	const first = Promise.withResolvers<void>();
 	const ran: string[] = [];
 	flight.run(() => first.promise);
 	flight.run(() => ran.push("queued"));
@@ -50,7 +40,7 @@ test("stop during a flight drops the follow-up and blocks later runs", async () 
 
 test("a rejecting task releases the flight", async () => {
 	const flight = createSingleFlight();
-	const first = deferred();
+	const first = Promise.withResolvers<void>();
 	const ran: string[] = [];
 	flight.run(() => first.promise);
 	flight.run(() => ran.push("next"));

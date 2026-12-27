@@ -10,7 +10,7 @@ import {
 	SettingsPage,
 	SettingsRow,
 } from "@/settingsKit";
-import { dictationShortcutLabel, speechErrorKey } from "@/speech";
+import { dictationShortcutLabel, megabytes, speechErrorKey } from "@/speech";
 import { SettingsSection, toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -19,10 +19,6 @@ import { useConfigReset } from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 const DICTATION_SHORTCUT_TARGET = "shortcut:dictation";
-
-function megabytes(bytes: number): string {
-	return String(Math.max(1, Math.round(bytes / 1_000_000)));
-}
 
 function selectedModel(status: SpeechStatus): SpeechModel | null {
 	const install = status.install;

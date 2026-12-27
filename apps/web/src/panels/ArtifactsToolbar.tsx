@@ -93,10 +93,9 @@ function ViewMenu({
 	onView: (view: ArtifactsView) => void;
 }) {
 	const t = useT();
-	const [open, setOpen] = useState(false);
 	const label = views.find((item) => item.id === view)?.label ?? "";
 	return (
-		<DropdownMenu open={open} onOpenChange={setOpen}>
+		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
@@ -104,7 +103,6 @@ function ViewMenu({
 					iconRight={RiArrowDownSLine}
 					data-testid="artifacts-view"
 					data-view={view}
-					data-open={open}
 					aria-label={t("panels.artifacts.viewMenu", { view: label })}
 					className="shrink-0"
 				>

@@ -135,7 +135,6 @@ type MenuProps = { children?: ReactNode; disabled?: boolean; "data-testid"?: str
 
 function menuProps(value: McpServerRow, inProject = true): Record<string, MenuProps> {
 	const items: Record<string, MenuProps> = {};
-	const order: string[] = [];
 	const visit = (node: ReactNode) => {
 		Children.forEach(node, (child) => {
 			if (isValidElement<Parameters<typeof McpRowMenu>[0]>(child) && child.type === McpRowMenu) {
@@ -146,7 +145,6 @@ function menuProps(value: McpServerRow, inProject = true): Record<string, MenuPr
 			const id = child.props["data-testid"];
 			if (id?.startsWith("mcp-menu-")) {
 				items[id] = child.props;
-				order.push(id);
 			}
 			visit(child.props.children);
 		});
@@ -166,7 +164,7 @@ function menuProps(value: McpServerRow, inProject = true): Record<string, MenuPr
 		return null;
 	};
 	renderToStaticMarkup(<Capture />);
-	return Object.fromEntries(order.map((id) => [id, items[id] ?? {}]));
+	return items;
 }
 
 function menuItems(value: McpServerRow, inProject = true): string[] {
@@ -348,7 +346,6 @@ test("the notice states the host and, in a project, the in-chat confirm; the emp
 	const empty = renderToStaticMarkup(
 		<McpEmptyState
 			disabled={false}
-			focusList="mcp:user"
 			settingId="mcp-add"
 			onAdd={() => {}}
 			onImport={() => {}}

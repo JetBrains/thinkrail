@@ -354,7 +354,7 @@ function Section({
 	focusList: string;
 	title: string;
 	label: string;
-	count?: number;
+	count: number;
 	focusDefault?: boolean;
 	onOpenKept: (path: string) => void;
 	children: ReactNode;
@@ -363,9 +363,7 @@ function Section({
 		<section data-testid={testid} className="flex flex-col">
 			<h3 className="flex h-panel-row min-w-0 items-center gap-4 px-4 text-text-muted">
 				<span className="truncate tr-text-eyebrow">{title}</span>
-				{count === undefined ? null : (
-					<span className="shrink-0 text-text-subtle tr-text-metadata">· {count}</span>
-				)}
+				<span className="shrink-0 text-text-subtle tr-text-metadata">· {count}</span>
 			</h3>
 			<Tree
 				label={label}

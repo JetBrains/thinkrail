@@ -57,7 +57,7 @@ export interface EnvironmentFormProps {
 	onChange: (draft: EnvironmentDraft) => void;
 	onSave: () => void;
 	onDiscard: () => void;
-	onRetry?: () => void;
+	onRetry: () => void;
 }
 
 export function EnvironmentForm({
@@ -85,17 +85,15 @@ export function EnvironmentForm({
 					rowId="environment-failed"
 					testId="settings-environment-failed"
 					action={
-						onRetry ? (
-							<Button
-								variant="outline"
-								size="s"
-								tabIndex={0}
-								data-testid="settings-environment-retry"
-								onClick={onRetry}
-							>
-								{t("common.retry")}
-							</Button>
-						) : undefined
+						<Button
+							variant="outline"
+							size="s"
+							tabIndex={0}
+							data-testid="settings-environment-retry"
+							onClick={onRetry}
+						>
+							{t("common.retry")}
+						</Button>
 					}
 				>
 					<p>{t("settings.environment.loadFailed")}</p>

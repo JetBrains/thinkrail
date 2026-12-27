@@ -64,17 +64,14 @@ import { useProviderStatus } from "./useProviderStatus";
 import { VoiceSettings } from "./VoiceSettings";
 import { WorkspacesSettings } from "./WorkspacesSettings";
 
-export interface SettingsDialogProps {
-	readonly layoutSettings: ReactNode;
-	readonly keyboardSettings: ReactNode;
-	readonly updateSettings?: ReactNode;
-	readonly searchEntries?: readonly SettingsSearchEntry[];
-}
-
 interface SectionContent {
 	readonly layoutSettings: ReactNode;
 	readonly keyboardSettings: ReactNode;
 	readonly updateSettings?: ReactNode;
+}
+
+export interface SettingsDialogProps extends SectionContent {
+	readonly searchEntries?: readonly SettingsSearchEntry[];
 }
 
 function sectionContent(section: SettingsSection, injected: SectionContent): ReactNode {

@@ -275,28 +275,25 @@ function EndpointDialog({
 		? draft.models.filter((model) => model.id.toLowerCase().includes(needle))
 		: draft.models;
 
-	const detect = useCallback(
-		(current: EndpointDraft) => {
-			setProbing(true);
-			setStatus(null);
-			return getTransport()
-				.request("customEndpoints.probe", { baseUrl: current.baseUrl, ...probeTarget(current) })
-				.then((probe) => {
-					if (!probe.ok) {
-						setStatus({ tone: "error", text: probeFailureText(t, probe) });
-						return;
-					}
-					setDraft((latest) => mergeProbe(latest, probe));
-					setStatus({
-						tone: "ok",
-						text: t("settings.customEndpoints.found", { count: probe.models.length }),
-					});
-				})
-				.catch((error: unknown) => setStatus({ tone: "error", text: errorText(error) }))
-				.finally(() => setProbing(false));
-		},
-		[t],
-	);
+	const detect = () => {
+		setProbing(true);
+		setStatus(null);
+		return getTransport()
+			.request("customEndpoints.probe", { baseUrl: draft.baseUrl, ...probeTarget(draft) })
+			.then((probe) => {
+				if (!probe.ok) {
+					setStatus({ tone: "error", text: probeFailureText(t, probe) });
+					return;
+				}
+				setDraft((latest) => mergeProbe(latest, probe));
+				setStatus({
+					tone: "ok",
+					text: t("settings.customEndpoints.found", { count: probe.models.length }),
+				});
+			})
+			.catch((error: unknown) => setStatus({ tone: "error", text: errorText(error) }))
+			.finally(() => setProbing(false));
+	};
 
 	const save = () => {
 		if (!canSave(draft, apiSupported)) return;
@@ -457,7 +454,7 @@ function EndpointDialog({
 								loading={probing}
 								data-testid="custom-endpoints-detect"
 								disabled={busy || !draft.baseUrl.trim()}
-								onClick={() => void detect(draft)}
+								onClick={() => void detect()}
 							>
 								{t("settings.customEndpoints.detect")}
 							</Button>

@@ -43,7 +43,7 @@ import {
 } from "react";
 import { LoginDialog, type LoginState } from "@/auth";
 import { useNow } from "@/components/useNow";
-import type { McpStateTone } from "@/lib";
+import { MCP_STATE_DOT, type McpStateTone } from "@/lib";
 import {
 	revealSetting,
 	SETTINGS_LIST_PRIMARY,
@@ -128,15 +128,6 @@ const TONE_TEXT: Record<McpStateTone, string> = {
 	error: "text-feedback-error",
 	info: "text-feedback-info",
 	neutral: "text-text-muted",
-};
-
-const TONE_DOT: Record<McpStateTone, string> = {
-	success: "bg-feedback-success",
-	working: "bg-primary motion-safe:animate-working",
-	warning: "bg-feedback-warning",
-	error: "bg-feedback-error",
-	info: "bg-feedback-info",
-	neutral: "bg-text-subtle",
 };
 
 const ACTION_LABEL = {
@@ -400,7 +391,10 @@ export function McpServerRowView({
 						</span>
 					</span>
 					<span className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 tr-text-metadata">
-						<span aria-hidden className={cn("size-6 shrink-0 rounded-full", TONE_DOT[view.tone])} />
+						<span
+							aria-hidden
+							className={cn("size-6 shrink-0 rounded-full", MCP_STATE_DOT[view.tone])}
+						/>
 						<span data-testid="mcp-server-status" className={TONE_TEXT[view.tone]}>
 							{view.label}
 						</span>
@@ -705,7 +699,6 @@ export function McpConfirmBanner({ inProject = true }: { inProject?: boolean }) 
 
 export function McpEmptyState({
 	disabled,
-	focusList = USER_LIST,
 	settingId,
 	userOnly = false,
 	onAdd,
@@ -713,7 +706,6 @@ export function McpEmptyState({
 	onPreset,
 }: {
 	disabled: boolean;
-	focusList?: string;
 	settingId?: string | undefined;
 	userOnly?: boolean;
 	onAdd: () => void;
@@ -769,7 +761,7 @@ export function McpEmptyState({
 					iconLeft={Plus}
 					tabIndex={0}
 					data-testid="mcp-empty-add"
-					data-focus-fallback={focusList}
+					data-focus-fallback={USER_LIST}
 					disabled={disabled}
 					onClick={onAdd}
 				>
@@ -1377,7 +1369,6 @@ export function McpServersPanel({
 							<div data-setting-id={SETTING.mcpUserServers.id}>
 								<McpEmptyState
 									disabled={readOnly}
-									focusList={USER_LIST}
 									settingId={servers.length === 0 ? SETTING.mcpAdd.id : undefined}
 									userOnly={!inProject}
 									onAdd={() => openAdd("form")}
@@ -1558,9 +1549,7 @@ export function McpServersPanel({
 						useAppStore.getState().clearLoginInput();
 					}}
 					onCancel={() => {
-						getTransport()
-							.request("provider.loginCancel", { loginId: mcpLogin.loginId })
-							.catch(() => {});
+						cancelLoginQuietly(mcpLogin.loginId);
 						useAppStore.getState().clearLogin();
 					}}
 					onClose={() => {

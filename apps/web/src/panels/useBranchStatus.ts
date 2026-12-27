@@ -129,7 +129,6 @@ export function startBranchStatusSync(options: {
 export function startCiPoll(options: {
 	poll: () => void;
 	visible: () => boolean;
-	intervalMs?: number;
 	setInterval?: (run: () => void, ms: number) => unknown;
 	clearInterval?: (handle: unknown) => void;
 }): () => void {
@@ -139,7 +138,7 @@ export function startCiPoll(options: {
 		((handle) => globalThis.clearInterval(handle as ReturnType<typeof setInterval>));
 	const handle = every(() => {
 		if (options.visible()) options.poll();
-	}, options.intervalMs ?? CI_POLL_INTERVAL_MS);
+	}, CI_POLL_INTERVAL_MS);
 	return () => clear(handle);
 }
 

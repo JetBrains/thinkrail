@@ -132,14 +132,6 @@ const GH_INSTALL_HINT: Record<HostPlatform, MessageKey | null> = {
 
 const HOST_KEY_PATTERN = /host key verification failed/i;
 
-function sshAddCommand(platform: HostPlatform | null): string {
-	return platform ? SSH_ADD_COMMAND[platform] : "ssh-add ~/.ssh/id_ed25519";
-}
-
-function sshAddHint(platform: HostPlatform | null): MessageKey {
-	return platform ? SSH_ADD_HINT[platform] : "panels.prSetup.sshAddHint";
-}
-
 function ghCommands(problem: GhSetupProblem, platform: HostPlatform | null): string[] {
 	const install = platform ? GH_INSTALL_COMMAND[platform] : null;
 	return problem === "missing" && install ? [install, "gh auth login"] : ["gh auth login"];
@@ -195,8 +187,8 @@ export function PrSetupDialog({
 									<CommandRow command="ssh -T git@github.com" onRun={onRun} />
 								</>
 							) : null}
-							<p className="tr-text-ui text-text-muted">{t(sshAddHint(platform))}</p>
-							<CommandRow command={sshAddCommand(platform)} onRun={onRun} />
+							<p className="tr-text-ui text-text-muted">{t(SSH_ADD_HINT[platform ?? "linux"])}</p>
+							<CommandRow command={SSH_ADD_COMMAND[platform ?? "linux"]} onRun={onRun} />
 							<p className="tr-text-ui text-text-muted">{t("panels.prSetup.httpsHint")}</p>
 							<CommandRow command="gh auth login" onRun={onRun} />
 						</div>

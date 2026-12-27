@@ -35,10 +35,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 	const reviewComments = useAppStore(
 		(state) => state.reviewsByWorkspace[tab.workspaceId]?.comments,
 	);
-	const fileHasDraft = useMemo(
-		() => reviewFlagFor(reviewComments, tab.path) === "draft",
-		[reviewComments, tab.path],
-	);
+	const fileHasDraft = reviewFlagFor(reviewComments, tab.path) === "draft";
 
 	useLiveTabContent(tab, {
 		read: () =>

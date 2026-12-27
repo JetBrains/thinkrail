@@ -652,30 +652,6 @@ function PlanComposer({
 	);
 }
 
-function PlanCardSection({
-	testId,
-	label,
-	Icon,
-	iconClass,
-	children,
-}: {
-	testId: string;
-	label: string;
-	Icon: typeof CircleDot;
-	iconClass: string;
-	children: ReactNode;
-}) {
-	return (
-		<section data-testid={testId} className={PLAN_CARD_CLASS}>
-			<div className="mb-8 flex items-center gap-8">
-				<Icon className={`size-14 shrink-0 ${iconClass}`} />
-				<h2 className="min-w-0 flex-1 tr-title-dialog text-text-default">{label}</h2>
-			</div>
-			{children}
-		</section>
-	);
-}
-
 function PlanInteractionCard({
 	workspaceId,
 	sessionId,
@@ -1506,17 +1482,18 @@ export default function PlanPane({
 					renderItem={renderItem}
 				/>
 				{sections.doneGroups.length > 0 || sections.doneLoose.length > 0 ? (
-					<PlanCardSection
-						testId="plan-done-section"
-						label={t("chat.todo.status.done")}
-						Icon={CircleCheck}
-						iconClass="text-feedback-success"
-					>
+					<section data-testid="plan-done-section" className={PLAN_CARD_CLASS}>
+						<div className="mb-8 flex items-center gap-8">
+							<CircleCheck className="size-14 shrink-0 text-feedback-success" />
+							<h2 className="min-w-0 flex-1 tr-title-dialog text-text-default">
+								{t("chat.todo.status.done")}
+							</h2>
+						</div>
 						{sections.doneGroups.map(renderGroup)}
 						{sections.doneLoose.length > 0 ? (
 							<ul className="flex flex-col">{sections.doneLoose.map(renderItem)}</ul>
 						) : null}
-					</PlanCardSection>
+					</section>
 				) : null}
 				{adopted.length > 0 ? (
 					<section className="mb-16" data-testid="plan-adopted-commits">
@@ -1529,22 +1506,7 @@ export default function PlanPane({
 						<p className="mb-4 px-4 tr-text-metadata text-text-subtle">
 							{t("plan.adopted.description")}
 						</p>
-						<ul className="flex flex-col">
-							{adopted.map((item) => (
-								<ItemBlock
-									key={item.id}
-									item={item}
-									workspaceId={workspaceId}
-									sessionId={sessionId}
-									onOpenCommit={onOpenCommit}
-									onStartReview={startReview}
-									onOpenReview={onOpenReview}
-									reviewComments={reviewComments}
-									startDisabled={reviewingAny || !canReview}
-									focusRequest={focusRequest}
-								/>
-							))}
-						</ul>
+						<ul className="flex flex-col">{adopted.map(renderItem)}</ul>
 					</section>
 				) : null}
 				{data.unattributed && data.unattributed.length > 0 ? (

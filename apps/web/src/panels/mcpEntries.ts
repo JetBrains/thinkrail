@@ -6,6 +6,7 @@ import type {
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, t } from "@thinkrail/locales/react";
+import { isRecord } from "../lib";
 
 export type McpEditableExposure = Exclude<McpExposure, "codemode">;
 
@@ -62,10 +63,6 @@ export interface McpServerReview {
 interface McpValueFact {
 	name: string;
 	value: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function stringEntries(value: unknown): [string, string][] {

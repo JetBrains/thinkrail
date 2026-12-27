@@ -111,6 +111,7 @@ import {
 import { startProjectSetupChat } from "./setupPrompt";
 import {
 	focusTreeItemOnMenuClose,
+	HOVER_CONTROL_CLASS,
 	Tree,
 	treeRowControlProps,
 	treeRowKey,
@@ -137,9 +138,6 @@ import {
 	useEditors,
 	useInlineRename,
 } from "./workspaceActions";
-
-const HOVER_CONTROL_CLASS =
-	"shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
 type ProjectPlacement = "before" | "after";
 

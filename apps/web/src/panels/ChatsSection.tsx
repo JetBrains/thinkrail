@@ -55,6 +55,7 @@ import {
 import { SectionHeader } from "./SectionHeader";
 import {
 	focusTreeItemOnMenuClose,
+	HOVER_CONTROL_CLASS,
 	Tree,
 	treeRowControlProps,
 	treeRowKey,
@@ -68,9 +69,6 @@ import {
 	revealWorkspace,
 	useEditors,
 } from "./workspaceActions";
-
-const HOVER_CONTROL_CLASS =
-	"shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100";
 
 const NO_CHAT_ACTIONS: readonly ChatAction[] = [];
 
