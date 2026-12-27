@@ -38,6 +38,8 @@ its defensive fallback.
   descriptors are restored in `finally`.
 - `mermaid.parse` calls are serialised through a promise tail stored on the mermaid instance (so every
   loaded copy of this module shares it) because mermaid resets shared configuration per parse.
+- The packaged hosts leave out mermaid's layout engines and `katex`, which only drawing imports
+  ([[module-server]], `externalModules`), so the validator must stay parse-only.
 - Invalid syntax surfaces as the package's `isError` tool result asking the model to correct and retry;
   the extension injects no prompt and forces no retry.
 

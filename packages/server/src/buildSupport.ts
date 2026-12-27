@@ -28,6 +28,7 @@ export interface StagedSkillRoot {
 
 export interface BuildRuntimeSources {
 	readonly extensions: readonly BundledExtensionSource[];
+	readonly externalModules: readonly string[];
 	readonly skillRoots: readonly StagedSkillRoot[];
 	readonly ptyLibraries: Readonly<Record<DesktopRuntimeTarget, string>>;
 	readonly trashHelpers: {
@@ -35,6 +36,14 @@ export interface BuildRuntimeSources {
 		readonly windows: string;
 	};
 }
+
+const MERMAID_DRAWING_MODULES = [
+	"katex",
+	"./cose-bilkent-*",
+	"./dagre-*",
+	"./elk-*",
+	"./swimlanes-*",
+] as const;
 
 const require = createRequire(import.meta.url);
 
@@ -69,6 +78,7 @@ export function resolveBuildRuntimeSources(): BuildRuntimeSources {
 	const trashLib = join(dirname(require.resolve("trash")), "lib");
 	return {
 		extensions,
+		externalModules: MERMAID_DRAWING_MODULES,
 		skillRoots,
 		ptyLibraries: {
 			"darwin-arm64": requiredPath(join(ptyRelease, "librust_pty_arm64.dylib")),

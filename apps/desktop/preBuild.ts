@@ -174,6 +174,7 @@ export async function startDesktopHost(options) {
 		"--target=bun",
 		"--define",
 		"PI_BUNDLED_NODE=true",
+		...sources.externalModules.map((module) => `--external=${module}`),
 		...(release ? ["--sourcemap=external"] : []),
 		`--outdir=${runtimeDir}`,
 		`--entry-naming=${basename(runtimeFile)}`,
