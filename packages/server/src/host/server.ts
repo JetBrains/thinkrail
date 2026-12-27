@@ -232,7 +232,7 @@ import {
 	requestMethodDiagnostic,
 	workspaceCreationHandoff,
 } from "./handlers";
-import { HeldSnapshots, LiveSnapshots, terminalsMayResume } from "./heldSnapshots";
+import { eventFrame, HeldSnapshots, LiveSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
@@ -1230,11 +1230,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (payload.event.type === "tool_execution_start") {
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}
-		let serialized: string | undefined;
-		const frame = (): string => {
-			serialized ??= JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
-			return serialized;
-		};
+		const frame = eventFrame(payload);
 		liveSnapshots.observe(payload, workspaceId, frame);
 		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
 			if (socket.data.held) socket.data.held.deliver(payload, frame);

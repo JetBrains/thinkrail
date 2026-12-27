@@ -1364,9 +1364,11 @@ enabled/confirmed choice before entering analytics attribution.
   - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
     applies after subscription and audience admission. For an unwatched session, inside the interval, or
     while `getBufferedAmount() > 0`, it keeps the newest frame per session's assistant message or tool
-    call, instead of sending it. A frame is serialized on its first send and at most once per publication,
-    so a replaced snapshot costs no `JSON.stringify`. That can run in a timer, where a throw would end the
-    host, so a snapshot that cannot be serialized is logged and skipped. Host observers still see every event.
+    call, instead of sending it. Assistant text is serialized on its first send and
+    at most once per publication, so a replaced snapshot costs no `JSON.stringify`; pi only ever extends that
+    text. A tool update is serialized when it is published: a tool may reuse its result object, and a later
+    image or `structuredContent` would bypass the projection that keeps both off the wire. A snapshot that
+    cannot be serialized is logged and skipped, because a throw in a timer would end the host. Host observers still see every event.
   - **Barrier.** Before a later frame of the same session (a non-snapshot Pi event, `session.state`,
     or `pi.extensionUi`), it sends that session's held frames synchronously. It keeps going through
     `-1` (accepted) and stops only if the socket is quarantined. A held frame is therefore exactly a

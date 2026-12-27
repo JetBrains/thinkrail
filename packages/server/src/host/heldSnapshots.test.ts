@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import type { PiEvent, SessionEventPayload } from "@thinkrail/contracts";
-import { HeldSnapshots, LiveSnapshots, snapshotKey, terminalsMayResume } from "./heldSnapshots";
+import {
+	eventFrame,
+	HeldSnapshots,
+	LiveSnapshots,
+	snapshotKey,
+	terminalsMayResume,
+} from "./heldSnapshots";
 import type { SendOutcome } from "./socketSend";
 
 const partial = { role: "assistant", content: [], timestamp: 0 } as never;
@@ -333,4 +339,31 @@ test("a replacement socket is seeded with the newest snapshot of every stream st
 	expect(socket.sent).toEqual([]);
 	held.watch(["s", "writing", "settled", "deleted", "private"]);
 	expect(socket.sent).toEqual(["quiet-2", "writing"]);
+});
+
+test("a held tool update keeps the result it was published with, though the tool reuses the object", () => {
+	const socket = fakeSocket();
+	const held = new HeldSnapshots(socket, noTimer);
+	held.watch([]);
+	const update = toolUpdate("t1", "progress");
+	const published = JSON.stringify({ channel: "pi.event", data: event("s", update) });
+	const payload = event("s", update);
+	held.deliver(payload, eventFrame(payload));
+	const reused = (update as { partialResult: { content: object[]; structuredContent?: object } })
+		.partialResult;
+	reused.content.push({ type: "image", data: "raw-bytes", mimeType: "image/png" });
+	reused.structuredContent = { secret: true };
+	expect(held.barrier("s")).toBe(true);
+	expect(socket.sent).toEqual([published]);
+});
+
+test("a tool update that cannot be serialized is skipped and never throws where it is published", () => {
+	const socket = fakeSocket();
+	const held = new HeldSnapshots(socket, noTimer);
+	const payload = event("s", {
+		...toolUpdate("t1", "a"),
+		partialResult: { size: 1n },
+	} as unknown as PiEvent);
+	held.deliver(payload, eventFrame(payload));
+	expect(socket.sent).toEqual([]);
 });

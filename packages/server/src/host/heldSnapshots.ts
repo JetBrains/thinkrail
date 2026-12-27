@@ -1,4 +1,4 @@
-import type { SessionEventPayload } from "@thinkrail/contracts";
+import { type SessionEventPayload, WS_CHANNELS } from "@thinkrail/contracts";
 import { logger } from "../log";
 import type { SendOutcome } from "./socketSend";
 
@@ -18,6 +18,25 @@ export function snapshotKey({ sessionId, event }: SessionEventPayload): string |
 		return messageKey(sessionId);
 	}
 	return undefined;
+}
+
+export function eventFrame(payload: SessionEventPayload): () => string {
+	const serialize = () => JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
+	if (payload.event.type !== "tool_execution_update") {
+		let text: string | undefined;
+		return () => {
+			text ??= serialize();
+			return text;
+		};
+	}
+	try {
+		const text = serialize();
+		return () => text;
+	} catch (error) {
+		return () => {
+			throw error;
+		};
+	}
 }
 
 interface Snapshot {
