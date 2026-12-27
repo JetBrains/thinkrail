@@ -227,7 +227,7 @@ test("a user-level server connects in a chat, its tools are callable, and a writ
 		fauxAssistantMessage(fauxToolCall("mcp__fixture__write_note", { text: "x" }, { id: "write" })),
 		fauxAssistantMessage("DONE"),
 	]);
-	const turn = promptSession(p.sessionId, "Use the fixture.");
+	const turn = promptSession(p.sessionId, "host", "Use the fixture.");
 	const asked = await waitFor(() => requests.find((request) => request.kind === "select"));
 	resolveExtUi({ id: asked.id, value: MCP_CONFIRM_ONCE });
 	await turn;
@@ -374,7 +374,9 @@ for (const reason of ["resource", "trust"] as const) {
 				},
 			);
 			await waitFor(() => probeStarts().includes("reload"));
-			await expect(promptSession(p.sessionId, "Stay quiescent.")).rejects.toThrow(/reloading/);
+			await expect(promptSession(p.sessionId, "host", "Stay quiescent.")).rejects.toThrow(
+				/reloading/,
+			);
 			await waitFor(() => !alive(pid as number), untilDeadline(started));
 			expect(settled).toBe(false);
 			expect(pids()).toHaveLength(1);
@@ -662,7 +664,7 @@ test("a subagent run starts no MCP server of its own", async () => {
 		fauxAssistantMessage("CHILD_REPORT"),
 		fauxAssistantMessage("DONE"),
 	]);
-	await promptSession(p.sessionId, "Delegate.");
+	await promptSession(p.sessionId, "host", "Delegate.");
 	expect((await toolTexts(p)).join("\n")).toContain("CHILD_REPORT");
 	expect(pids()).toHaveLength(1);
 	await removeSession(p.sessionId);
@@ -724,7 +726,7 @@ test("a chat reports its servers starting until pi answers, from the moment it o
 test("a status capture takes only its own dispatch's notices, so the user's own /mcp prints in the chat once", async () => {
 	writeMcpConfig(SLOW_START);
 	const p = await chat();
-	const typed = promptSession(p.sessionId, "/mcp");
+	const typed = promptSession(p.sessionId, "host", "/mcp");
 	const captured: string[] = [];
 	const dispatched = dispatchSessionMcpCommand(p.sessionId, "", (message) =>
 		captured.push(message),
@@ -859,7 +861,7 @@ test("a busy chat shows pending reload for the changed server and takes the chan
 	const p = await chat();
 	await waitFor(async () => (await stateOf(p.sessionId, "fixture")) === "connected");
 	faux.setResponses([fauxAssistantMessage("word ".repeat(3000))]);
-	const turn = promptSession(p.sessionId, "Talk for a while.");
+	const turn = promptSession(p.sessionId, "host", "Talk for a while.");
 	await waitFor(() => getSessionState(p.sessionId).execution === "running");
 	writeMcpConfig({}, { second });
 	expect(await reconcileMcpSessions([p.sessionId])).toEqual({ [p.sessionId]: "deferred" });
@@ -982,7 +984,7 @@ test("disabling a server in a busy chat reads as pending reload right away", asy
 	const p = await chat();
 	await waitFor(async () => (await stateOf(p.sessionId, "fixture")) === "connected");
 	faux.setResponses([fauxAssistantMessage("word ".repeat(3000))]);
-	const turn = promptSession(p.sessionId, "Talk for a while.");
+	const turn = promptSession(p.sessionId, "host", "Talk for a while.");
 	await waitFor(() => getSessionState(p.sessionId).execution === "running");
 	expect(await setSessionMcpServerEnabled(p.sessionId, "fixture", false)).toBe("deferred");
 	expect((await mcpResources(p))?.map((server) => [server.name, server.state])).toEqual([
@@ -1000,7 +1002,7 @@ test("results carry a durable, base64-free summary, and Full output reads only t
 		fauxAssistantMessage(fauxToolCall("mcp__fixture__big", {}, { id: "big" })),
 		fauxAssistantMessage("DONE"),
 	]);
-	await promptSession(p.sessionId, "Use rich and big.");
+	await promptSession(p.sessionId, "host", "Use rich and big.");
 	const { messages } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
 	const resultOf = (toolCallId: string) =>
 		messages.find((message) => message.role === "toolResult" && message.toolCallId === toolCallId);

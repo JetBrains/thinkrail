@@ -199,7 +199,7 @@ test("an approve verdict settles the step as reviewed by the agent", async () =>
 	const id = committedItem(sessionId);
 
 	expect(getWorkspace(WS).lastActiveAt).toBeUndefined();
-	expect(startPlanReview(WS, sessionId, id, verdictRunner(approve))).toBe(true);
+	expect(startPlanReview(WS, sessionId, id, [], verdictRunner(approve))).toBe(true);
 	expect(getWorkspace(WS).lastActiveAt ?? 0).toBeGreaterThan(0);
 	await settle(sessionId, id);
 
@@ -212,7 +212,7 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 
 	const ref = { workspaceId: WS, sessionId, id };
@@ -236,7 +236,7 @@ test.each(["manual", "automatic"])(
 		const ref = { workspaceId: WS, sessionId, id };
 		if (sender === "manual") {
 			updateConfig({ reviewAutoFix: false });
-			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 			await settle(sessionId, id);
 			todos.dropTodoReviewVerdict(ref);
 		}
@@ -251,7 +251,7 @@ test.each(["manual", "automatic"])(
 			},
 			fauxAssistantMessage("second"),
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await running.promise;
 			if (sender === "manual")
@@ -260,7 +260,7 @@ test.each(["manual", "automatic"])(
 					{ ...ref, feedback: "please fix" },
 					{ clientKey: "test" },
 				);
-			else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			else startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 			await settle(sessionId, id);
 			while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
 			expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
@@ -287,14 +287,14 @@ test.each(["clear", "clear during grace", "remove", "staged", "approved"])(
 				return fauxAssistantMessage("first");
 			},
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await running.promise;
 			for (const feedback of ["first fix", "second fix"]) {
 				await handleRequest("todo.requestFix", { ...ref, feedback }, { clientKey: "test" });
 				while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
 			}
-			await followUpSession(sessionId, "unrelated");
+			await followUpSession(sessionId, "host", "unrelated");
 			const interrupted = abortSession(sessionId);
 			release.resolve();
 			await Promise.all([turn, interrupted]);
@@ -340,7 +340,7 @@ test.each(["stable", "pre-grant", "regrant"])(
 		});
 		try {
 			await abortSession(sessionId);
-			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 			await parked.promise;
 			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
 			setAdditionalAnalyticsEnabled(true);
@@ -373,7 +373,7 @@ test.each([
 	const ref = { workspaceId: WS, sessionId, id };
 	if (sender === "manual") {
 		updateConfig({ reviewAutoFix: false });
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 		todos.dropTodoReviewVerdict(ref);
 	}
@@ -392,7 +392,7 @@ test.each([
 				{ ...ref, feedback: "please fix" },
 				{ clientKey: "test" },
 			);
-		else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		else startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await sending.promise;
 		if (timing !== "early") while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
 		expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
@@ -443,7 +443,7 @@ test("a verdict's summary and reading order land on the workspace review as its 
 		"```",
 	].join("\n");
 
-	startPlanReview(WS, sessionId, id, verdictRunner(guided));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(guided));
 	await settle(sessionId, id);
 
 	const guide = (await getReviewSnapshot(WS)).review.guide;
@@ -458,7 +458,7 @@ test("a verdict's summary and reading order land on the workspace review as its 
 
 	// the next verdict replaces the guide even when it carries no narrative of its own
 	const second = committedItem(sessionId, "second step");
-	startPlanReview(WS, sessionId, second, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, second, [], verdictRunner(requestChanges));
 	await settle(sessionId, second);
 	expect((await getReviewSnapshot(WS)).review.guide).toMatchObject({
 		summary: "off-by-one",
@@ -467,7 +467,7 @@ test("a verdict's summary and reading order land on the workspace review as its 
 		todoId: second,
 	});
 	const third = committedItem(sessionId, "third step");
-	startPlanReview(WS, sessionId, third, verdictRunner(approve));
+	startPlanReview(WS, sessionId, third, [], verdictRunner(approve));
 	await settle(sessionId, third);
 	expect((await getReviewSnapshot(WS)).review.guide).toMatchObject({
 		summary: "",
@@ -525,7 +525,7 @@ test.each(["button", "tool", "auto-fix-off"] as const)(
 					ctx,
 				);
 			} else {
-				startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+				startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 			}
 			await queued.promise;
 			const lastClear = realLock(WS, async () => {
@@ -563,7 +563,7 @@ test("an approve whose record fails does not publish a successful guide", async 
 		throw new Error("sidecar rename failed");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(approve));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(approve));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -577,7 +577,7 @@ test("request_changes with auto-fix OFF files the findings but sends nothing —
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 
 	const ref = { workspaceId: WS, sessionId, id };
@@ -592,18 +592,18 @@ test("request_changes past the configured rounds is terminal — the round cap s
 	const ref = { workspaceId: WS, sessionId, id };
 
 	for (const round of [1, 2, 3]) {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 		expect(todoReviewAutoCycles(ref)).toBe(round);
 	}
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
 
 	// Terminal stays terminal even when the limit is raised later: the human owns the step now.
 	updateConfig({ reviewAutoFixRounds: 10 });
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
 });
@@ -614,11 +614,11 @@ test("a one-round limit makes the first re-review's request_changes terminal", a
 	const id = committedItem(sessionId);
 	const ref = { workspaceId: WS, sessionId, id };
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	expect(todoReviewAutoCycles(ref)).toBe(1);
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
 });
@@ -636,7 +636,7 @@ test("auto re-review follows a later round's fix but never a terminal step", asy
 			],
 		});
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	fixLands("sha2");
 	await maybeAutoReReview(WS, sessionId, verdictRunner(requestChanges));
@@ -685,9 +685,9 @@ test("reviews of one plan run one at a time, and a step already under review is 
 		return { childSessionId: "child", status: "completed" as const, finalText: approve };
 	};
 
-	expect(startPlanReview(WS, sessionId, first, serialRunner)).toBe(true);
-	expect(startPlanReview(WS, sessionId, second, serialRunner)).toBe(true);
-	expect(startPlanReview(WS, sessionId, first, serialRunner)).toBe(false);
+	expect(startPlanReview(WS, sessionId, first, [], serialRunner)).toBe(true);
+	expect(startPlanReview(WS, sessionId, second, [], serialRunner)).toBe(true);
+	expect(startPlanReview(WS, sessionId, first, [], serialRunner)).toBe(false);
 
 	await settle(sessionId, first);
 	await settle(sessionId, second);
@@ -698,7 +698,7 @@ test("a subagent that returns no parsable verdict clears the reviewing mark inst
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);
 
-	startPlanReview(WS, sessionId, id, verdictRunner("I could not decide."));
+	startPlanReview(WS, sessionId, id, [], verdictRunner("I could not decide."));
 	await settle(sessionId, id);
 
 	expect(todoReviewRecord({ workspaceId: WS, sessionId, id })).toBeUndefined();
@@ -711,7 +711,7 @@ test("a fix the worker never accepted ends the automatic rounds instead of stran
 	const id = committedItem(sessionId);
 	const ref = { workspaceId: WS, sessionId, id };
 
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 
 	expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
@@ -732,7 +732,7 @@ test("a fix landing during another step's review is re-reviewed, not dropped", a
 	const refA = { workspaceId: WS, sessionId, id: a };
 
 	// Round 1 on A: request_changes with auto-fix on → changes_requested, autoCycles 1, finding sent.
-	startPlanReview(WS, sessionId, a, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, a, [], verdictRunner(requestChanges));
 	await settle(sessionId, a);
 	expect(todoReviewAutoCycles(refA)).toBe(1);
 
@@ -754,7 +754,7 @@ test("a fix landing during another step's review is re-reviewed, not dropped", a
 		await bGate;
 		return { childSessionId: "child", status: "completed" as const, finalText: approve };
 	};
-	expect(startPlanReview(WS, sessionId, b, slowRunner)).toBe(true);
+	expect(startPlanReview(WS, sessionId, b, [], slowRunner)).toBe(true);
 
 	// The fix's tool-end fires while B is mid-review — A must be enqueued onto the busy chain, not dropped.
 	let reviewedA = false;
@@ -795,7 +795,7 @@ test("a tool request_review queues behind a button review of another step on the
 
 	// Button review on `first` and the worker's request_review tool on `second`, kicked off together:
 	// without the shared plan chain both hidden children would stream at once.
-	expect(startPlanReview(WS, sessionId, first, serialRunner)).toBe(true);
+	expect(startPlanReview(WS, sessionId, first, [], serialRunner)).toBe(true);
 	await createRequestReviewTool().execute(
 		"tc",
 		{ itemId: second } as never,
@@ -820,7 +820,7 @@ test("a fix whose preparation fails ends the automatic rounds instead of strandi
 		throw new Error("package render failed");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -849,7 +849,7 @@ test("a finding whose store write fails cancels the review instead of spending t
 		throw new Error("review store unwritable");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -870,13 +870,13 @@ test("a re-review approve does NOT settle the step while an earlier finding is s
 	const ref = { workspaceId: WS, sessionId, id };
 
 	// Round 1: a finding is filed and delivered to the worker (status `sent`).
-	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 	await settle(sessionId, id);
 	const sent = (await getReviewSnapshot(WS)).comments.find((c) => c.origin?.todoId === id);
 	expect(sent?.status).toBe("sent");
 
 	// Round 2: the worker changed the code but never resolved the finding, and the reviewer approves.
-	startPlanReview(WS, sessionId, id, verdictRunner(approve));
+	startPlanReview(WS, sessionId, id, [], verdictRunner(approve));
 	await settle(sessionId, id);
 
 	// The plan must not read ready-to-ship over a finding the Review panel still shows as open.
@@ -895,7 +895,7 @@ test("integration: a real reviewer child requests changes, the fix resolves, and
 	const ref = { workspaceId: WS, sessionId, id };
 	// Round 1: the REAL delegated reviewer (default runner → runReviewSubagent, faux model) requests changes.
 	faux.setResponses([fauxAssistantMessage(requestChanges)]);
-	expect(startPlanReview(WS, sessionId, id)).toBe(true);
+	expect(startPlanReview(WS, sessionId, id, [])).toBe(true);
 	await settle(sessionId, id);
 
 	expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
@@ -909,7 +909,7 @@ test("integration: a real reviewer child requests changes, the fix resolves, and
 
 	// Round 2: the real reviewer approves; with the finding resolved, the step settles reviewed.
 	faux.setResponses([fauxAssistantMessage(approve)]);
-	expect(startPlanReview(WS, sessionId, id)).toBe(true);
+	expect(startPlanReview(WS, sessionId, id, [])).toBe(true);
 	await settle(sessionId, id);
 
 	expect(todoReviewRecord(ref)?.state).toBe("reviewed");
@@ -922,7 +922,7 @@ test("a post-ack review failure publishes an actionable UI error, not just a war
 	const failures: ReviewFailedPayload[] = [];
 	setReviewFailedPublisher((p) => failures.push(p));
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner("no parsable verdict here"));
+		startPlanReview(WS, sessionId, id, [], verdictRunner("no parsable verdict here"));
 		await settle(sessionId, id);
 	} finally {
 		setReviewFailedPublisher(() => {});
@@ -946,7 +946,7 @@ test("an unset reviewer model resolves the host's new-chat default, not the work
 		captured = role.model;
 		return { childSessionId: "child", status: "completed" as const, finalText: approve };
 	};
-	startPlanReview(WS, sessionId, id, capturingRunner);
+	startPlanReview(WS, sessionId, id, [], capturingRunner);
 	await settle(sessionId, id);
 	expect(captured).toEqual({ provider: "faux-worker", id: "faux-worker-model" });
 });
@@ -960,7 +960,7 @@ test("an unset reviewer effort resolves the host's new-chat default, not the wor
 		captured = role.thinkingLevel;
 		return { childSessionId: "child", status: "completed" as const, finalText: approve };
 	};
-	startPlanReview(WS, sessionId, id, capturingRunner);
+	startPlanReview(WS, sessionId, id, [], capturingRunner);
 	await settle(sessionId, id);
 	expect(captured).toBe("off");
 });
@@ -1133,7 +1133,7 @@ test("the button path files under the review lock, so an interleaved send cannot
 		throw new Error("review store unwritable");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChangesTwo));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChangesTwo));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -1178,7 +1178,7 @@ test("the button path delivers canonical ids even when a Review send races befor
 		return c;
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 	} finally {
 		addSpy.mockRestore();
@@ -1239,7 +1239,7 @@ test("the button path deletes the filed drafts when the cycle record fails", asy
 		throw new Error("sidecar rename failed");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -1264,7 +1264,7 @@ test("the auto-fix-off path deletes the filed drafts when the cycle record fails
 		throw new Error("sidecar rename failed");
 	});
 	try {
-		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, id, [], verdictRunner(requestChanges));
 		await settle(sessionId, id);
 	} finally {
 		spy.mockRestore();
@@ -1352,7 +1352,7 @@ test("only actual agent verdicts emit review decisions and agent-authored findin
 		const sessionId = await workerSession();
 		for (const finalText of [approve, requestChanges, "no verdict here"]) {
 			const id = committedItem(sessionId, "private task");
-			startPlanReview(WS, sessionId, id, verdictRunner(finalText));
+			startPlanReview(WS, sessionId, id, [], verdictRunner(finalText));
 			await settle(sessionId, id);
 		}
 		await shutdownAnalytics();
@@ -1391,7 +1391,7 @@ test("agent-delivered findings emit review_comment_sent on the button, tool and 
 	try {
 		const sessionId = await workerSession();
 		const button = committedItem(sessionId, "button");
-		startPlanReview(WS, sessionId, button, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, button, [], verdictRunner(requestChanges));
 		await settle(sessionId, button);
 
 		installRequestReviewSeam(verdictRunner(requestChanges));
@@ -1409,7 +1409,7 @@ test("agent-delivered findings emit review_comment_sent on the button, tool and 
 
 		updateConfig({ reviewAutoFix: false });
 		const manual = committedItem(sessionId, "manual");
-		startPlanReview(WS, sessionId, manual, verdictRunner(requestChanges));
+		startPlanReview(WS, sessionId, manual, [], verdictRunner(requestChanges));
 		await settle(sessionId, manual);
 		await shutdownAnalytics();
 		expect(sentCount()).toBe(2);

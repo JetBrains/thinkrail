@@ -19,6 +19,7 @@ import {
 	useState,
 } from "react";
 import {
+	selectAllows,
 	selectWorkspaceSettleObservations,
 	supportsWorkspaceSettling,
 	toast,
@@ -276,9 +277,16 @@ export function useInlineRename<T extends Renameable>(options: {
 	};
 }
 
+const NO_EDITORS: EditorInfo[] = [];
+
+/** The host's editors to open a workspace in, when this connection may list them and open one. */
 export function useEditors(): EditorInfo[] {
-	const [editors, setEditors] = useState<EditorInfo[]>([]);
+	const opens = useAppStore(
+		(s) => selectAllows(s, "editor.list") && selectAllows(s, "workspace.openIn"),
+	);
+	const [editors, setEditors] = useState<EditorInfo[]>(NO_EDITORS);
 	useEffect(() => {
+		if (!opens) return;
 		let cancelled = false;
 		void getTransport()
 			.request("editor.list", {})
@@ -289,8 +297,8 @@ export function useEditors(): EditorInfo[] {
 		return () => {
 			cancelled = true;
 		};
-	}, []);
-	return editors;
+	}, [opens]);
+	return opens ? editors : NO_EDITORS;
 }
 
 export function removeWorkspace(workspaceId: string): void {

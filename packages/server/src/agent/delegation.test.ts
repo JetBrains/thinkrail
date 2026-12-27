@@ -1460,7 +1460,7 @@ test("hidden provider models are refused across Agent selection, pinned definiti
 			]),
 			fauxAssistantMessage("ALL_REFUSED"),
 		]);
-		await promptSession(sessionId, "Delegate to the hidden provider.");
+		await promptSession(sessionId, "host", "Delegate to the hidden provider.");
 		const { messages } = await getSessionMessages(sessionId, "ws-hidden-provider", dir);
 		const results = messages.filter((m) => m.role === "toolResult");
 		expect(results).toHaveLength(2);

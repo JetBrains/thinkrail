@@ -34,6 +34,7 @@ import {
 	isTerminalWindowsShell,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
+	type MessageAuthor,
 	normalizeFontSettings,
 	normalizeThemePreference,
 	type Project,
@@ -598,12 +599,21 @@ export function saveWorkspaces(workspaces: Workspace[]): void {
 
 export type CreationOrigin = "agent";
 
+/** Whose words a creation's kickoff carries, as the host sends it once the workspace exists. */
+export type KickoffSender =
+	| "host"
+	| {
+			readonly author?: MessageAuthor;
+			readonly guests: readonly Pick<MessageAuthor, "personId" | "name">[];
+	  };
+
 export type WorkspaceCreationRecord = Omit<WorkspaceCreation, "kickoff"> & {
 	worktreePath: string;
 	managedRoot: string;
 	renamed?: true;
 	baseOid?: string;
 	kickoff?: WorkspaceKickoff;
+	sender?: KickoffSender;
 	origin?: CreationOrigin;
 };
 

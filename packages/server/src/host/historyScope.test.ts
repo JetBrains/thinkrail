@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Project, Workspace } from "@thinkrail/contracts";
-import { buildHistoryScope } from "./historyScope";
+import { assertHistoryScope, buildHistoryScope } from "./historyScope";
 
 test("all scope: filter matches any cwd + sessionId", () => {
 	const { filter } = buildHistoryScope({ kind: "all" }, [], () => []);
@@ -235,4 +235,28 @@ test("a cwd the client may not learn of is out of every scope, whatever the scop
 	const older = buildHistoryScope({ kind: "all" }, [repo, container], records, hidden);
 	expect(older.filter("/repo", "s-repo")).toBe(true);
 	expect(older.filter("/somewhere/else", "s-cli")).toBe(true);
+});
+
+test("a scope names exactly its own kind's id", () => {
+	for (const scope of [
+		{ kind: "all" },
+		{ kind: "chat", sessionId: "s" },
+		{ kind: "workspace", workspaceId: "w" },
+		{ kind: "project", projectId: "" },
+	]) {
+		expect(() => assertHistoryScope(scope)).not.toThrow();
+	}
+	for (const scope of [
+		undefined,
+		null,
+		{},
+		{ kind: "toString" },
+		{ kind: "all", sessionId: "s" },
+		{ kind: "workspace", workspaceId: "w", sessionId: "s" },
+		{ kind: "project", sessionId: "s" },
+		{ kind: "chat" },
+		{ kind: "chat", sessionId: ["s"] },
+	]) {
+		expect(() => assertHistoryScope(scope)).toThrow("Invalid history search scope.");
+	}
 });

@@ -4,7 +4,7 @@ type: architecture-design
 title: Remote access — hosts, people and clients across machines
 status: draft
 parent: architecture
-references: [submodule-server-access, submodule-server-people, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface]
+references: [submodule-server-access, submodule-server-people, submodule-server-agent, submodule-web-chat, module-contracts, submodule-server-host, submodule-web-access, submodule-server-tailscale, submodule-server-spawner, submodule-server-tls, module-cli, module-channel, submodule-channel-link, submodule-server-relay, submodule-server-push, submodule-web-shell-mobile, submodule-web-notifications, module-desktop, submodule-desktop-hosts, submodule-web-host-shell, submodule-web-host-surface]
 tags: [architecture, remote]
 ---
 
@@ -80,7 +80,23 @@ takes a claim or invite link, or an SSH host of `~/.ssh/config`: the desktop ins
 there with `install.sh`, runs `thinkrail serve --install` on the server's loopback, reads the owner token
 over SSH, pairs as the owner through `POST /access/owner-link`, and keeps an `ssh -L` tunnel as the
 route. **A browser tab stays one host**: cross-site frames lose their cookies to third-party cookie
-rules, so a browser opens each host at its own address and only the desktop shows several. Scoped grants and the other routes are decided but not built; the spawner module
+rules, so a browser opens each host at its own address and only the desktop shows several.
+**Share and working together** ([[submodule-server-host]] § Share, [[submodule-server-people]] § Invites,
+[[submodule-server-agent]] § Shared chats, [[module-contracts]] § Share, [[submodule-web-chat]] § Shared
+chats): a chat's **Share** mints a one-time link that adds a person with a role (viewer, prompter, full
+access) on that chat only, until an expiry, approved by their code unless the owner skips it; the link opens
+the chat, a device already on the host takes the grant onto its person, and Revoke ends it (a person left
+with no grant is removed). Scoped principals see the projects and workspaces around what they hold and read
+only what their grants reach — in every catalog (welcome, `project.list`, `workspace.list`, `session.list`,
+`session.stateList`), every push, the chat images (`/images/<session>/…`) and the device's own Web Push.
+People in a chat see each other (presence, typing) and whose message is whose: a person's prompts, steers,
+follow-ups and answers leave a `thinkrail-author` entry in pi's session, which the transcript and the
+first-answer-wins questions and dialogs show. While a prompter's message drives the chat's work — a steer,
+a queued follow-up, the subagents and background work it starts — anything the agent wants to do that may
+leave the chat (shell and background commands, MCP and web tools, reads or writes outside the workspace)
+waits for the owner's approval, once or for that guest in that chat; only owner clients get the question. A
+phone hears `pi.event` only for the chat it shows (`client.subscribe`). The other routes are decided but not
+built; the spawner module
 ([[submodule-server-spawner]]) exists for the gateway
 but nothing runs it yet. Everything else below moves into the owning module specs as it lands.
 

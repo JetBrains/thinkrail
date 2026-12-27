@@ -145,11 +145,12 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   after its git subprocess)),
   **background creation** (`creations.ts` over the `creationRecords.ts` store; issue #874 — a sync
   `worktree add` of a large monorepo froze the host's only event loop for the whole checkout and outlived the
-  client's 60s request): `startWorkspaceCreation(projectId, { name?, baseRef?, kickoff?, origin? })` plans the
+  client's 60s request): `startWorkspaceCreation(projectId, { name?, baseRef?, kickoff?, sender?, origin? })` plans the
   branch and path synchronously, persists a record in `workspace-creations.json` (`state: running`, `phase:
   preparing`, the full kickoff incl. images, the root it was planned under as a host-only `managedRoot` — a
   record from before the field is read as `<dataDir>/worktrees`, the only root that existed — and a host-only
-  `origin: "agent"` for an agent's `start_workspace`, neither of which reaches the wire view) and returns its
+  `origin: "agent"` for an agent's `start_workspace`, and the kickoff's `sender`, required with a kickoff and
+  kept across retry and host restart; none of these reaches the wire view) and returns its
   `WorkspaceCreation` view before any git runs. The job then
   (1) fetches a missing remote base, resolves the OID, and runs `worktree add --no-checkout` through `gitAsync`
   (no file writes, so it is quick), (2) moves to `phase: checking-out` and runs `git checkout --progress
@@ -173,7 +174,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   hook that stays silent for longer (a huge LFS object) hits the same window on every retry; a configurable
   window is a follow-up. On success the
   record becomes the `Workspace` (same id) through `registerManagedWorkspace`, the injected **handoff**
-  (`setWorkspaceCreationHandoff`, given the kickoff and the origin) runs, and the record is deleted with a
+  (`setWorkspaceCreationHandoff`, given the kickoff, the origin and the sender) runs, and the record is deleted with a
   `removed` event carrying the workspace plus the handoff's `sessionId` / `kickoffError`; the chat's model and
   effort the handoff also reports go only to the job's in-process caller. **On failure** (`WORKTREE_ADD_FAILED`,
   `WORKTREE_CHECKOUT_FAILED`, `WORKTREE_CHECKOUT_STALLED`, `WORKSPACE_PATH_TAKEN`; the message is git's
@@ -198,7 +199,7 @@ registered under the chats root is neither offered by `listExistingWorktrees` no
   handoff is installed) hands it off again, so the held prompt is never silently lost — at worst, a crash
   between pi accepting the prompt and the record's deletion sends it twice. A record whose project is gone is
   dropped without git work. **Retry is cleanup plus a fresh run, never a resume in place**
-  (`retryWorkspaceCreation`, for `interrupted` and `failed` alike): a killed checkout never writes the index, so
+  (`retryWorkspaceCreation`, for `interrupted` and `failed` alike; the guests who ask for it join the kickoff's sender): a killed checkout never writes the index, so
   re-running it in the half-written folder rewrites every file anyway (measured no faster than a fresh create),
   and an in-place resume would have to prove that a crashed host's detached git had exited before touching its
   `index.lock` — pid bookkeeping that cannot be made safe across reboots, pid reuse and Windows. A survivor

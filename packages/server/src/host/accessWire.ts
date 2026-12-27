@@ -1,10 +1,12 @@
-import type {
-	AccessRelayLink,
-	AccessState,
-	AccessTailscaleStatus,
-	Ack,
-	WsParams,
-	WsResult,
+import {
+	type AccessRelayLink,
+	type AccessState,
+	type AccessTailscaleStatus,
+	type Ack,
+	isAccessScope,
+	type MessageAuthor,
+	type WsParams,
+	type WsResult,
 } from "@thinkrail/contracts";
 import type { Principal } from "../access";
 import {
@@ -21,10 +23,15 @@ import {
 	renameDevice,
 	renamePerson,
 	revokeDevice,
+	revokeGrant,
 	rotateOwnerToken,
 	setRole,
 	setTailscale,
+	summaryOf,
 } from "../people";
+import { listProjects } from "../projects";
+import { resourceLocator } from "./accessGate";
+import type { ViewerIdentity } from "./presence";
 
 /** The host's link to its relay, which Settings shows and sets. */
 export interface AccessRelayControl {
@@ -62,6 +69,45 @@ function revokes(revoked: Revoked): (principal: Principal) => boolean {
 
 const OK: Ack = { ok: true };
 
+/** The person a connection acts for, as their messages and answers name them; none for an unnamed owner. */
+export function authorOf(principal: Principal | undefined): MessageAuthor | undefined {
+	if (!principal || principal.kind === "anonymous") return undefined;
+	const state = peopleState();
+	const { personId, name } = summaryOf(state, principal);
+	if (personId === undefined || name === undefined) return undefined;
+	const device =
+		principal.deviceId === undefined ? undefined : state.store.findDevice(principal.deviceId);
+	return {
+		personId,
+		name,
+		...(principal.deviceId !== undefined ? { deviceId: principal.deviceId } : {}),
+		...(device ? { device: device.device.name } : {}),
+	};
+}
+
+/** Who a connection is to the people looking at the same chat. */
+export function viewerOf(principal: Principal): ViewerIdentity {
+	const { personId, name } = summaryOf(peopleState(), principal);
+	return {
+		id: personId ?? principal.id,
+		name: name ?? "",
+		owner: principal.kind === "owner" || personId === peopleState().store.ownerPersonId(),
+	};
+}
+
+/** Whether the host holds the resource a share names, so a share never grants a guess. */
+function assertScopeExists(scope: unknown): void {
+	if (scope === undefined) return;
+	if (!isAccessScope(scope)) throw new Error("Invalid share.");
+	const known =
+		scope.kind === "project"
+			? listProjects().some((project) => project.id === scope.id)
+			: scope.kind === "workspace"
+				? resourceLocator.projectOfWorkspace(scope.id) !== undefined
+				: resourceLocator.workspaceOfSession(scope.id) !== undefined;
+	if (!known) throw new Error("There is nothing to share by that id.");
+}
+
 /** `access.state` and the `access.changed` push: the people state, the public URLs and the relay link. */
 export function currentAccessState(): AccessState {
 	const state = accessState(peopleState(), host?.publicUrls ?? []);
@@ -78,6 +124,7 @@ function changed(revoked?: Revoked): Ack {
 export const accessWire = {
 	state: (): WsResult<"access.state"> => currentAccessState(),
 	invite: (params: WsParams<"access.invite">): WsResult<"access.invite"> => {
+		assertScopeExists(params.scope);
 		const created = createInvite(peopleState(), params);
 		publishAccessChanged();
 		return created;
@@ -108,6 +155,8 @@ export const accessWire = {
 		changed(revokeDevice(peopleState(), params.deviceId)),
 	removePerson: (params: WsParams<"access.removePerson">): Ack =>
 		changed(removePerson(peopleState(), params.personId)),
+	revokeGrant: (params: WsParams<"access.revokeGrant">): Ack =>
+		changed(revokeGrant(peopleState(), params.personId, params.scope)),
 	viewToken: (
 		params: WsParams<"access.viewToken">,
 		ctx: { readonly principal?: Principal },

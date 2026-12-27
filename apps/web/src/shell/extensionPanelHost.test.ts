@@ -330,6 +330,7 @@ describe("openableExtensionPanels", () => {
 		openableExtensionPanels({
 			disabled: [],
 			protocolVersion: EXTENSION_QUERY_PROTOCOL_VERSION,
+			queries: true,
 			catalog: "loading",
 			panels: [insights, other],
 			...input,
@@ -348,10 +349,16 @@ describe("openableExtensionPanels", () => {
 		expect(openable({ protocolVersion: null })).toEqual([]);
 	});
 
+	test("offers none to a connection the host refuses extension queries, such as a guest on one chat", () => {
+		expect(openable({ queries: false })).toEqual([]);
+		expect(openable({ queries: false, catalog: [entry("insights")] })).toEqual([]);
+	});
+
 	test("reads the shipped registry by default", () => {
 		const shipped = openableExtensionPanels({
 			disabled: [],
 			protocolVersion: EXTENSION_QUERY_PROTOCOL_VERSION,
+			queries: true,
 			catalog: "loading",
 		});
 		expect(shipped.map(({ extension, panel }) => `${extension}.${panel}`)).toContain(
@@ -361,6 +368,7 @@ describe("openableExtensionPanels", () => {
 			openableExtensionPanels({
 				disabled: ["session-insights"],
 				protocolVersion: EXTENSION_QUERY_PROTOCOL_VERSION,
+				queries: true,
 				catalog: "loading",
 			}).some(({ extension }) => extension === "session-insights"),
 		).toBe(false);

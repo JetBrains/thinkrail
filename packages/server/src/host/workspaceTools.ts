@@ -11,12 +11,14 @@ import type {
 } from "@thinkrail/contracts";
 import { withAttachedFiles } from "@thinkrail/contracts";
 import {
+	carriedSender,
 	getSessionWorkspaceId,
 	listSessions,
 	listSettledModels,
 	readFinalAssistantTexts,
 	type StartedWorkspace,
 	type StartWorkspaceParams,
+	type TurnSender,
 	type WorkspaceStatusParams,
 	type WorkspaceToolsHost,
 } from "../agent";
@@ -166,7 +168,8 @@ export interface StartWorkspaceDeps {
 		projectId: string,
 		baseRef: string,
 		kickoff: WorkspaceKickoff,
-		signal?: AbortSignal,
+		signal: AbortSignal | undefined,
+		sender: TurnSender,
 	) => Promise<HandedOff>;
 }
 
@@ -175,8 +178,8 @@ const liveStartDeps: StartWorkspaceDeps = {
 	openProjects: listProjects,
 	settledModels: listSettledModels,
 	defaultBaseBranch,
-	create: (projectId, baseRef, kickoff, signal) =>
-		createWorkspaceWithChat(projectId, { baseRef, kickoff, origin: "agent" }, signal),
+	create: (projectId, baseRef, kickoff, signal, sender) =>
+		createWorkspaceWithChat(projectId, { baseRef, kickoff, sender, origin: "agent" }, signal),
 };
 
 const NOTHING_CREATED = "Stopped; no workspace was created.";
@@ -188,6 +191,7 @@ export async function startWorkspace(
 	signal?: AbortSignal,
 ): Promise<StartedWorkspace> {
 	const caller = deps.callerWorkspace(callerSessionId);
+	const sender = carriedSender(callerSessionId);
 	const prompt = params.prompt.trim();
 	if (!prompt) throw new Error("Pass a non-empty prompt.");
 	const project = resolveProject(params.project, ownProjectId(caller), deps.openProjects());
@@ -205,7 +209,7 @@ export async function startWorkspace(
 	};
 	let handed: HandedOff;
 	try {
-		handed = await deps.create(project.id, baseRef, kickoff, signal);
+		handed = await deps.create(project.id, baseRef, kickoff, signal, sender);
 	} catch (error) {
 		if (error instanceof WorkspaceCreationStopped) throw new Error(NOTHING_CREATED);
 		throw error;

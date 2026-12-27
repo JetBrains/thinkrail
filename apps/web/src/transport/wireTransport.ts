@@ -8,6 +8,7 @@ import type {
 	KeybindingOverrides,
 	LoginPush,
 	McpStatusPayload,
+	PresenceChanged,
 	Project,
 	PullRequestFilter,
 	ReviewChangedPayload,
@@ -618,6 +619,10 @@ export function initTransport(): WsTransport {
 
 	transport.subscribe(WS_CHANNELS.accessChanged, (data) => {
 		useAppStore.getState().installAccessState(data as AccessState);
+	});
+
+	transport.subscribe(WS_CHANNELS.presenceChanged, (data) => {
+		useAppStore.getState().applyPresence(data as PresenceChanged);
 	});
 
 	transport.subscribe(WS_CHANNELS.settingsChanged, (data) => {

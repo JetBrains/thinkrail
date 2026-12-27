@@ -7,11 +7,14 @@ import type {
 import { isPlanReviewResult } from "@thinkrail/contracts";
 import type { Todo } from "pi-todos/core";
 import {
+	type GuestDriver,
 	getSessionWorkspaceId,
+	guestsDriving,
 	notifyExtUi,
 	runReviewSubagent,
 	sendReviewFixToSession,
 	setRequestReviewHandler,
+	withGuests,
 } from "../agent";
 import type { AdditionalAnalyticsCapture } from "../analytics";
 import { logger } from "../log";
@@ -20,6 +23,7 @@ import {
 	anchorProblem,
 	buildReviewFixDetails,
 	buildSendPackage,
+	commentGuests,
 	deleteComment,
 	getReviewSnapshot,
 	markCommentsSent,
@@ -279,6 +283,7 @@ async function deliverFixToWorker(
 	record: (autoCycles: number) => ReturnType<typeof recordAgentChangesRequested>,
 	capture: AdditionalAnalyticsCapture | null,
 	recordGuide: () => Promise<void>,
+	guests: readonly GuestDriver[],
 ): Promise<VerdictOutcome> {
 	let marked: string[] = [];
 	let sent: ReviewComment[] = [];
@@ -332,11 +337,17 @@ async function deliverFixToWorker(
 		});
 		await ackSend(
 			runObservation.send(params.sessionId, "internal", (stage) =>
-				sendReviewFixToSession(params.sessionId, prepared.text, prepared.details, {
-					stage,
-					onDropped: rollback,
-					onDelivered: () => captureReviewCommentsSent(capture, sent),
-				}),
+				sendReviewFixToSession(
+					params.sessionId,
+					withGuests("host", [...guests, ...commentGuests(sent)]),
+					prepared.text,
+					prepared.details,
+					{
+						stage,
+						onDropped: rollback,
+						onDelivered: () => captureReviewCommentsSent(capture, sent),
+					},
+				),
 			),
 		);
 		return { kind: "changes", canAutoFix: true, findings: filed };
@@ -354,6 +365,7 @@ async function recordVerdict(
 	result: PlanReviewResult,
 	reviewedSha: string,
 	deliverFix: boolean,
+	guests: readonly GuestDriver[],
 ): Promise<VerdictOutcome> {
 	const capture = additionalCapture();
 	const decided = (verdict: "approved" | "changes_requested") =>
@@ -467,6 +479,7 @@ async function recordVerdict(
 			record,
 			capture,
 			recordGuide,
+			guests,
 		);
 	const findings = await withReviewLock(params.workspaceId, async () => {
 		const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
@@ -491,6 +504,7 @@ async function runReview(
 	itemTitle: string,
 	signal: AbortSignal | undefined,
 	runSubagent: ReviewRunner,
+	guests: readonly GuestDriver[],
 ): Promise<PlanReviewResult> {
 	const cfg = getConfig();
 	// Pinned reviewer model + effort, else the host's new-chat defaults — never the worker's silently
@@ -510,6 +524,7 @@ async function runReview(
 			thinkingLevel,
 		},
 		signal,
+		guests,
 	);
 	if (run.status !== "completed") {
 		throw new Error(`The review subagent did not complete (${run.status}).`);
@@ -529,14 +544,23 @@ async function handleRequestReview(
 	if (!workspaceId) throw new Error("This chat is not attached to a workspace.");
 	if (!claimItemReview(sessionId, itemId)) throw new Error("This step is already being reviewed.");
 	const params = { workspaceId, sessionId, id: itemId };
+	const guests = guestsDriving(sessionId);
 	try {
 		// Await the reconciliation barrier so the snapshot sees the just-committed change set. See planReview.SPEC.md.
 		await settleChangeArtifacts(workspaceId);
 		const { pkg, reviewedSha } = startTodoReview(params);
 		return await onPlanChain(workspaceId, sessionId, async () => {
 			const itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
-			const outcome = await recordVerdict(params, result, reviewedSha, false);
+			const result = await runReview(
+				params,
+				pkg,
+				reviewedSha,
+				itemTitle,
+				signal,
+				runSubagent,
+				guests,
+			);
+			const outcome = await recordVerdict(params, result, reviewedSha, false, guests);
 			const blocked =
 				outcome.kind === "approve-blocked" ? { blockedByOpenFindings: outcome.openFindings } : {};
 			const findings =
@@ -552,12 +576,13 @@ async function handleRequestReview(
 	}
 }
 
-/** Button-triggered plan review; returns immediately. The `reviewing` mark MUST stay synchronous —
- * see planReview.SPEC.md. */
+/** Button-triggered plan review; returns immediately. `guests` drive the review and the fix it sends.
+ * The `reviewing` mark MUST stay synchronous — see planReview.SPEC.md. */
 export function startPlanReview(
 	workspaceId: string,
 	sessionId: string,
 	itemId: string,
+	guests: readonly GuestDriver[],
 	runSubagent: ReviewRunner = runReviewSubagent,
 ): boolean {
 	if (itemReviewActive(sessionId, itemId)) return false;
@@ -567,8 +592,16 @@ export function startPlanReview(
 		let itemTitle = itemId;
 		try {
 			itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
-			await recordVerdict(params, result, reviewedSha, true);
+			const result = await runReview(
+				params,
+				pkg,
+				reviewedSha,
+				itemTitle,
+				undefined,
+				runSubagent,
+				guests,
+			);
+			await recordVerdict(params, result, reviewedSha, true, guests);
 		} catch (err) {
 			cancelTodoReview(params);
 			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
@@ -597,6 +630,7 @@ export async function maybeAutoReReview(
 	sessionId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
 ): Promise<void> {
+	const guests = guestsDriving(sessionId);
 	try {
 		const plan = await listTodos({ workspaceId, sessionId });
 		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
@@ -607,7 +641,7 @@ export async function maybeAutoReReview(
 			const freshCommitDelta =
 				r?.state === "changes_requested" && (r.unreviewedShas?.length ?? 0) > 0;
 			if (!freshCommitDelta && r?.state !== "unreviewed") continue;
-			startPlanReview(workspaceId, sessionId, item.id, runSubagent);
+			startPlanReview(workspaceId, sessionId, item.id, guests, runSubagent);
 		}
 	} catch (err) {
 		log.warn(`auto re-review skipped (${workspaceId}/${sessionId})`, err);

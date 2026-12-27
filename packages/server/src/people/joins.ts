@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { AccessJoinStatus, AccessRole, PendingJoin } from "@thinkrail/contracts";
+import type { AccessJoinStatus, AccessRole, AccessScope, PendingJoin } from "@thinkrail/contracts";
 
 export const JOIN_TTL_MS = 10 * 60_000;
 /** How long a decided join still answers its status, so the waiting device learns the outcome. */
@@ -10,6 +10,9 @@ interface JoinBase {
 	readonly personName: string;
 	readonly deviceName: string;
 	readonly role: AccessRole;
+	/** A share: the role is granted on this scope only, until `grantExpiresAt` when set. */
+	readonly scope?: AccessScope;
+	readonly grantExpiresAt?: number;
 	readonly createdAt: number;
 	readonly expiresAt: number;
 	status: "pending" | "approved" | "denied";
@@ -21,6 +24,8 @@ export interface DeviceJoinRecord extends JoinBase {
 	readonly kind: "device";
 	readonly devicePublicKey: string;
 	readonly forPersonId?: string;
+	/** A device already on this host joining a share: the grant goes to its person, no device is added. */
+	readonly existingDeviceId?: string;
 	readonly code: string;
 }
 
@@ -122,6 +127,7 @@ export class Joins {
 				personName: join.personName,
 				deviceName: join.deviceName,
 				role: join.role,
+				...(join.scope ? { scope: join.scope } : {}),
 				...(join.kind === "device"
 					? { code: join.code, ...(join.forPersonId ? { forPersonId: join.forPersonId } : {}) }
 					: { tailnetLogin: join.login }),

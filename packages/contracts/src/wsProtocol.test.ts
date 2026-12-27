@@ -108,6 +108,7 @@ import {
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
+	SHARE_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
@@ -1014,8 +1015,9 @@ test("settling past attention and coordinated read/unread overrides are pinned t
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });
 
-test("access is pinned to v149, Tailscale mode to v150, the relay link to v151 and Web Push to v152", () => {
-	expect(PROTOCOL_VERSION).toBe(152);
+test("access is pinned to v149, Tailscale mode to v150, the relay link to v151, Web Push to v152 and Share to v153", () => {
+	expect(PROTOCOL_VERSION).toBe(153);
+	expect(SHARE_PROTOCOL_VERSION).toBe(153);
 	expect(ACCESS_PROTOCOL_VERSION).toBe(149);
 	expect(TAILSCALE_PROTOCOL_VERSION).toBe(150);
 	expect(RELAY_PROTOCOL_VERSION).toBe(151);

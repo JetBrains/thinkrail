@@ -2,7 +2,7 @@ import { INITIAL_TERMINAL_TAB_KEY } from "@thinkrail/contracts";
 import { useEffect, useRef } from "react";
 import type { LayoutAttention } from "../../lib";
 import { useTerminalCatalog } from "../../panels/TerminalWorkbench";
-import { type TerminalTab, useAppStore } from "../../store";
+import { selectAllows, type TerminalTab, useAppStore } from "../../store";
 import {
 	canJoinAuxiliaryGroup,
 	closeLayoutTab,
@@ -67,7 +67,10 @@ export function useTerminalPlacementReconciliation(
 	);
 	const attention = useAppStore((state) => state.layoutAttentionByWorkspace[workspaceId]);
 	const terminals = useAppStore((state) => state.terminalsByWorkspace[workspaceId] ?? NO_TERMINALS);
-	const terminalCatalogReady = useTerminalCatalog(workspaceId);
+	const runsTerminals = useAppStore((state) =>
+		selectAllows(state, "terminal.attach", { workspaceId }),
+	);
+	const terminalCatalogReady = useTerminalCatalog(runsTerminals ? workspaceId : null);
 	const reconciledTerminalCatalog = useRef<{
 		workspaceId: string;
 		connectionGeneration: number;

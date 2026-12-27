@@ -482,8 +482,8 @@ test("concurrent idle nudges reserve one prompt and queue the later wake-up", as
 		workspaceId: "ws-nudge-admission",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const first = nudgeSession(session.sessionId, "[thinkrail:todo-nudge] first");
-	const second = nudgeSession(session.sessionId, "[thinkrail:todo-nudge] second");
+	const first = nudgeSession(session.sessionId, "host", "[thinkrail:todo-nudge] first");
+	const second = nudgeSession(session.sessionId, "host", "[thinkrail:todo-nudge] second");
 	expect(first.disposition).toBe("prompted");
 	expect(second.disposition).toBe("queued");
 	await second.send();
@@ -509,7 +509,10 @@ test("two sessions in two worktrees stream independently; disposing one leaves t
 	});
 	expect(a.sessionId).not.toBe(b.sessionId);
 
-	await Promise.all([promptSession(a.sessionId, "hello A"), promptSession(b.sessionId, "hello B")]);
+	await Promise.all([
+		promptSession(a.sessionId, "host", "hello A"),
+		promptSession(b.sessionId, "host", "hello B"),
+	]);
 
 	expect(seen(a.sessionId)).toContain("ALPHA_REPLY");
 	expect(seen(a.sessionId)).not.toContain("BRAVO_REPLY");
@@ -519,7 +522,7 @@ test("two sessions in two worktrees stream independently; disposing one leaves t
 	const aEventsBefore = (events.get(a.sessionId) ?? []).length;
 	const removing = removeSession(a.sessionId);
 	fauxB.appendResponses([fauxAssistantMessage("BRAVO_AGAIN")]);
-	await promptSession(b.sessionId, "again B");
+	await promptSession(b.sessionId, "host", "again B");
 	await removing;
 
 	expect(seen(b.sessionId)).toContain("BRAVO_AGAIN");
@@ -551,11 +554,11 @@ test.each([
 	]);
 	setSessionManagerFactory((sessionCwd) => SessionManager.inMemory(sessionCwd));
 	const session = await createSession({ cwd, workspaceId, model: toWireModel(fauxA.getModel()) });
-	const prompting = promptSession(session.sessionId, "Wait in the native tool.");
+	const prompting = promptSession(session.sessionId, "host", "Wait in the native tool.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(startedPath);
-		await followUpSession(session.sessionId, "QUEUED_FOLLOW_UP");
+		await followUpSession(session.sessionId, "host", "QUEUED_FOLLOW_UP");
 		expect((await getSessionMessages(session.sessionId, workspaceId, cwd)).summary).toMatchObject({
 			isStreaming: true,
 			queue: { steering: [], followUp: ["QUEUED_FOLLOW_UP"] },
@@ -599,7 +602,7 @@ test("an async agent_settled hook cannot expose a provisional completion for Set
 			model: toWireModel(fauxA.getModel()),
 		});
 		fauxA.setResponses([fauxAssistantMessage("done")]);
-		const turn = promptSession(sessionId, "Work");
+		const turn = promptSession(sessionId, "host", "Work");
 		try {
 			await waitForPath(gate.startedPath);
 			expect(hasActivelyWorkingSession(workspace.id)).toBe(true);
@@ -654,14 +657,14 @@ test.each(["steer", "nudge", "repeat nudge"])(
 			fauxA.setResponses([fauxAssistantMessage("FIRST_REPLY"), fauxAssistantMessage("NEXT_REPLY")]);
 			const turn =
 				input === "repeat nudge"
-					? nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send()
-					: promptSession(sessionId, "First");
+					? nudgeSession(sessionId, "host", "[thinkrail:todo-nudge] first").send()
+					: promptSession(sessionId, "host", "First");
 			try {
 				await waitForPath(gate.startedPath);
 				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
 				expect(summary.isStreaming).toBe(true);
-				if (input === "steer") await steerSession(sessionId, "Next");
-				else await nudgeSession(sessionId, "[thinkrail:todo-nudge] next").send();
+				if (input === "steer") await steerSession(sessionId, "host", "Next");
+				else await nudgeSession(sessionId, "host", "[thinkrail:todo-nudge] next").send();
 				expect(seen(sessionId)).not.toContain("NEXT_REPLY");
 				gate.release();
 				await turn;
@@ -691,13 +694,13 @@ test("Stop restores both lanes with images during a nudge-started settlement hoo
 			{ type: "image", data: "AA==", mimeType: "image/png" },
 		] satisfies ImageContent[];
 		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("UNEXPECTED")]);
-		const turn = nudgeSession(sessionId, "[thinkrail:todo-nudge] first").send();
+		const turn = nudgeSession(sessionId, "host", "[thinkrail:todo-nudge] first").send();
 		try {
 			await waitForPath(gate.startedPath);
-			await steerSession(sessionId, "next", images);
+			await steerSession(sessionId, "host", "next", images);
 			const text = "[thinkrail:todo-nudge] another";
-			await nudgeSession(sessionId, text, images).send();
-			await followUpSession(sessionId, "remove me");
+			await nudgeSession(sessionId, "host", text, images).send();
+			await followUpSession(sessionId, "host", "remove me");
 			expect(await removeQueuedSession(sessionId, "followUp", 1)).toEqual({
 				removed: { text: "remove me" },
 				queue: { steering: ["next"], followUp: [text], hasImages: true },
@@ -744,12 +747,12 @@ test.each(["steer", "prompt", "followUp", "nudge"])(
 			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
 			try {
 				await abortSession(sessionId);
-				await (steering ? steerSession : followUpSession)(sessionId, "EARLIER_INPUT");
-				await promptSession(sessionId, "REPLACEMENT");
+				await (steering ? steerSession : followUpSession)(sessionId, "host", "EARLIER_INPUT");
+				await promptSession(sessionId, "host", "REPLACEMENT");
 				await waitForPath(gate.startedPath);
-				if (method === "nudge") await nudgeSession(sessionId, "LATER_INPUT").send();
-				else if (method === "prompt") await promptSession(sessionId, "LATER_INPUT");
-				else await (steering ? steerSession : followUpSession)(sessionId, "LATER_INPUT");
+				if (method === "nudge") await nudgeSession(sessionId, "host", "LATER_INPUT").send();
+				else if (method === "prompt") await promptSession(sessionId, "host", "LATER_INPUT");
+				else await (steering ? steerSession : followUpSession)(sessionId, "host", "LATER_INPUT");
 				const { summary } = await getSessionMessages(sessionId, workspaceId, cwd);
 				gate.release();
 				await waitForNextSettlement(sessionId, 1);
@@ -798,15 +801,15 @@ test.each(["follow-up", "preparing steer"])(
 				model: toWireModel(fauxA.getModel()),
 			});
 			fauxA.setResponses(Array.from({ length: 4 }, () => fauxAssistantMessage("NEXT")));
-			const first = promptSession(sessionId, "start");
+			const first = promptSession(sessionId, "host", "start");
 			try {
 				await waitForPath(gate.startedPath);
 				if (scenario === "preparing steer") {
-					await steerSession(sessionId, "EARLIER_INPUT");
+					await steerSession(sessionId, "host", "EARLIER_INPUT");
 					gate.release();
 					await preparing.promise;
-				} else await followUpSession(sessionId, "EARLIER_INPUT");
-				const host = sendHostMessageToSession(sessionId, "test-host", "LATER_HOST", {});
+				} else await followUpSession(sessionId, "host", "EARLIER_INPUT");
+				const host = sendHostMessageToSession(sessionId, "host", "test-host", "LATER_HOST", {});
 				allow.resolve();
 				gate.release();
 				await Promise.all([first, host]);
@@ -849,25 +852,25 @@ test.each(["before", "after", "initially empty", "last removed", "composer drain
 					return fauxAssistantMessage("SECOND");
 				},
 			]);
-			const turn = promptSession(sessionId, "First");
+			const turn = promptSession(sessionId, "host", "First");
 			let interrupt: Promise<void> | undefined;
 			try {
 				await waitForPath(gate.startedPath);
-				if (timing === "last removed") await steerSession(sessionId, "discard");
+				if (timing === "last removed") await steerSession(sessionId, "host", "discard");
 				const abortBeforeQueueing = timing !== "before" && timing !== "after";
 				if (abortBeforeQueueing) {
 					await abortSession(sessionId);
 					if (timing === "composer drained") clearQueueSession(sessionId, true);
 					if (timing === "last removed") await removeQueuedSession(sessionId, "steering", 0);
 				}
-				await steerSession(sessionId, "earlier");
-				await followUpSession(sessionId, "later");
+				await steerSession(sessionId, "host", "earlier");
+				await followUpSession(sessionId, "host", "later");
 				if (!abortBeforeQueueing) await abortSession(sessionId);
 				if (timing !== "before") {
 					gate.release();
 					await turn;
 				}
-				interrupt = promptSession(sessionId, "interrupt");
+				interrupt = promptSession(sessionId, "host", "interrupt");
 				gate.release();
 				await started.promise;
 				const { summary, messages } = await getSessionMessages(sessionId, workspaceId, cwd);
@@ -913,25 +916,25 @@ test.each([
 				},
 				...Array.from({ length: 5 }, () => fauxAssistantMessage("NEXT")),
 			]);
-			const turn = promptSession(sessionId, "start");
+			const turn = promptSession(sessionId, "host", "start");
 			try {
 				await started.promise;
 				const queue = lane === "steering" ? steerSession : followUpSession;
-				await queue(sessionId, "first");
-				await queue(sessionId, "drop");
-				await queue(sessionId, "second");
+				await queue(sessionId, "host", "first");
+				await queue(sessionId, "host", "drop");
+				await queue(sessionId, "host", "second");
 				const aborting = abortSession(sessionId);
-				await queue(sessionId, "later");
+				await queue(sessionId, "host", "later");
 				if (timing === "after") {
 					finish.resolve();
 					await waitForPath(gate.startedPath);
-					await promptSession(sessionId, "replacement");
+					await promptSession(sessionId, "host", "replacement");
 				}
 				const edited = await removeQueuedSession(sessionId, lane, 1);
 				finish.resolve();
 				gate.release();
 				await aborting;
-				if (timing === "before") await promptSession(sessionId, "replacement");
+				if (timing === "before") await promptSession(sessionId, "host", "replacement");
 				await turn;
 				await waitForNextSettlement(sessionId);
 				const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
@@ -987,7 +990,7 @@ test.each([
 			},
 			fauxAssistantMessage("THIRD"),
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await started.promise;
 			const send = lane === "steering" ? steerSession : followUpSession;
@@ -996,17 +999,18 @@ test.each([
 			if (host)
 				await sendHostMessageToSession(
 					sessionId,
+					"host",
 					"test-host",
 					"HOST_PREFIX",
 					{},
 					{ onDropped: () => drops.push("host") },
 				);
-			await send(sessionId, "NATIVE_FIRST");
+			await send(sessionId, "host", "NATIVE_FIRST");
 			const abort = abortSession(sessionId);
-			await send(sessionId, "STAGED_LAST");
+			await send(sessionId, "host", "STAGED_LAST");
 			finish.resolve();
 			await Promise.all([turn, abort]);
-			if (timing !== "missing") await promptSession(sessionId, "IGNORE");
+			if (timing !== "missing") await promptSession(sessionId, "host", "IGNORE");
 			await resumed.promise;
 			await waitForNextSettlement(sessionId);
 			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
@@ -1042,10 +1046,10 @@ test.each(["failed abort", "missing prompt"])(
 					return fauxAssistantMessage("DELIVERED");
 				},
 			]);
-			const turn = promptSession(sessionId, "Work");
+			const turn = promptSession(sessionId, "host", "Work");
 			try {
 				await waitForPath(gate.startedPath);
-				await steerSession(sessionId, "pending");
+				await steerSession(sessionId, "host", "pending");
 				if (scenario === "failed abort") {
 					AgentSession.prototype.abort = async function (this: AgentSession) {
 						if (this.sessionId === sessionId) throw new Error("abort failed");
@@ -1092,17 +1096,17 @@ test("a rejected settlement preflight leaves the image steer recoverable without
 			return original.call(this, text, options);
 		};
 		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("SECOND")]);
-		const turn = promptSession(sessionId, "First");
+		const turn = promptSession(sessionId, "host", "First");
 		try {
 			await waitForPath(gate.startedPath);
-			await steerSession(sessionId, "recover", images);
+			await steerSession(sessionId, "host", "recover", images);
 			gate.release();
 			await turn;
 			await rejected.promise;
 			expect(getSessionState(sessionId).queuedCount).toBe(1);
 			expect(hasActivelyWorkingSession(workspaceId)).toBe(false);
 			AgentSession.prototype.prompt = original;
-			await promptSession(sessionId, "unrelated");
+			await promptSession(sessionId, "host", "unrelated");
 			expect(clearQueueSession(sessionId)).toEqual({
 				steering: [{ text: "recover", images }],
 				followUp: [],
@@ -1142,12 +1146,12 @@ test("a deferred custom turn takes the staged steer and Stop restores the pendin
 				return fauxAssistantMessage("CUSTOM");
 			},
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await waitForPath(gate.startedPath);
-			await sendHostMessageToSession(sessionId, "test-host", "HOST", {});
-			await steerSession(sessionId, "take this steer", images);
-			await followUpSession(sessionId, "picture", images);
+			await sendHostMessageToSession(sessionId, "host", "test-host", "HOST", {});
+			await steerSession(sessionId, "host", "take this steer", images);
+			await followUpSession(sessionId, "host", "picture", images);
 			gate.release();
 			const request = await started.promise;
 			expect(request).toContain("take this steer");
@@ -1207,13 +1211,13 @@ test.each(["steering", "followUp"] as const)(
 				},
 				fauxAssistantMessage("NEXT"),
 			]);
-			const turn = promptSession(sessionId, "start");
+			const turn = promptSession(sessionId, "host", "start");
 			try {
 				const session = await native.promise;
 				await started.promise;
 				const queue = lane === "steering" ? steerSession : followUpSession;
-				await queue(sessionId, "keeper");
-				await queue(sessionId, "remove");
+				await queue(sessionId, "host", "keeper");
+				await queue(sessionId, "host", "remove");
 				const edited = await removeQueuedSession(sessionId, lane, 1);
 				clearQueueSession(sessionId);
 				finish.resolve();
@@ -1296,11 +1300,11 @@ test.each([
 			fauxAssistantMessage("THIRD"),
 		]);
 		const before = fauxA.state.callCount;
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await waitForPath(gate.startedPath);
-			await followUpSession(sessionId, "next");
-			await steerSession(sessionId, "withdraw");
+			await followUpSession(sessionId, "host", "next");
+			await steerSession(sessionId, "host", "withdraw");
 			gate.release();
 			await waitForPath(started);
 			if (action === "stop") {
@@ -1375,10 +1379,10 @@ test.each(["user", "custom"])("removing a parent leaves its admitted %s turn ind
 				return fauxAssistantMessage("SECOND");
 			},
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await waitForPath(gate.startedPath);
-			await steerSession(sessionId, "parent");
+			await steerSession(sessionId, "host", "parent");
 			gate.release();
 			await started.promise;
 			expect((await removeQueuedSession(sessionId, "steering", 0)).removed?.text).toBe("parent");
@@ -1414,12 +1418,12 @@ test("a settlement select closes only for an accepted steer, which runs after th
 			model: toWireModel(fauxA.getModel()),
 		});
 		fauxA.setResponses([fauxAssistantMessage("FIRST"), fauxAssistantMessage("NEXT")]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		const id = await dialog.promise;
 		try {
-			await steerSession(sessionId, "handled");
+			await steerSession(sessionId, "host", "handled");
 			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
-			const pending = steerSession(sessionId, "stop me");
+			const pending = steerSession(sessionId, "host", "stop me");
 			await waitForPath(`${gate.startedPath}.input`);
 			expect(await abortSession(sessionId, true)).toEqual({
 				steering: [{ text: "stop me" }],
@@ -1428,7 +1432,7 @@ test("a settlement select closes only for an accepted steer, which runs after th
 			gate.release();
 			await pending;
 			expect(getSessionState(sessionId).needsInput?.kind).toBe("dialog");
-			await steerSession(sessionId, "next");
+			await steerSession(sessionId, "host", "next");
 			expect(getSessionState(sessionId).needsInput).toBeNull();
 			await waitForPath(gate.startedPath);
 			gate.release();
@@ -1462,7 +1466,7 @@ test("agent_settled carries the final attempt's terminal metadata", async () => 
 		model: toWireModel(fauxA.getModel()),
 	});
 
-	await promptSession(session.sessionId, "hello");
+	await promptSession(session.sessionId, "host", "hello");
 
 	const settled = (events.get(session.sessionId) ?? []).find(
 		(
@@ -1510,7 +1514,7 @@ test("agent_settled carries the final attempt's terminal metadata", async () => 
 	expect(sessionCompletionOf("never-ran")).toBeNull();
 
 	fauxA.setResponses([fauxAssistantMessage("complete")]);
-	await promptSession(session.sessionId, "again");
+	await promptSession(session.sessionId, "host", "again");
 	const completionId = getSessionState(session.sessionId).completion?.completionId;
 	if (!completionId) throw new Error("settled run has no completion id");
 	expect(sessionCompletionOf(session.sessionId)).toEqual({ completionId, outcome: "succeeded" });
@@ -1723,11 +1727,11 @@ test("a length-truncated questionnaire is terminal and cannot be answered", asyn
 		workspaceId: "ws-length-question",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask a question.");
+	const prompting = promptSession(session.sessionId, "host", "Ask a question.");
 	try {
 		await continuationStarted;
 		await expect(
-			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }),
+			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }, "host"),
 		).rejects.toThrow("not awaiting a response");
 		releaseContinuation();
 		await prompting;
@@ -1757,7 +1761,7 @@ test("a disabled workspace creates chats without active subagent tools", async (
 		sessionId = session.sessionId;
 		fauxA.setResponses([(context) => fauxAssistantMessage(subagentToolState(context))]);
 
-		await promptSession(sessionId, "Which tools are active?");
+		await promptSession(sessionId, "host", "Which tools are active?");
 
 		expect(seen(sessionId)).toContain("SUBAGENTS_OFF");
 	} finally {
@@ -1799,7 +1803,7 @@ test("session registration reconciles a policy change that lands after extension
 		sessionId = session.sessionId;
 		fauxA.setResponses([(context) => fauxAssistantMessage(subagentToolState(context))]);
 
-		await promptSession(sessionId, "Check post-registration tools.");
+		await promptSession(sessionId, "host", "Check post-registration tools.");
 
 		expect(seen(sessionId)).toContain("SUBAGENTS_ON");
 	} finally {
@@ -1827,13 +1831,13 @@ test("an idle chat adopts subagent policy changes, survives resource reload, and
 		refreshSubagentTools(workspaceId);
 		await reloadSessionResources(sessionId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(subagentToolState(context))]);
-		await promptSession(sessionId, "Check disabled tools.");
+		await promptSession(sessionId, "host", "Check disabled tools.");
 		expect(seen(sessionId)).toContain("SUBAGENTS_OFF");
 
 		enabled = true;
 		refreshSubagentTools(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(subagentToolState(context))]);
-		await promptSession(sessionId, "Check enabled tools.");
+		await promptSession(sessionId, "host", "Check enabled tools.");
 		expect(seen(sessionId)).toContain("SUBAGENTS_ON");
 	} finally {
 		setSubagentsEnabledResolver(() => true);
@@ -1856,21 +1860,21 @@ test("an idle chat adopts an agent-review policy change live — request_review 
 
 		// On by default: the tool is active and its guidance is in the (rebuilt) system prompt.
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
-		await promptSession(sessionId, "Check enabled review tool.");
+		await promptSession(sessionId, "host", "Check enabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_ON");
 
 		// Toggle off live: the tool leaves the active set AND its guidance leaves the rebuilt prompt.
 		enabled = false;
 		refreshAgentReviewTool(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
-		await promptSession(sessionId, "Check disabled review tool.");
+		await promptSession(sessionId, "host", "Check disabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_OFF");
 
 		// And back on.
 		enabled = true;
 		refreshAgentReviewTool(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
-		await promptSession(sessionId, "Check re-enabled review tool.");
+		await promptSession(sessionId, "host", "Check re-enabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_ON");
 	} finally {
 		setAgentReviewEnabledResolver(() => true);
@@ -1922,7 +1926,7 @@ test("a streaming chat defers its tool-set change until agent_settled", async ()
 			model: toWireModel(slow.getModel()),
 		});
 		sessionId = session.sessionId;
-		const firstTurn = promptSession(sessionId, "Start the gated turn.");
+		const firstTurn = promptSession(sessionId, "host", "Start the gated turn.");
 		await requestStarted;
 
 		enabled = false;
@@ -1931,7 +1935,7 @@ test("a streaming chat defers its tool-set change until agent_settled", async ()
 		release();
 		await firstTurn;
 		expect(automaticContinuationState).toBe("SUBAGENTS_ON");
-		await promptSession(sessionId, "Check the next turn.");
+		await promptSession(sessionId, "host", "Check the next turn.");
 
 		expect(seen(sessionId)).toContain("NEXT_TURN_SUBAGENTS_OFF");
 	} finally {
@@ -1962,19 +1966,19 @@ test("an idle chat drops a disabled extension's tool and guidance live and resto
 		});
 		sessionId = session.sessionId;
 		fauxA.setResponses([(context) => fauxAssistantMessage(visualizeToolState(context))]);
-		await promptSession(sessionId, "Check enabled extension.");
+		await promptSession(sessionId, "host", "Check enabled extension.");
 		expect(seen(sessionId)).toContain("VISUALIZE_ON");
 
 		disabled = new Set(["visualize"]);
 		refreshExtensionTools();
 		fauxA.setResponses([(context) => fauxAssistantMessage(`OFF_${visualizeToolState(context)}`)]);
-		await promptSession(sessionId, "Check disabled extension.");
+		await promptSession(sessionId, "host", "Check disabled extension.");
 		expect(seen(sessionId)).toContain("OFF_VISUALIZE_OFF");
 
 		disabled = new Set();
 		refreshExtensionTools();
 		fauxA.setResponses([(context) => fauxAssistantMessage(`BACK_${visualizeToolState(context)}`)]);
-		await promptSession(sessionId, "Check re-enabled extension.");
+		await promptSession(sessionId, "host", "Check re-enabled extension.");
 		expect(seen(sessionId)).toContain("BACK_VISUALIZE_ON");
 	} finally {
 		setDisabledExtensionsResolver(() => new Set());
@@ -2012,7 +2016,7 @@ async function withPersistentVisualizeChat(
 						return fauxAssistantMessage(`${label}_${state}`);
 					},
 				]);
-				await promptSession(id, `Check ${label}.`);
+				await promptSession(id, "host", `Check ${label}.`);
 				return state;
 			},
 			restart: async () => {
@@ -2078,7 +2082,7 @@ test("a chat created with an extension off never loads it and reloads to adopt i
 		});
 		sessionId = session.sessionId;
 		fauxA.setResponses([(context) => fauxAssistantMessage(`NEW_${visualizeToolState(context)}`)]);
-		await promptSession(sessionId, "Check a new chat.");
+		await promptSession(sessionId, "host", "Check a new chat.");
 		expect(seen(sessionId)).toContain("NEW_VISUALIZE_OFF");
 
 		const originalReload = AgentSession.prototype.reload;
@@ -2098,7 +2102,7 @@ test("a chat created with an extension off never loads it and reloads to adopt i
 		fauxA.setResponses([
 			(context) => fauxAssistantMessage(`ADOPTED_${visualizeToolState(context)}`),
 		]);
-		await promptSession(sessionId, "Check the adopted extension.");
+		await promptSession(sessionId, "host", "Check the adopted extension.");
 		expect(seen(sessionId)).toContain("ADOPTED_VISUALIZE_ON");
 	} finally {
 		setDisabledExtensionsResolver(() => new Set());
@@ -2139,7 +2143,7 @@ test("switching an extension's skills off reloads the idle chat once; a skill-le
 			fauxA.setResponses([
 				(context) => fauxAssistantMessage(`${label}_${webAccessState(context)}`),
 			]);
-			await promptSession(session.sessionId, `Check ${label}.`);
+			await promptSession(session.sessionId, "host", `Check ${label}.`);
 		};
 		await check("START");
 		expect(seen(sessionId)).toContain("START_WEB_ON");
@@ -2201,7 +2205,7 @@ test("an unchanged or skill-less policy refresh during a reload never buys a sec
 		await Bun.sleep(300);
 		expect(reloads).toBe(1);
 		fauxA.setResponses([(context) => fauxAssistantMessage(`AFTER_${visualizeToolState(context)}`)]);
-		await promptSession(session.sessionId, "Check after the refreshes.");
+		await promptSession(session.sessionId, "host", "Check after the refreshes.");
 		expect(seen(sessionId)).toContain("AFTER_VISUALIZE_OFF");
 	} finally {
 		AgentSession.prototype.reload = originalReload;
@@ -2244,7 +2248,7 @@ test("re-enabling an extension while its disable reload runs reloads again to ad
 		for (let waited = 0; reloads < 2 && waited < 300; waited++) await Bun.sleep(10);
 		expect(reloads).toBe(2);
 		fauxA.setResponses([(context) => fauxAssistantMessage(`AFTER_${webAccessState(context)}`)]);
-		await promptSession(session.sessionId, "Check after the racing toggle.");
+		await promptSession(session.sessionId, "host", "Check after the racing toggle.");
 		expect(seen(sessionId)).toContain("AFTER_WEB_ON");
 	} finally {
 		AgentSession.prototype.reload = originalReload;
@@ -2298,7 +2302,7 @@ test.each([false, true])(
 				model: toWireModel(slow.getModel()),
 			});
 			sessionId = session.sessionId;
-			const firstTurn = promptSession(sessionId, "Start the gated turn.");
+			const firstTurn = promptSession(sessionId, "host", "Start the gated turn.");
 			await requestStarted;
 
 			disabled = new Set(["visualize"]);
@@ -2313,7 +2317,7 @@ test.each([false, true])(
 			release();
 			await firstTurn;
 			expect(automaticContinuationState).toBe("VISUALIZE_ON");
-			await promptSession(sessionId, "Check the next turn.");
+			await promptSession(sessionId, "host", "Check the next turn.");
 
 			expect(seen(sessionId)).toContain(
 				enabledAtSettlement ? "NEXT_TURN_VISUALIZE_ON" : "NEXT_TURN_VISUALIZE_OFF",
@@ -2379,7 +2383,7 @@ test("switching a superseding extension reloads an open chat that has the supers
 				return fauxAssistantMessage("GATED_TURN_DONE");
 			},
 		]);
-		const turn = promptSession(installed.sessionId, "Start the gated turn.");
+		const turn = promptSession(installed.sessionId, "host", "Start the gated turn.");
 		await turnStarted;
 		disabled = new Set(["session-insights"]);
 		refreshExtensionTools();
@@ -2450,7 +2454,7 @@ test("repeated streaming policy changes resolve only the latest value at settlem
 		});
 		sessionId = session.sessionId;
 		resolvedValues.length = 0;
-		const turn = promptSession(sessionId, "Start another gated turn.");
+		const turn = promptSession(sessionId, "host", "Start another gated turn.");
 		await requestStarted;
 
 		enabled = false;
@@ -2514,7 +2518,7 @@ test("disabling an idle parent lets its running background child finish and deli
 			model: toWireModel(fauxA.getModel()),
 		});
 		sessionId = session.sessionId;
-		await Promise.all([promptSession(sessionId, "Start background work."), childStarted]);
+		await Promise.all([promptSession(sessionId, "host", "Start background work."), childStarted]);
 
 		enabled = false;
 		refreshSubagentTools(workspaceId);
@@ -2615,7 +2619,7 @@ test("a prompt image reaches the transcript raw — the autoResize override surv
 	});
 	try {
 		const rawImageData = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
-		await promptSession(s.sessionId, "describe this", [
+		await promptSession(s.sessionId, "host", "describe this", [
 			{ type: "image", mimeType: "image/png", data: rawImageData },
 		]);
 		const transcript = await getSessionMessages(s.sessionId, "ws-raw-image", cwd);
@@ -2832,7 +2836,7 @@ test("createSession re-resolves a wire model ref by {provider,id}, never trustin
 		workspaceId: "ws-res",
 		model: ref,
 	});
-	await promptSession(s.sessionId, "hi");
+	await promptSession(s.sessionId, "host", "hi");
 	expect(seen(s.sessionId)).toContain("RESOLVED_REPLY");
 	expect(s.model).not.toBeNull();
 	expect(s.model).not.toHaveProperty("baseUrl");
@@ -2855,7 +2859,7 @@ test("getSessionStats + getSessionCommands read live session info (cheap wins #3
 		workspaceId: "ws-s",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await promptSession(s.sessionId, "count me");
+	await promptSession(s.sessionId, "host", "count me");
 
 	const stats = getSessionStats(s.sessionId);
 	expect(stats.sessionId).toBe(s.sessionId);
@@ -2877,7 +2881,7 @@ test("graceful shutdown preserves an expected question before its tool executes"
 		workspaceId: "ws-expected-shutdown",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
@@ -2889,7 +2893,7 @@ test("graceful shutdown preserves an expected question before its tool executes"
 			)?.isStreaming,
 		).toBe(true);
 		await expect(
-			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }),
+			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }, "host"),
 		).rejects.toThrow("not awaiting a response");
 		const stopping = abortSession(session.sessionId, true);
 		gate.release();
@@ -2916,15 +2920,15 @@ test("graceful shutdown persists an accepted answer and aborts its continuation"
 		workspaceId: "ws-shutdown-accepted",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
-		await followUpSession(session.sessionId, "QUEUED_BEFORE_SHUTDOWN");
+		await followUpSession(session.sessionId, "host", "QUEUED_BEFORE_SHUTDOWN");
 		const result = gatedQuestionAnswer();
-		const answering = respondToTool(session.sessionId, toolCallId, result);
+		const answering = respondToTool(session.sessionId, toolCallId, result, "host");
 		const settling = settleSessionsForShutdown(1000);
-		await followUpSession(session.sessionId, "QUEUED_DURING_SHUTDOWN");
+		await followUpSession(session.sessionId, "host", "QUEUED_DURING_SHUTDOWN");
 		gate.release();
 		await Promise.all([answering, settling, prompting]);
 		const transcript = await getSessionMessages(session.sessionId, "ws-shutdown-accepted", cwd);
@@ -2960,13 +2964,13 @@ test.each(["removeSession", "removeWorkspaceSessions", "archiveDuringDelete"])(
 			workspaceId: "ws-removal-accepted",
 			model: toWireModel(fauxA.getModel()),
 		});
-		const prompting = promptSession(session.sessionId, "Ask before continuing.");
+		const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 		prompting.catch(() => {});
 		try {
 			await waitForPath(gate.startedPath);
-			await followUpSession(session.sessionId, "QUEUED_BEFORE_REMOVAL");
+			await followUpSession(session.sessionId, "host", "QUEUED_BEFORE_REMOVAL");
 			const result = gatedQuestionAnswer();
-			const answering = respondToTool(session.sessionId, toolCallId, result);
+			const answering = respondToTool(session.sessionId, toolCallId, result, "host");
 			const removing =
 				teardown === "removeSession"
 					? removeSession(session.sessionId)
@@ -2979,7 +2983,7 @@ test.each(["removeSession", "removeWorkspaceSessions", "archiveDuringDelete"])(
 			if (teardown === "archiveDuringDelete") {
 				await expect(abortSession(session.sessionId, true)).rejects.toThrow("Unknown session");
 			} else {
-				await followUpSession(session.sessionId, "QUEUED_DURING_REMOVAL");
+				await followUpSession(session.sessionId, "host", "QUEUED_DURING_REMOVAL");
 			}
 			gate.release();
 			await Promise.all([answering, removing, prompting]);
@@ -3015,14 +3019,14 @@ test("an answer accepted before execute persists before Stop aborts the continua
 		workspaceId: "ws-answer-before-stop",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
 		const result = gatedQuestionAnswer();
-		const answering = respondToTool(session.sessionId, toolCallId, result);
-		await steerSession(session.sessionId, "STEER_BEFORE_STOP");
-		await followUpSession(session.sessionId, "FOLLOW_UP_BEFORE_STOP");
+		const answering = respondToTool(session.sessionId, toolCallId, result, "host");
+		await steerSession(session.sessionId, "host", "STEER_BEFORE_STOP");
+		await followUpSession(session.sessionId, "host", "FOLLOW_UP_BEFORE_STOP");
 		let stopResolved = false;
 		const stopping = abortSession(session.sessionId, true).then((queue) => {
 			stopResolved = true;
@@ -3030,8 +3034,8 @@ test("an answer accepted before execute persists before Stop aborts the continua
 		});
 		await new Promise((resolve) => setTimeout(resolve, 10));
 		expect(stopResolved).toBe(false);
-		await steerSession(session.sessionId, "STEER_DURING_STOP");
-		await followUpSession(session.sessionId, "FOLLOW_UP_DURING_STOP");
+		await steerSession(session.sessionId, "host", "STEER_DURING_STOP");
+		await followUpSession(session.sessionId, "host", "FOLLOW_UP_DURING_STOP");
 		gate.release();
 		await answering;
 		expect(await stopping).toEqual({
@@ -3064,13 +3068,13 @@ test("Stop claims an expected question before a late answer can win", async () =
 		workspaceId: "ws-stop-before-answer",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
 		const stopping = abortSession(session.sessionId, true);
 		await expect(
-			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }),
+			respondToTool(session.sessionId, toolCallId, { answers: [], cancelled: true }, "host"),
 		).rejects.toThrow("not awaiting a response");
 		gate.release();
 		expect(await stopping).toEqual({ steering: [], followUp: [] });
@@ -3098,14 +3102,19 @@ test("emergency session disposal rejects an accepted answer that cannot persist"
 		workspaceId: "ws-dispose-after-answer",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
-		const answering = respondToTool(session.sessionId, toolCallId, {
-			answers: [],
-			cancelled: true,
-		});
+		const answering = respondToTool(
+			session.sessionId,
+			toolCallId,
+			{
+				answers: [],
+				cancelled: true,
+			},
+			"host",
+		);
 		disposeAllSessions();
 		await expect(answering).rejects.toThrow("Session disposed while waiting for a tool response");
 	} finally {
@@ -3178,7 +3187,7 @@ test("our ask_user_question wins over a same-name extension tool before and afte
 				gatedQuestionMessage(toolCallId),
 				fauxAssistantMessage("HOST_QUESTIONNAIRE_CONTINUED"),
 			]);
-			const prompting = promptSession(session.sessionId, "Choose a runtime.");
+			const prompting = promptSession(session.sessionId, "host", "Choose a runtime.");
 			prompting.catch(() => {});
 			try {
 				for (let attempt = 0; attempt < 200; attempt++) {
@@ -3187,7 +3196,7 @@ test("our ask_user_question wins over a same-name extension tool before and afte
 				}
 				expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
 				expect(dialogs.filter((request) => request.kind === "input")).toEqual([]);
-				await respondToTool(session.sessionId, toolCallId, gatedQuestionAnswer());
+				await respondToTool(session.sessionId, toolCallId, gatedQuestionAnswer(), "host");
 				await prompting;
 				const { messages } = await getSessionMessages(
 					session.sessionId,
@@ -3207,7 +3216,7 @@ test("our ask_user_question wins over a same-name extension tool before and afte
 				await prompting.catch(() => {});
 			}
 		}
-		await promptSession(session.sessionId, "/questionnaire-status");
+		await promptSession(session.sessionId, "host", "/questionnaire-status");
 		expect(dialogs).toContainEqual(
 			expect.objectContaining({ message: "EXTERNAL_COMMAND_AVAILABLE" }),
 		);
@@ -3230,13 +3239,13 @@ test("the ask-user-question switch drops the tool and guidance live, and the sam
 		});
 		sessionId = session.sessionId;
 		fauxA.setResponses([(context) => fauxAssistantMessage(askToolState(context))]);
-		await promptSession(sessionId, "Check the ask tool.");
+		await promptSession(sessionId, "host", "Check the ask tool.");
 		expect(seen(sessionId)).toContain("ASK_ON");
 
 		disabled = new Set(["ask-user-question"]);
 		refreshExtensionTools();
 		fauxA.setResponses([(context) => fauxAssistantMessage(`OFF_${askToolState(context)}`)]);
-		await promptSession(sessionId, "Check the switched-off ask tool.");
+		await promptSession(sessionId, "host", "Check the switched-off ask tool.");
 		expect(seen(sessionId)).toContain("OFF_ASK_OFF");
 
 		disabled = new Set();
@@ -3250,10 +3259,10 @@ test("the ask-user-question switch drops the tool and guidance live, and the sam
 			},
 			fauxAssistantMessage("ASK_BACK_CONTINUED"),
 		]);
-		const prompting = promptSession(sessionId, "Choose a runtime.");
+		const prompting = promptSession(sessionId, "host", "Choose a runtime.");
 		await waitForQuestion(sessionId);
 		expect(stateWhenAsking).toBe("ASK_ON");
-		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer());
+		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer(), "host");
 		await prompting;
 		expect(seen(sessionId)).toContain("ASK_BACK_CONTINUED");
 		const { messages } = await getSessionMessages(sessionId, "ws-ask-idle-toggle", cwd);
@@ -3289,7 +3298,7 @@ test("a chat created with ask-user-question off leaves a same-name package in ch
 			},
 			fauxAssistantMessage("EXTERNAL_CONTINUED"),
 		]);
-		const externalPrompting = promptSession(sessionId, "Choose a runtime.");
+		const externalPrompting = promptSession(sessionId, "host", "Choose a runtime.");
 		for (let attempt = 0; attempt < 200; attempt++) {
 			if (dialogs.some((request) => request.kind === "input")) break;
 			await Bun.sleep(5);
@@ -3331,11 +3340,11 @@ test("a chat created with ask-user-question off leaves a same-name package in ch
 			},
 			fauxAssistantMessage("OURS_CONTINUED"),
 		]);
-		const prompting = promptSession(sessionId, "Choose a runtime again.");
+		const prompting = promptSession(sessionId, "host", "Choose a runtime again.");
 		await waitForQuestion(sessionId);
 		expect(stateWhenAsking).toBe("ASK_ON");
 		expect(dialogs.filter((request) => request.kind === "input")).toHaveLength(1);
-		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer());
+		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer(), "host");
 		await prompting;
 		expect(seen(sessionId)).toContain("OURS_CONTINUED");
 		const { messages } = await getSessionMessages(sessionId, "ws-ask-new-off-collision", cwd);
@@ -3398,10 +3407,10 @@ test("with ask-user-question off, a same-name package's call never becomes our l
 			gatedQuestionMessage(toolCallId),
 			fauxAssistantMessage("FOREIGN_CONTINUED"),
 		]);
-		prompting = promptSession(sessionId, "Choose a runtime.");
+		prompting = promptSession(sessionId, "host", "Choose a runtime.");
 		await waitForPath(gate.startedPath);
 		expect(getSessionState(sessionId).needsInput).toBeNull();
-		const answering = respondToTool(sessionId, toolCallId, gatedQuestionAnswer());
+		const answering = respondToTool(sessionId, toolCallId, gatedQuestionAnswer(), "host");
 		answering.catch(() => {});
 		gate.release();
 		await expect(answering).rejects.toThrow("Unknown tool call awaiting a response");
@@ -3451,7 +3460,7 @@ test("with ask-user-question off, a model calling the absent tool never raises a
 			gatedQuestionMessage("absent-ask"),
 			fauxAssistantMessage("ABSENT_CONTINUED"),
 		]);
-		prompting = promptSession(sessionId, "Choose a runtime.");
+		prompting = promptSession(sessionId, "host", "Choose a runtime.");
 		await waitForPath(startedPath);
 		expect(getSessionState(sessionId).needsInput).toBeNull();
 		writeFileSync(releasePath, "");
@@ -3483,11 +3492,11 @@ test("switching ask-user-question off while a question waits still persists its 
 			gatedQuestionMessage(toolCallId),
 			fauxAssistantMessage("PENDING_CONTINUED"),
 		]);
-		const prompting = promptSession(sessionId, "Choose a runtime.");
+		const prompting = promptSession(sessionId, "host", "Choose a runtime.");
 		await waitForQuestion(sessionId);
 		disabled = new Set(["ask-user-question"]);
 		refreshExtensionTools();
-		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer());
+		await respondToTool(sessionId, toolCallId, gatedQuestionAnswer(), "host");
 		await prompting;
 		expect(seen(sessionId)).toContain("PENDING_CONTINUED");
 		const { messages } = await getSessionMessages(sessionId, "ws-ask-off-pending", cwd);
@@ -3495,7 +3504,7 @@ test("switching ask-user-question off while a question waits still persists its 
 			expect.objectContaining({ role: "toolResult", toolCallId, details: gatedQuestionAnswer() }),
 		);
 		fauxA.setResponses([(context) => fauxAssistantMessage(`AFTER_${askToolState(context)}`)]);
-		await promptSession(sessionId, "Check the ask tool.");
+		await promptSession(sessionId, "host", "Check the ask tool.");
 		expect(seen(sessionId)).toContain("AFTER_ASK_OFF");
 	} finally {
 		setDisabledExtensionsResolver(() => new Set());
@@ -3550,9 +3559,9 @@ test("with ask-user-question off, restart repair and responding leave its dangli
 		expect(result.isError).toBe(true);
 		expect(result.details).toBeUndefined();
 		expect(getSessionState(fixture.id).needsInput).toBeNull();
-		await expect(respondToTool(fixture.id, toolCallId, gatedQuestionAnswer())).rejects.toThrow(
-			"Unknown tool call awaiting a response",
-		);
+		await expect(
+			respondToTool(fixture.id, toolCallId, gatedQuestionAnswer(), "host"),
+		).rejects.toThrow("Unknown tool call awaiting a response");
 	} finally {
 		setDisabledExtensionsResolver(() => new Set());
 		if (hasSession(fixture.id)) await removeSession(fixture.id);
@@ -3602,16 +3611,16 @@ test("a live question blocks continuation, keeps the follow-up lane behind it, a
 		model: toWireModel(fauxA.getModel()),
 	});
 	try {
-		const prompting = promptSession(session.sessionId, "Choose a library.");
+		const prompting = promptSession(session.sessionId, "host", "Choose a library.");
 		for (let attempt = 0; attempt < 100; attempt++) {
 			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
 		expect(seen(session.sessionId)).toContain('"toolName":"ask_user_question"');
-		const nudge = nudgeSession(session.sessionId, "[thinkrail:todo-nudge] ignored");
+		const nudge = nudgeSession(session.sessionId, "host", "[thinkrail:todo-nudge] ignored");
 		expect(nudge.disposition).toBe("needs_input");
 		await nudge.send();
-		await followUpSession(session.sessionId, "QUEUED_WHILE_ASKING");
+		await followUpSession(session.sessionId, "host", "QUEUED_WHILE_ASKING");
 		await Promise.resolve();
 		expect(continuationCalls).toBe(0);
 
@@ -3626,7 +3635,7 @@ test("a live question blocks continuation, keeps the follow-up lane behind it, a
 				},
 			],
 		};
-		const answering = respondToTool(session.sessionId, toolCallId, result);
+		const answering = respondToTool(session.sessionId, toolCallId, result, "host");
 		await continuationStarted;
 		await answering;
 
@@ -3674,7 +3683,7 @@ async function expectTypedPastTranscript(
 	typedText: string,
 ): Promise<void> {
 	await expect(
-		respondToTool(sessionId, toolCallId, { answers: [], cancelled: true }),
+		respondToTool(sessionId, toolCallId, { answers: [], cancelled: true }, "host"),
 	).rejects.toThrow("superseded by a later message");
 	const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
 	const askIndex = messages.findIndex(
@@ -3717,7 +3726,7 @@ for (const [entryPoint, send] of [
 			model: toWireModel(fauxA.getModel()),
 		});
 		try {
-			const prompting = promptSession(session.sessionId, "Choose a library.");
+			const prompting = promptSession(session.sessionId, "host", "Choose a library.");
 			for (let attempt = 0; attempt < 100; attempt++) {
 				if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
 				await new Promise((resolve) => setTimeout(resolve, 5));
@@ -3731,7 +3740,7 @@ for (const [entryPoint, send] of [
 				toolCallId,
 			});
 
-			await send(session.sessionId, "TYPED_PAST_THE_QUESTION");
+			await send(session.sessionId, "host", "TYPED_PAST_THE_QUESTION");
 			expect(getSessionState(session.sessionId).needsInput).toBeNull();
 			await prompting;
 
@@ -3765,11 +3774,11 @@ test.each(["prompt", "followUp"])(
 			model: toWireModel(fauxA.getModel()),
 		});
 		writeFileSync(gate.hold, "");
-		const held = (kind === "prompt" ? promptSession : followUpSession)(sessionId, "HELD");
+		const held = (kind === "prompt" ? promptSession : followUpSession)(sessionId, "host", "HELD");
 		let turn: Promise<void> | undefined;
 		try {
 			await waitForPath(gate.started);
-			turn = promptSession(sessionId, "choose");
+			turn = promptSession(sessionId, "host", "choose");
 			await waitForQuestion(sessionId);
 			expect(getSessionState(sessionId).settleBusy).toBe(true);
 			expect(hasActivelyWorkingSession(workspaceId)).toBe(true);
@@ -3802,11 +3811,11 @@ test.each(["prompt", "steer"])(
 		try {
 			writeFileSync(gate.hold, "");
 			await abortSession(sessionId);
-			await steerSession(sessionId, "HELD");
-			await promptSession(sessionId, "choose");
+			await steerSession(sessionId, "host", "HELD");
+			await promptSession(sessionId, "host", "choose");
 			await waitForPath(gate.started);
 			await waitForQuestion(sessionId);
-			await (kind === "prompt" ? promptSession : steerSession)(sessionId, "TYPED_PAST");
+			await (kind === "prompt" ? promptSession : steerSession)(sessionId, "host", "TYPED_PAST");
 			expect(getSessionState(sessionId).needsInput?.kind).toBe("tool-response");
 			rmSync(gate.hold);
 			await waitForNextSettlement(sessionId, 1);
@@ -3832,12 +3841,12 @@ test("input an extension handles (never queued) leaves the live question awaitin
 		workspaceId: "ws-handled-input-question",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Choose a library.");
+	const prompting = promptSession(session.sessionId, "host", "Choose a library.");
 	try {
 		await waitForQuestion(session.sessionId);
 		for (const send of [steerSession, followUpSession, promptSession]) {
 			writeFileSync(swallower.hold, "");
-			const pending = send(session.sessionId, "SWALLOWED_BY_EXTENSION");
+			const pending = send(session.sessionId, "host", "SWALLOWED_BY_EXTENSION");
 			await waitForPath(swallower.started);
 			expect(getSessionState(session.sessionId).settleBusy).toBe(true);
 			expect(hasActivelyWorkingSession("ws-handled-input-question")).toBe(true);
@@ -3858,7 +3867,7 @@ test("input an extension handles (never queued) leaves the live question awaitin
 			cancelled: false,
 			answers: [{ questionIndex: 0, question: "Which library?", kind: "option", answer: "luxon" }],
 		};
-		await respondToTool(session.sessionId, toolCallId, result);
+		await respondToTool(session.sessionId, toolCallId, result, "host");
 		await prompting;
 		const transcript = JSON.stringify(
 			(await getSessionMessages(session.sessionId, "ws-handled-input-question", cwd)).messages,
@@ -3887,11 +3896,11 @@ test("typing in the pre-execute window (tool_call hook still running) supersedes
 		workspaceId: "ws-typed-before-execute",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	prompting.catch(() => {});
 	try {
 		await waitForPath(gate.startedPath);
-		await steerSession(session.sessionId, "TYPED_BEFORE_EXECUTE");
+		await steerSession(session.sessionId, "host", "TYPED_BEFORE_EXECUTE");
 		expect(getSessionState(session.sessionId).needsInput).toBeNull();
 		gate.release();
 		await prompting;
@@ -3921,7 +3930,7 @@ test("removing a queued message while a question is live re-queues the rest with
 	});
 	fauxA.setResponses([
 		async () => {
-			await steerSession(session.sessionId, "PRE_QUEUED_STEER");
+			await steerSession(session.sessionId, "host", "PRE_QUEUED_STEER");
 			return fauxAssistantMessage(
 				fauxToolCall("ask_user_question", typedPastQuestion, { id: toolCallId }),
 			);
@@ -3929,14 +3938,14 @@ test("removing a queued message while a question is live re-queues the rest with
 		fauxAssistantMessage("ANSWERED_WITH_QUEUE_INTACT"),
 		fauxAssistantMessage("FOLLOW_UP_HANDLED"),
 	]);
-	const prompting = promptSession(session.sessionId, "Choose a library.");
+	const prompting = promptSession(session.sessionId, "host", "Choose a library.");
 	try {
 		for (let attempt = 0; attempt < 100; attempt++) {
 			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
-		await followUpSession(session.sessionId, "FOLLOW_UP_ONE");
-		await followUpSession(session.sessionId, "FOLLOW_UP_TWO");
+		await followUpSession(session.sessionId, "host", "FOLLOW_UP_ONE");
+		await followUpSession(session.sessionId, "host", "FOLLOW_UP_TWO");
 		expect(getSessionState(session.sessionId).needsInput?.kind).toBe("tool-response");
 
 		const removed = await removeQueuedSession(session.sessionId, "followUp", 0);
@@ -3948,7 +3957,7 @@ test("removing a queued message while a question is live re-queues the rest with
 			cancelled: false,
 			answers: [{ questionIndex: 0, question: "Which library?", kind: "option", answer: "luxon" }],
 		};
-		await respondToTool(session.sessionId, toolCallId, result);
+		await respondToTool(session.sessionId, toolCallId, result, "host");
 		await prompting;
 		const transcript = JSON.stringify(
 			(await getSessionMessages(session.sessionId, "ws-live-question-queue-edit", cwd)).messages,
@@ -4003,24 +4012,31 @@ test.each(["deliver", "Stop", "without edit", "missing replacement", "late admis
 			},
 			...Array.from({ length: 7 }, () => fauxAssistantMessage("NEXT")),
 		]);
-		const turn = promptSession(sessionId, "start");
+		const turn = promptSession(sessionId, "host", "start");
 		try {
 			await started.promise;
-			await followUpSession(sessionId, "USER_BEFORE");
-			await sendHostMessageToSession(sessionId, "test-host", "HOST_KEPT", details, {
+			await followUpSession(sessionId, "host", "USER_BEFORE");
+			await sendHostMessageToSession(sessionId, "host", "test-host", "HOST_KEPT", details, {
 				onDropped: () => drops.push("kept"),
 			});
-			if (edit) await followUpSession(sessionId, "USER_REMOVE");
-			await followUpSession(sessionId, "USER_AFTER");
+			if (edit) await followUpSession(sessionId, "host", "USER_REMOVE");
+			await followUpSession(sessionId, "host", "USER_AFTER");
 			const aborting = abortSession(sessionId);
 			if (edit) {
 				const edited = await removeQueuedSession(sessionId, "followUp", 1);
 				expect(edited.queue).toEqual({ steering: [], followUp: ["USER_BEFORE", "USER_AFTER"] });
 			}
-			await followUpSession(sessionId, "USER_LATE");
-			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", later, {
-				onDropped: () => drops.push("late"),
-			});
+			await followUpSession(sessionId, "host", "USER_LATE");
+			const arriving = sendHostMessageToSession(
+				sessionId,
+				"host",
+				"test-host",
+				"HOST_LATE",
+				later,
+				{
+					onDropped: () => drops.push("late"),
+				},
+			);
 			const result = arriving.then(
 				() => "sent",
 				() => "dropped",
@@ -4039,10 +4055,11 @@ test.each(["deliver", "Stop", "without edit", "missing replacement", "late admis
 				expect(drops).toEqual(["kept", "late"]);
 				expect(await result).toBe("dropped");
 			} else {
-				if (outcome !== "missing replacement") await promptSession(sessionId, "REPLACEMENT");
+				if (outcome !== "missing replacement")
+					await promptSession(sessionId, "host", "REPLACEMENT");
 				if (outcome === "late admission") {
 					await preparing.promise;
-					const last = sendHostMessageToSession(sessionId, "test-host", "HOST_LAST", {});
+					const last = sendHostMessageToSession(sessionId, "host", "test-host", "HOST_LAST", {});
 					allow.resolve();
 					await last;
 				}
@@ -4087,7 +4104,8 @@ test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 			model: toWireModel(fauxA.getModel()),
 		});
 		const native = scenario === "native backlog";
-		const sendHost = () => sendHostMessageToSession(sessionId, "test-host", "HOST_LATE", {});
+		const sendHost = () =>
+			sendHostMessageToSession(sessionId, "host", "test-host", "HOST_LATE", {});
 		let host: Promise<void> | undefined;
 		let queuedAtClaim: number | undefined;
 		const started = Promise.withResolvers<void>();
@@ -4130,16 +4148,16 @@ test.each(["native backlog", "in-flight follow-up", "claimed follow-up"])(
 		]);
 		try {
 			if (native) {
-				const turn = promptSession(sessionId, "start");
+				const turn = promptSession(sessionId, "host", "start");
 				await started.promise;
-				await followUpSession(sessionId, "USER_BEFORE");
+				await followUpSession(sessionId, "host", "USER_BEFORE");
 				const abort = abortSession(sessionId);
 				release.resolve();
 				await Promise.all([turn, abort]);
 			} else {
 				await abortSession(sessionId);
-				await followUpSession(sessionId, "USER_BEFORE");
-				await promptSession(sessionId, "REPLACEMENT");
+				await followUpSession(sessionId, "host", "USER_BEFORE");
+				await promptSession(sessionId, "host", "REPLACEMENT");
 				await started.promise;
 			}
 			if (scenario === "claimed follow-up") {
@@ -4179,9 +4197,15 @@ test.each(["missing prompt", "failed delivery"])(
 			fauxA.setResponses([fauxAssistantMessage("RECEIVED")]);
 			await abortSession(sessionId);
 			if (scenario === "failed delivery") spy.mockRejectedValueOnce(new Error("admission failed"));
-			const arriving = sendHostMessageToSession(sessionId, "test-host", "HOST_ONLY", details);
+			const arriving = sendHostMessageToSession(
+				sessionId,
+				"host",
+				"test-host",
+				"HOST_ONLY",
+				details,
+			);
 			if (scenario === "failed delivery") {
-				await promptSession(sessionId, "replacement");
+				await promptSession(sessionId, "host", "replacement");
 				await expect(arriving).rejects.toThrow("admission failed");
 			} else {
 				await arriving;
@@ -4206,11 +4230,11 @@ test("a queued host message survives an edit of the user's queue in its place an
 	let pendingAfterEdit = false;
 	fauxA.setResponses([
 		async () => {
-			await followUpSession(session.sessionId, "USER_BEFORE_HOST");
-			await sendHostMessageToSession(session.sessionId, "test-host", "HOST_KEPT", kept, {
+			await followUpSession(session.sessionId, "host", "USER_BEFORE_HOST");
+			await sendHostMessageToSession(session.sessionId, "host", "test-host", "HOST_KEPT", kept, {
 				onDropped: () => dropped.push("kept"),
 			});
-			await followUpSession(session.sessionId, "USER_REMOVED");
+			await followUpSession(session.sessionId, "host", "USER_REMOVED");
 			await removeQueuedSession(session.sessionId, "followUp", 1);
 			pendingAfterEdit = isHostMessagePending(session.sessionId, kept);
 			return fauxAssistantMessage("FIRST");
@@ -4218,15 +4242,22 @@ test("a queued host message survives an edit of the user's queue in its place an
 		fauxAssistantMessage("USER_HANDLED"),
 		fauxAssistantMessage("HOST_HANDLED"),
 		async () => {
-			await sendHostMessageToSession(session.sessionId, "test-host", "HOST_STOPPED", stopped, {
-				onDropped: () => dropped.push("stopped"),
-			});
+			await sendHostMessageToSession(
+				session.sessionId,
+				"host",
+				"test-host",
+				"HOST_STOPPED",
+				stopped,
+				{
+					onDropped: () => dropped.push("stopped"),
+				},
+			);
 			await release.promise;
 			return fauxAssistantMessage("STOPPED_TURN");
 		},
 	]);
 	try {
-		await promptSession(session.sessionId, "start");
+		await promptSession(session.sessionId, "host", "start");
 		expect(pendingAfterEdit).toBe(true);
 		expect(isHostMessagePending(session.sessionId, kept)).toBe(false);
 		const transcript = JSON.stringify(
@@ -4237,7 +4268,7 @@ test("a queued host message survives an edit of the user's queue in its place an
 		expect(transcript.indexOf("USER_BEFORE_HOST")).toBeGreaterThan(-1);
 		expect(transcript.indexOf("USER_BEFORE_HOST")).toBeLessThan(transcript.indexOf("HOST_KEPT"));
 
-		const running = promptSession(session.sessionId, "again");
+		const running = promptSession(session.sessionId, "host", "again");
 		for (let attempt = 0; attempt < 200; attempt++) {
 			if (isHostMessagePending(session.sessionId, stopped)) break;
 			await new Promise((resolve) => setTimeout(resolve, 5));
@@ -4279,7 +4310,7 @@ test("an accepted answer persists and its RPC settles when Stop races before tur
 		workspaceId: "ws-answer-stop-race",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	try {
 		for (let attempt = 0; attempt < 100; attempt++) {
 			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
@@ -4296,7 +4327,7 @@ test("an accepted answer persists and its RPC settles when Stop races before tur
 				},
 			],
 		};
-		const answering = respondToTool(session.sessionId, toolCallId, result);
+		const answering = respondToTool(session.sessionId, toolCallId, result, "host");
 		const stopping = abortSession(session.sessionId, true);
 		await Promise.all([answering, stopping, prompting]);
 
@@ -4324,13 +4355,13 @@ test("Stop bounds a stalled post-tool hook, and the answer it persisted is still
 		workspaceId: "ws-stalled-answer-stop",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before stopping.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before stopping.");
 	try {
 		for (let attempt = 0; attempt < 100; attempt++) {
 			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
-		const answering = respondToTool(session.sessionId, toolCallId, gatedQuestionAnswer());
+		const answering = respondToTool(session.sessionId, toolCallId, gatedQuestionAnswer(), "host");
 		await waitForPath(hook.startedPath);
 
 		const stopping = abortSession(session.sessionId, true, 25);
@@ -4400,17 +4431,22 @@ test("restart repair leaves a dangling question answerable through the custom-me
 		expect(ack.details).toEqual({ kind: "ack" });
 		expect(ack.isError).toBe(false);
 
-		await respondToTool(fixture.id, toolCallId, {
-			cancelled: false,
-			answers: [
-				{
-					questionIndex: 0,
-					question: "Which runtime?",
-					kind: "option",
-					answer: "Bun",
-				},
-			],
-		});
+		await respondToTool(
+			fixture.id,
+			toolCallId,
+			{
+				cancelled: false,
+				answers: [
+					{
+						questionIndex: 0,
+						question: "Which runtime?",
+						kind: "option",
+						answer: "Bun",
+					},
+				],
+			},
+			"host",
+		);
 		const answered = await getSessionMessages(fixture.id, "ws-restart-question", cwd);
 		const responseMessage = answered.messages.find(
 			(message) => readToolResponseMessage(message)?.toolCallId === toolCallId,
@@ -4448,17 +4484,17 @@ test("explicit Stop restores both queues and persists a terminal ask error", asy
 	});
 	fauxA.setResponses([
 		async () => {
-			await steerSession(session.sessionId, "RESTORED_STEER");
+			await steerSession(session.sessionId, "host", "RESTORED_STEER");
 			return fauxAssistantMessage(fauxToolCall("ask_user_question", question, { id: toolCallId }));
 		},
 	]);
-	const prompting = promptSession(session.sessionId, "Ask before continuing.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before continuing.");
 	try {
 		for (let attempt = 0; attempt < 100; attempt++) {
 			if (seen(session.sessionId).includes('"toolName":"ask_user_question"')) break;
 			await new Promise((resolve) => setTimeout(resolve, 5));
 		}
-		await followUpSession(session.sessionId, "RESTORED_FOLLOW_UP");
+		await followUpSession(session.sessionId, "host", "RESTORED_FOLLOW_UP");
 
 		const stopping = abortSession(session.sessionId, true);
 		await settleSessionsForShutdown(1000);
@@ -4515,7 +4551,7 @@ test("graceful settling leaves a live question dangling for restart ack repair",
 		workspaceId: "ws-shutdown-question",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask and wait.");
+	const prompting = promptSession(session.sessionId, "host", "Ask and wait.");
 	prompting.catch(() => {});
 	try {
 		for (let attempt = 0; attempt < 100; attempt++) {
@@ -4575,7 +4611,7 @@ test("disposing a session mid-run reports pi's stale-boundary errors at debug, n
 		workspaceId: "ws-dispose-mid-run",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const prompting = promptSession(session.sessionId, "Ask before disposal.");
+	const prompting = promptSession(session.sessionId, "host", "Ask before disposal.");
 	prompting.catch(() => {});
 	const frames: ExtUiRequest[] = [];
 	setExtUiPublisher((frame) => frames.push(frame));
@@ -4624,7 +4660,7 @@ test("listSessions reports a workspace's live sessions; getSessionMessages retur
 		workspaceId: "ws-hyd",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await promptSession(s.sessionId, "hello hydrate");
+	await promptSession(s.sessionId, "host", "hello hydrate");
 
 	const listed = await listSessions("ws-hyd", cwd);
 	const live = listed.find((x) => x.sessionId === s.sessionId);
@@ -4763,7 +4799,7 @@ test("an extension session name is shown without terminal escapes while the chat
 	const published: SessionStateRecord[] = [];
 	setSessionStatePublisher((record) => published.push(record));
 	try {
-		await promptSession(session.sessionId, "name this chat");
+		await promptSession(session.sessionId, "host", "name this chat");
 		expect(events.get(session.sessionId)).toContainEqual({
 			type: "session_info_changed",
 			name: "red name",
@@ -4877,7 +4913,7 @@ test("summaries and state records carry the first prompt's head as a display fal
 		(await listSessions("ws-first-prompt", cwd)).find((row) => row.sessionId === live.sessionId)
 			?.firstPrompt,
 	).toBeUndefined();
-	await promptSession(live.sessionId, "Live prompt\nsecond line");
+	await promptSession(live.sessionId, "host", "Live prompt\nsecond line");
 
 	const rows = await listSessions("ws-first-prompt", cwd);
 	const byId = Object.fromEntries(rows.map((row) => [row.sessionId, row]));
@@ -4938,11 +4974,15 @@ test("summaries and state records carry the first prompt's head as a display fal
 		workspaceId: "ws-first-prompt",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await promptSession(packaged.sessionId, '<review id="r" branch="b" base="c" comments="0">\nbody');
+	await promptSession(
+		packaged.sessionId,
+		"host",
+		'<review id="r" branch="b" base="c" comments="0">\nbody',
+	);
 	const summaryFor = async (id: string) =>
 		(await listSessions("ws-first-prompt", cwd)).find((row) => row.sessionId === id);
 	expect((await summaryFor(packaged.sessionId))?.firstPrompt).toBeUndefined();
-	await promptSession(packaged.sessionId, "/skill:setting-up-a-project Now a real prompt");
+	await promptSession(packaged.sessionId, "host", "/skill:setting-up-a-project Now a real prompt");
 	expect((await summaryFor(packaged.sessionId))?.firstPrompt).toBe("Now a real prompt");
 	await removeSession(live.sessionId);
 	await removeSession(compacted);
@@ -5073,7 +5113,7 @@ test("disk-reopen: a disposed session is re-listed from disk and re-opened with 
 			workspaceId: "ws-disk",
 			model: toWireModel(fauxA.getModel()),
 		});
-		await promptSession(s.sessionId, "persist me");
+		await promptSession(s.sessionId, "host", "persist me");
 		await removeSession(s.sessionId);
 
 		const fromDisk = (await listSessions("ws-disk", cwd)).find((x) => x.sessionId === s.sessionId);
@@ -5146,7 +5186,7 @@ test("deleteSession tombstones its id so a stale transcript cannot reattach in t
 			workspaceId: "ws-delete",
 			model: toWireModel(fauxA.getModel()),
 		});
-		await promptSession(session.sessionId, "persist before deletion");
+		await promptSession(session.sessionId, "host", "persist before deletion");
 		const info = (await SessionManager.list(cwd)).find((item) => item.id === session.sessionId);
 		if (!info) throw new Error("expected the session transcript to exist");
 		const staleTranscript = readFileSync(info.path);
@@ -5185,7 +5225,7 @@ test("a malformed detached transcript is never treated as authoritative absence"
 			model: toWireModel(fauxA.getModel()),
 		});
 		sessionId = session.sessionId;
-		await promptSession(session.sessionId, "persist before corruption");
+		await promptSession(session.sessionId, "host", "persist before corruption");
 		const info = (await SessionManager.list(cwd)).find((item) => item.id === session.sessionId);
 		if (!info) throw new Error("expected the session transcript to exist");
 		const transcript = readFileSync(info.path);
@@ -5239,14 +5279,14 @@ test("a pending delete blocks live commands, then trash failure restores the sam
 			model: toWireModel(fauxA.getModel()),
 		});
 		sessionId = session.sessionId;
-		await promptSession(session.sessionId, "persist before failed deletion");
+		await promptSession(session.sessionId, "host", "persist before failed deletion");
 		const info = (await SessionManager.list(cwd)).find((item) => item.id === session.sessionId);
 		if (!info) throw new Error("expected the session transcript to exist");
 
 		deleting = deleteSession(session.sessionId, "ws-delete-failure", cwd);
 		await trashStarted;
 		expect(hasSession(session.sessionId)).toBe(false);
-		await expect(promptSession(session.sessionId, "must not be accepted")).rejects.toThrow(
+		await expect(promptSession(session.sessionId, "host", "must not be accepted")).rejects.toThrow(
 			`Unknown session: ${session.sessionId}`,
 		);
 		expect(() => removeSession(session.sessionId)).toThrow(`Unknown session: ${session.sessionId}`);
@@ -5261,7 +5301,7 @@ test("a pending delete blocks live commands, then trash failure restores the sam
 		expect(restored.messages.some((message) => message.role === "assistant")).toBe(true);
 
 		fauxA.appendResponses([fauxAssistantMessage("AFTER_ROLLBACK")]);
-		await promptSession(session.sessionId, "accepted after rollback");
+		await promptSession(session.sessionId, "host", "accepted after rollback");
 		expect(readFileSync(info.path, "utf8")).toContain("accepted after rollback");
 	} finally {
 		failTrash();
@@ -5300,7 +5340,7 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 			model: toWireModel(fauxA.getModel()),
 		});
 		sessionId = session.sessionId;
-		await promptSession(session.sessionId, "persist before concurrent delete");
+		await promptSession(session.sessionId, "host", "persist before concurrent delete");
 		const info = (await SessionManager.list(cwd)).find((item) => item.id === session.sessionId);
 		if (!info) throw new Error("expected the session transcript to exist");
 
@@ -5309,7 +5349,7 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 		await trashStarted;
 		expect(trashCalls).toBe(1);
 
-		await expect(promptSession(session.sessionId, "must not be accepted")).rejects.toThrow(
+		await expect(promptSession(session.sessionId, "host", "must not be accepted")).rejects.toThrow(
 			`Unknown session: ${session.sessionId}`,
 		);
 
@@ -5320,7 +5360,7 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 		expect(readFileSync(info.path, "utf8")).toContain("persist before concurrent delete");
 		expect(readFileSync(info.path, "utf8")).not.toContain("must not be accepted");
 		fauxA.appendResponses([fauxAssistantMessage("AFTER_ROLLBACK")]);
-		await promptSession(session.sessionId, "accepted after rollback");
+		await promptSession(session.sessionId, "host", "accepted after rollback");
 		expect(readFileSync(info.path, "utf8")).toContain("accepted after rollback");
 	} finally {
 		failTrash();
@@ -5354,7 +5394,7 @@ test("archival teardown is not blocked by a chat whose recoverable delete is mid
 			workspaceId: "ws-archive-during-delete",
 			model: toWireModel(fauxA.getModel()),
 		});
-		await promptSession(doomed.sessionId, "persist before archive");
+		await promptSession(doomed.sessionId, "host", "persist before archive");
 		const info = (await SessionManager.list(cwd)).find((item) => item.id === doomed.sessionId);
 		if (!info) throw new Error("expected the session transcript to exist");
 
@@ -5382,7 +5422,7 @@ test("ensureSessionAttached: a detached-but-persisted session comes back live; a
 			workspaceId: "ws-reattach",
 			model: toWireModel(fauxA.getModel()),
 		});
-		await promptSession(s.sessionId, "the review package");
+		await promptSession(s.sessionId, "host", "the review package");
 		await removeSession(s.sessionId);
 		expect(hasSession(s.sessionId)).toBe(false);
 
@@ -5407,12 +5447,12 @@ test("followUpSession on an IDLE session runs the turn — pi's follow-up queue 
 			workspaceId: "ws-followup",
 			model: toWireModel(fauxA.getModel()),
 		});
-		await promptSession(s.sessionId, "batch one");
+		await promptSession(s.sessionId, "host", "batch one");
 		await removeSession(s.sessionId);
 		expect(await ensureSessionAttached(s.sessionId, "ws-followup", cwd)).toBe(true);
 
 		fauxA.appendResponses([fauxAssistantMessage("SECOND_BATCH")]);
-		await followUpSession(s.sessionId, "batch two");
+		await followUpSession(s.sessionId, "host", "batch two");
 		expect(seen(s.sessionId)).toContain("SECOND_BATCH");
 		await removeSession(s.sessionId);
 	} finally {
@@ -5437,20 +5477,20 @@ test("stop losslessly restores an image-bearing queue before aborting", async ()
 			workspaceId: "ws-queue",
 			model: toWireModel(slow.getModel()),
 		});
-		const turn = promptSession(s.sessionId, "stream slowly");
+		const turn = promptSession(s.sessionId, "host", "stream slowly");
 		turn.catch(() => {});
 		const deadline = Date.now() + 5000;
 		while (!seen(s.sessionId).includes("message_update")) {
 			if (Date.now() > deadline) throw new Error("first turn never started streaming");
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
-		await followUpSession(s.sessionId, "queued line");
+		await followUpSession(s.sessionId, "host", "queued line");
 		const queuedImage = {
 			type: "image",
 			data: "AA==",
 			mimeType: "image/png",
 		} satisfies ImageContent;
-		await followUpSession(s.sessionId, "queued line two", [queuedImage]);
+		await followUpSession(s.sessionId, "host", "queued line two", [queuedImage]);
 
 		const summary = (await listSessions("ws-queue", cwd)).find(
 			(row) => row.sessionId === s.sessionId,
@@ -5497,7 +5537,7 @@ test("removing one queued image message returns its complete content", async () 
 		data: "AA==",
 		mimeType: "image/png",
 	} satisfies ImageContent;
-	await steerSession(s.sessionId, "edit this", [queuedImage]);
+	await steerSession(s.sessionId, "host", "edit this", [queuedImage]);
 
 	expect(await removeQueuedSession(s.sessionId, "steering", 0)).toEqual({
 		removed: { text: "edit this", images: [queuedImage] },
@@ -5538,7 +5578,7 @@ test("a delivered image-only steer clears its queue chip (pi #8612)", async () =
 			workspaceId: "ws-steer-image",
 			model: toWireModel(slow.getModel()),
 		});
-		const turn = promptSession(s.sessionId, "start the gated turn");
+		const turn = promptSession(s.sessionId, "host", "start the gated turn");
 		turn.catch(() => {});
 		await requestStarted;
 
@@ -5547,7 +5587,7 @@ test("a delivered image-only steer clears its queue chip (pi #8612)", async () =
 			data: "AA==",
 			mimeType: "image/png",
 		} satisfies ImageContent;
-		await steerSession(s.sessionId, "", [queuedImage]);
+		await steerSession(s.sessionId, "host", "", [queuedImage]);
 
 		const queuedSummary = (await listSessions("ws-steer-image", cwd)).find(
 			(row) => row.sessionId === s.sessionId,
@@ -5609,7 +5649,7 @@ test("a delivered image-only follow-up clears its queue chip (pi #8612)", async 
 			workspaceId: "ws-followup-image",
 			model: toWireModel(slow.getModel()),
 		});
-		const turn = promptSession(s.sessionId, "start the gated turn");
+		const turn = promptSession(s.sessionId, "host", "start the gated turn");
 		turn.catch(() => {});
 		await requestStarted;
 
@@ -5618,7 +5658,7 @@ test("a delivered image-only follow-up clears its queue chip (pi #8612)", async 
 			data: "AA==",
 			mimeType: "image/png",
 		} satisfies ImageContent;
-		await followUpSession(s.sessionId, "", [queuedImage]);
+		await followUpSession(s.sessionId, "host", "", [queuedImage]);
 
 		const queuedSummary = (await listSessions("ws-followup-image", cwd)).find(
 			(row) => row.sessionId === s.sessionId,
@@ -5680,7 +5720,7 @@ test("an idle image-only prompt leaves a later image-only steer's queue chip int
 			workspaceId: "ws-prompt-image",
 			model: toWireModel(slow.getModel()),
 		});
-		await promptSession(s.sessionId, "", [queuedImage]);
+		await promptSession(s.sessionId, "host", "", [queuedImage]);
 		expect(seen(s.sessionId)).toContain("PROMPT_IMAGE_DONE");
 
 		slow.setResponses([
@@ -5691,10 +5731,10 @@ test("an idle image-only prompt leaves a later image-only steer's queue chip int
 			},
 			() => fauxAssistantMessage("STEER_DELIVERED"),
 		]);
-		const turn = promptSession(s.sessionId, "start the gated turn");
+		const turn = promptSession(s.sessionId, "host", "start the gated turn");
 		turn.catch(() => {});
 		await requestStarted;
-		await steerSession(s.sessionId, "", [queuedImage]);
+		await steerSession(s.sessionId, "host", "", [queuedImage]);
 
 		expect(
 			(await listSessions("ws-prompt-image", cwd)).find((row) => row.sessionId === s.sessionId)
@@ -5750,14 +5790,14 @@ test("a staged steer waits for manual compaction and remains restorable until de
 		]);
 		let compacting: Promise<void> | undefined;
 		try {
-			await promptSession(sessionId, "old context");
-			await promptSession(sessionId, "middle context");
+			await promptSession(sessionId, "host", "old context");
+			await promptSession(sessionId, "host", "middle context");
 			gate.holdAgain();
-			const turn = promptSession(sessionId, "recent context");
+			const turn = promptSession(sessionId, "host", "recent context");
 			await waitForPath(gate.startedPath);
 			compacting = compactSession(sessionId, "manual");
 			await Promise.race([started.promise, compacting]);
-			await steerSession(sessionId, "after compaction");
+			await steerSession(sessionId, "host", "after compaction");
 			gate.release();
 			await turn;
 			expect(
@@ -5819,9 +5859,9 @@ test("compactSession rejects an overlapping manual compaction", async () => {
 			model: toWireModel(slow.getModel()),
 		});
 		sessionId = session.sessionId;
-		await promptSession(sessionId, "old context");
-		await promptSession(sessionId, "middle context");
-		await promptSession(sessionId, "recent context");
+		await promptSession(sessionId, "host", "old context");
+		await promptSession(sessionId, "host", "middle context");
+		await promptSession(sessionId, "host", "recent context");
 
 		const published: SessionStateRecord[] = [];
 		setSessionStatePublisher((record) => {
@@ -5900,8 +5940,8 @@ test.each(["picture", "keeper"])(
 			fauxAssistantMessage("UNEXPECTED_REPLAY"),
 		]);
 		try {
-			await steerSession(sessionId, "remove");
-			await steerSession(sessionId, "keeper");
+			await steerSession(sessionId, "host", "remove");
+			await steerSession(sessionId, "host", "keeper");
 			await (await native.promise).followUp(followUp, images);
 			const removal = removeQueuedSession(sessionId, "steering", 0);
 			await started.promise;
@@ -5926,8 +5966,8 @@ test("removeQueuedSession on an idle session never strands the keepers — they 
 		workspaceId: "ws-remove-idle",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await steerSession(s.sessionId, "parked one");
-	await steerSession(s.sessionId, "parked two");
+	await steerSession(s.sessionId, "host", "parked one");
+	await steerSession(s.sessionId, "host", "parked two");
 
 	const result = await removeQueuedSession(s.sessionId, "steering", 0);
 	expect(result.removed).toEqual({ text: "parked one" });
@@ -5955,8 +5995,8 @@ test("removeWorkspaceSessions: archives a workspace's live sessions + purges the
 			model: toWireModel(fauxB.getModel()),
 		});
 		await Promise.all([
-			promptSession(doomed.sessionId, "persist doomed"),
-			promptSession(survivor.sessionId, "persist survivor"),
+			promptSession(doomed.sessionId, "host", "persist doomed"),
+			promptSession(survivor.sessionId, "host", "persist survivor"),
 		]);
 
 		expect(await listSessions("ws-doomed", doomedCwd)).toHaveLength(1);
@@ -6057,7 +6097,7 @@ test("readFinalAssistantTexts reads live and on-disk chats without attaching the
 		workspaceId: "ws-final",
 		model: toWireModel(fauxA.getModel()),
 	});
-	await promptSession(live.sessionId, "hello");
+	await promptSession(live.sessionId, "host", "hello");
 	const dir = defaultSessionDirFor(process.env.PI_CODING_AGENT_DIR ?? "", cwd);
 	const disk = writeFixtureSession(dir, {
 		cwd,
@@ -6126,7 +6166,7 @@ test("host per-name subagent resolver stays live for existing and future chats",
 					return fauxAssistantMessage("POLICY_LIVE");
 				},
 			]);
-			await promptSession(id, "Check role availability.");
+			await promptSession(id, "host", "Check role availability.");
 			expect(seen(id)).toContain("POLICY_LIVE");
 		}
 	} finally {

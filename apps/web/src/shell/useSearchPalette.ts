@@ -36,6 +36,7 @@ import {
 	isDefaultWorkspace,
 	type SettingsSection,
 	selectActiveWorkspace,
+	selectAllows,
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaceTitle,
 	selectContextProject,
@@ -182,6 +183,11 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		[settingsGroups, catalogContext],
 	);
 	const editors = useEditors();
+	const terminalsAvailable = useAppStore(
+		(s) =>
+			s.activeWorkspaceId !== null &&
+			selectAllows(s, "terminal.attach", { workspaceId: s.activeWorkspaceId }),
+	);
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const keybindings = useResolvedKeybindings();
 	const [pageZoom] = useState(readNativePageZoomBridge);
@@ -270,6 +276,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 			canStartChat,
 			reviewAvailable: supportsPullRequestReview(protocolVersion),
 			activeWorkspace,
+			terminalsAvailable,
 			editors,
 			historyAvailable: historySessionId !== null,
 			mayAddProjects,
@@ -382,6 +389,7 @@ export function useSearchPalette(options: SearchPaletteOptions): SearchPalettePr
 		canStartChat,
 		mayAddProjects,
 		textSearchScoped,
+		terminalsAvailable,
 		editors,
 		projects,
 		workspaces,

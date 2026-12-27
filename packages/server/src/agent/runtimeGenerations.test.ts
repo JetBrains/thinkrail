@@ -151,7 +151,7 @@ async function liveSession() {
 		workspaceId: "workspace-generation",
 		model: toWireModel(faux.getModel()),
 	});
-	await promptSession(session.sessionId, "persist this turn");
+	await promptSession(session.sessionId, "host", "persist this turn");
 	return session;
 }
 
@@ -182,7 +182,7 @@ describe("PI runtime generations", () => {
 		expect(await usePiRuntime((runtime) => runtime === candidate)).toBe(true);
 		expect(await listAvailableModels()).toEqual([]);
 		faux.appendResponses([fauxAssistantMessage("AFTER_GENERATION_SWAP")]);
-		await promptSession(session.sessionId, "old generation remains usable");
+		await promptSession(session.sessionId, "host", "old generation remains usable");
 		const hydrated = await getSessionMessages(session.sessionId, "workspace-generation", cwd);
 		expect(JSON.stringify(hydrated.messages)).toContain("AFTER_GENERATION_SWAP");
 		expect(hydrated.summary.model).toMatchObject({
@@ -217,7 +217,7 @@ describe("PI runtime generations", () => {
 				return fauxAssistantMessage("OLD_TURN_SETTLED");
 			},
 		]);
-		const turn = promptSession(session.sessionId, "keep running during swap");
+		const turn = promptSession(session.sessionId, "host", "keep running during swap");
 		const candidate = await runtimeWithFaux(false);
 		await activateRuntime(candidate);
 		expect(await usePiRuntime((runtime) => runtime === candidate)).toBe(true);
@@ -253,7 +253,7 @@ describe("PI runtime generations", () => {
 		const breakdown = getContextBreakdown(created.sessionId);
 		expect(breakdown.model).toBeNull();
 		expect(breakdown.contextWindow).toBeNull();
-		await expect(promptSession(created.sessionId, "hello")).rejects.toThrow(
+		await expect(promptSession(created.sessionId, "host", "hello")).rejects.toThrow(
 			"No model is selected for this chat. Choose a model to continue.",
 		);
 		const hidden = runtime.getModels("google-ai-ultra")[0];
@@ -323,7 +323,7 @@ describe("PI runtime generations", () => {
 			cwd,
 			model: toWireModel(router),
 		});
-		await promptSession(created.sessionId, "route to hidden");
+		await promptSession(created.sessionId, "host", "route to hidden");
 		const parentMessages = await getSessionMessages(created.sessionId, "workspace-generation", cwd);
 		const parentReply = parentMessages.messages.at(-1);
 		expect(parentReply?.role).toBe("assistant");
@@ -406,10 +406,15 @@ describe("PI runtime generations", () => {
 		expect(opened.summary.model).toBeNull();
 		expect(getSessionState(fixture.id).needsInput).toMatchObject({ toolCallId });
 
-		await respondToTool(fixture.id, toolCallId, {
-			cancelled: false,
-			answers: [{ questionIndex: 0, question: "Which runtime?", kind: "option", answer: "Bun" }],
-		});
+		await respondToTool(
+			fixture.id,
+			toolCallId,
+			{
+				cancelled: false,
+				answers: [{ questionIndex: 0, question: "Which runtime?", kind: "option", answer: "Bun" }],
+			},
+			"host",
+		);
 		expect(getSessionState(fixture.id).needsInput).toBeNull();
 		const answered = await getSessionMessages(fixture.id, "workspace-generation", cwd);
 		const responseMessage = answered.messages.find(
@@ -421,7 +426,7 @@ describe("PI runtime generations", () => {
 			expect(responseMessage.content).toContain('"Which runtime?"="Bun"');
 		}
 		expect(answered.messages.filter((m) => m.role === "assistant")).toHaveLength(1);
-		await expect(promptSession(fixture.id, "continue")).rejects.toThrow(
+		await expect(promptSession(fixture.id, "host", "continue")).rejects.toThrow(
 			"No model is selected for this chat. Choose a model to continue.",
 		);
 	});
@@ -429,7 +434,7 @@ describe("PI runtime generations", () => {
 	test("a chat pi found no model for is not held back by the unoffered-model guard", async () => {
 		configurePiRuntime(await runtimeWithFaux(false));
 		const created = await createSession({ workspaceId: "workspace-generation", cwd });
-		const failure = await promptSession(created.sessionId, "hello").then(
+		const failure = await promptSession(created.sessionId, "host", "hello").then(
 			() => undefined,
 			(error: unknown) => (error instanceof Error ? error.message : String(error)),
 		);
@@ -452,7 +457,7 @@ describe("PI runtime generations", () => {
 		expect(reopened.summary.model).toBeNull();
 		replacementFaux.setResponses([fauxAssistantMessage("SILENT_FALLBACK")]);
 		const callsBefore = replacementFaux.state.callCount;
-		await expect(promptSession(session.sessionId, "continue")).rejects.toThrow(
+		await expect(promptSession(session.sessionId, "host", "continue")).rejects.toThrow(
 			"The chat's saved model generation-faux/generation-model is unavailable",
 		);
 		expect(replacementFaux.state.callCount).toBe(callsBefore);
@@ -469,7 +474,7 @@ describe("PI runtime generations", () => {
 		if (!chosen) throw new Error("replacement model is missing");
 		await setSessionModel(session.sessionId, toWireModel(chosen));
 		replacementFaux.setResponses([fauxAssistantMessage("AFTER_EXPLICIT_CHOICE")]);
-		await promptSession(session.sessionId, "continue on the chosen model");
+		await promptSession(session.sessionId, "host", "continue on the chosen model");
 		const hydrated = await getSessionMessages(session.sessionId, "workspace-generation", cwd);
 		expect(JSON.stringify(hydrated.messages)).toContain("AFTER_EXPLICIT_CHOICE");
 		expect(hydrated.summary.model).toMatchObject({
@@ -526,7 +531,7 @@ describe("PI runtime generations", () => {
 			workspaceId: "workspace-generation",
 			model: toWireModel(router),
 		});
-		await promptSession(session.sessionId, "route this turn");
+		await promptSession(session.sessionId, "host", "route this turn");
 		disposeAllSessions();
 		const replacement = await runtimeWithReplacement();
 		registerRouter(replacement, "replacement-faux", "replacement-model");
@@ -535,7 +540,7 @@ describe("PI runtime generations", () => {
 		const reopened = await getSessionMessages(session.sessionId, "workspace-generation", cwd);
 		expect(reopened.summary.model).toMatchObject({ provider: "router-faux", id: "auto" });
 		replacementFaux.setResponses([fauxAssistantMessage("ROUTED_AFTER_SWAP")]);
-		await promptSession(session.sessionId, "continue through the router");
+		await promptSession(session.sessionId, "host", "continue through the router");
 		expect(
 			JSON.stringify(
 				(await getSessionMessages(session.sessionId, "workspace-generation", cwd)).messages,
@@ -620,14 +625,14 @@ describe("PI runtime generations", () => {
 				workspaceId: "workspace-generation",
 				model: toWireModel(listed.getModel()),
 			});
-			await promptSession(session.sessionId, "persist this turn");
+			await promptSession(session.sessionId, "host", "persist this turn");
 			disposeAllSessions();
 
 			expect(await refreshModelListings(runtime, new Set(["listed-faux"]))).toBe(true);
 
 			const reopened = await reopenAfterTeardown(session.sessionId, "workspace-generation", cwd);
 			expect(reopened.summary.model).toBeNull();
-			await expect(promptSession(session.sessionId, "continue")).rejects.toThrow(
+			await expect(promptSession(session.sessionId, "host", "continue")).rejects.toThrow(
 				"The chat's saved model listed-faux/dropped-model is unavailable",
 			);
 		} finally {

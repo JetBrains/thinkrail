@@ -115,7 +115,7 @@ async function parent(primer = "Remember this chat.") {
 		model: toWireModel(faux.getModel()),
 	});
 	faux.setResponses([fauxAssistantMessage("READY")]);
-	await promptSession(sessionId, primer);
+	await promptSession(sessionId, "host", primer);
 	return { workspaceId, sessionId, cwd };
 }
 
@@ -198,7 +198,7 @@ test("restart interruptions reach the next user request once, without waking an 
 	expect(resources.subagents[0]?.interrupted).toBe(true);
 	expect(requests).toBe(0);
 	expect(await noticeMessages(p)).toEqual([]);
-	await promptSession(p.sessionId, "Continue the task.");
+	await promptSession(p.sessionId, "host", "Continue the task.");
 	expect(requests).toBe(1);
 	expect(providerInput).toContain("bun run lost-command");
 	expect(providerInput).toContain("Inspect the restart schema");
@@ -207,7 +207,7 @@ test("restart interruptions reach the next user request once, without waking an 
 	await removeSession(p.sessionId);
 	await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	faux.setResponses([fauxAssistantMessage("AGAIN")]);
-	await promptSession(p.sessionId, "Continue again.");
+	await promptSession(p.sessionId, "host", "Continue again.");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
 });
@@ -226,7 +226,7 @@ test("the notice is stored right after the prompt it accompanied and appears onc
 			return fauxAssistantMessage("READ");
 		},
 	]);
-	await promptSession(p.sessionId, "Read the settings.");
+	await promptSession(p.sessionId, "host", "Read the settings.");
 	expect(inputs).toHaveLength(2);
 	for (const input of inputs) expect(input.match(/bun run ordered-interruption/g)).toHaveLength(1);
 	const branch = await persistedBranch(p);
@@ -277,7 +277,7 @@ test("host status identifies interrupted work without requiring an earlier start
 			return fauxAssistantMessage("NOTIFIED");
 		},
 	]);
-	await promptSession(p.sessionId, "Identify the interrupted background work.");
+	await promptSession(p.sessionId, "host", "Identify the interrupted background work.");
 	expect(notice).toStartWith("Host resource status for this chat:");
 	expect(notice).toContain("even if earlier start acknowledgements are absent");
 	expect(notice).toContain("JSON rows identify the interrupted runs by name and command/task");
@@ -301,7 +301,7 @@ test("rejected authentication preflight leaves interruptions pending for a deliv
 	const before = faux.state.callCount;
 	await runtime.removeRuntimeApiKey("interruptions");
 	try {
-		await expect(promptSession(p.sessionId, "Rejected before delivery.")).rejects.toThrow(
+		await expect(promptSession(p.sessionId, "host", "Rejected before delivery.")).rejects.toThrow(
 			"No API key found",
 		);
 	} finally {
@@ -316,7 +316,7 @@ test("rejected authentication preflight leaves interruptions pending for a deliv
 			return fauxAssistantMessage("DELIVERED");
 		},
 	]);
-	await promptSession(p.sessionId, "Continue after configuring authentication.");
+	await promptSession(p.sessionId, "host", "Continue after configuring authentication.");
 	expect(input).toContain("bun run preflight-pending");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
@@ -335,7 +335,7 @@ test("a provider error persists the delivered notice and a later request reuses 
 			});
 		},
 	]);
-	await promptSession(p.sessionId, "Continue despite provider failure.");
+	await promptSession(p.sessionId, "host", "Continue despite provider failure.");
 	expect(failedInput).toContain("bun run provider-error");
 	expect(getSessionState(p.sessionId).completion?.outcome).toBe("failed");
 	expect(await noticeMessages(p)).toHaveLength(1);
@@ -348,7 +348,7 @@ test("a provider error persists the delivered notice and a later request reuses 
 			return fauxAssistantMessage("RECOVERED");
 		},
 	]);
-	await promptSession(p.sessionId, "Try again.");
+	await promptSession(p.sessionId, "host", "Try again.");
 	expect(retryInput.match(/bun run provider-error/g)).toHaveLength(1);
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
@@ -376,7 +376,7 @@ test("automatic provider retry retains interruption context without a duplicate 
 			return fauxAssistantMessage("RETRIED");
 		},
 	]);
-	await promptSession(p.sessionId, "Continue with automatic retry.");
+	await promptSession(p.sessionId, "host", "Continue with automatic retry.");
 	expect(inputs).toHaveLength(2);
 	for (const input of inputs) expect(input.match(/bun run retry-interruption/g)).toHaveLength(1);
 	expect(getSessionState(p.sessionId).completion?.outcome).toBe("succeeded");
@@ -399,7 +399,7 @@ test("aborting an in-flight request keeps one receipt and the notice in subseque
 			return fauxAssistantMessage("", { stopReason: "aborted", errorMessage: "Aborted" });
 		},
 	]);
-	const prompting = promptSession(p.sessionId, "Continue, then stop.");
+	const prompting = promptSession(p.sessionId, "host", "Continue, then stop.");
 	await entered.promise;
 	try {
 		await abortSession(p.sessionId);
@@ -415,7 +415,7 @@ test("aborting an in-flight request keeps one receipt and the notice in subseque
 			return fauxAssistantMessage("CONTINUED");
 		},
 	]);
-	await promptSession(p.sessionId, "Continue after stopping.");
+	await promptSession(p.sessionId, "host", "Continue after stopping.");
 	expect(input.match(/bun run aborted-interruption/g)).toHaveLength(1);
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
@@ -438,7 +438,7 @@ test("ordinary finished work and foreground children do not become restart notic
 	await removeSession(p.sessionId);
 	await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	faux.setResponses([fauxAssistantMessage("NO NOTICE")]);
-	await promptSession(p.sessionId, "Continue.");
+	await promptSession(p.sessionId, "host", "Continue.");
 	expect(await noticeMessages(p)).toEqual([]);
 	await removeSession(p.sessionId);
 });
@@ -449,13 +449,13 @@ test("notices drain history beyond the UI window, confirming only each bounded b
 	const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	expect(resources.commands).toHaveLength(20);
 	faux.setResponses([fauxAssistantMessage("FIRST")]);
-	await promptSession(p.sessionId, "Continue.");
+	await promptSession(p.sessionId, "host", "Continue.");
 	const first = await noticeMessages(p);
 	expect(first).toHaveLength(1);
 	expect(first[0]).toMatchObject({ details: { resourceIds: expect.any(Array) } });
 	expect(JSON.stringify(first)).toContain("5 more interrupted records");
 	faux.setResponses([fauxAssistantMessage("SECOND")]);
-	await promptSession(p.sessionId, "Continue the rest.");
+	await promptSession(p.sessionId, "host", "Continue the rest.");
 	const second = await noticeMessages(p);
 	expect(second).toHaveLength(2);
 	const serialized = JSON.stringify(second);
@@ -464,7 +464,7 @@ test("notices drain history beyond the UI window, confirming only each bounded b
 			serialized.match(new RegExp(`command:old-${String(i).padStart(2, "0")}`, "g")),
 		).toHaveLength(1);
 	faux.setResponses([fauxAssistantMessage("THIRD")]);
-	await promptSession(p.sessionId, "Nothing new.");
+	await promptSession(p.sessionId, "host", "Nothing new.");
 	expect(await noticeMessages(p)).toHaveLength(2);
 	await removeSession(p.sessionId);
 });
@@ -473,7 +473,7 @@ test("compaction keeps notification receipts and later interruptions still get r
 	const p = await parent();
 	command(p, "before-compaction");
 	faux.setResponses([fauxAssistantMessage("NOTIFIED")]);
-	await promptSession(p.sessionId, "Continue before compaction.");
+	await promptSession(p.sessionId, "host", "Continue before compaction.");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	faux.setResponses([
 		fauxAssistantMessage("The earlier background work was interrupted."),
@@ -484,7 +484,7 @@ test("compaction keeps notification receipts and later interruptions still get r
 	await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	command(p, "after-compaction");
 	faux.setResponses([fauxAssistantMessage("CONTINUED")]);
-	await promptSession(p.sessionId, "Continue after compaction.");
+	await promptSession(p.sessionId, "host", "Continue after compaction.");
 	const messages = await noticeMessages(p);
 	expect(messages).toHaveLength(2);
 	expect(JSON.stringify(messages[1])).not.toContain("before-compaction");
@@ -502,14 +502,14 @@ test("handled inputs and TODO control prompts leave interruption notices for the
 	);
 	await reloadSessionResources(p.sessionId);
 	command(p, "pending-for-user");
-	await promptSession(p.sessionId, "/noop");
-	await promptSession(p.sessionId, "HANDLED");
+	await promptSession(p.sessionId, "host", "/noop");
+	await promptSession(p.sessionId, "host", "HANDLED");
 	expect(await noticeMessages(p)).toEqual([]);
 	faux.setResponses([fauxAssistantMessage("CONTROL")]);
-	await promptSession(p.sessionId, "[thinkrail:todo-nudge] Continue internally.");
+	await promptSession(p.sessionId, "host", "[thinkrail:todo-nudge] Continue internally.");
 	expect(await noticeMessages(p)).toEqual([]);
 	faux.setResponses([fauxAssistantMessage("USER")]);
-	await promptSession(p.sessionId, "Please continue.");
+	await promptSession(p.sessionId, "host", "Please continue.");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
 });
@@ -530,7 +530,7 @@ test("large escaped task data stays bounded and an already stopped interrupted c
 			},
 		});
 	faux.setResponses([fauxAssistantMessage("BOUNDED")]);
-	await promptSession(p.sessionId, "Continue.");
+	await promptSession(p.sessionId, "host", "Continue.");
 	const first = (await noticeMessages(p))[0];
 	if (first?.type !== "custom_message" || typeof first.content !== "string")
 		throw new Error("missing notice");
@@ -553,13 +553,13 @@ test("an automatic custom-message turn does not consume a pending interruption n
 		},
 	]);
 	const settled = nextSettle(p.sessionId);
-	await promptSession(p.sessionId, "/automatic");
+	await promptSession(p.sessionId, "host", "/automatic");
 	await settled;
 	expect(automatic).toContain("AUTOMATIC");
 	expect(automatic).not.toContain("bun run still-pending");
 	expect(await noticeMessages(p)).toEqual([]);
 	faux.setResponses([fauxAssistantMessage("USER RESPONSE")]);
-	await promptSession(p.sessionId, "Continue as requested.");
+	await promptSession(p.sessionId, "host", "Continue as requested.");
 	expect(await noticeMessages(p)).toHaveLength(1);
 	await removeSession(p.sessionId);
 });
@@ -577,6 +577,7 @@ test("a run the user's own action starts through a host message carries the pend
 	const settled = nextSettle(p.sessionId);
 	await sendHostMessageToSession(
 		p.sessionId,
+		"host",
 		CHAT_HANDOFF_CUSTOM_TYPE,
 		"Continue the handed-off work.",
 		{
@@ -605,7 +606,7 @@ test("unknown or malformed receipt metadata cannot suppress a real interruption"
 		disk.appendCustomMessageEntry(noticeType, "Older notification metadata", false, details);
 	await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
 	faux.setResponses([fauxAssistantMessage("REPORTED")]);
-	await promptSession(p.sessionId, "Continue.");
+	await promptSession(p.sessionId, "host", "Continue.");
 	const entries = await noticeMessages(p);
 	expect(entries).toHaveLength(4);
 	expect(entries.at(-1)).toMatchObject({
@@ -645,12 +646,12 @@ test("malformed optional archive data cannot block valid interruption notices", 
 			return fauxAssistantMessage("CONTINUED");
 		},
 	]);
-	await promptSession(p.sessionId, "Continue the task.");
+	await promptSession(p.sessionId, "host", "Continue the task.");
 	expect(input).toContain("Continue the task.");
 	expect(input).toContain("archived task");
 	const validCommandIncluded = input.includes("bun run valid-interruption");
 	faux.setResponses([fauxAssistantMessage("RETRIED")]);
-	await promptSession(p.sessionId, "Try again.");
+	await promptSession(p.sessionId, "host", "Try again.");
 	const receipts = await noticeMessages(p);
 	expect(validCommandIncluded).toBe(true);
 	expect(receipts).toHaveLength(1);
@@ -679,12 +680,12 @@ test.each(["steering", "followUp"] as const)(
 			},
 		]);
 		const settled = nextSettle(p.sessionId);
-		await promptSession(p.sessionId, "/automatic");
+		await promptSession(p.sessionId, "host", "/automatic");
 		await entered.promise;
 		try {
 			expect(getSessionState(p.sessionId).execution).toBe("running");
 			const deliver = mode === "steering" ? promptSession : followUpSession;
-			await deliver(p.sessionId, "USER ARRIVED WHILE AUTOMATIC WAS STREAMING");
+			await deliver(p.sessionId, "host", "USER ARRIVED WHILE AUTOMATIC WAS STREAMING");
 		} finally {
 			release.resolve();
 		}
@@ -700,7 +701,7 @@ test.each(["steering", "followUp"] as const)(
 				return fauxAssistantMessage("IDLE USER RESPONSE");
 			},
 		]);
-		await promptSession(p.sessionId, "NEXT IDLE USER REQUEST");
+		await promptSession(p.sessionId, "host", "NEXT IDLE USER REQUEST");
 		expect(idle).toContain("bun run queued-interruption");
 		expect(await noticeMessages(p)).toHaveLength(1);
 		await removeSession(p.sessionId);

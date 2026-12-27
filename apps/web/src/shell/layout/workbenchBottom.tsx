@@ -222,19 +222,19 @@ export const BottomGroupView = memo(function BottomGroupView({
 						renderTabBody={shared.renderTabBody}
 						renderToolBody={shared.renderToolBody}
 					/>
-				) : (
+				) : shared.onNewTerminal ? (
 					<div className="flex h-full items-center justify-center p-12">
 						<Button
 							variant="outline"
 							size="m"
 							iconLeft={SquareTerminal}
 							data-testid="bottom-new-terminal"
-							onClick={() => shared.onNewTerminal(group.id, "bottom")}
+							onClick={() => shared.onNewTerminal?.(group.id, "bottom")}
 						>
 							{t("workbench.group.newTerminal")}
 						</Button>
 					</div>
-				)}
+				) : null}
 				<BottomCreationTargets group={group} groupIndex={groupIndex} shared={shared} />
 			</section>
 		</section>

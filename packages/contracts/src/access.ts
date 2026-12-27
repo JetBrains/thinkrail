@@ -1,4 +1,6 @@
+import type { MethodAccess } from "./methodAccess";
 import type { AccessRelayLink } from "./relay";
+import type { AccessScope, AccessScopedGrant } from "./share";
 
 /** What a grant lets its holder do, each role including the ones before it. */
 export const ACCESS_ROLES = ["viewer", "prompter", "full", "owner"] as const;
@@ -8,6 +10,14 @@ export function isAccessRole(value: unknown): value is AccessRole {
 	return typeof value === "string" && (ACCESS_ROLES as readonly string[]).includes(value);
 }
 
+/** The highest `METHOD_POLICIES` access level each role reaches. */
+export const ROLE_METHOD_ACCESS: { readonly [R in AccessRole]: MethodAccess } = {
+	viewer: "read",
+	prompter: "write",
+	full: "execute",
+	owner: "admin",
+};
+
 /** Who a connection acts as, as the client sees it: the owner-token holder, a person's device, or nobody. */
 export interface AccessPrincipalSummary {
 	kind: "owner" | "person" | "anonymous";
@@ -15,6 +25,8 @@ export interface AccessPrincipalSummary {
 	name?: string;
 	/** The role the principal holds on the whole host, or null when it holds none. */
 	role: AccessRole | null;
+	/** Its live grants on one project, workspace or chat, from `SHARE_PROTOCOL_VERSION`. */
+	grants?: AccessScopedGrant[];
 }
 
 export interface AccessDevice {
@@ -34,6 +46,8 @@ export interface AccessPerson {
 	devices: AccessDevice[];
 	/** The tailnet logins that sign this person in without a device key, when they have any. */
 	tailnetLogins?: string[];
+	/** Their live grants on one project, workspace or chat, from `SHARE_PROTOCOL_VERSION`. */
+	grants?: AccessScopedGrant[];
 }
 
 /** A device that opened an invite needing approval, or a new tailnet login, waiting for an owner. */
@@ -49,6 +63,8 @@ export interface PendingJoin {
 	code?: string;
 	/** The tailnet login asking to join, which WhoIs or `tailscale serve` vouched for. */
 	tailnetLogin?: string;
+	/** What a share invite grants `role` on, instead of the whole host. */
+	scope?: AccessScope;
 	createdAt: number;
 	expiresAt: number;
 }
@@ -59,6 +75,10 @@ export interface AccessInviteSummary {
 	forPersonId?: string;
 	requireApproval: boolean;
 	name?: string;
+	/** A share invite grants `role` on this scope only. */
+	scope?: AccessScope;
+	/** When the access a share invite grants ends; absent: never. */
+	grantExpiresAt?: number;
 	createdAt: number;
 	expiresAt: number;
 }
@@ -143,6 +163,10 @@ export interface AccessInviteParams {
 	name?: string;
 	/** Defaults to `INVITE_TTL_MINUTES.default`, at most `INVITE_TTL_MINUTES.max`. */
 	ttlMinutes?: number;
+	/** A share: grant `role` on this project, workspace or chat only, from `SHARE_PROTOCOL_VERSION`. */
+	scope?: AccessScope;
+	/** With a scope: the granted access ends this many minutes after the invite is created; absent, never. */
+	grantTtlMinutes?: number;
 }
 
 /** A minted invite; `token` is shown once and travels only in a link's fragment. */

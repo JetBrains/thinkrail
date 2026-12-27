@@ -2,6 +2,7 @@ import { RiCircleFill, RiCircleLine } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { useState } from "react";
 import { useContinuations } from "../../chat/continuations";
+import { useChatInterest } from "../../chat/sharedChatWire";
 import { QuietScrollArea } from "../../components/QuietScrollArea";
 import { NotificationPermissionPrompt, useAttentionNotifications } from "../../notifications";
 import { AnalyticsConsentDialog } from "../../panels/AnalyticsConsentDialog";
@@ -103,6 +104,7 @@ export function MobileShell() {
 	useSettledRemovalNotice();
 	useContinuations();
 	useCreationChatHandoff();
+	useChatInterest();
 	const [tab, setTab] = useState<MobileTab>("projects");
 	const [tool, setTool] = useState<MobileToolState | null>(null);
 	const workspaceId = useAppStore((s) => s.activeWorkspaceId);

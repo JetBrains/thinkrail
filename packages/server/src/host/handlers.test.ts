@@ -840,7 +840,7 @@ test("workspace.settle rejects an actively running session on the host but allow
 				return fauxAssistantMessage("Finished while waiting for the lock");
 			},
 		]);
-		const turn = promptSession(created.sessionId, "Work");
+		const turn = promptSession(created.sessionId, "host", "Work");
 		await streaming.promise;
 		const holder = withChangeLock(ws.id, async () => {
 			finish.resolve();

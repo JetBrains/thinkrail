@@ -1,5 +1,25 @@
 import type { HistoryScope, Project, Workspace } from "@thinkrail/contracts";
 
+const SCOPE_ID: Readonly<Record<string, string | null>> = {
+	chat: "sessionId",
+	workspace: "workspaceId",
+	project: "projectId",
+	all: null,
+} satisfies Record<HistoryScope["kind"], string | null>;
+
+/** Refuses a scope that names anything but its own kind's id: access is checked on every id a request names. */
+export function assertHistoryScope(scope: unknown): asserts scope is HistoryScope {
+	if (typeof scope === "object" && scope !== null) {
+		const { kind, ...ids } = scope as Record<string, unknown>;
+		const id =
+			typeof kind === "string" && Object.hasOwn(SCOPE_ID, kind) ? SCOPE_ID[kind] : undefined;
+		const named = Object.keys(ids);
+		if (id === null && named.length === 0) return;
+		if (id && named.length === 1 && typeof ids[id] === "string") return;
+	}
+	throw new Error("Invalid history search scope.");
+}
+
 /** `hidden` names cwds the asking client may not learn of: they are out of every scope, whatever it names. */
 export function buildHistoryScope(
 	scope: HistoryScope,

@@ -194,10 +194,12 @@ test.each([
 		stable || scenario.endsWith("regrant"),
 	);
 	provider.appendResponses([fauxAssistantMessage("answer"), fauxAssistantMessage("follow-up")]);
-	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
+	const first = runObservation.send(sessionId, "internal", () =>
+		promptSession(sessionId, "host", "first"),
+	);
 	try {
 		while (!existsSync(started)) await Bun.sleep(5);
-		if (custom) await sendHostMessageToSession(sessionId, "test-host", "host", {});
+		if (custom) await sendHostMessageToSession(sessionId, "host", "test-host", "host", {});
 		if (forward || editFix) writeFileSync(preparing, "");
 		if (forward) {
 			await handleRequest("session.steer", { sessionId, text: `/${scenario}` }, context);
@@ -315,7 +317,7 @@ test.each([
 			fauxAssistantMessage("third"),
 		]);
 		const first = runObservation.send(sessionId, "internal", () =>
-			promptSession(sessionId, "first"),
+			promptSession(sessionId, "host", "first"),
 		);
 		try {
 			while (!existsSync(settling)) await Bun.sleep(5);
@@ -417,7 +419,9 @@ test.each([
 	const stable = !timer && scenario.endsWith("stable");
 	const { sessionId, context, events, provider } = await setupQueue(stable || timer);
 	provider.appendResponses([fauxAssistantMessage("answer")]);
-	const first = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "first"));
+	const first = runObservation.send(sessionId, "internal", () =>
+		promptSession(sessionId, "host", "first"),
+	);
 	try {
 		while (!existsSync(started)) await Bun.sleep(5);
 		const text = scenario.startsWith("hook ") ? scenario : `/automatic ${scenario}`;
@@ -498,7 +502,7 @@ test.each([
 		fauxAssistantMessage("second"),
 		fauxAssistantMessage("third"),
 	]);
-	const turn = promptSession(sessionId, "start");
+	const turn = promptSession(sessionId, "host", "start");
 	let stop: Promise<unknown> | undefined;
 	let fixId: string | undefined;
 	try {
@@ -579,7 +583,9 @@ test.each([
 		},
 		...Array.from({ length: 5 }, () => fauxAssistantMessage("answer")),
 	]);
-	const turn = runObservation.send(sessionId, "internal", () => promptSession(sessionId, "start"));
+	const turn = runObservation.send(sessionId, "internal", () =>
+		promptSession(sessionId, "host", "start"),
+	);
 	const method = kind === "steering" ? "session.steer" : "session.followUp";
 	const send = (text: string) => handleRequest(method, { sessionId, text }, context);
 	try {
@@ -823,7 +829,7 @@ test.each([
 			fauxAssistantMessage("second"),
 		]);
 		const turn = runObservation.send(sessionId, "internal", () =>
-			promptSession(sessionId, "start"),
+			promptSession(sessionId, "host", "start"),
 		);
 		try {
 			await started.promise;
@@ -889,7 +895,9 @@ test.each(["stop", "pre-grant", "stable", "regrant"])(
 			},
 			fauxAssistantMessage("second"),
 		]);
-		const turn = runObservation.send(sessionId, "user", () => promptSession(sessionId, "start"));
+		const turn = runObservation.send(sessionId, "user", () =>
+			promptSession(sessionId, "host", "start"),
+		);
 		await started.promise;
 		const abort = handleRequest("session.abort", { sessionId }, context);
 		let stop: Promise<unknown> | undefined;
@@ -950,7 +958,9 @@ test.each(["pre-grant", "stable", "regrant", "stop"])(
 			},
 			fauxAssistantMessage("second"),
 		]);
-		const turn = runObservation.send(sessionId, "user", () => promptSession(sessionId, "start"));
+		const turn = runObservation.send(sessionId, "user", () =>
+			promptSession(sessionId, "host", "start"),
+		);
 		try {
 			await started.promise;
 			const abort = handleRequest("session.abort", { sessionId }, context);

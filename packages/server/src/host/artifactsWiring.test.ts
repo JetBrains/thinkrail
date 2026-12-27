@@ -141,7 +141,7 @@ test("an agent run fills the artifact index: its writes, its ignored outputs, an
 		workspaceId: "w1",
 		model: toWireModel(faux.getModel()),
 	});
-	await promptSession(sessionId, "Save a summary and build");
+	await promptSession(sessionId, "host", "Save a summary and build");
 
 	let snapshot: WorkspaceArtifactsSnapshot | undefined;
 	for (const deadline = Date.now() + 10_000; Date.now() < deadline; await Bun.sleep(50)) {

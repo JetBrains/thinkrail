@@ -16,9 +16,12 @@ import {
 	type ContinueToolHost,
 	ensureSessionAttached,
 	getSessionWorkspaceId,
+	guestsDriving,
 	isHostMessagePending,
 	listSessions,
 	sendHostMessageToSession,
+	type TurnSender,
+	withGuests,
 } from "../agent";
 import { logger } from "../log";
 import { listProjects } from "../projects";
@@ -42,8 +45,12 @@ const REQUEST_ACK_MS = 1_500;
 
 type Publisher = (continuation: ChatContinuation) => void;
 
+/** Who asked, as the sender of a message to the given chat. */
+type RequesterIn = (sessionId: string) => TurnSender;
+
 interface Operation {
 	state: ChatContinuation;
+	requester: RequesterIn;
 	project: Project;
 	sourceTitle?: string;
 	request?: ContinueInWorkspaceRequestDetails;
@@ -131,6 +138,7 @@ function handoffText(details: ChatHandoffDetails): string {
 export function startContinuation(
 	sourceWorkspaceId: string,
 	projectId: string,
+	requester: RequesterIn,
 ): Promise<{ operationId: string }> {
 	const admitting = admissions.get(sourceWorkspaceId);
 	if (admitting) {
@@ -138,7 +146,7 @@ export function startContinuation(
 			? admitting.done
 			: Promise.reject(continuingElsewhere(admitting.projectId));
 	}
-	const done = admitContinuation(sourceWorkspaceId, projectId).finally(() => {
+	const done = admitContinuation(sourceWorkspaceId, projectId, requester).finally(() => {
 		if (admissions.get(sourceWorkspaceId)?.done === done) admissions.delete(sourceWorkspaceId);
 	});
 	admissions.set(sourceWorkspaceId, { projectId, done });
@@ -148,6 +156,7 @@ export function startContinuation(
 async function admitContinuation(
 	sourceWorkspaceId: string,
 	projectId: string,
+	requester: RequesterIn,
 ): Promise<{ operationId: string }> {
 	const source = getChatWorkspace(sourceWorkspaceId);
 	assertChatOpen(source.id);
@@ -187,6 +196,7 @@ async function admitContinuation(
 			phase: "requested",
 			...(leftover ? { workspaceId: leftover.id } : {}),
 		},
+		requester,
 		project,
 		...(summary.title ? { sourceTitle: summary.title } : {}),
 	};
@@ -205,6 +215,7 @@ async function admitContinuation(
 			runObservation.send(sourceSessionId, "internal", (stage) =>
 				sendHostMessageToSession(
 					sourceSessionId,
+					requester(sourceSessionId),
 					CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
 					requestText(project),
 					details,
@@ -268,6 +279,7 @@ export function applyContinuation(sessionId: string, summary: string): Promise<s
 /** Revalidate, create the workspace and its chat (or reuse what a failed attempt left), hand over, link. */
 async function runContinuation(operation: Operation, summary: string): Promise<string> {
 	const { operationId, projectId, sourceWorkspaceId, sourceSessionId } = operation.state;
+	const guests = guestsDriving(sourceSessionId);
 	const project = openRepository(projectId);
 	if (!project) {
 		emit(operation, { phase: "failed", reason: "The project is no longer open." });
@@ -306,6 +318,7 @@ async function runContinuation(operation: Operation, summary: string): Promise<s
 			runObservation.send(targetSessionId, "internal", (stage) =>
 				sendHostMessageToSession(
 					targetSessionId,
+					withGuests(operation.requester(targetSessionId), guests),
 					CHAT_HANDOFF_CUSTOM_TYPE,
 					handoffText(details),
 					details,

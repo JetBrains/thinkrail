@@ -112,10 +112,12 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   muted notice. These states are assertable via `data-testid="compaction-notice"` +
   `data-status="running|done|failed|cancelled"`. A successful live end asks the app-integration transcript
   synchronizer to read Pi's canonical summary-plus-tail; reconnect does the same for a runtime from an older
-  connection generation. **No snapshot is installed while its host summary is streaming**, whether the need
-  came from reconnect or compaction: Pi's persisted `session.messages` omits the in-flight assistant partial,
-  and a revision fence cannot protect an update already folded before the read began. The synchronizer waits
-  for settlement and re-reads rather than deleting that partial and clearing its correlation id. A pending
+  connection generation, and for a chat the phone stopped hearing (§ Shared chats). **A read that finds the
+  run still going is installed at once** as a running snapshot, and read again at settlement: a run waiting on
+  the user's answer never settles by itself, so waiting would hide the very question it waits on. Pi's
+  `session.messages` omits the in-flight assistant partial, so `reconcileSession` merges rather than replaces
+  (the store SPEC). A compaction-only need still waits for settlement: that chat heard every event and only
+  its marker row changes. A pending
   connection-generation sync dominates even when the same read also satisfies an unresolved compaction need.
   Transient transcript-read failures retry with a bounded backoff; only exhaustion
   raises the refresh error, and a new generation/compaction key gets a fresh budget. Store reconciliation
@@ -761,6 +763,42 @@ manual collapse survives. Any other request (no anchor, or one the transcript do
 composer in newest first), outside the virtualized list so it is visible in
 both message orders. *Rejected:* keeping the modal for non-MCP extensions — every dialog had the same
 "strange popup" problem, and an anchored prompt shows exactly what is being approved.
+
+## Shared chats
+
+A chat shared with other people ([[module-contracts]] § Share, [[submodule-server-host]] § Share):
+
+- **Authors.** A user bubble whose message carries `author` shows `AuthorLine` — "Misha · Laptop" — above
+  it (`data-testid="message-author"`), unless the author is this connection's own person
+  (`ChatSelfContext`, provided by `ChatView` from `selectSelfPersonId`): everyone sees the others' names,
+  nobody their own. A tool result's `answeredBy` (kept on `ToolResultState` from the hydrated transcript
+  and the live `toolResult` message, across a later `tool_execution_end`) shows "Answered by Olya" under the
+  card, the routine step and the bare tool alike (`AnsweredBy`).
+- **Presence.** `ChatView` reports the chat it shows — the most recently mounted chat view — and, only while
+  someone else looks at it, typing from the draft (renewed every 3 s, stopped 4 s after the last keystroke or
+  when the draft empties; `usePresenceReport` in `sharedChatWire.ts`, re-sent after every reconnect).
+  `ChatHeader`'s `people` slot shows the other viewers' initials (`ChatPeople`) first in the right cluster,
+  and `TypingLine` ("Misha is typing…") sits beside the composer, on the transcript's side of it.
+- **Roles.** What the chat offers follows `selectAllows` ([[submodule-web-store]]) — the method's
+  `METHOD_POLICIES` entry against the welcome's principal, as the host authorizes — never a role compared
+  by hand. Without `session.prompt` the composer is `ViewOnlyNotice`, carrying the island's run status
+  and bubbles; in newest first it stands under the header. Without `session.respondToTool`
+  `ChatTranscript` sets the interaction context's `answers: false` (the plan page's live card too), so
+  `useToolInteraction` hands no `interaction` (every interactive card read-only, without Skip or Submit)
+  and nothing docks; a pending dialog the connection may not answer (`selectAnswersDialog`: as
+  `session.extUiReply`, raised to its `answerAccess`, `admin` of the host) is never shown, though the
+  host already withholds it. A scoped guest gets no Skills row (its catalog is host-wide).
+- **The guest approval.** A select with `guestApproval` renders inside `ExtUiPrompt` (anchored on its call
+  like any dialog, `data-approval="guest"`) with the web's own words: "Misha's request wants to run bash",
+  a line saying it runs as the owner, the call's input, and **Allow once** · **Allow for Misha in this
+  chat** · **Deny** (values `once` / `guest` / `deny`). Only an owner's client ever receives it; a guest's
+  chat shows `AwaitingOtherLine` while `hostState.awaitingOther` holds.
+- **Interest.** The mobile shell opts in (`useChatInterest`) and names the chat screen it shows
+  (`useShownChat`), so the phone gets `pi.event` only for that chat; a chat it stops showing is marked
+  stale (`markTranscriptsStale`) and re-reads its transcript when shown again, also in mid-run. `useShownChat`
+  is a layout effect so the subscribe leaves before the chat's own read: no event falls between the two.
+  Every chat it starts to hear on a narrowed connection is marked stale too: the phone loads chats it never
+  showed, and a server's detail reads a hidden chat, so a loaded transcript does not mean a heard one.
 
 ## Interaction seams
 
@@ -1492,7 +1530,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   island so the header has room for it. The menu lists the full usage line (cost, ↑ ↓ R W), the context
   window, the rows `ChatView` builds with the pure `chatHeaderItems` (Resources with its live count, which
   reveals the Resources tool; MCP attention; the shell's `headerActions` for a saved chat, opaque to chat:
-  today the panels' *Remote control*; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
+  today the panels' *Share* and *Remote control*; Skills with its stale state), the `links`, and extension status texts. The trigger carries an
   attention dot (`headerNeedsAttention`: MCP attention, stale skills, or a link with a badge) and
   `data-resources-active` (the Resources count, for tests and assistive state). Below the `@md` chat width
   the cost/context figures leave the row; the menu's usage line keeps them. `links` are one row per chat

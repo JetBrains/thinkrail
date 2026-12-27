@@ -235,6 +235,33 @@ describe("session state pushes", () => {
 		expect(sent).toEqual([]);
 	});
 
+	test("a chat waiting on a guest's approval buzzes only the owner person's devices", async () => {
+		subscribe("d-owner", "owner");
+		subscribe("d-olya", "olya");
+		host.observe(record({ execution: "running", runId: "r1" }));
+		host.observe(
+			record({
+				execution: "running",
+				runId: "r1",
+				needsInput: {
+					interactionId: "extui_1",
+					kind: "dialog",
+					request: {
+						id: "extui_1",
+						sessionId: "s1",
+						kind: "select",
+						title: "Allow bash for Olya's request?",
+						options: ["once", "guest", "deny"],
+						answerAccess: "admin",
+						guestApproval: { guests: ["Olya"], tool: "bash" },
+					},
+				},
+			}),
+		);
+		await settle();
+		expect(sent.map((push) => push.url)).toEqual([fcm("d-owner")]);
+	});
+
 	test("a subscription its push service calls gone is dropped", async () => {
 		subscribe("d-owner", "owner");
 		statusOf = () => 410;

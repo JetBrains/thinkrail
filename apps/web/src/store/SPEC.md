@@ -105,6 +105,16 @@ roster's catalog reads ([[submodule-web-panels]]).
   whether this connection may manage the host: an `owner` role, or any connection to a pre-v149 host.
   **`selectMayAddProjects`** is whether it may add a project from a host folder (`project.open` and its
   siblings are `execute`): a `full` or `owner` role, or no principal (a pre-v149 host, or before a welcome).
+  **`presence`** (by session, from `presence.changed` through `applyPresence`; an empty viewer list drops
+  the chat) is reset by every welcome too. **`selectAllows(state, method, target, { atLeast })`** is the one
+  answer to what the UI offers: whether the host would let this connection make `method` on a chat or
+  workspace (or the host, with no target), from the method's `METHOD_POLICIES` entry, `ROLE_METHOD_ACCESS`
+  and the welcome principal — its host role, else a live share on the named resource or what holds it (any
+  share for a shared or catalog method naming none); true before v149 or before a welcome names the
+  connection. `selectAnswersDialog` applies it to a dialog's `answerAccess`. **`selectScopedGuest`** a person with shares and no host role, **`selectSelfPersonId`** the id a chat's
+  authors and viewers name this connection by. **`markTranscriptsStale`** resets chats' synced generations,
+  so a chat whose events the client stopped hearing (`client.subscribe`) re-reads its transcript when
+  shown, and no read already on its way installs.
   `installProjectSnapshot` remains the project-only primitive for focused
   callers. **`projects`** is the open rail in the host's order (`compareProjectRank` over `Project.rank`, so
   every repository listing and fallback follows the user's arrangement), while **`recentProjects`** is the
@@ -357,7 +367,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   `thinkingLevel` / **`eventRevision`** (browser-local, incremented for every
   received Pi event; the compare-and-install fence for an authoritative transcript read) /
   **`syncedConnectionGeneration`** (which connected host generation the runtime's transcript was last read
-  from) / `stats` / **`statsRefreshTick`** (browser-local invalidation for the mounted chat's authoritative
+  from) / **`runningSnapshotGeneration`** (the generation of the last transcript read installed in mid-run; it
+  satisfies the read only while the run goes on) / `stats` / **`statsRefreshTick`** (browser-local invalidation for the mounted chat's authoritative
   stats read) / `commands` / `draft` / **`readingAnchor`** (browser-local detached transcript position
   that survives the chat tab's unmount; written only by `chat` through `setChatReadingAnchor`) /
   **`composerFocusWonOver`** (browser-local: the tool call the session's host was waiting on when its last
@@ -519,7 +530,14 @@ roster's catalog reads ([[submodule-web-panels]]).
   compaction or reconnect. It compare-and-installs only at the expected Pi-event revision, rejects a removed
   workspace/session or cross-workspace identity, replaces turns/tool results/ask answers/queue/model/thinking
   + streaming state, and preserves draft/stats/statsRefreshTick/commands/extension UI/placement/history/focus. It marks the
-  connected generation and advances the revision so two reads cannot regress one another. When the latest
+  connected generation and advances the revision so two reads cannot regress one another. A **running**
+  summary merges instead: assistant turns newer than the snapshot's newest (by message `timestamp`) stay
+  after it with their correlation id, and live tool results and responses the snapshot lacks stay. Because the
+  wire keeps order, that snapshot also installs over a crossed revision, unless the read began before
+  **`snapshotFloor`**: the revision at which the chat last settled or was marked stale.
+  It marks only `runningSnapshotGeneration`, so the settled chat is read once more. An assistant `message_end`
+  whose start the client missed appends its turn while the chat runs, unless a turn already has its
+  `timestamp`. When the latest
   live compaction matches the durable record, its id + estimated-after count survive, and `resuming` survives
   only while the returned summary is still streaming. The
   pure **`reduceSessionEvent`** folds a `PiEvent` into a runtime. Every `message_end`, `compaction_end`,

@@ -74,6 +74,7 @@ import { copyText } from "../lib";
 import {
 	isChatWorkspace,
 	selectAgentReviewCommentCount,
+	selectAllows,
 	selectChatName,
 	selectChatTitle,
 	selectPromptMayQueue,
@@ -755,6 +756,9 @@ function PlanSessionLiveBody({
 }) {
 	const t = useT();
 	const runtime = useAppStore((s) => s.sessions[sessionId]);
+	const answers = useAppStore((s) =>
+		selectAllows(s, "session.respondToTool", { workspaceId, sessionId }),
+	);
 	const [focusScope] = useState<object>(() => ({}));
 	const actions = useMemo<ChatActions>(() => {
 		const focusSlot = () => slotRef.current?.focus({ preventScroll: true });
@@ -792,6 +796,7 @@ function PlanSessionLiveBody({
 						states: interactionStates,
 						focusScope,
 						awaitingToolCallId: awaitingToolCallIdOf(runtime?.hostState ?? null),
+						answers,
 					}}
 				>
 					<div data-testid="plan-ask" className="mb-8">

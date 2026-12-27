@@ -35,11 +35,22 @@ describe("routeAccess", () => {
 		expect(access("/attachments/a.png", "PUT")).toEqual({ access: "write", resources: [] });
 	});
 
-	test("reads fonts, images and extension assets host-wide; uploading a font changes the host", () => {
-		expect(access("/fonts/a.woff2")).toEqual({ access: "read", resources: [] });
+	test("shares fonts and extension assets with any granted reader; uploading a font changes the host", () => {
+		expect(access("/fonts/a.woff2")).toEqual({ access: "read", resources: [], shared: true });
 		expect(access("/fonts/a.woff2", "PUT")).toEqual({ access: "admin", resources: [] });
-		expect(access("/images/abc")).toEqual({ access: "read", resources: [] });
-		expect(access("/extensions/x/1/web.js")).toEqual({ access: "read", resources: [] });
+		expect(access("/extensions/x/1/web.js")).toEqual({
+			access: "read",
+			resources: [],
+			shared: true,
+		});
+	});
+
+	test("reads a chat image by the session in its path", () => {
+		expect(access("/images/s1/abc")).toEqual({
+			access: "read",
+			resources: [{ kind: "session", id: "s1" }],
+		});
+		expect(access("/images/")).toEqual({ access: "read", resources: [] });
 	});
 
 	test("dictation over the speech socket is a host-wide write", () => {

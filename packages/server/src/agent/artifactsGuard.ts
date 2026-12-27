@@ -47,6 +47,15 @@ function temporaryRoots(): string[] {
 	return [...roots];
 }
 
+/** Whether a tool's path argument names a place inside the session's folder, the way pi's tools read it. */
+export function isInsideWorkspace(path: string, cwd: string): boolean {
+	try {
+		return inside(realish(cwd), realish(resolvePiPath(path, cwd)));
+	} catch {
+		return false;
+	}
+}
+
 export function temporaryWriteTarget(path: string, cwd: string): string | null {
 	let target: string;
 	try {
