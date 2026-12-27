@@ -28,6 +28,7 @@ export function PlanCommitsMenu({
 }) {
 	const t = useT();
 	const now = useNow();
+	const [open, setOpen] = useState(false);
 	const [commits, setCommits] = useState<GitCommit[] | null>(null);
 	const generation = useRef(0);
 
@@ -48,7 +49,7 @@ export function PlanCommitsMenu({
 	const count = commits.length;
 
 	return (
-		<DropdownMenu>
+		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
@@ -56,6 +57,7 @@ export function PlanCommitsMenu({
 					iconLeft={GitCommitHorizontal}
 					iconRight={ChevronDown}
 					data-testid="plan-commits-trigger"
+					data-open={open}
 					tooltip={t("plan.commitsMenu.title")}
 					className="shrink-0"
 				>
