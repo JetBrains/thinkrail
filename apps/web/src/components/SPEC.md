@@ -79,6 +79,8 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
     thread about 13% busy with nothing else happening. `running-icon-strip` instead masks a 98-frame strip
     (30 per second) and steps it with `transform`, which the compositor runs without the main thread.
     Never animate a paint property here.
+    The old `animate-loader-*` utilities stay in `index.css` for installed extensions only: extension API v1
+    promises utility names ([[module-extension-sdk]]).
   - **The strip is generated** by `scripts/runningIcon.ts` ([[module-web-scripts]]) into
     `styles/generated/runningIcon.{svg,css}`. Letter strokes are clipped to `BRAND_MARK_SEGMENTS`, the same
     segments `BRAND_MARK_PATH` is joined from, so the badge cannot drift from the shell's mark. Cells are
