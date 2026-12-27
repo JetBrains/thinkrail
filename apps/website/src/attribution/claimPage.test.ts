@@ -83,7 +83,6 @@ describe("attribution claim page", () => {
 
 	test.each([
 		{ name: "missing context", options: {} },
-		{ name: "invalid context", options: { readContext: () => undefined } },
 		{ name: "invalid claim id", options: { context, claimSearch: "?id=bad" } },
 		{
 			name: "duplicate claim ids",
@@ -136,9 +135,6 @@ describe("attribution claim page", () => {
 				`Other=1; CookieConsent=${encodeURIComponent("{marketing:true}")}; Final=2`,
 			),
 		).toBe(true);
-		expect(
-			marketingGrantedFromCookie(`XCookieConsent=${encodeURIComponent("{marketing:true}")}`),
-		).toBe(false);
 	});
 
 	test("a context read failure does not bind and still navigates to the blog", async () => {

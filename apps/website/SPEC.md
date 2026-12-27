@@ -310,8 +310,8 @@ The existing GTM container remains Cookiebot's control plane; route-specific dow
 `thinkrail.ai` hostname condition plus Page Path, never another GTM container. Sharing the exact apex
 origin means Cookiebot scans and browser consent state apply to all three route families.
 
-Site tests pin production-host identity, disabled hosts, the Cookiebot adapter, every route key and
-stable desktop alias, event derivation, and initializer idempotence. The shared package tests the
+Site tests pin production-host identity, the Cookiebot adapter, every route key and stable desktop
+alias, event derivation, and initializer idempotence. The shared package tests the disabled hosts,
 PostHog/GTM, journey and capture contracts. The shared contract deliberately has no `posthog-js`
 dependency, pasted bootstrap, or static GTM `noscript` iframe.
 

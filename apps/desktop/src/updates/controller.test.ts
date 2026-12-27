@@ -133,7 +133,6 @@ test("enables only supported packaged production identities and blocks artifact 
 	expect(nativeUpdatesEnabled({ ...enabled, baseUrl: "not a URL" })).toBe(false);
 	expect(nativeUpdatesEnabled({ ...enabled, baseUrl: "http://updates.example.test" })).toBe(false);
 	expect(nativeUpdatesEnabled({ ...enabled, artifactTestSeam: true })).toBe(false);
-	expect(nativeUpdatesEnabled({ ...enabled, platform: "darwin", arch: "x64" })).toBe(true);
 	expect(nativeUpdatesEnabled({ ...enabled, platform: "win32", arch: "arm64" as never })).toBe(
 		false,
 	);

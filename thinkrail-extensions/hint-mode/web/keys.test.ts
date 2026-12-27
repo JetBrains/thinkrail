@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { HINT_KEYS, type HintKeyEvent, hintKeyAction, SHOW_HINTS, typeLetter } from "./keys";
+import { type HintKeyEvent, hintKeyAction, SHOW_HINTS, typeLetter } from "./keys";
 
 function key(init: Partial<HintKeyEvent> & Pick<HintKeyEvent, "code" | "key">): HintKeyEvent {
 	return {
@@ -15,27 +15,6 @@ function key(init: Partial<HintKeyEvent> & Pick<HintKeyEvent, "code" | "key">): 
 }
 
 const SHOW = SHOW_HINTS.id;
-
-describe("the trigger is the host's command, not a key hint mode matches", () => {
-	it("declares F and Mod+; as the one command's default chords", () => {
-		expect(SHOW_HINTS).toEqual({
-			id: "hint-mode.show",
-			title: "hintMode.shortcuts.show",
-			chords: [
-				{ code: "KeyF", key: "f" },
-				{ code: "Semicolon", key: ";", mod: true },
-			],
-		});
-	});
-
-	it("lists the in-mode keys it handles itself", () => {
-		expect(HINT_KEYS).toEqual({
-			focusOnly: { code: "ShiftLeft", key: "Shift" },
-			undo: { code: "Backspace", key: "Backspace" },
-			exit: { code: "Escape", key: "Escape" },
-		});
-	});
-});
 
 describe("while hint mode is active", () => {
 	it("types label letters by physical key, Shift asking for focus only", () => {

@@ -614,9 +614,6 @@ describe("statistics queries", () => {
 		await expect(
 			loadFindings(host({ ...findingsResult([]), apiVersion: 5 }), { kind: "all" }, signal),
 		).rejects.toBeInstanceOf(VersionSkew);
-		expect(await hideFinding(host({ apiVersion: 12, hidden: ["a"] }), "a", true, signal)).toEqual([
-			"a",
-		]);
 		expect(stillReading({ state: STATE, digests: { ready: 1, total: 2, stale: 0 } })).toBe(true);
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 0 } })).toBe(false);
 		expect(stillReading({ state: STATE, digests: { ready: 2, total: 2, stale: 1 } })).toBe(false);

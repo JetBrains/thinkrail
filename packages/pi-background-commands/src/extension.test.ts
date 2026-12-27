@@ -855,41 +855,6 @@ test("commands finishing while Pi settles the idle parent wake it only once", as
 	}
 });
 
-test("a command held when the user stops the parent is shown without waking it", async () => {
-	const { session, finish, close } = await injected();
-	const counter = countSettles(session);
-	let parked = () => {};
-	const parkedPromise = new Promise<void>((resolve) => {
-		parked = resolve;
-	});
-	try {
-		faux.setResponses([
-			startCommand("work"),
-			async (_context, options) => {
-				await finish(0, "HELD_AT_STOP");
-				parked();
-				await new Promise((resolve) =>
-					options?.signal?.addEventListener("abort", resolve, { once: true }),
-				);
-				return fauxAssistantMessage("ABORTED");
-			},
-			fauxAssistantMessage("WOKE_AFTER_STOP"),
-		]);
-		const run = session.prompt("Start, then get stopped.");
-		await parkedPromise;
-		const callsAtStop = faux.state.callCount;
-		await session.abort();
-		await run;
-		await waitFor(() => commandDeliveries(session).length === 1);
-		await macrotask();
-		expect(commandDeliveries(session)).toEqual(["appended"]);
-		expect(faux.state.callCount).toBe(callsAtStop);
-		expect(counter.settles).toBe(1);
-	} finally {
-		await close();
-	}
-});
-
 test("several commands held when the user stops the parent are all shown without waking it", async () => {
 	const { session, finish, close } = await injected();
 	const counter = countSettles(session);

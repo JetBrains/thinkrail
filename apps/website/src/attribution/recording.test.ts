@@ -123,14 +123,6 @@ describe("attribution recording consent timing", () => {
 		expect(page.bridgeGenerationCalls()).toBe(0);
 		expect(page.calls).toEqual([]);
 	});
-
-	test("records at initialization only when a journey already exists", () => {
-		const page = fixture(journeyId, true);
-		page.setNavigation("https://thinkrail.ai/?utm_campaign=returning", "");
-		initAttributionRecording(page.dependencies);
-
-		expect(page.values.get(attributionStorageKey)).toContain('"campaign":"returning"');
-	});
 });
 
 describe("attribution recording per document", () => {

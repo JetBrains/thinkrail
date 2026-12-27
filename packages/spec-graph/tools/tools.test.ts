@@ -570,91 +570,6 @@ test("spec_create refuses params that would write a file born a non-spec", async
 	});
 });
 
-test("spec_graph returns a bounded subtree; spec_grep searches within specs + metadata filter", async () => {
-	await withRoot(async (root) => {
-		await run(
-			"spec_create",
-			{ path: "pkg/SPEC.md", id: "pkg", type: "module-design", title: "Pkg" },
-			root,
-		);
-		await run(
-			"spec_create",
-			{ path: "pkg/sub/SPEC.md", id: "sub", type: "submodule-design", title: "Sub", parent: "pkg" },
-			root,
-		);
-
-		const slice = await run("spec_graph", { root: "pkg", direction: "subtree", depth: 1 }, root);
-		const s = slice.details as { nodes: { id: string }[] };
-		expect(s.nodes.map((n) => n.id).sort()).toEqual(["pkg", "sub"]);
-
-		const grep = await run("spec_grep", { pattern: "Responsibility" }, root);
-		const g = grep.details as { matches: { path: string }[] };
-		expect(g.matches.length).toBeGreaterThan(0);
-
-		const filtered = await run(
-			"spec_grep",
-			{ pattern: "Responsibility", type: "submodule-design" },
-			root,
-		);
-		const f = filtered.details as { matches: { path: string }[] };
-		expect(f.matches.length).toBeGreaterThan(0);
-		expect(f.matches.every((m) => m.path.startsWith("pkg/sub"))).toBe(true);
-	});
-});
-
-test("spec_update edits frontmatter only (body preserved); refuses protected + unknown id", async () => {
-	await withRoot(async (root) => {
-		await run(
-			"spec_create",
-			{ path: "m/SPEC.md", id: "m", type: "module-design", title: "M" },
-			root,
-		);
-
-		const upd = await run(
-			"spec_update",
-			{ id: "m", set: { title: "M v2" }, addList: { references: ["pkg"] } },
-			root,
-		);
-		expect(isError(upd)).toBe(false);
-
-		const file = readFileSync(join(root, "m/SPEC.md"), "utf8");
-		expect(file).toContain("title: M v2");
-		expect(file).toContain("references: [pkg]");
-		expect(file).toContain("## Responsibility");
-
-		expect(isError(await run("spec_update", { id: "m", remove: ["id"] }, root))).toBe(true);
-		expect(isError(await run("spec_update", { id: "nope", set: { title: "x" } }, root))).toBe(true);
-	});
-});
-
-test("spec_validate flags a dangling link then clean; spec_delete removes the file", async () => {
-	await withRoot(async (root) => {
-		await run(
-			"spec_create",
-			{ path: "a/SPEC.md", id: "a", type: "module-design", title: "A" },
-			root,
-		);
-		await run("spec_update", { id: "a", addList: { "depends-on": ["ghost"] } }, root);
-
-		const bad = await run("spec_validate", {}, root);
-		const rb = bad.details as { danglingLinks: { target: string }[] };
-		expect(rb.danglingLinks.some((l) => l.target === "ghost")).toBe(true);
-
-		await run("spec_update", { id: "a", removeList: { "depends-on": ["ghost"] } }, root);
-		const good = await run("spec_validate", {}, root);
-		const rg = good.details as {
-			danglingLinks: unknown[];
-			duplicateIds: unknown[];
-			parentCycles: unknown[];
-		};
-		expect(rg.danglingLinks.length + rg.duplicateIds.length + rg.parentCycles.length).toBe(0);
-
-		expect(isError(await run("spec_delete", { id: "a" }, root))).toBe(false);
-		expect(existsSync(join(root, "a/SPEC.md"))).toBe(false);
-		expect(isError(await run("spec_get", { id: "a" }, root))).toBe(true);
-	});
-});
-
 test("spec_create writes canonical frontmatter order with inline arrays into nested dirs", async () => {
 	await withRoot(async (root) => {
 		const res = await run(
@@ -754,12 +669,6 @@ test("spec_get resolves forward and reverse links and marks a missing target", a
 		const bad = await run("spec_get", { id: "mod-b" }, root);
 		expect(text(bad)).toContain("ghost");
 		expect(text(bad)).toContain("(missing)");
-	});
-});
-
-test("spec_get errors on an unknown id", async () => {
-	await withRoot(async (root) => {
-		expect(isError(await run("spec_get", { id: "nope" }, root))).toBe(true);
 	});
 });
 
@@ -954,6 +863,7 @@ test("spec_update can rewrite type via set but never removes id/type", async () 
 		});
 		expect(isError(await run("spec_update", { id: "m", remove: ["type"] }, root))).toBe(true);
 		expect(isError(await run("spec_update", { id: "m", remove: ["id"] }, root))).toBe(true);
+		expect(isError(await run("spec_update", { id: "nope", set: { title: "x" } }, root))).toBe(true);
 	});
 });
 

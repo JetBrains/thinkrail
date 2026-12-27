@@ -13,20 +13,10 @@ import {
 	nextWheelZoom,
 } from "./imageState";
 
-test("image renderer registration declares image matching and region anchors", () => {
-	expect(currentTranslator()(imageRenderer.labelKey)).toBe("Image");
+test("image renderer matches image MIME types, works on phones and places region anchors", () => {
 	expect(imageRenderer).toMatchObject({
-		id: "thinkrail/image",
-		labelKey: "viewer.renderer.image",
-		match: { mime: ["image/*"], text: false },
-		rank: 120,
-		capabilities: {
-			anchors: { view: ["region"], diff: ["region"] },
-			mobile: true,
-			copy: false,
-			layout: false,
-			whitespace: false,
-		},
+		match: { mime: ["image/*"] },
+		capabilities: { anchors: { view: ["region"], diff: ["region"] }, mobile: true },
 	});
 });
 

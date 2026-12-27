@@ -792,7 +792,6 @@ test("DAG cancel leaves never-admitted descendants pending and exact cancel dire
 		(state) => state.nodes[0]?.status === "cancelled" && state.nodes[1]?.status === "pending",
 	);
 	expect(cancelled.nodes[1]).toMatchObject({
-		status: "pending",
 		held: false,
 		cancelled: false,
 	});
@@ -1597,7 +1596,6 @@ test("oversized terminal commentary does not erase actual settlement or its save
 	const settled = await until(owner, dagId, (state) => state.nodes[0]?.status === "completed");
 	expect(settled.nodes[0]?.outcome?.stopReason).toBe("stop");
 	expect(settled.nodes[0]?.outcome?.historyEntryId).toBeString();
-	expect(settled.nodes[0]?.status).toBe("completed");
 	expect(settled.nodes[0]?.outcome?.finalText).toBeUndefined();
 	const diagnostic = settled.nodes[0]?.failure;
 	if (!diagnostic) throw new Error("Missing explicit capture diagnostic");

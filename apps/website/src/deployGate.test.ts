@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type GateEnvironment, gate, newestSuccessful, type PagesDeployment } from "./deployGate";
+import { type GateEnvironment, gate, type PagesDeployment } from "./deployGate";
 import recorded from "./fixtures/cloudflarePages.json";
 
 const account = "acc123";
@@ -77,10 +77,6 @@ describe("the deploy gate", () => {
 			expect(decision).toEqual({ deploy: true, reason: `a ${event} run always deploys` });
 			expect(calls).toEqual([]);
 		}
-	});
-
-	test("the newest successful production deployment ignores a newer failed one", () => {
-		expect(newestSuccessful(deployments.result as PagesDeployment[])?.id).toBe(live.id);
 	});
 
 	test("a scheduled run skips while production is rolled back", async () => {

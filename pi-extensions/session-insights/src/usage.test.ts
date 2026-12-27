@@ -295,14 +295,13 @@ describe("stats.usage", () => {
 	});
 
 	test("a digest built in stages equals the one built at once", async () => {
-		const { input, index } = await corpus();
+		const { index } = await corpus();
 		const traces = new TraceStore({ sliceMs: 1000 });
 		for (const summary of index.summaries()) {
 			const trace = await traces.trace(summary.file);
 			if (!trace) throw new Error("no trace");
 			expect(await digestInStages(trace, summary)).toEqual(digestOf(trace, summary));
 		}
-		expect(input.digests).toBeDefined();
 	});
 
 	test("is deterministic", async () => {

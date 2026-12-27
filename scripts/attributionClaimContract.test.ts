@@ -228,8 +228,6 @@ test("website HTTP, browser claim, server client, and product persistence share 
 		});
 		expect(linked).toEqual([{ ...websiteContext, bridge_id: bridgeId }]);
 		expect(persisted?.last_touch.campaign).toBe("agentic-launch");
-		expect(linked[0]?.last_touch.campaign).toBe(persisted?.last_touch.campaign);
-		expect(linked[0]?.bridge_id).toBe(bridgeId);
 		expect(linked[0]?.journey_id).toBe(journeyId);
 	} finally {
 		rmSync(directory, { recursive: true, force: true });

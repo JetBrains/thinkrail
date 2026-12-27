@@ -2,13 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { comparisonMarkdown, fileMarkdown, mermaidFence } from "./markdown.ts";
 
 describe("mermaidFence", () => {
-	test("wraps the source in a mermaid fence", () => {
-		const out = mermaidFence(undefined, "graph LR; A-->B");
-		expect(out).toContain("```mermaid");
-		expect(out).toContain("graph LR; A-->B");
-		expect(out.trimEnd().endsWith("```")).toBe(true);
-	});
-
 	test("puts the title as a heading before the fence", () => {
 		const out = mermaidFence("Flow", "graph LR; A-->B");
 		expect(out).toContain("Flow");

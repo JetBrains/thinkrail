@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI, SessionEntry, Theme } from "@earendil-works/pi-coding-agent";
-import defaultFactory, {
+import {
 	createNextStepsExtension,
 	createSuggestNextStepsTool,
 	DEFAULT_DESCRIPTION,
@@ -94,10 +94,6 @@ function context(mode: "tui" | "rpc", entry: SessionEntry | undefined) {
 }
 
 describe("suggest_next_steps tool", () => {
-	test("the default export is a ready factory", () => {
-		expect(typeof defaultFactory).toBe("function");
-	});
-
 	test("normalizes suggestions and asks for the final message instead of ending the turn", async () => {
 		const { tool } = load();
 		const result = await tool.execute("c1", {

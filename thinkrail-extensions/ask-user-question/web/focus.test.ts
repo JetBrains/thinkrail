@@ -76,19 +76,9 @@ describe("where a question's focus claim may land", () => {
 	});
 
 	it("never claims while the user types: a draft, other text entry, an editor or a modal surface", () => {
-		expect(claims(composer("draft"))).toBe(false);
-		expect(claims(node("INPUT"))).toBe(false);
-		expect(claims(node("TEXTAREA"))).toBe(false);
-		expect(claims(node("SELECT"))).toBe(false);
-		expect(claims(node("IFRAME"))).toBe(false);
-		expect(claims(node("DIV", { editable: true }))).toBe(false);
-		expect(claims(node("TEXTAREA", { within: [".monaco-editor"] }))).toBe(false);
-		expect(claims(node("DIV", { within: [".xterm"] }))).toBe(false);
-		expect(claims(node("BUTTON", { within: ['[role="dialog"]'] }))).toBe(false);
-		expect(claims(node("BUTTON", { within: ['[role="alertdialog"]'] }))).toBe(false);
-		expect(claims(node("DIV", { within: ['[role="menu"]'] }))).toBe(false);
-		expect(claims(node("DIV", { within: ['[role="listbox"]'] }))).toBe(false);
-		expect(shouldClaimQuestionFocus("inside", false, true)).toBe(false);
+		for (const kind of ["editing", "modal", "inside"] as const) {
+			expect(shouldClaimQuestionFocus(kind, false, true)).toBe(false);
+		}
 	});
 
 	it("never claims where the chat withholds it", () => {

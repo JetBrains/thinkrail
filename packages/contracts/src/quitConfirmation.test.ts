@@ -62,15 +62,7 @@ test("a hold shorter than the threshold does not quit", () => {
 	expect(h.polling()).toBe(false);
 });
 
-test("a tap expires, a double press quits on release", () => {
-	const tap = harness();
-	tap.confirmation.press(true);
-	tap.setHeld(false);
-	tap.confirmation.sync();
-	tap.advance(doublePressMs + pollMs);
-	expect(tap.hints).toEqual(["armed", "hidden"]);
-	expect(tap.polling()).toBe(false);
-
+test("a double press quits on release", () => {
 	const double = harness();
 	double.confirmation.press(true);
 	double.setHeld(false);

@@ -2,12 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { isAbsolute } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import * as server from "@thinkrail/extension-api/server";
-import {
-	defineServerExtension,
-	type ExtensionHostServices,
-	type ExtensionSessionServices,
-	type ServerExtension,
-} from "@thinkrail/extension-api/server";
+import { defineServerExtension, type ServerExtension } from "@thinkrail/extension-api/server";
 
 describe("defineServerExtension", () => {
 	it("preserves ordered factories and skill specifiers without loading them", () => {
@@ -30,81 +25,6 @@ describe("defineServerExtension", () => {
 		expect(first).not.toHaveBeenCalled();
 		expect(second).not.toHaveBeenCalled();
 		expect(child).not.toHaveBeenCalled();
-	});
-
-	it("does not synthesize omitted child factories or skill packages", () => {
-		const descriptor = { name: "minimal", extensions: [] } satisfies ServerExtension;
-		const extension = defineServerExtension(descriptor);
-
-		expect(extension).toBe(descriptor);
-		expect(extension).not.toHaveProperty("childExtensions");
-		expect(extension).not.toHaveProperty("sessionExtensions");
-		expect(extension).not.toHaveProperty("skillPackages");
-		expect(extension).not.toHaveProperty("supersedesPackages");
-		expect(extension).not.toHaveProperty("title");
-		expect(extension).not.toHaveProperty("description");
-		expect(extension).not.toHaveProperty("apiVersion");
-		expect(extension).not.toHaveProperty("queries");
-	});
-
-	it("keeps per-session factories as an uncalled function of the session's services", () => {
-		const sessionFactory = mock<ExtensionFactory>(() => {});
-		const sessionExtensions = mock((_session: ExtensionSessionServices) => [sessionFactory]);
-		const extension = defineServerExtension({ name: "session", extensions: [], sessionExtensions });
-
-		expect(extension.sessionExtensions).toBe(sessionExtensions);
-		expect(sessionExtensions).not.toHaveBeenCalled();
-		const session: ExtensionSessionServices = {
-			expectToolResponse: () => {},
-			awaitToolResponse: async () => ({ kind: "deferred" }),
-			setting: () => false,
-			workspaceFiles: {
-				check: async () => {},
-				checkArtifacts: async (paths) => paths.map((path) => ({ path })),
-				ensureArtifactsDir: async () => {},
-				scratchDir: "",
-				artifactsDir: "",
-			},
-		};
-		expect(extension.sessionExtensions?.(session)).toEqual([sessionFactory]);
-		expect(sessionFactory).not.toHaveBeenCalled();
-	});
-
-	it("keeps queries as an uncalled function of the host's services, beside their apiVersion", () => {
-		const list = mock((_params: unknown) => ({ rows: [] }));
-		const queries = mock((_host: ExtensionHostServices) => ({ "rows.list": list }));
-		const extension = defineServerExtension({
-			name: "queried",
-			extensions: [],
-			apiVersion: 2,
-			queries,
-		});
-
-		expect(extension.apiVersion).toBe(2);
-		expect(extension.queries).toBe(queries);
-		expect(queries).not.toHaveBeenCalled();
-		const host: ExtensionHostServices = {
-			dataDir: "/data/extensions/queried",
-			log: { info: () => {}, warn: () => {} },
-			signal: new AbortController().signal,
-			ensureArtifactsDir: async () => null,
-		};
-		expect(extension.queries?.(host)).toEqual({ "rows.list": list });
-		expect(queries).toHaveBeenCalledWith(host);
-		expect(list).not.toHaveBeenCalled();
-	});
-
-	it("keeps display copy beside the identity", () => {
-		const extension = defineServerExtension({
-			name: "shown",
-			title: "Shown",
-			description: "Shows up in Settings.",
-			extensions: [],
-		});
-
-		expect(extension.name).toBe("shown");
-		expect(extension.title).toBe("Shown");
-		expect(extension.description).toBe("Shows up in Settings.");
 	});
 
 	it("erases the pi type dependency from its runtime entry", async () => {

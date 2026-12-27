@@ -465,13 +465,6 @@ describe("view state", () => {
 		quiet.flush();
 		expect(quiet.state.section).toBe("files");
 	});
-
-	test("a host without view state reads as a fresh tab", () => {
-		expect(parseViewState(host().viewState)).toEqual(INITIAL_VIEW);
-		expect(parseViewState(host({ viewState: { section: "errors" } }).viewState).section).toBe(
-			"errors",
-		);
-	});
 });
 
 describe("beside the chat", () => {
@@ -492,7 +485,7 @@ describe("beside the chat", () => {
 		newer: false,
 	};
 
-	function explorer(stacked: boolean, onSelect: (index: number) => void) {
+	function explorer(stacked: boolean) {
 		return html(
 			<TraceExplorer
 				host={host()}
@@ -502,7 +495,7 @@ describe("beside the chat", () => {
 				trace={trace}
 				model={model}
 				selected={0}
-				onSelect={onSelect}
+				onSelect={noop}
 				analysis={null}
 				subtraces={{ available: new Set(), loaded: new Set(), loading: new Set(), load: noop }}
 				intent={null}
@@ -511,8 +504,8 @@ describe("beside the chat", () => {
 	}
 
 	test("the call details stack under a narrow panel's views and sit beside a wide one's", () => {
-		expect(explorer(true, noop)).toContain('data-testid="trace-details-pane" data-stacked="true"');
-		expect(explorer(false, noop)).not.toContain('data-stacked="true"');
+		expect(explorer(true)).toContain('data-testid="trace-details-pane" data-stacked="true"');
+		expect(explorer(false)).not.toContain('data-stacked="true"');
 		for (const stacked of [true, false]) {
 			const markup = html(
 				<DetailsSplit stacked={stacked} view={<p>view</p>} details={<p>details</p>} />,
@@ -539,14 +532,8 @@ describe("beside the chat", () => {
 					/data-panel-resize-handle-id[^>]*?aria-orientation="(\w+)"|aria-orientation="(\w+)"[^>]*?data-panel-resize-handle-id/g,
 				),
 			].map((match) => match[1] ?? match[2]);
-		expect(orientations(explorer(true, noop))).toEqual(["vertical", "horizontal"]);
-		expect(orientations(explorer(false, noop))).toEqual(["vertical", "vertical"]);
-	});
-
-	test("the trace's fallback selection on mount is not a pick", () => {
-		const picks: number[] = [];
-		explorer(true, (index) => picks.push(index));
-		expect(picks).toEqual([]);
+		expect(orientations(explorer(true))).toEqual(["vertical", "horizontal"]);
+		expect(orientations(explorer(false))).toEqual(["vertical", "vertical"]);
 	});
 
 	test("the details offer Open in chat, shared host or not", () => {

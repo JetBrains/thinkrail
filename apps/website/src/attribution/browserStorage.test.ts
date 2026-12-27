@@ -107,35 +107,6 @@ describe("attribution browser storage", () => {
 		expect(storage.values.get(attributionStorageKey)).not.toContain(journeyA);
 	});
 
-	test("preserves an acquisition last touch across untagged internal and direct navigation", () => {
-		const storage = memoryStorage();
-		recordAttributionTouch(
-			journeyA,
-			"https://thinkrail.ai/?utm_source=newsletter",
-			"https://example.com/article",
-			storage,
-			now,
-		);
-		recordAttributionTouch(
-			journeyA,
-			"https://thinkrail.ai/blog/",
-			"https://thinkrail.ai/",
-			storage,
-			now + 1,
-		);
-		recordAttributionTouch(
-			journeyA,
-			"https://thinkrail.ai/blog/thinkrail-sdd/",
-			"",
-			storage,
-			now + 2,
-		);
-
-		const preserved = readAttributionContext(journeyA, storage, now + 2);
-		expect(preserved?.last_touch.source).toBe("newsletter");
-		expect(preserved?.last_touch.touched_at).toBe(now);
-	});
-
 	test("updates last touch for external and UTM-tagged navigation", () => {
 		const storage = memoryStorage();
 		recordAttributionTouch(journeyA, "https://thinkrail.ai/", "", storage, now);

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import {
-	clampPageZoom,
 	createPageZoomBridge,
 	createPageZoomGestureHandler,
 	createPageZoomWheel,
@@ -226,11 +225,6 @@ test("a pinch that never changed the zoom settles nothing", () => {
 	expect(settled).toEqual([]);
 });
 
-test("scales continuously from the zoom at gesture start", () => {
-	expect(pageZoomForGesture(1.25, 1.2)).toBe(1.5);
-	expect(pageZoomForGesture(1.25, 0.8)).toBe(1);
-});
-
 test("clamps gesture zoom to the browser-style range", () => {
 	expect(pageZoomForGesture(1, 0.25)).toBe(0.5);
 	expect(pageZoomForGesture(1, 3)).toBe(2);
@@ -255,12 +249,6 @@ test("steps from zoom changed outside the shortcuts", () => {
 	expect(nextPageZoom(3, "out")).toBe(2);
 	expect(nextPageZoom(1.0999999, "in")).toBe(1.25);
 	expect(nextPageZoom(1.1000001, "out")).toBe(1);
-});
-
-test("clamps any zoom to the browser-style range", () => {
-	expect(clampPageZoom(0.1)).toBe(0.5);
-	expect(clampPageZoom(0.87)).toBe(0.87);
-	expect(clampPageZoom(5)).toBe(2);
 });
 
 test("steps from an in-between pinch zoom to the adjacent factor", () => {

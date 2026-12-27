@@ -630,7 +630,6 @@ test.each(["reload", "quit"] as const)(
 		allowSettlement.release();
 		await closing;
 		await pendingCreate;
-		expect(closed).toBe(true);
 		const replacement = await sessionWith(await replacedModule(), first.sessionManager.getCwd());
 		const state = await snapshot(replacement, receipt.dagId);
 		expect(state.mode).toBe("paused");

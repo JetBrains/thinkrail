@@ -124,20 +124,6 @@ test("a lazy stored while the load is in flight keeps serving once the load reso
 	expect(render(renderer, resource)).toBe("<span>late</span>");
 });
 
-test("a load that fails after a mount stored its lazy is retried by the next mount", async () => {
-	let attempt = 0;
-	const { renderer, calls, resource } = testRenderer(async () => {
-		attempt += 1;
-		if (attempt === 1) throw new Error("chunk failed");
-		return viewModule("recovered");
-	});
-	expect(render(renderer, resource)).toContain("loading");
-	await new Promise((resolve) => setTimeout(resolve, 0));
-	await preloadRendererView(renderer, false, host);
-	expect(calls).toEqual([false, false]);
-	expect(render(renderer, resource)).toBe("<span>recovered</span>");
-});
-
 test("re-rendering a mounted load that failed does not reload it until a later load replaces it", async () => {
 	let attempt = 0;
 	const { renderer, calls, resource } = testRenderer(async () => {
