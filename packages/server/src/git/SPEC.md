@@ -405,7 +405,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   check's output C-quotes a name with a `"`, `\` or control character (`-z` needs `--stdin`), so each
   line is unquoted before use. The rule pass cannot see an index-only `.gitignore` (skip-worktree),
   even outside sparse checkout. Only a missing index in a new repository or an ordinary v2 index
-  permits that pass. Extended flags require v3 or later. Sparse, split (including a v2 delta),
+  permits that pass. A complete small index without a `link` extension cannot be split.
+  Extended flags require v3 or later. Sparse, split (including a v2 delta),
   redirected and uncertain indexes use Git's indexed checks for every group size. No index state
   survives a request. For a workspace inside a repository, look for the nearest enclosing
   Git directory before filtering. Indexed stdin rescans that parent's index for every path.
@@ -415,8 +416,8 @@ additions remain visible; the host never rewrites the user's repository or globa
   timeout adds only what git printed before it stopped. For Files, `prepareSiblingIgnores` uses one
   indexed check for small shared listings within a conservative command-line budget, unless the
   index is at least 1 MiB and allows filtering. Reading a large index costs more than launching
-  Git for a few clean siblings. For a large index a literal name, directory or extension rule
-  in the first 4 KiB of the root ignore file hints that a small group may need the index anyway.
+  Git for a few clean siblings. For a large index names and simple globs in the first 4 KiB
+  of the root ignore file hint that a small group may need the index anyway.
   In that case use one indexed command. The hint never decides a path's status. In larger groups, a successful rule filter
   releases listings with no matches immediately. Only listings with candidates wait for the
   shared index check or its recovery. When candidates exceed one command, pack whole directories

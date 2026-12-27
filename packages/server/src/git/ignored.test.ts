@@ -242,6 +242,12 @@ test("two clean sibling listings avoid reading a large v2 index", async () => {
 	expect(await ignoredPaths(nested, clean)).toEqual(new Set());
 	expect(spy.mock.calls).toHaveLength(3);
 	expect(spy.mock.calls[2]?.[1]).toContain("--no-index");
+	writeFileSync(join(dir, ".gitignore"), "**/x.l?g\n!other/x.log\n");
+	const wildcard = await prepareSiblingIgnores(dir, ["src/x.log", "other/x.log"]);
+	expect((await wildcard(["src/x.log"])).has("src/x.log")).toBe(true);
+	expect((await wildcard(["other/x.log"])).has("other/x.log")).toBe(false);
+	expect(spy.mock.calls).toHaveLength(4);
+	expect(spy.mock.calls[3]?.[1]).not.toContain("--no-index");
 });
 
 test("ignoredPaths reports nothing outside a repository", async () => {

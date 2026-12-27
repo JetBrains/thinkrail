@@ -71,22 +71,21 @@ async function likelyMatch(worktreePath: string, paths: readonly string[]) {
 	try {
 		if (!(await file.stat()).isFile()) return false;
 		const { buffer, bytesRead } = await file.read(Buffer.alloc(HINT_BYTES));
-		const rules = new Set(
-			buffer
-				.toString("utf8", 0, bytesRead)
-				.split(/\r?\n/)
-				.map((line) => line.replace(/^\//, "")),
-		);
-		return paths.some((path) => {
+		const names = new Set(paths);
+		for (const path of paths) {
 			const dir = directory(path);
-			const name = path.slice(dir.length);
-			if (rules.has(path) || rules.has(name) || rules.has(dir) || rules.has(`${name}/`))
-				return true;
-			const dot = name.lastIndexOf(".");
-			if (dot < 0) return false;
-			const extension = `*${name.slice(dot)}`;
-			return rules.has(extension) || rules.has(dir + extension);
-		});
+			names.add(dir.slice(0, -1));
+			names.add(path.slice(dir.length));
+		}
+		for (const line of buffer.toString("utf8", 0, bytesRead).split(/\r?\n/)) {
+			if (!line || line.startsWith("#") || line.startsWith("!")) continue;
+			const pattern = line.replace(/^\/|\/$/g, "");
+			if (names.has(pattern)) return true;
+			if (!/[?*]/.test(pattern) || pattern.includes("{")) continue;
+			const glob = new Bun.Glob(pattern);
+			for (const name of names) if (glob.match(name)) return true;
+		}
+		return false;
 	} finally {
 		await file.close();
 	}
@@ -126,13 +125,15 @@ async function checkPlan(
 			}
 			return "index";
 		}
-		const header = Buffer.alloc(8);
+		const header = Buffer.alloc(stat.size <= HINT_BYTES ? stat.size : 8);
 		if (
-			readSync(fd, header) !== 8 ||
+			header.length < 8 ||
+			readSync(fd, header) !== header.length ||
 			header.toString("latin1", 0, 4) !== "DIRC" ||
 			header.readUInt32BE(4) !== 2
 		)
 			return "index";
+		if (header.length === stat.size && !header.includes("link")) return "rules";
 	} catch {
 		return "index";
 	} finally {
