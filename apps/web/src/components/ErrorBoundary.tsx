@@ -39,6 +39,7 @@ type Props = {
 	label?: string;
 	reportId?: string;
 	resetKeys?: readonly unknown[];
+	wrapFallback?: (fallback: ReactNode) => ReactNode;
 };
 
 type State = { error: Error | null };
@@ -68,7 +69,7 @@ export class ErrorBoundary extends Component<Props, State> {
 	override render(): ReactNode {
 		const { error } = this.state;
 		if (!error) return this.props.children;
-		return (
+		const fallback = (
 			<PanelErrorFallback
 				label={this.props.label}
 				error={error}
@@ -76,6 +77,7 @@ export class ErrorBoundary extends Component<Props, State> {
 				isChunkError={isChunkLoadError(error)}
 			/>
 		);
+		return this.props.wrapFallback?.(fallback) ?? fallback;
 	}
 }
 
@@ -114,6 +116,7 @@ function PanelErrorFallback({
 						variant="outline"
 						size="m"
 						iconLeft={RefreshCw}
+						tabIndex={0}
 						data-testid="error-reload"
 						onClick={() => window.location.reload()}
 					>
@@ -124,6 +127,7 @@ function PanelErrorFallback({
 						variant="outline"
 						size="m"
 						iconLeft={RotateCcw}
+						tabIndex={0}
 						data-testid="error-retry"
 						onClick={reset}
 					>

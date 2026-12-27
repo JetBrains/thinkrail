@@ -23,6 +23,8 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   - classifies failed dynamic `import()`s via the pure, unit-tested **`isChunkLoadError`** (stale Vite
     chunk / 504 / Safari "module script failed") and steers those to a page **reload** (re-fetches the
     chunk) rather than an in-place retry;
+  - lets a caller place the fallback with `wrapFallback` (Settings makes it a row, so its keyboard walk reaches
+    Reload);
   - logs the crash to the console (`componentDidCatch`) — the UI already degrades gracefully — and hands
     it with the boundary's untranslated `reportId` (never the displayed, translated `label`) to the one
     reporter installed via `setErrorBoundaryReporter` (wired by

@@ -321,4 +321,6 @@ background keyframe in `index.css` (no ring, so `focusUsage.test.ts` holds), hel
 the jump focused and fades into that fill ([COLOR.md](../styles/COLOR.md), *Active region*).
 
 Entering a section from its tab waits for the section's code the same way (`isSettingsSectionLoading`,
-`settingsSectionLoaded`). It lands only if that tab still has focus, and a jump or a section change cancels it.
+`settingsSectionLoaded`). It lands only if that tab still has focus, and a jump or a section change cancels it. Either wait
+ends when focus moves to Search, Close or anything else outside the tabs and the section, so a late landing never
+takes focus from where the user went.

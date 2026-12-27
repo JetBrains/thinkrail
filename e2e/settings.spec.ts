@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { unreachedInSection } from "./fixtures/settingsTree";
 
 test("settings shows the Local GitHub status block and degrades gh gracefully", async ({
 	page,
@@ -152,6 +153,7 @@ test("a Settings section whose code cannot load leaves the other sections usable
 	const dialog = page.getByTestId("settings-dialog");
 	await dialog.getByTestId("settings-nav-keyboard").click();
 	await expect(dialog.getByRole("alert")).toBeVisible();
+	expect(await unreachedInSection(page, "keyboard")).toEqual([]);
 
 	await dialog.getByTestId("settings-nav-appearance").click();
 	await expect(dialog.getByTestId("settings-appearance")).toBeVisible();
@@ -228,4 +230,37 @@ test("Enter on the tab of a section that is still loading enters it once it arri
 	await layout.click();
 	await expect(panel.locator('[data-setting-id="layout-presets"]')).toBeVisible();
 	await expect(layout).toBeFocused();
+});
+
+test("a jump into a section that is still loading leaves focus where the user moved it", async ({
+	page,
+}) => {
+	const held = Promise.withResolvers<void>();
+	await page.route(/\/assets\/LayoutSettings-[^/]+\.js$/, async (route) => {
+		await held.promise;
+		await route.continue();
+	});
+	await page.goto("/");
+	await page.getByTestId("open-settings").click();
+	const dialog = page.getByTestId("settings-dialog");
+	const search = dialog.getByTestId("settings-search");
+	await search.fill("Layout presets");
+	await dialog.locator('[data-result-id="layout-presets"]').click();
+	await expect(dialog.getByTestId("settings-section-loading")).toBeVisible();
+	const close = dialog.getByRole("button", { name: "Close", exact: true });
+	await close.focus();
+
+	held.resolve();
+	const preset = dialog.locator('#settings-panel [data-setting-id="layout-presets"]');
+	await expect(preset).toBeVisible();
+	await page.evaluate(
+		() =>
+			new Promise<void>((resolve) => {
+				let left = 70;
+				const tick = () => (left-- > 0 ? requestAnimationFrame(tick) : resolve());
+				tick();
+			}),
+	);
+	await expect(close).toBeFocused();
+	await expect(preset).not.toHaveAttribute("data-setting-flash");
 });

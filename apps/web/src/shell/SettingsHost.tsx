@@ -5,7 +5,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { preloadedLazy } from "../components/preloadedLazy";
 import { whenIdle, whenPageActive } from "../lib";
 import { preloadSettings, SettingsDialog } from "../panels/SettingsDialog";
-import { SETTING_ATTR } from "../settingsKit";
+import { SETTING_ATTR, SettingsLine } from "../settingsKit";
 import { useAppStore } from "../store";
 import { UpdateSettings, type useUpdates } from "../updates";
 import { useShortcutSearchEntries } from "./useShortcutSearchEntries";
@@ -30,7 +30,11 @@ function preloadAll(): void {
 function LazySection({ children }: { readonly children: ReactNode }) {
 	const t = useT();
 	return (
-		<ErrorBoundary label={t("settings.dialog.title")} reportId="settings-section">
+		<ErrorBoundary
+			label={t("settings.dialog.title")}
+			reportId="settings-section"
+			wrapFallback={(fallback) => <SettingsLine rowId="section-error">{fallback}</SettingsLine>}
+		>
 			<Suspense
 				fallback={
 					<div {...{ [SETTING_ATTR.sectionLoading]: "" }}>

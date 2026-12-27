@@ -241,6 +241,21 @@ export default function SettingsFrame({
 	});
 	useLayoutEffect(() => onMount(), []);
 
+	const onDialogFocus = useEffectEvent((focused: EventTarget | null) => {
+		if (jumpRun.current === null || !(focused instanceof HTMLElement)) return;
+		const expected =
+			focused === container ||
+			panelRef.current?.contains(focused) ||
+			focused.getAttribute("role") === "tab";
+		if (!expected) stopJump();
+	});
+	useEffect(() => {
+		if (!container) return;
+		const onFocusIn = (event: FocusEvent) => onDialogFocus(event.target);
+		container.addEventListener("focusin", onFocusIn);
+		return () => container.removeEventListener("focusin", onFocusIn);
+	}, [container]);
+
 	const selectSection = (next: SettingsSection) => {
 		stopJump();
 		clearSearch();
