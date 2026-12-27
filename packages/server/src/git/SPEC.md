@@ -399,19 +399,34 @@ additions remain visible; the host never rewrites the user's repository or globa
   magic, which would fail the run (`check-ignore` refuses `--literal-pathspecs`). One `--no-index` run
   reads every path from `--stdin -z`; only its matches get the index check, which takes them as arguments
   (one index pass per run, about 3× faster than `--stdin`, which rescans the index per path) in batches
-  of at most 512 paths and 24,000 characters, four at a time, each with its own 10 s deadline. That
+  of at most 1,024 paths and 24,000 characters, four at a time per listing group. All ignore checks
+  (including rule passes, watcher requests and retries) share eight FIFO slots per host process.
+  Each command's 10 s deadline starts on dispatch. Time in the queue is additional. That
   check's output C-quotes a name with a `"`, `\` or control character (`-z` needs `--stdin`), so each
-  line is unquoted before use. A sparse checkout skips the `--no-index` run, which doesn't read a
-  `.gitignore` that exists only in the index (skip-worktree); its mark is `info/sparse-checkout` in the
-  worktree's git dir, which `git sparse-checkout disable` leaves behind, costing only speed. The host uses
+  line is unquoted before use. The rule pass cannot see an index-only `.gitignore` (skip-worktree),
+  even outside sparse checkout. Only a missing index in a new repository or an ordinary v2 index
+  permits that pass. Extended flags require v3 or later. Sparse, split (including a v2 delta),
+  redirected and uncertain indexes use Git's indexed checks for every group size. No index state
+  survives a request. Without a local Git directory a single indexed stdin pass lets Git
+  discover a parent repository without launching many failing commands for a plain folder. The host uses
   it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
   timeout adds only what git printed before it stopped. For Files, `prepareSiblingIgnores` uses one
-  indexed check for small shared listings within a conservative command-line budget. This avoids
-  making a clean sibling wait through both phases. In larger groups, a successful rule filter
+  indexed check for small shared listings within a conservative command-line budget, unless the
+  index is at least 1 MiB and allows filtering. Reading a large index costs more than launching
+  Git for a few clean siblings. For a large index a literal name, directory or extension rule
+  in the first 4 KiB of the root ignore file hints that a small group may need the index anyway.
+  In that case use one indexed command. The hint never decides a path's status. In larger groups, a successful rule filter
   releases listings with no matches immediately. Only listings with candidates wait for the
-  shared index check or its recovery. Sparse checkouts always consult the index. A failed
-  filter cannot rule out any listing, even if Git printed some paths. A diagnostic can separate
-  one directory for an isolated check while the rest share at most one retry. Unresolved listings
+  shared index check or its recovery. When candidates exceed one command, pack whole directories
+  together within the argument budget. A directory that needs several commands owns its own result
+  and never waits for another directory's final wave. Sparse checkouts always consult the index. A failed
+  filter cannot rule out any listing, even if Git printed some paths. A repository discovery
+  failure with no output affects the whole worktree, so it doesn't fan out into per-listing retries.
+  For groups too small for a targeted retry, a bounded index prefix can hint at a gitlink by
+  its mode and a matching directory name. This only schedules checks separately. False positives
+  cost extra checks and misses use normal recovery. Only Git decides a path's status.
+  Within a failed group a diagnostic can separate one directory for an isolated check while
+  the rest share at most one retry. Unresolved listings
   each get their own check. No listing is dropped based on diagnostic text or another listing's timeout.
   Known limit: the index check still reads glob characters, so
   `a*` is not reported while a tracked `ab` exists.

@@ -76,6 +76,22 @@ test("ignoredPaths reports every match when the matches need several git runs", 
 	expect((await ignoredPaths(dir, many)).size).toBe(1500);
 });
 
+test("short paths use fewer processes without exceeding either argument budget", async () => {
+	const dir = repo();
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const paths = Array.from({ length: 3000 }, (_, i) => `src/${i}.log`);
+	expect(await ignoredPaths(dir, paths)).toEqual(new Set(paths));
+	const batches = spy.mock.calls.slice(1).map(([, args]) => args.slice(4));
+	expect(batches.map((args) => args.length)).toEqual([1024, 1024, 952]);
+	const long = Array.from({ length: 450 }, (_, i) => `src/${"n".repeat(65)}-${i}.log`);
+	expect(await ignoredPaths(dir, long)).toEqual(new Set(long));
+	expect(spy.mock.calls).toHaveLength(7);
+	for (const [, args] of spy.mock.calls) expect(args.slice(4).join(" ").length).toBeLessThan(24000);
+});
+
 test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the index", async () => {
 	const run = (cwd: string, ...args: string[]) => {
 		const result = Bun.spawnSync(["git", "-C", cwd, ...args]);
@@ -118,10 +134,170 @@ test("ignoredPaths reads a .gitignore that a sparse checkout keeps only in the i
 	}
 });
 
+test.each([
+	{ prefix: "", options: [] },
+	{ prefix: "packages/app/", options: [] },
+	{ prefix: "", options: ["--split-index"] },
+	{ prefix: "", options: ["--index-version=4"] },
+])(
+	"manual skip-worktree rules apply regardless of sibling group size (%o)",
+	async ({ prefix, options }) => {
+		const dir = repo();
+		const rule = `${prefix}.gitignore`;
+		const hidden = `${prefix}src/x.tr-skip`;
+		const exempt = `${prefix}docs/keep.tr-skip`;
+		for (const folder of ["src", "docs"]) mkdirSync(join(dir, prefix, folder), { recursive: true });
+		writeFileSync(join(dir, hidden), "");
+		writeFileSync(join(dir, exempt), "");
+		writeFileSync(join(dir, rule), "*.tr-skip\n!keep.tr-skip\n");
+		for (const args of [
+			["add", rule],
+			["update-index", "--skip-worktree", rule],
+			...(options.length ? [["update-index", ...options]] : []),
+		]) {
+			const run = Bun.spawnSync(["git", "-C", dir, ...args]);
+			if (!run.success) throw new Error(run.stderr.toString());
+		}
+		rmSync(join(dir, rule));
+
+		expect(await ignoredPaths(dir, [hidden])).toEqual(new Set([hidden]));
+		for (const size of [2, 128, 129]) {
+			const docs = [exempt, ...Array.from({ length: size - 2 }, (_, i) => `${prefix}docs/${i}.md`)];
+			const lookup = await prepareSiblingIgnores(dir, [hidden, ...docs]);
+			expect((await lookup([hidden])).has(hidden)).toBe(true);
+			expect((await lookup(docs)).has(exempt)).toBe(false);
+		}
+	},
+);
+
+test("rule checks, index checks and retries share eight slots across worktrees", async () => {
+	const dir = repo();
+	const gate = Promise.withResolvers<void>();
+	let active = 0;
+	let peak = 0;
+	const spy = spyOn(gitExec, "gitAsync").mockImplementation(async (_, args) => {
+		active++;
+		peak = Math.max(peak, active);
+		await gate.promise;
+		active--;
+		if (args.includes("--stdin")) return { ok: true, err: "", out: "./src/a.log\0" };
+		if (args.includes("./bad/x") && args.includes("./ok/y"))
+			return { ok: false, out: "", err: "timeout", failure: "timeout" };
+		return { ok: true, out: args.at(-1) === "./src/a.log" ? "./src/a.log\n" : "", err: "" };
+	});
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const tasks = Array.from({ length: 12 }, async (_, i) => {
+		if (i % 2 === 0) return ignoredPaths(dir, ["src/a.log"]);
+		const lookup = await prepareSiblingIgnores(root, ["bad/x", "ok/y"]);
+		await lookup(["bad/x"]);
+		return lookup(["ok/y"]);
+	});
+	gate.resolve();
+	const results = await Promise.all(tasks);
+	expect(peak).toBe(8);
+	expect(active).toBe(0);
+	expect(spy).toHaveBeenCalledTimes(30);
+	for (const [i, result] of results.entries())
+		expect(result).toEqual(new Set(i % 2 ? [] : ["src/a.log"]));
+});
+
+test("two clean sibling listings avoid reading a large v2 index", async () => {
+	const dir = repo();
+	const hash = Bun.spawnSync(["git", "-C", dir, "hash-object", "-w", ".gitignore"]);
+	if (!hash.success) throw new Error(hash.stderr.toString());
+	const blob = hash.stdout.toString().trim();
+	const entries = join(root, "entries");
+	writeFileSync(
+		entries,
+		Array.from(
+			{ length: 65_536 },
+			(_, i) => `100644 ${blob}\ttracked/${String(i).padStart(5, "0")}.ts\n`,
+		).join(""),
+	);
+	const add = Bun.spawnSync(
+		["git", "-C", dir, "update-index", "--index-version=2", "--index-info"],
+		{ stdin: Bun.file(entries) },
+	);
+	if (!add.success) throw new Error(add.stderr.toString());
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, ["src/y.ts", "other/y.ts"]);
+	expect(await lookup(["src/y.ts"])).toEqual(new Set());
+	expect(await lookup(["other/y.ts"])).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(1);
+	expect(spy.mock.calls[0]?.[1]).toContain("--no-index");
+	writeFileSync(join(dir, ".gitignore"), "*.log\n!keep.log\n");
+	const mixed = await prepareSiblingIgnores(dir, ["src/x.log", "other/keep.log"]);
+	expect((await mixed(["src/x.log"])).has("src/x.log")).toBe(true);
+	expect((await mixed(["other/keep.log"])).has("other/keep.log")).toBe(false);
+	expect(spy.mock.calls).toHaveLength(2);
+	expect(spy.mock.calls[1]?.[1]).not.toContain("--no-index");
+});
+
 test("ignoredPaths reports nothing outside a repository", async () => {
 	const plain = join(root, "plain");
 	mkdirSync(plain);
 	expect(await ignoredPaths(plain, ["a.log"])).toEqual(new Set());
+});
+
+test("an absent repository fails once without retrying every listing", async () => {
+	const plain = join(root, "empty");
+	mkdirSync(plain);
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const paths = Array.from({ length: 32 }, (_, i) => `d${i}/x.log`);
+	const lookup = await prepareSiblingIgnores(plain, paths);
+	for (const path of paths) expect(await lookup([path])).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(1);
+	const wide = Array.from({ length: 3000 }, (_, i) => `a/${i}.log`);
+	expect(await ignoredPaths(plain, wide)).toEqual(new Set());
+	const shared = await prepareSiblingIgnores(plain, [...wide, "b/y"]);
+	expect(await shared(wide)).toEqual(new Set());
+	expect(await shared(["b/y"])).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(3);
+});
+
+test("a nested worktree path still consults the enclosing repository", async () => {
+	const dir = join(repo(), "src");
+	expect(await ignoredPaths(dir, ["x.log", "y.ts"])).toEqual(new Set(["x.log"]));
+	const many = Array.from({ length: 513 }, (_, i) => `a/${i}.ts`);
+	const lookup = await prepareSiblingIgnores(dir, [...many, "b/x.log"]);
+	expect((await lookup(["b/x.log"])).has("b/x.log")).toBe(true);
+});
+
+test("an indexed gitlink does not delay a clean sibling with a failed shared attempt", async () => {
+	const dir = repo();
+	const gitlink = Bun.spawnSync([
+		"git",
+		"-C",
+		dir,
+		"update-index",
+		"--add",
+		"--cacheinfo",
+		`160000,${"1".repeat(40)},sub`,
+	]);
+	if (!gitlink.success) throw new Error(gitlink.stderr.toString());
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, ["sub/inside.ts", "src/y.ts"]);
+	expect(await Promise.all([lookup(["sub/inside.ts"]), lookup(["src/y.ts"])])).toEqual([
+		new Set(),
+		new Set(),
+	]);
+	expect(spy.mock.calls).toHaveLength(2);
+	const siblings = Array.from({ length: 12 }, (_, i) => `s${i}/x.log`);
+	const group = await prepareSiblingIgnores(dir, ["sub/inside.ts", ...siblings]);
+	expect(await group(["sub/inside.ts"])).toEqual(new Set());
+	for (const path of siblings) expect((await group([path])).has(path)).toBe(true);
+	expect(spy.mock.calls).toHaveLength(4);
 });
 
 test("ignoredPaths does not report a folder that holds a tracked file", async () => {
@@ -263,6 +439,40 @@ test("an index retry only resubmits the remaining candidates after a successful 
 	expect(await lookup([refused])).toEqual(new Set([refused]));
 	expect(spy.mock.calls).toHaveLength(4);
 });
+
+test.each([false, true])(
+	"a wide listing finishes without waiting for a wider directory (reversed: %o)",
+	async (reversed) => {
+		const dir = repo();
+		const wide = Array.from({ length: 513 }, (_, i) => `wide/${i}.log`);
+		const wider = Array.from({ length: 3000 }, (_, i) => `wider/${i}.log`);
+		const paths = reversed ? [...wider, ...wide] : [...wide, ...wider];
+		const release = Promise.withResolvers<void>();
+		const order: string[] = [];
+		const spy = spyOn(gitExec, "gitAsync").mockImplementation(async (_, args) => {
+			if (args.includes("--no-index"))
+				return { ok: true, out: paths.map((p) => `./${p}\0`).join(""), err: "" };
+			if (args.some((arg) => arg.startsWith("./wider/"))) await release.promise;
+			return { ok: true, out: args.slice(4).join("\n"), err: "" };
+		});
+		onTestFinished(() => {
+			spy.mockRestore();
+		});
+		const lookup = await prepareSiblingIgnores(dir, paths);
+		const a = Promise.resolve(lookup(wide)).then((found) => {
+			order.push("wide");
+			return found;
+		});
+		const b = lookup(wider);
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		order.push("release");
+		release.resolve();
+		const [small, large] = await Promise.all([a, b]);
+		expect(order).toEqual(["wide", "release"]);
+		expect(small).toEqual(new Set(wide));
+		expect(large).toEqual(new Set(wider));
+	},
+);
 
 test("a failed shared rule pass falls back to the full listing including tracked paths", async () => {
 	const dir = repo();

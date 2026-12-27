@@ -1,11 +1,26 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+	closeSync,
+	constants,
+	existsSync,
+	fstatSync,
+	openSync,
+	readFileSync,
+	readSync,
+	statSync,
+} from "node:fs";
+import { open, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { type GitResult, gitAsync } from "./gitExec";
+import { type GitResult, gitAsync, nonInteractiveGitEnv } from "./gitExec";
 
 const TIMEOUT_MS = 10_000;
-const PATHS_PER_RUN = 512;
+const PATHS_PER_RUN = 1024;
 const MAX_ARGS_CHARS = 24_000;
 const PARALLEL_RUNS = 4;
+const MAX_ACTIVE_CHECKS = 8;
+const LARGE_INDEX_BYTES = 1024 * 1024;
+const MIN_RETRY_PATHS = 16;
+const HINT_BYTES = 4096;
+const GITLINK_MODE = Buffer.from([0, 0, 0xe0, 0]);
 const C_ESCAPES: Readonly<Record<string, number>> = {
 	a: 7,
 	b: 8,
@@ -31,9 +46,85 @@ function gitDirOf(worktreePath: string): string | null {
 	}
 }
 
-function mayBeSparse(worktreePath: string): boolean {
+async function likelyMatch(worktreePath: string, paths: readonly string[]) {
+	const file = await open(
+		join(worktreePath, ".gitignore"),
+		constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
+	);
+	try {
+		if (!(await file.stat()).isFile()) return false;
+		const { buffer, bytesRead } = await file.read(Buffer.alloc(HINT_BYTES));
+		const rules = new Set(
+			buffer
+				.toString("utf8", 0, bytesRead)
+				.split(/\r?\n/)
+				.map((line) => line.replace(/^\//, "")),
+		);
+		return paths.some((path) => {
+			const dir = directory(path);
+			const name = path.slice(dir.length);
+			if (rules.has(path) || rules.has(name) || rules.has(dir) || rules.has(`${name}/`))
+				return true;
+			const dot = name.lastIndexOf(".");
+			if (dot < 0) return false;
+			const extension = `*${name.slice(dot)}`;
+			return rules.has(extension) || rules.has(dir + extension);
+		});
+	} finally {
+		await file.close();
+	}
+}
+
+async function checkPlan(
+	worktreePath: string,
+	group?: readonly string[],
+): Promise<"index" | "rules" | "discover" | { separate: string }> {
+	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
+		return "index";
 	const gitDir = gitDirOf(worktreePath);
-	return gitDir !== null && existsSync(join(gitDir, "info", "sparse-checkout"));
+	if (!gitDir) return group && smallListing(group) ? "index" : "discover";
+	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
+	const direct = group && smallListing(group);
+	let fd: number;
+	try {
+		fd = openSync(join(gitDir, "index"), constants.O_RDONLY | constants.O_NONBLOCK);
+	} catch (error) {
+		return !direct && (error as NodeJS.ErrnoException).code === "ENOENT" ? "rules" : "index";
+	}
+	try {
+		const stat = fstatSync(fd);
+		if (!stat.isFile()) return "index";
+		if (direct && stat.size < LARGE_INDEX_BYTES) {
+			if (group.length < MIN_RETRY_PATHS) {
+				const prefix = Buffer.alloc(Math.min(stat.size, HINT_BYTES));
+				readSync(fd, prefix);
+				if (prefix.includes(GITLINK_MODE)) {
+					const dir = group
+						.map(directory)
+						.find((name) => prefix.includes(`${name.slice(0, -1)}\0`));
+					if (dir) return { separate: dir };
+				}
+			}
+			return "index";
+		}
+		const header = Buffer.alloc(8);
+		if (
+			readSync(fd, header) !== 8 ||
+			header.toString("latin1", 0, 4) !== "DIRC" ||
+			header.readUInt32BE(4) !== 2
+		)
+			return "index";
+	} catch {
+		return "index";
+	} finally {
+		closeSync(fd);
+	}
+	try {
+		if ((await readdir(gitDir)).some((file) => file.startsWith("sharedindex."))) return "index";
+	} catch {
+		return "index";
+	}
+	return direct && (await likelyMatch(worktreePath, group).catch(() => false)) ? "index" : "rules";
 }
 
 function unquoteGitPath(line: string): string {
@@ -87,20 +178,53 @@ function indexMatches(out: string) {
 		.map((path) => path.slice(2));
 }
 
+function directory(path: string) {
+	return path.slice(0, path.lastIndexOf("/") + 1);
+}
+
+function argSize(paths: readonly string[]) {
+	return paths.reduce((n, p) => n + p.length + 3, 0);
+}
+
 function smallListing(paths: readonly string[]) {
-	return paths.length <= 128 && paths.reduce((n, p) => n + p.length + 3, 0) <= 16_000;
+	return paths.length <= 128 && argSize(paths) <= 16_000;
 }
 
 function failed(run: GitResult): boolean {
 	return !run.ok && Boolean(run.failure || run.err || run.out);
 }
 
-async function matchingAnyRule(worktreePath: string, paths: readonly string[]) {
-	const run = await gitAsync(worktreePath, ["check-ignore", "--no-index", "--stdin", "-z"], {
-		timeoutMs: TIMEOUT_MS,
-		raw: true,
-		stdin: new Blob(["./", paths.join("\0./"), "\0"]),
-	});
+let activeChecks = 0;
+const waiting: Array<() => void> = [];
+
+async function runIgnore(worktreePath: string, args: string[], stdin?: Blob) {
+	if (activeChecks < MAX_ACTIVE_CHECKS) activeChecks++;
+	else await new Promise<void>((resolve) => waiting.push(resolve));
+	try {
+		return await gitAsync(worktreePath, args, {
+			env: { ...nonInteractiveGitEnv(), LC_ALL: "C" },
+			timeoutMs: TIMEOUT_MS,
+			raw: true,
+			...(stdin ? { stdin } : {}),
+		});
+	} finally {
+		const next = waiting.shift();
+		if (next) next();
+		else activeChecks--;
+	}
+}
+
+async function checkStdin(
+	worktreePath: string,
+	paths: readonly string[],
+	plan: "rules" | "discover",
+) {
+	const args = plan === "rules" ? ["check-ignore", "--no-index"] : ["check-ignore"];
+	const run = await runIgnore(
+		worktreePath,
+		[...args, "--stdin", "-z"],
+		new Blob(["./", paths.join("\0./"), "\0"]),
+	);
 	const matched = run.out
 		.split("\0")
 		.filter((path) => path.startsWith("./"))
@@ -113,12 +237,11 @@ async function checkIndex(worktreePath: string, paths: readonly string[], shared
 	let failedRun: GitResult | undefined;
 	const batches = argBatches(paths);
 	for (let at = 0; at < batches.length; at += PARALLEL_RUNS) {
-		const runs = batches.slice(at, at + PARALLEL_RUNS).map((batch) =>
-			gitAsync(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...batch], {
-				timeoutMs: TIMEOUT_MS,
-				raw: true,
-			}),
-		);
+		const runs = batches
+			.slice(at, at + PARALLEL_RUNS)
+			.map((batch) =>
+				runIgnore(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...batch]),
+			);
 		for (const run of await Promise.all(runs)) {
 			if (failed(run)) failedRun = run;
 			for (const path of indexMatches(run.out)) ignored.add(path);
@@ -130,9 +253,9 @@ async function checkIndex(worktreePath: string, paths: readonly string[], shared
 
 export async function ignoredPaths(worktreePath: string, paths: readonly string[]) {
 	if (!paths.length) return new Set<string>();
-	const matched = mayBeSparse(worktreePath)
-		? paths
-		: (await matchingAnyRule(worktreePath, paths)).matched;
+	const plan = await checkPlan(worktreePath);
+	if (plan === "discover") return new Set((await checkStdin(worktreePath, paths, plan)).matched);
+	const matched = plan === "rules" ? (await checkStdin(worktreePath, paths, plan)).matched : paths;
 	return (await checkIndex(worktreePath, matched, false)).ignored;
 }
 
@@ -149,32 +272,88 @@ async function sharedChecks(
 		return ignoredPaths(worktreePath, listing);
 	}
 
-	function recover(run: GitResult, indexed?: readonly string[]): Lookup {
-		if (retry || run.failure || paths.length < 16) return isolated;
-		const failedPaths = indexed ?? paths;
-		const refused = failedPaths.find((path) => run.err.includes(`'./${path}'`));
-		if (!refused) return isolated;
-		const dir = refused.slice(0, refused.lastIndexOf("/") + 1);
-		const rest = failedPaths.filter((path) => !path.startsWith(dir));
-		if (rest.length < PARALLEL_RUNS) return isolated;
-
-		const remaining = sharedChecks(worktreePath, rest, indexed ? "index" : "rules");
+	function separate(dir: string, rest: readonly string[], phase: "index" | "rules"): Lookup {
+		const remaining = sharedChecks(worktreePath, rest, phase);
 		return async (listing) =>
 			listing[0]?.startsWith(dir) ? isolated(listing) : (await remaining)(listing);
 	}
 
-	async function confirm(candidates: readonly string[]): Promise<Lookup> {
-		const { ignored, failedRun } = await checkIndex(worktreePath, candidates, true);
-		return failedRun ? recover(failedRun, candidates) : () => ignored;
+	function recover(run: GitResult, indexed?: readonly string[]): Lookup {
+		if (
+			!run.failure &&
+			!run.out &&
+			run.err.startsWith("fatal: not a git repository (") &&
+			!gitDirOf(worktreePath)
+		)
+			return () => new Set<string>();
+		if (retry || run.failure || paths.length < MIN_RETRY_PATHS) return isolated;
+		const failedPaths = indexed ?? paths;
+		const refused = failedPaths.find((path) => run.err.includes(`'./${path}'`));
+		if (!refused) return isolated;
+		const dir = directory(refused);
+		const rest = failedPaths.filter((path) => !path.startsWith(dir));
+		if (rest.length < PARALLEL_RUNS) return isolated;
+
+		return separate(dir, rest, indexed ? "index" : "rules");
 	}
 
-	if (retry === "index" || smallListing(paths) || mayBeSparse(worktreePath)) return confirm(paths);
-	const { matched, failedRun } = await matchingAnyRule(worktreePath, paths);
+	async function confirm(group: readonly string[]): Promise<Lookup> {
+		const { ignored, failedRun } = await checkIndex(worktreePath, group, true);
+		return failedRun ? recover(failedRun, group) : () => ignored;
+	}
+
+	async function indexed(candidates: readonly string[]): Promise<Lookup> {
+		if (candidates.length <= PATHS_PER_RUN && argSize(candidates) <= MAX_ARGS_CHARS)
+			return confirm(candidates);
+
+		const pending = new Map<string, Promise<Lookup>>();
+		const byDirectory = new Map<string, string[]>();
+		for (const path of candidates) {
+			const dir = directory(path);
+			const listing = byDirectory.get(dir);
+			if (listing) listing.push(path);
+			else byDirectory.set(dir, [path]);
+		}
+		let group: string[] = [];
+		let dirs: string[] = [];
+		let size = 0;
+		function start() {
+			if (!group.length) return;
+			const result = confirm(group);
+			for (const dir of dirs) pending.set(dir, result);
+			group = [];
+			dirs = [];
+			size = 0;
+		}
+		for (const [dir, listing] of byDirectory) {
+			const chars = argSize(listing);
+			if (group.length + listing.length > PATHS_PER_RUN || size + chars > MAX_ARGS_CHARS) start();
+			dirs.push(dir);
+			group.push(...listing);
+			size += chars;
+		}
+		start();
+		return async (listing) => {
+			const job = pending.get(directory(listing[0] ?? ""));
+			return job ? (await job)(listing) : isolated(listing);
+		};
+	}
+
+	const plan = retry === "index" ? "index" : await checkPlan(worktreePath, paths);
+	if (typeof plan === "object")
+		return separate(
+			plan.separate,
+			paths.filter((path) => !path.startsWith(plan.separate)),
+			"index",
+		);
+	if (plan === "index") return indexed(paths);
+	const { matched, failedRun } = await checkStdin(worktreePath, paths, plan);
 	if (failedRun) return recover(failedRun);
 	const empty = new Set<string>();
 	if (!matched.length) return () => empty;
 	const candidates = new Set(matched);
-	const confirmed = confirm(matched);
+	if (plan === "discover") return () => candidates;
+	const confirmed = indexed(matched);
 	return (listing) =>
 		listing.some((path) => candidates.has(path))
 			? confirmed.then((lookup) => lookup(listing))
