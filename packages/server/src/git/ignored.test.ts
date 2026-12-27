@@ -330,6 +330,28 @@ test("a slow rule probe cannot delay the index or trigger another probe while bu
 	}
 });
 
+test("concurrent mixed groups reserve the ignore slots for indexed checks", async () => {
+	const dir = largeIndexRepo();
+	const gate = Promise.withResolvers<void>();
+	let started = 0;
+	const spy = watchGit().mockImplementation(async (_, args) => {
+		if (++started === 8) gate.resolve();
+		await gate.promise;
+		return { ok: true, out: args.filter((arg) => arg.endsWith(".log")).join("\n"), err: "" };
+	});
+	await Promise.all(
+		Array.from({ length: 8 }, async (_, i) => {
+			const clean = `p${i}/docs/a.md`;
+			const log = `p${i}/src/x.log`;
+			const lookup = await prepareSiblingIgnores(dir, [clean, log]);
+			expect((await lookup([clean])).has(clean)).toBe(false);
+			expect((await lookup([log])).has(log)).toBe(true);
+		}),
+	);
+	expect(spy).toHaveBeenCalledTimes(8);
+	expect(spy.mock.calls.every(([, args]) => !args.includes("--no-index"))).toBe(true);
+});
+
 test("ignoredPaths reports nothing outside a repository", async () => {
 	const plain = join(root, "plain");
 	mkdirSync(plain);

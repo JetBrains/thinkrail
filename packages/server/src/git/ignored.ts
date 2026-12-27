@@ -252,6 +252,7 @@ function failed(run: GitResult): boolean {
 }
 
 let activeChecks = 0;
+let preparingGroups = 0;
 const waiting: Array<() => void> = [];
 
 async function runIgnore(worktreePath: string, args: string[], stdin?: Blob) {
@@ -393,7 +394,7 @@ async function sharedChecks(
 		);
 	if (plan === "index") return indexed(paths);
 	if (typeof plan === "object") {
-		if (retry || activeChecks) return indexed(paths);
+		if (retry || activeChecks || preparingGroups > 1) return indexed(paths);
 		const result = indexed(paths);
 		const early = allUnmatched(worktreePath, plan.probe).then<Lookup, Lookup>(
 			(unmatched) => {
@@ -420,6 +421,11 @@ async function sharedChecks(
 			: empty;
 }
 
-export function prepareSiblingIgnores(worktreePath: string, paths: readonly string[]) {
-	return sharedChecks(worktreePath, paths);
+export async function prepareSiblingIgnores(worktreePath: string, paths: readonly string[]) {
+	preparingGroups++;
+	try {
+		return await sharedChecks(worktreePath, paths);
+	} finally {
+		preparingGroups--;
+	}
 }
