@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { diffsStub } from "./diffsStub";
+import { hashedAssets } from "./hashedAssets";
 import { posthogSourceMapUpload, sourceMapRelease } from "./sourceMapUpload";
 import { unbundledExtensions } from "./unbundledExtensions";
 
@@ -30,6 +31,7 @@ export default defineConfig(({ mode }) => {
 			react(),
 			babel({ presets: [reactCompilerPreset()] }),
 			tailwindcss(),
+			hashedAssets(),
 			...(release ? [posthogSourceMapUpload(release)] : []),
 		],
 		resolve: {

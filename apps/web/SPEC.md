@@ -106,6 +106,11 @@ development build (`NODE_ENV=development vite build --mode development`) streams
 (`e2e/perf/chatReplay`) into a mounted chat and must keep `performance.getEntriesByType("measure")` flat.
 On 19.2.0 it grew by about 1,500 entries per 12 KB message; on the fixed releases it stays at zero.
 
+**The build says which names carry a content hash.** The `hashedAssets.ts` plugin writes
+`dist/hashed-assets.json`, the emitted files whose name Vite derived from their content. The host caches
+only those for good ([[submodule-server-host]] § Static files); `index.html` and copied `public/` files are
+never listed.
+
 **Release source maps are build-only and never shipped.** With `THINKRAIL_SOURCEMAPS_RELEASE` set (a
 credentialed release build, [[module-ci-release]]), `vite.config.ts` emits hidden maps and the
 `sourceMapUpload.ts` plugin runs `posthog-cli sourcemap process --delete-after` on `dist`, failing if

@@ -266,7 +266,7 @@ import {
 	stampSessionActivity,
 } from "./settledLifecycle";
 import { type SlowConsumerError, sendOrQuarantine, settleSlowConsumer } from "./socketSend";
-import { serveStatic } from "./staticRoutes";
+import { createStaticRoutes } from "./staticRoutes";
 import { resolveSubagentMaxConcurrent, resolveSubagentsEnabled } from "./subagentPolicy";
 import { taskObservation } from "./taskAnalytics";
 import {
@@ -471,6 +471,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		);
 	};
 
+	const serveStatic = staticDir ? createStaticRoutes(staticDir) : undefined;
 	const server = Bun.serve<SocketData, never>({
 		port,
 		hostname: host,
@@ -520,8 +521,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 			if (url.pathname.startsWith(WORKSPACE_VIEW_ROUTE)) {
 				return serveWorktreeView(req.method, url);
 			}
-			if (staticDir) {
-				return serveStatic(req, url.pathname, staticDir);
+			if (serveStatic) {
+				return serveStatic(req, url.pathname);
 			}
 			return new Response("not found", { status: 404 });
 		},

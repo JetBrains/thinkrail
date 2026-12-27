@@ -55,12 +55,13 @@ nudges `fsChanged`. Nothing cleans the folder: sent messages keep naming its fil
 
 ## Static files
 
-`staticRoutes.ts` serves the built web app. Files under `assets/` whose name ends in the
-build's eight-character content hash answer `Cache-Control: public, max-age=31536000, immutable`. Every other
-file, including a stable name under `assets/` in a `THINKRAIL_STATIC_DIR` build, and the `index.html` fallback
-answer `no-cache`, so a page load after an update always finds the new asset names.
+`staticRoutes.ts` serves the built web app. The web build lists the files it named after their content in
+`hashed-assets.json` ([[module-web]]). Only those answer `Cache-Control: public, max-age=31536000, immutable`:
+a hash cannot be told from an ordinary name by its shape. Every other file, every file of a
+`THINKRAIL_STATIC_DIR` build without that list, and the `index.html` fallback answer `no-cache`, so a page
+load after an update always finds the new asset names.
 
-Text assets go out gzipped when the request accepts it, compressed once off the main thread and kept in memory.
+Listed text assets go out gzipped when the request accepts it, compressed once off the main thread and kept in memory.
 Gzip only: browsers offer Brotli and Zstandard only over HTTPS or on localhost, and a remote host is often plain
 HTTP. Loopback is compressed too, because SSH and Tailscale tunnels arrive there.
 
