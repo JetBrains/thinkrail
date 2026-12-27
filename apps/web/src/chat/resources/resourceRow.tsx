@@ -288,19 +288,15 @@ export function ExitBadge({ exitCode }: { exitCode: number }) {
 export function KindGlyph({
 	kind,
 	state,
-	className,
 	dotRingClassName = "ring-container-elevated-bg",
 }: {
 	kind: Resource["kind"];
 	state: ResourceState;
-	className?: string;
 	dotRingClassName?: string;
 }) {
 	const Icon = kind === "command" ? RiTerminalBoxLine : RiRobot2Line;
 	return (
-		<span
-			className={cn("relative inline-flex size-16 shrink-0 items-center justify-center", className)}
-		>
+		<span className="relative inline-flex size-16 shrink-0 items-center justify-center">
 			<Icon className="size-14 text-text-muted" />
 			<span
 				aria-hidden

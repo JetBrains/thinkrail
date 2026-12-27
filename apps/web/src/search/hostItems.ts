@@ -140,10 +140,7 @@ function hostItem(context: HostItemContext, hit: SearchHit): PaletteItem {
 				icon: RiFileTextLine,
 				...matchOf(hit, {
 					title: ranges.title,
-					subtitle: ranges.subtitle.map(([start, end]) => [
-						start + location.length + 3,
-						end + location.length + 3,
-					]),
+					subtitle: shifted(ranges.subtitle, location.length + 3),
 				}),
 				file: {
 					workspaceId: hit.workspaceId,

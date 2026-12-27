@@ -262,15 +262,9 @@ function extend(text: string, previous: MarkdownSplit | undefined): MarkdownSpli
 	};
 }
 
-function isExtension(text: string, previous: MarkdownSplit) {
-	return (
-		text.length >= previous.text.length && text.slice(0, previous.text.length) === previous.text
-	);
-}
-
 export function splitMarkdown(input: string, previous?: MarkdownSplit) {
 	const text = input.includes("\r") ? input.replace(/\r\n?/g, "\n") : input;
-	const split = previous && isExtension(text, previous) ? previous : undefined;
+	const split = previous && text.startsWith(previous.text) ? previous : undefined;
 	if (split?.text === text) return split;
 	return extend(text, split);
 }

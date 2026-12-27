@@ -17,41 +17,24 @@ export function compactSubmissionError(
 	return hasQueuedImages ? translate("chat.commands.compactQueuedImageError") : null;
 }
 
-export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] => [
-	{
-		name: COMPACT_NAME,
-		description: t("chat.commands.compactDescription"),
+export const nativeChatCommands = (t: Translator): readonly SlashCommandItem[] =>
+	(
+		[
+			[COMPACT_NAME, t("chat.commands.compactDescription")],
+			[NAME_NAME, t("chat.commands.nameDescription")],
+			[MODEL_NAME, t("chat.commands.modelDescription")],
+		] as const
+	).map(([name, description]) => ({
+		name,
+		description,
 		source: "builtin",
 		sourceInfo: {
-			path: "<builtin:compact>",
+			path: `<builtin:${name}>`,
 			source: "pi",
 			scope: "temporary",
 			origin: "top-level",
 		},
-	},
-	{
-		name: NAME_NAME,
-		description: t("chat.commands.nameDescription"),
-		source: "builtin",
-		sourceInfo: {
-			path: "<builtin:name>",
-			source: "pi",
-			scope: "temporary",
-			origin: "top-level",
-		},
-	},
-	{
-		name: MODEL_NAME,
-		description: t("chat.commands.modelDescription"),
-		source: "builtin",
-		sourceInfo: {
-			path: "<builtin:model>",
-			source: "pi",
-			scope: "temporary",
-			origin: "top-level",
-		},
-	},
-];
+	}));
 
 /** A slash name ThinkRail handles itself, so a template of that name never runs when typed. */
 export function isNativeCommandName(name: string): boolean {

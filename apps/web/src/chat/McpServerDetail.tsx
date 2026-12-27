@@ -270,10 +270,11 @@ export function McpServerDetail({
 	const status = useAppStore((s) =>
 		serverStatus(s.mcpByWorkspace[workspaceId]?.sessions[sessionId]?.snapshot.servers, server),
 	);
-	const retryEpoch = useAppStore((s) => s.sessions[sessionId]?.syncedConnectionGeneration ?? 0);
 	const actions = useMemo(() => mcpCallActions(workspaceId, sessionId), [workspaceId, sessionId]);
 	return (
-		<ChatMediaContext.Provider value={{ resolveUrl: hostUrl, retryEpoch }}>
+		<ChatMediaContext.Provider
+			value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
+		>
 			<ChatActionsContext.Provider value={actions}>
 				<McpServerDetailView
 					status={status}

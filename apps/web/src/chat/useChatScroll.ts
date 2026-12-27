@@ -47,7 +47,6 @@ export interface ChatReadingPosition {
 type RowRevealResult = "cancelled" | "found" | "missing";
 
 export interface ChatScroll {
-	followOutput: false;
 	handleContentHeight: () => void;
 	handleScrollerRef: (element: HTMLElement | Window | null) => void;
 	headerRef: RefCallback<HTMLDivElement>;
@@ -590,11 +589,7 @@ export function useChatScroll(
 			const changedRowId = changedRow?.dataset.chatRowId;
 			const changedRowHeight = changedRow?.getBoundingClientRect().height ?? 0;
 			const resolveChangedRow = () =>
-				changedRowId
-					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(
-							(row) => row.dataset.chatRowId === changedRowId,
-						) ?? null)
-					: null;
+				changedRowId ? mountedChatRow(scroller, changedRowId) : null;
 			if (changedRow) {
 				foldResizeObserver.current = new ResizeObserver(() => controller.refreshAnchor());
 				foldResizeObserver.current.observe(changedRow);
@@ -638,11 +633,7 @@ export function useChatScroll(
 			const visibleRowId = visibleRow?.dataset.chatRowId;
 			const visibleRowTop = visibleRow?.getBoundingClientRect().top ?? 0;
 			const resolveVisibleRow = () =>
-				visibleRowId
-					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(
-							(row) => row.dataset.chatRowId === visibleRowId,
-						) ?? null)
-					: null;
+				visibleRowId ? mountedChatRow(scroller, visibleRowId) : null;
 			const alignToTop = targetRect.top < unobscuredTop;
 			controller.stabilizeAnchor(() => {
 				if (controller.getSnapshot().following) return null;
@@ -935,10 +926,6 @@ export function useChatScroll(
 			if (delta === 0) return;
 			controller.reconcileRoom();
 			const now = performance.now();
-			if (returnIntentUntil.current <= now) returnIntentUntil.current = 0;
-			if (pointerIntentUntil.current <= now) pointerIntentUntil.current = 0;
-			if (keyboardIntentUntil.current <= now) keyboardIntentUntil.current = 0;
-			if (wheelIntentUntil.current <= now) wheelIntentUntil.current = 0;
 			const pointerMoving =
 				(activePointerId.current !== null && pointerMayContinueScroll.current) ||
 				pointerIntentUntil.current > now;
@@ -1430,7 +1417,6 @@ export function useChatScroll(
 	}, [onKeyDown, scrollerElement]);
 
 	return {
-		followOutput: false,
 		handleContentHeight,
 		handleScrollerRef,
 		headerRef,

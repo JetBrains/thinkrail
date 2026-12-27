@@ -80,14 +80,6 @@ function fakeEnvironment(
 	return { links, reports };
 }
 
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 beforeAll(() => {
 	installExtensionHost();
 });
@@ -294,7 +286,7 @@ describe("web extension loader", () => {
 	});
 
 	test("a contested tool name goes to the extension listed first, whichever bundle loads first", async () => {
-		const gate = deferred<void>();
+		const gate = Promise.withResolvers<void>();
 		fakeEnvironment({
 			importModule: async (url) => {
 				if (url.endsWith("weather-v2.js")) await gate.promise;
@@ -317,7 +309,7 @@ describe("web extension loader", () => {
 	});
 
 	test("a contested tool name renders with the later extension while the first-listed one has no renderers", async () => {
-		const gate = deferred<void>();
+		const gate = Promise.withResolvers<void>();
 		let fail = true;
 		fakeEnvironment({
 			importModule: async (url) => {
@@ -347,7 +339,7 @@ describe("web extension loader", () => {
 	});
 
 	test("the pre-render wait is bounded; a hung bundle registers late", async () => {
-		const gate = deferred<void>();
+		const gate = Promise.withResolvers<void>();
 		fakeEnvironment({
 			importModule: async (url) => {
 				if (url.endsWith("sibling.js")) await gate.promise;
@@ -377,7 +369,7 @@ describe("web extension loader", () => {
 	});
 
 	test("a stale load never overrides a newer load or an unload of the same name", async () => {
-		const gate = deferred<void>();
+		const gate = Promise.withResolvers<void>();
 		fakeEnvironment({
 			importModule: async (url) => {
 				if (url.endsWith("weather-v1.js")) await gate.promise;
@@ -390,7 +382,7 @@ describe("web extension loader", () => {
 		expect((await stale)[0]).toEqual(fresh);
 		expect(getToolRenderer("forecast")).toBe(DefaultToolRenderer);
 
-		const second = deferred<void>();
+		const second = Promise.withResolvers<void>();
 		fakeEnvironment({
 			importModule: async (url) => {
 				await second.promise;
@@ -669,7 +661,7 @@ describe("installed shell contributions", () => {
 		expect(enabledWebExtensions([]).filter(({ name }) => name === "hint-mode")).toHaveLength(1);
 	});
 	test("host order wins despite late imports and reorders without replacing stable declarations", async () => {
-		const first = deferred<unknown>();
+		const first = Promise.withResolvers<unknown>();
 		const a = {
 			...shellDescriptor("alpha"),
 			toolRenderers: { shared_test: { renderer: () => null } },

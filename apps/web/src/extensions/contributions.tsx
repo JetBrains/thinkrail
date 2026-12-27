@@ -14,12 +14,8 @@ import {
 	SHORTCUT_CATALOG,
 	SHORTCUT_SURFACES,
 } from "../keybindings";
-import { isMessageKey, nullProto } from "../lib";
+import { isMessageKey, isRecord, nullProto } from "../lib";
 import { clientErrorReport, reportClientError } from "../transport";
-
-function record(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const REACT_COMPONENT_OBJECTS = new Set([
 	Symbol.for("react.memo"),
@@ -29,7 +25,7 @@ const REACT_COMPONENT_OBJECTS = new Set([
 
 export function isComponentType(value: unknown): boolean {
 	if (typeof value === "function") return true;
-	const kind = record(value) ? value.$$typeof : undefined;
+	const kind = isRecord(value) ? value.$$typeof : undefined;
 	return typeof kind === "symbol" && REACT_COMPONENT_OBJECTS.has(kind);
 }
 
@@ -46,7 +42,7 @@ const hostAreas = new Set<string>(["thinkrail", ...SHORTCUT_SURFACES]);
 
 function chord(value: unknown): value is ExtensionChord {
 	return (
-		record(value) &&
+		isRecord(value) &&
 		typeof value.code === "string" &&
 		typeof value.key === "string" &&
 		["mod", "ctrl", "alt", "shift"].every(
@@ -68,7 +64,7 @@ function chordOf({ code, key, mod, ctrl, alt, shift }: ExtensionChord): Extensio
 }
 
 function panel(value: unknown, commands: readonly ExtensionCommand[]): value is PanelDeclaration {
-	if (!record(value)) return false;
+	if (!isRecord(value)) return false;
 	const { title, keywords, icon, scopes, chatAction, wide, rail, badge, load } = value;
 	return (
 		message(title) &&
@@ -80,18 +76,18 @@ function panel(value: unknown, commands: readonly ExtensionCommand[]): value is 
 		(wide === undefined || wide === true) &&
 		typeof load === "function" &&
 		(chatAction === undefined ||
-			(record(chatAction) &&
+			(isRecord(chatAction) &&
 				message(chatAction.menuLabel) &&
 				(chatAction.label === undefined || message(chatAction.label)) &&
 				typeof chatAction.params === "function" &&
 				(chatAction.intent === undefined || typeof chatAction.intent === "function"))) &&
 		(rail === undefined ||
-			(record(rail) &&
+			(isRecord(rail) &&
 				(rail.label === undefined || message(rail.label)) &&
 				(rail.command === undefined ||
 					commands.some(({ id, scope }) => id === rail.command && scope === undefined)))) &&
 		(badge === undefined ||
-			(record(badge) && typeof badge.query === "string" && message(badge.label)))
+			(isRecord(badge) && typeof badge.query === "string" && message(badge.label)))
 	);
 }
 
@@ -139,7 +135,7 @@ export function shellContributions(
 		if (!Array.isArray(commands)) return null;
 		const checked: ExtensionCommand[] = [];
 		for (const command of commands) {
-			if (!record(command)) return null;
+			if (!isRecord(command)) return null;
 			const { id, scope, title, chords } = command;
 			if (
 				!own(id) ||
@@ -165,7 +161,7 @@ export function shellContributions(
 		if (!Array.isArray(shortcuts)) return null;
 		const checked: ExtensionShortcut[] = [];
 		for (const shortcut of shortcuts) {
-			if (!record(shortcut)) return null;
+			if (!isRecord(shortcut)) return null;
 			const { id, title, keys } = shortcut;
 			if (
 				!own(id) ||
@@ -185,7 +181,7 @@ export function shellContributions(
 		result.shortcuts = checked;
 	}
 	if (panels !== undefined) {
-		if (!record(panels)) return null;
+		if (!isRecord(panels)) return null;
 		const checked = nullProto<Record<string, PanelDeclaration>>();
 		for (const [id, value] of Object.entries(panels)) {
 			if (!id || !panel(value, result.commands ?? [])) return null;

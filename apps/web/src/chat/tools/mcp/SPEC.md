@@ -81,7 +81,7 @@ scoped to its chat, so an expanded call there acts as it does in the transcript.
   Resources MCP server detail reads `MCP_TOOL_PREFIX`, `readMcpToolDetails`, `mcpArgsSummary` and
   `mcpText`, the last for a failed call's first error line).
   Per-file imports, as in the parent.
-- **Allowed deps:** parent chat primitives (`toolRegistry`, `ChatActions`, `foldState`), sibling
+- **Allowed deps:** parent chat primitives (`toolRegistry`, `ChatActions`, `foldState`), `@/lib` (`isRecord`), sibling
   `Collapsible`; `@thinkrail/extension-api/web`; `contracts` (type-only — `McpToolDetails`,
   `McpResultSummary`, `McpContentBlockSummary`, `McpReadOutputResult`); `@thinkrail/ui/*`;
   `@remixicon/react`; `@thinkrail/locales` (UI strings).

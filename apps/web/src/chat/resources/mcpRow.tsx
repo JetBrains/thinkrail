@@ -7,6 +7,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactElement, type ReactNode, useId } from "react";
 import {
 	isMcpActiveState,
+	MCP_STATE_DOT,
 	type McpStateTone,
 	mcpNeedsAction,
 	mcpStateTone,
@@ -58,15 +59,6 @@ const STATE_TEXT: Record<McpStateTone, string> = {
 	neutral: "text-text-subtle",
 };
 
-const STATE_DOT: Record<McpStateTone, string> = {
-	success: "bg-feedback-success",
-	working: "bg-primary motion-safe:animate-working",
-	warning: "bg-feedback-warning",
-	error: "bg-feedback-error",
-	info: "bg-feedback-info",
-	neutral: "bg-text-subtle",
-};
-
 export function mcpResourceId(name: string): string {
 	return `mcp:${name}`;
 }
@@ -79,7 +71,7 @@ function McpGlyph({ server }: { server: McpServerResourceSummary }) {
 				aria-hidden
 				className={cn(
 					"-right-2 -bottom-2 absolute size-6 rounded-full ring-2 ring-container-elevated-bg",
-					STATE_DOT[mcpStateTone(server.state, server.toolCount)],
+					MCP_STATE_DOT[mcpStateTone(server.state, server.toolCount)],
 				)}
 			/>
 		</span>

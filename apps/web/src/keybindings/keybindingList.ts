@@ -1,7 +1,7 @@
 import type { KeybindingOverrides } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { shortcutKeys } from "../commands";
-import { platformFamily } from "../lib";
+import { isRecord, platformFamily } from "../lib";
 import {
 	chordSignature,
 	chordText,
@@ -504,10 +504,6 @@ type ImportTarget =
 			readonly chords: readonly KeyChord[];
 			readonly value: string[] | null;
 	  };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function stringList(value: unknown): string[] | null {
 	return Array.isArray(value) && value.every((item) => typeof item === "string")

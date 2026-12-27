@@ -6,7 +6,7 @@ import {
 	useAppStore,
 	workspaceName,
 } from "@/store";
-import { createAttentionNotificationEngine, type TimerHandle } from "./attentionNotificationEngine";
+import { createAttentionNotificationEngine } from "./attentionNotificationEngine";
 import { createAttentionObserver } from "./attentionObserver";
 import { selectNotificationChannel } from "./channel";
 import { type AttentionCandidate, isLit } from "./detectAttention";
@@ -80,8 +80,6 @@ export function useAttentionNotifications(): void {
 				if (isPromptSnoozed()) return;
 				useAppStore.getState().openNotificationPrompt();
 			},
-			schedule: (callback, delay): TimerHandle => setTimeout(callback, delay),
-			cancel: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 		});
 
 		const observer = createAttentionObserver((event) => engine.enqueue(event));

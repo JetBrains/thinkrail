@@ -105,10 +105,8 @@ export const EFFORT_BAR_HEIGHTS = ["h-4", "h-6", "h-8", "h-12"] as const;
 
 /** How many effort bars light up: none for `off`, otherwise the level's rank among the model's reasoning levels scaled onto the bars (never zero). */
 export function litBars(level: ThinkingLevel, levels: readonly ThinkingLevel[]): number {
-	const reasoning: readonly ThinkingLevel[] = levels.filter((candidate) => candidate !== "off");
-	const rank = reasoning.indexOf(level);
-	if (rank < 0) return 0;
-	return Math.max(1, Math.round(((rank + 1) / reasoning.length) * EFFORT_BAR_HEIGHTS.length));
+	const share = effortShare(level, levels);
+	return share === 0 ? 0 : Math.max(1, Math.round(share * EFFORT_BAR_HEIGHTS.length));
 }
 
 /** How much of the effort ring fills, 0 → 1: none for `off`, otherwise the level's rank among the model's reasoning levels. */
