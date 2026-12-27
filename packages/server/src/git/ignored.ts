@@ -122,10 +122,12 @@ function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
 		if (
 			header.length < 8 ||
 			readSync(fd, header) !== header.length ||
-			header.toString("latin1", 0, 4) !== "DIRC" ||
-			header.readUInt32BE(4) !== 2
+			header.toString("latin1", 0, 4) !== "DIRC"
 		)
 			return "index";
+		const version = header.readUInt32BE(4);
+		if (version === 4) return "check-v4";
+		if (version !== 2) return "index";
 		return header.length === stat.size && !header.includes("link") ? "rules" : "check-split";
 	} catch (error) {
 		return fd === undefined && !smallGroup && (error as NodeJS.ErrnoException).code === "ENOENT"
@@ -138,11 +140,12 @@ function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
 
 async function checkPlan(
 	worktreePath: string,
-	group?: readonly string[],
+	paths: readonly string[],
+	shared: boolean,
 ): Promise<LargeIndexPlan | "discover" | { separate: string }> {
 	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
 		return "index";
-	const small = group && smallListing(group) ? group : undefined;
+	const small = shared && smallListing(paths) ? paths : undefined;
 	let gitDir = gitDirOf(worktreePath);
 	if (!gitDir && !small && !existsSync(join(worktreePath, ".git")))
 		gitDir = await enclosingGitDir(worktreePath).catch(() => null);
@@ -150,11 +153,26 @@ async function checkPlan(
 	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
 
 	const plan = inspectIndex(gitDir, small);
-	if (plan !== "check-split") return plan;
+	if (plan !== "check-split" && plan !== "check-v4") return plan;
+	if (plan === "check-v4" && fitsCommand(paths.length, argSize(paths))) return "index";
 	try {
 		if ((await readdir(gitDir)).some((file) => file.startsWith("sharedindex."))) return "index";
 	} catch {
 		return "index";
+	}
+	if (plan === "check-v4") {
+		const run = await runIgnore(worktreePath, [
+			"--no-literal-pathspecs",
+			"ls-files",
+			"-t",
+			"-z",
+			"--",
+			":(top,glob,icase)**/.gitignore",
+		]);
+		const entries = run.out.split("\0");
+		return run.ok && !run.err && entries.pop() === "" && entries.every((s) => s.startsWith("H "))
+			? "rules"
+			: "index";
 	}
 	return small ? largeIndexPlan(worktreePath, small).catch(() => "rules" as const) : "rules";
 }
@@ -190,14 +208,14 @@ function argBatches(paths: readonly string[]): string[][] {
 	let current: string[] = [];
 	let length = 0;
 	for (const path of paths) {
-		const arg = `./${path}`;
-		if (current.length && !fitsCommand(current.length + 1, length + arg.length + 1)) {
+		const size = path.length + 3;
+		if (current.length && !fitsCommand(current.length + 1, length + size)) {
 			batches.push(current);
 			current = [];
 			length = 0;
 		}
-		current.push(arg);
-		length += arg.length + 1;
+		current.push(path);
+		length += size;
 	}
 	if (current.length > 0) batches.push(current);
 	return batches;
@@ -287,18 +305,50 @@ async function allUnmatched(worktreePath: string, paths: readonly string[]) {
 	return !run.failure && !run.err && run.out === paths.map((path) => `\0\0\0./${path}\0`).join("");
 }
 
-async function checkStdin(
+function refusedPath(run: GitResult, paths: readonly string[]) {
+	if (run.failure) return;
+	return paths.find((path) => run.err.includes(`'./${path}'`));
+}
+
+async function checkBatch(
 	worktreePath: string,
 	paths: readonly string[],
-	plan: "rules" | "discover",
+	plan: "index" | "rules" | "discover",
+	shared: boolean,
 ) {
-	const args = plan === "rules" ? ["check-ignore", "--no-index"] : ["check-ignore"];
-	const run = await runIgnore(worktreePath, [...args, "--stdin", "-z"], pathInput(paths));
-	const matched = run.out
-		.split("\0")
-		.filter((path) => path.startsWith("./"))
-		.map((path) => path.slice(2));
-	return { matched, failedRun: failed(run) ? run : undefined };
+	async function check(input: readonly string[]) {
+		if (plan === "index") {
+			const args = input.map((path) => `./${path}`);
+			const run = await runIgnore(worktreePath, [
+				"-c",
+				"core.quotePath=false",
+				"check-ignore",
+				"--",
+				...args,
+			]);
+			return { run, matched: indexMatches(run.out) };
+		}
+		const args = plan === "rules" ? ["check-ignore", "--no-index"] : ["check-ignore"];
+		const run = await runIgnore(worktreePath, [...args, "--stdin", "-z"], pathInput(input));
+		const matched = run.out
+			.split("\0")
+			.filter((path) => path.startsWith("./"))
+			.map((path) => path.slice(2));
+		return { run, matched };
+	}
+
+	const { run, matched } = await check(paths);
+	if (!failed(run)) return { matched };
+	if (shared) return { matched, failedRun: run };
+	const refused = refusedPath(run, paths);
+	if (!refused || paths.length === 1) return { matched };
+	const reported = new Set(matched);
+	const rest = paths.filter((path) => path !== refused && !reported.has(path));
+	if (rest.length) {
+		const retry = await check(rest);
+		for (const path of retry.matched) matched.push(path);
+	}
+	return { matched };
 }
 
 async function checkIndex(worktreePath: string, paths: readonly string[], shared: boolean) {
@@ -308,12 +358,10 @@ async function checkIndex(worktreePath: string, paths: readonly string[], shared
 	for (let at = 0; at < batches.length; at += PARALLEL_RUNS) {
 		const runs = batches
 			.slice(at, at + PARALLEL_RUNS)
-			.map((batch) =>
-				runIgnore(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...batch]),
-			);
+			.map((batch) => checkBatch(worktreePath, batch, "index", shared));
 		for (const run of await Promise.all(runs)) {
-			if (failed(run)) failedRun = run;
-			for (const path of indexMatches(run.out)) ignored.add(path);
+			if (run.failedRun) failedRun = run.failedRun;
+			for (const path of run.matched) ignored.add(path);
 		}
 		if (shared && failedRun) break;
 	}
@@ -322,10 +370,14 @@ async function checkIndex(worktreePath: string, paths: readonly string[], shared
 
 export async function ignoredPaths(worktreePath: string, paths: readonly string[]) {
 	if (!paths.length) return new Set<string>();
-	const plan = await checkPlan(worktreePath);
-	if (plan === "discover") return new Set((await checkStdin(worktreePath, paths, plan)).matched);
-	const matched = plan === "rules" ? (await checkStdin(worktreePath, paths, plan)).matched : paths;
-	return (await checkIndex(worktreePath, matched, false)).ignored;
+	const plan = await checkPlan(worktreePath, paths, false);
+	let candidates = paths;
+	if (plan === "rules" || plan === "discover") {
+		const { matched } = await checkBatch(worktreePath, paths, plan, false);
+		if (plan === "discover") return new Set(matched);
+		candidates = matched;
+	}
+	return (await checkIndex(worktreePath, candidates, false)).ignored;
 }
 
 type Lookup = (listing: readonly string[]) => Set<string> | Promise<Set<string>>;
@@ -355,9 +407,9 @@ async function sharedChecks(
 			!gitDirOf(worktreePath)
 		)
 			return () => new Set<string>();
-		if (retry || run.failure || paths.length < MIN_RETRY_PATHS) return isolated;
+		if (retry || paths.length < MIN_RETRY_PATHS) return isolated;
 		const failedPaths = indexed ?? paths;
-		const refused = failedPaths.find((path) => run.err.includes(`'./${path}'`));
+		const refused = refusedPath(run, failedPaths);
 		if (!refused) return isolated;
 		const dir = directory(refused);
 		const rest = failedPaths.filter((path) => !path.startsWith(dir));
@@ -385,7 +437,7 @@ async function sharedChecks(
 		};
 	}
 
-	const plan = retry === "index" ? "index" : await checkPlan(worktreePath, paths);
+	const plan = retry === "index" ? "index" : await checkPlan(worktreePath, paths, true);
 	if (typeof plan === "object" && "separate" in plan)
 		return separate(
 			plan.separate,
@@ -409,7 +461,7 @@ async function sharedChecks(
 		);
 		return Promise.race([result, early]);
 	}
-	const { matched, failedRun } = await checkStdin(worktreePath, paths, plan);
+	const { matched, failedRun } = await checkBatch(worktreePath, paths, plan, true);
 	if (failedRun) return recover(failedRun);
 	const candidates = new Set(matched);
 	if (plan === "discover" || !candidates.size) return () => candidates;

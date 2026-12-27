@@ -400,8 +400,11 @@ additions remain visible; the host never rewrites the user's repository or globa
   `--literal-pathspecs` here and still reads glob characters, so a tracked `ab` can mask `a*`.
   Unquote Git's C-quoted output for names with quotes, backslashes or control characters.
   - **Index safety.** A `--no-index --stdin -z` rule pass can miss an index-only `.gitignore`.
-    Use it only for new repositories without an index or ordinary v2 indexes. Extended flags
+    New repositories without an index and ordinary v2 indexes can use it directly. Extended flags
     require v3 or later. A complete small v2 index without a `link` extension cannot be split.
+    When a v4 listing would need multiple indexed commands, ask Git once for the status of all
+    tracked `.gitignore` files from the repository root, including ancestors of a nested workspace.
+    Use the filter only if that check succeeds and every entry is ordinary (no skip-worktree).
     Sparse, split (including v2 deltas), redirected and uncertain indexes use indexed checks.
     Look for the enclosing Git directory in nested workspaces. With no known root, one indexed
     stdin pass lets Git discover a parent or reject a plain directory. No index state is cached.
@@ -424,7 +427,9 @@ additions remain visible; the host never rewrites the user's repository or globa
   - **Recovery.** A failed filter cannot rule out any listing, even with partial output. A clear
     repository discovery failure without output ends the group. Otherwise a diagnostic can isolate
     one directory while the rest share at most one retry. Each unresolved listing gets its own
-    best-effort check. Failure or timeout preserves only the paths Git reported.
+    best-effort check. For standalone checks, including Linux watcher walks, retry only the
+    affected batch once without the path Git explicitly refused. Keep matches from successful
+    batches and partial output. Timeouts and launch failures never trigger this retry.
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,

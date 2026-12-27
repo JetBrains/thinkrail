@@ -93,6 +93,35 @@ test("ignoredPaths reports every match when the matches need several git runs", 
 	expect((await ignoredPaths(dir, many)).size).toBe(1500);
 });
 
+test("a wide v4 listing checks for index-only rules once and confirms only matches", async () => {
+	const dir = repo();
+	git(dir, "add", "-f", ".gitignore", "src/x.log");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit();
+	const clean = Array.from({ length: 4096 }, (_, i) => `pkg-${i}`);
+	expect(await ignoredPaths(dir, [...clean, "dist", "src/x.log"])).toEqual(new Set(["dist"]));
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls[0]?.[1]).toContain("ls-files");
+	expect(spy.mock.calls[1]?.[1]).toContain("--no-index");
+	expect(spy.mock.calls[2]?.[1].slice(4)).toEqual(["./dist", "./src/x.log"]);
+});
+
+test("a wide v4 listing falls back to indexed checks when rule discovery fails", async () => {
+	const dir = repo();
+	git(dir, "add", ".gitignore");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit().mockResolvedValueOnce({
+		ok: false,
+		out: "",
+		err: "timeout",
+		failure: "timeout",
+	});
+	const paths = Array.from({ length: 1025 }, (_, i) => `src/${i}.log`);
+	expect(await ignoredPaths(dir, paths)).toEqual(new Set(paths));
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls.every(([, args]) => !args.includes("--no-index"))).toBe(true);
+});
+
 test("short paths use fewer processes without exceeding either argument budget", async () => {
 	const dir = repo();
 	const spy = watchGit();
@@ -149,6 +178,7 @@ test.each([
 	{ prefix: "packages/app/", options: [] },
 	{ prefix: "", options: ["--split-index"] },
 	{ prefix: "", options: ["--index-version=4"] },
+	{ prefix: "packages/app/", options: ["--index-version=4"] },
 ])(
 	"manual skip-worktree rules apply regardless of sibling group size (%o)",
 	async ({ prefix, options }) => {
@@ -166,10 +196,11 @@ test.each([
 		rmSync(join(dir, rule));
 
 		expect(await ignoredPaths(dir, [hidden])).toEqual(new Set([hidden]));
-		expect(await ignoredPaths(join(dir, prefix, "src"), ["x.tr-skip"])).toEqual(
-			new Set(["x.tr-skip"]),
-		);
-		for (const size of [2, 128, 129]) {
+		const nested = join(dir, prefix, "src");
+		expect(await ignoredPaths(nested, ["x.tr-skip"])).toEqual(new Set(["x.tr-skip"]));
+		const wide = Array.from({ length: 1024 }, (_, i) => `${i}.md`);
+		expect(await ignoredPaths(nested, ["x.tr-skip", ...wide])).toEqual(new Set(["x.tr-skip"]));
+		for (const size of [2, 128, 129, 1025]) {
 			const docs = [exempt, ...Array.from({ length: size - 2 }, (_, i) => `${prefix}docs/${i}.md`)];
 			const lookup = await prepareSiblingIgnores(dir, [hidden, ...docs]);
 			expect((await lookup([hidden])).has(hidden)).toBe(true);
@@ -616,6 +647,38 @@ test("a path git refuses preserves other directories in the same and later index
 	expect((await lookup(["sub/inside.log"])).has("sub/inside.log")).toBe(false);
 	expect(ignored.has("src/file-0.log")).toBe(true);
 	expect(ignored.has("src/last.log")).toBe(true);
+});
+
+test("a gitlink without a checkout does not hide ignored watcher directories on v4", async () => {
+	const dir = repo();
+	addSubmodule(dir);
+	git(dir, "update-index", "--index-version=4");
+	mkdirSync(join(dir, "sub", "scratch"), { recursive: true });
+	mkdirSync(join(dir, "app", "dist"), { recursive: true });
+	expect(await ignoredPaths(dir, ["sub/scratch", "app/dist"])).toEqual(new Set(["app/dist"]));
+});
+
+test("a refused path retries only the failed standalone batch once", async () => {
+	const dir = repo();
+	addSubmodule(dir);
+	const paths = Array.from({ length: 1200 }, (_, i) => `src/${i}.log`);
+	const spy = watchGit();
+	expect(await ignoredPaths(dir, ["sub/x.log", ...paths])).toEqual(new Set(paths));
+	const batches = spy.mock.calls.slice(1).map(([, args]) => args.slice(4));
+	expect(batches.map((args) => args.length)).toEqual([1024, 177, 1023]);
+	expect(batches[2]).toEqual(batches[0]?.slice(1));
+});
+
+test("standalone recovery keeps partial matches and stops at a second refusal", async () => {
+	const dir = repo();
+	const spy = watchGit()
+		.mockResolvedValueOnce({ ok: false, out: "./a.log\0", err: "fatal: pathspec './bad/x'" })
+		.mockResolvedValueOnce({ ok: false, out: "./b.log\0", err: "fatal: pathspec './bad/y'" });
+	const paths = ["a.log", "bad/x", "b.log", "bad/y", "c.log"];
+	expect(await ignoredPaths(dir, paths)).toEqual(new Set(["a.log", "b.log"]));
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(await spy.mock.calls[1]?.[2]?.stdin?.text()).toBe("./b.log\0./bad/y\0./c.log\0");
+	expect(spy.mock.calls[2]?.[1].slice(4)).toEqual(["./a.log", "./b.log"]);
 });
 
 for (const [label, path] of [
