@@ -63,31 +63,40 @@ async function enclosingGitDir(worktreePath: string) {
 	}
 }
 
-async function likelyMatch(worktreePath: string, paths: readonly string[]) {
+type LargeIndexPlan = "index" | "rules" | { probe: string[] };
+
+async function largeIndexPlan(
+	worktreePath: string,
+	paths: readonly string[],
+): Promise<LargeIndexPlan> {
 	const ignoreFile = join(worktreePath, ".gitignore");
-	if (!constants.O_NOFOLLOW && !(await lstat(ignoreFile)).isFile()) return false;
+	if (!constants.O_NOFOLLOW && !(await lstat(ignoreFile)).isFile()) return "rules";
 	const file = await open(
 		ignoreFile,
 		constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
 	);
 	try {
-		if (!(await file.stat()).isFile()) return false;
+		if (!(await file.stat()).isFile()) return "rules";
 		const { buffer, bytesRead } = await file.read(Buffer.alloc(HINT_BYTES));
-		const names = new Set(paths);
-		for (const path of paths) {
-			const dir = directory(path);
-			names.add(dir.slice(0, -1));
-			names.add(path.slice(dir.length));
-		}
+		const patterns = new Set<string>();
+		const globs: Bun.Glob[] = [];
 		for (const line of buffer.toString("utf8", 0, bytesRead).split(/\r?\n/)) {
 			if (!line || line.startsWith("#") || line.startsWith("!")) continue;
 			const pattern = line.replace(/^\/|\/$/g, "");
-			if (names.has(pattern)) return true;
-			if (!/[?*]/.test(pattern) || pattern.includes("{")) continue;
-			const glob = new Bun.Glob(pattern);
-			for (const name of names) if (glob.match(name)) return true;
+			patterns.add(pattern);
+			if (/[?*]/.test(pattern) && !pattern.includes("{")) globs.push(new Bun.Glob(pattern));
 		}
-		return false;
+		const matches = (name: string) => patterns.has(name) || globs.some((glob) => glob.match(name));
+		const likely = new Set<string>();
+		for (const path of paths) {
+			const dir = directory(path);
+			if (likely.has(dir)) continue;
+			if (matches(path) || matches(dir.slice(0, -1)) || matches(path.slice(dir.length)))
+				likely.add(dir);
+		}
+		if (!likely.size) return "rules";
+		const probe = paths.filter((path) => !likely.has(directory(path)));
+		return probe.length ? { probe } : "index";
 	} finally {
 		await file.close();
 	}
@@ -130,7 +139,7 @@ function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
 async function checkPlan(
 	worktreePath: string,
 	group?: readonly string[],
-): Promise<"index" | "rules" | "discover" | { separate: string }> {
+): Promise<LargeIndexPlan | "discover" | { separate: string }> {
 	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
 		return "index";
 	const small = group && smallListing(group) ? group : undefined;
@@ -147,7 +156,7 @@ async function checkPlan(
 	} catch {
 		return "index";
 	}
-	return small && (await likelyMatch(worktreePath, small).catch(() => false)) ? "index" : "rules";
+	return small ? largeIndexPlan(worktreePath, small).catch(() => "rules" as const) : "rules";
 }
 
 function unquoteGitPath(line: string): string {
@@ -264,17 +273,26 @@ async function runIgnore(worktreePath: string, args: string[], stdin?: Blob) {
 	}
 }
 
+function pathInput(paths: readonly string[]) {
+	return new Blob(["./", paths.join("\0./"), "\0"]);
+}
+
+async function allUnmatched(worktreePath: string, paths: readonly string[]) {
+	const run = await runIgnore(
+		worktreePath,
+		["check-ignore", "--no-index", "--stdin", "-z", "--verbose", "--non-matching"],
+		pathInput(paths),
+	);
+	return !run.failure && !run.err && run.out === paths.map((path) => `\0\0\0./${path}\0`).join("");
+}
+
 async function checkStdin(
 	worktreePath: string,
 	paths: readonly string[],
 	plan: "rules" | "discover",
 ) {
 	const args = plan === "rules" ? ["check-ignore", "--no-index"] : ["check-ignore"];
-	const run = await runIgnore(
-		worktreePath,
-		[...args, "--stdin", "-z"],
-		new Blob(["./", paths.join("\0./"), "\0"]),
-	);
+	const run = await runIgnore(worktreePath, [...args, "--stdin", "-z"], pathInput(paths));
 	const matched = run.out
 		.split("\0")
 		.filter((path) => path.startsWith("./"))
@@ -367,13 +385,29 @@ async function sharedChecks(
 	}
 
 	const plan = retry === "index" ? "index" : await checkPlan(worktreePath, paths);
-	if (typeof plan === "object")
+	if (typeof plan === "object" && "separate" in plan)
 		return separate(
 			plan.separate,
 			paths.filter((path) => !path.startsWith(plan.separate)),
 			"index",
 		);
 	if (plan === "index") return indexed(paths);
+	if (typeof plan === "object") {
+		if (retry || activeChecks) return indexed(paths);
+		const result = indexed(paths);
+		const early = allUnmatched(worktreePath, plan.probe).then<Lookup, Lookup>(
+			(unmatched) => {
+				if (!unmatched) return result;
+				const clean = new Set(plan.probe);
+				return (listing) =>
+					listing.every((path) => clean.has(path))
+						? new Set<string>()
+						: result.then((lookup) => lookup(listing));
+			},
+			() => result,
+		);
+		return Promise.race([result, early]);
+	}
 	const { matched, failedRun } = await checkStdin(worktreePath, paths, plan);
 	if (failedRun) return recover(failedRun);
 	const candidates = new Set(matched);

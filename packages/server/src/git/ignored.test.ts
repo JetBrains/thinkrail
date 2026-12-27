@@ -211,7 +211,7 @@ test("rule checks, index checks and retries share eight slots across worktrees",
 		expect(result).toEqual(new Set(i % 2 ? [] : ["src/a.log"]));
 });
 
-test("two clean sibling listings avoid reading a large v2 index", async () => {
+function largeIndexRepo() {
 	const dir = repo();
 	const blob = git(dir, "hash-object", "-w", ".gitignore");
 	const entries = join(root, "entries");
@@ -227,6 +227,11 @@ test("two clean sibling listings avoid reading a large v2 index", async () => {
 		{ stdin: Bun.file(entries) },
 	);
 	if (!add.success) throw new Error(add.stderr.toString());
+	return dir;
+}
+
+test("two clean sibling listings avoid reading a large v2 index", async () => {
+	const dir = largeIndexRepo();
 	const spy = watchGit();
 	const lookup = await prepareSiblingIgnores(dir, ["src/y.ts", "other/y.ts"]);
 	expect(await lookup(["src/y.ts"])).toEqual(new Set());
@@ -251,6 +256,78 @@ test("two clean sibling listings avoid reading a large v2 index", async () => {
 	expect((await wildcard(["other/x.log"])).has("other/x.log")).toBe(false);
 	expect(spy.mock.calls).toHaveLength(4);
 	expect(spy.mock.calls[3]?.[1]).not.toContain("--no-index");
+});
+
+test.each([false, true])(
+	"a clean sibling finishes before a mixed large index check (reversed: %o)",
+	async (reversed) => {
+		const dir = largeIndexRepo();
+		const clean = ["docs/intro.md"];
+		const logs = ["src/x.log", "src/y.ts"];
+		const order: string[] = [];
+		const spy = watchGit().mockImplementation(async (_, args) => {
+			if (args.includes("--no-index"))
+				return { ok: false, out: "\0\0\0./docs/intro.md\0", err: "" };
+			await new Promise<void>((resolve) => setImmediate(resolve));
+			order.push("index");
+			return { ok: true, out: "./src/x.log\n", err: "" };
+		});
+		const paths = reversed ? [...logs, ...clean] : [...clean, ...logs];
+		const lookup = await prepareSiblingIgnores(dir, paths);
+		const ignored = lookup(logs);
+		expect(await lookup(clean)).toEqual(new Set());
+		order.push("clean");
+		expect(await ignored).toEqual(new Set(["src/x.log"]));
+		expect(order).toEqual(["clean", "index"]);
+		expect(spy).toHaveBeenCalledTimes(2);
+		expect(spy.mock.calls[0]?.[1]).not.toContain("--no-index");
+		expect(await spy.mock.calls[1]?.[2]?.stdin?.text()).toBe("./docs/intro.md\0");
+	},
+);
+
+test("a nested rule and a forced tracked file override large index hints", async () => {
+	const dir = largeIndexRepo();
+	mkdirSync(join(dir, "docs"));
+	writeFileSync(join(dir, "docs", ".gitignore"), "*.md\n");
+	git(dir, "add", "-f", "src/x.log");
+	const lookup = await prepareSiblingIgnores(dir, ["docs/note.md", "src/x.log"]);
+	expect((await lookup(["docs/note.md"])).has("docs/note.md")).toBe(true);
+	expect((await lookup(["src/x.log"])).has("src/x.log")).toBe(false);
+});
+
+test.each([
+	{ ok: false, out: "", err: "timeout", failure: "timeout" as const },
+	{ ok: false, out: "\0\0\0./docs/clean.md\0", err: "" },
+])("an incomplete early check defers to the full index without retries (%o)", async (failure) => {
+	const dir = largeIndexRepo();
+	const spy = watchGit().mockImplementation(async (_, args) => {
+		if (args.includes("--no-index")) return failure;
+		await new Promise<void>((resolve) => setImmediate(resolve));
+		return { ok: true, out: "./docs/note.md\n", err: "" };
+	});
+	const docs = ["docs/clean.md", "docs/note.md"];
+	const lookup = await prepareSiblingIgnores(dir, [...docs, "src/x.log"]);
+	expect(await lookup(docs)).toEqual(new Set(["docs/note.md"]));
+	expect(spy).toHaveBeenCalledTimes(2);
+});
+
+test("a slow rule probe cannot delay the index or trigger another probe while busy", async () => {
+	const dir = largeIndexRepo();
+	const gate = Promise.withResolvers<void>();
+	const spy = watchGit().mockImplementation(async (_, args) => {
+		if (args.includes("--no-index")) await gate.promise;
+		return { ok: true, out: "./src/x.log\n", err: "" };
+	});
+	try {
+		for (let i = 0; i < 2; i++) {
+			const lookup = await prepareSiblingIgnores(dir, ["docs/note.md", "src/x.log"]);
+			expect((await lookup(["docs/note.md"])).has("docs/note.md")).toBe(false);
+			expect((await lookup(["src/x.log"])).has("src/x.log")).toBe(true);
+		}
+		expect(spy).toHaveBeenCalledTimes(3);
+	} finally {
+		gate.resolve();
+	}
 });
 
 test("ignoredPaths reports nothing outside a repository", async () => {

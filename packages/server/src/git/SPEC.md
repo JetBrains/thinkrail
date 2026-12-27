@@ -408,6 +408,11 @@ additions remain visible; the host never rewrites the user's repository or globa
   - **Scheduling.** `prepareSiblingIgnores` returns a lookup for each sibling listing. A small
     group normally uses one indexed command. For indexes of at least 1 MiB, prefer a safe rule
     pass unless a name or simple glob in the first 4 KiB of the root ignore file suggests a match.
+    When only some sibling directories look likely to match, start the indexed check first.
+    If the host had no active ignore checks, run one parallel rule pass on the other listings.
+    Release them early only when Git returns an explicit non-match record for every path.
+    A match, incomplete output or failure uses the original indexed result. No probe is queued
+    or retried.
     For tiny groups, a gitlink mode and matching directory name in the index prefix can schedule
     a separate check. These hints only affect scheduling. Git decides every path's status.
   - **Limits.** After a successful filter, clean listings return immediately. Pack candidates by
