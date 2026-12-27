@@ -405,9 +405,14 @@ additions remain visible; the host never rewrites the user's repository or globa
   `.gitignore` that exists only in the index (skip-worktree); its mark is `info/sparse-checkout` in the
   worktree's git dir, which `git sparse-checkout disable` leaves behind, costing only speed. The host uses
   it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
-  timeout adds only what git printed before it stopped. When Git refuses a mixed batch and names
-  a `./` path (inside a submodule or beyond a symlink), bisect by directory and retry halves serially
-  within the same slot to preserve the other listings' matches and the four-process limit.
+  timeout adds only what git printed before it stopped. If Git refuses a path inside a submodule or
+  beyond a symlink, discard that parent directory from the check and retry the remaining directories
+  together. Only a diagnostic naming an input path can trigger recovery. `MAX_IGNORE_DIRECTORIES`
+  limits a shared listing to 64 directories. Each retry removes a directory. Contiguous listings
+  therefore cost at most 63 retries per phase across all batches, one per boundary between listings.
+  Each command's retries run serially for at most 1 s within the original 10 s deadline, even for
+  callers outside Files. A timeout, launch failure or unrecognized diagnostic stops recovery.
+  On exhaustion the result is best effort and may omit some ignore marks.
   Known limit: the index check still reads glob characters, so
   `a*` is not reported while a tracked `ab` exists.
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
@@ -422,7 +427,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   `resolveDiffRange`, `changedFileArgs`, `diffBaseRef`, `resolveCommitOid`, `DiffRange`, `isSafeRef`,
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
   `canonicalPath`, `resolveListedCommit`, `prefetchBranch`, `countPushDivergence`, `listRemotes`, `remoteNameOf`,
-  `snapshotWorktree`, `ignoredPaths`.
+  `snapshotWorktree`, `ignoredPaths`, `MAX_IGNORE_DIRECTORIES`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);
   `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can

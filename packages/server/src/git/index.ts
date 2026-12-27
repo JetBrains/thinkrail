@@ -51,6 +51,6 @@ export {
 	throwOnTimeout,
 } from "./gitExec";
 export { headBranchAt } from "./head";
-export { ignoredPaths } from "./ignored";
+export { ignoredPaths, MAX_IGNORE_DIRECTORIES } from "./ignored";
 export { assertSafeRef, isSafeRef, remoteNameOf, remoteTrackingRef } from "./refs";
 export { snapshotWorktree } from "./snapshot";

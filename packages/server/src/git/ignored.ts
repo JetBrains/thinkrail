@@ -36,34 +36,45 @@ function mayBeSparse(worktreePath: string): boolean {
 	return gitDir !== null && existsSync(join(gitDir, "info", "sparse-checkout"));
 }
 
+export const MAX_IGNORE_DIRECTORIES = 64;
+const RETRY_BUDGET_MS = 1000;
+
+function parentOf(path: string): string {
+	return path.slice(0, path.lastIndexOf("/"));
+}
+
 async function checkDirectories(
 	paths: readonly string[],
-	check: (paths: readonly string[]) => ReturnType<typeof gitAsync>,
+	check: (paths: readonly string[], timeoutMs: number) => ReturnType<typeof gitAsync>,
 ): Promise<string> {
-	const run = await check(paths);
-	if (run.ok || run.failure || !run.err.includes("./")) return run.out;
-	const groups = new Map<string, string[]>();
-	for (const path of paths) {
-		const dir = path.slice(0, path.lastIndexOf("/") + 1);
-		const group = groups.get(dir);
-		if (group) group.push(path);
-		else groups.set(dir, [path]);
+	const deadline = performance.now() + TIMEOUT_MS;
+	let remaining = paths;
+	let run = await check(remaining, TIMEOUT_MS);
+	const retryDeadline = Math.min(deadline, performance.now() + RETRY_BUDGET_MS);
+	let partial = "";
+	for (let attempt = 1; attempt < MAX_IGNORE_DIRECTORIES; attempt++) {
+		if (run.ok || run.failure || !run.err) break;
+		const refused = remaining.find((path) => run.err.includes(`'${path}'`));
+		if (!refused) break;
+		const parent = parentOf(refused);
+		remaining = remaining.filter((path) => parentOf(path) !== parent);
+		const timeoutMs = Math.floor(retryDeadline - performance.now());
+		if (!remaining.length || timeoutMs <= 0) break;
+		if (run.out.length > partial.length) partial = run.out;
+		run = await check(remaining, timeoutMs);
 	}
-	if (groups.size < 2) return run.out;
-	const directories = [...groups.values()];
-	const mid = Math.floor(directories.length / 2);
-	const left = await checkDirectories(directories.slice(0, mid).flat(), check);
-	const right = await checkDirectories(directories.slice(mid).flat(), check);
-	return left + right;
+	return run.ok || run.out.length >= partial.length ? run.out : partial;
 }
 
 async function matchingAnyRule(worktreePath: string, paths: readonly string[]): Promise<string[]> {
-	const out = await checkDirectories(paths, (group) =>
-		gitAsync(worktreePath, ["check-ignore", "--no-index", "--stdin", "-z"], {
-			timeoutMs: TIMEOUT_MS,
-			raw: true,
-			stdin: new Blob(group.map((path) => `./${path}\0`)),
-		}),
+	const out = await checkDirectories(
+		paths.map((path) => `./${path}`),
+		(group, timeoutMs) =>
+			gitAsync(worktreePath, ["check-ignore", "--no-index", "--stdin", "-z"], {
+				timeoutMs,
+				raw: true,
+				stdin: new Blob([group.join("\0"), "\0"]),
+			}),
 	);
 	return out
 		.split("\0")
@@ -115,9 +126,9 @@ function argBatches(paths: readonly string[]): string[][] {
 }
 
 async function ignoredByIndex(worktreePath: string, args: readonly string[]): Promise<string[]> {
-	const out = await checkDirectories(args, (group) =>
+	const out = await checkDirectories(args, (group, timeoutMs) =>
 		gitAsync(worktreePath, ["-c", "core.quotePath=false", "check-ignore", "--", ...group], {
-			timeoutMs: TIMEOUT_MS,
+			timeoutMs,
 			raw: true,
 		}),
 	);

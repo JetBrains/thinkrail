@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, onTestFinished, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ignoredPaths } from "./ignored";
+import * as gitExec from "./gitExec";
+import { ignoredPaths, MAX_IGNORE_DIRECTORIES } from "./ignored";
 
 let root: string;
 
@@ -147,6 +148,86 @@ test("a symlink in the rule check does not hide matches in later directories", a
 	);
 	const ignored = await ignoredPaths(dir, ["link/x.log", "src/x.log"]);
 	expect(ignored.has("src/x.log")).toBe(true);
+});
+
+test("a refused directory costs one retry even among many healthy siblings", async () => {
+	const dir = repo();
+	const link = Bun.spawnSync([
+		"git",
+		"-C",
+		dir,
+		"update-index",
+		"--add",
+		"--cacheinfo",
+		`160000,${"1".repeat(40)},sub`,
+	]);
+	if (!link.success) throw new Error(link.stderr.toString());
+	const healthy = Array.from({ length: 31 }, (_, i) => `pkg-${i}/x.log`);
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const ignored = await ignoredPaths(dir, ["sub/one.log", "sub/two.log", ...healthy]);
+	expect(ignored).toEqual(new Set(healthy));
+	expect(spy.mock.calls).toHaveLength(3);
+});
+
+test("Git retries share a deadline and stop even if every directory is refused", async () => {
+	const dir = repo();
+	const paths = Array.from({ length: MAX_IGNORE_DIRECTORIES + 10 }, (_, i) => `bad-${i}/x.log`);
+	let refused = 0;
+	const spy = spyOn(gitExec, "gitAsync").mockImplementation(async () => ({
+		ok: false,
+		out: "",
+		err: `fatal: pathspec './${paths[refused++]}' is beyond a symbolic link`,
+	}));
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	expect(await ignoredPaths(dir, paths)).toEqual(new Set());
+	expect(refused).toBe(MAX_IGNORE_DIRECTORIES);
+	const timeouts = spy.mock.calls.map(([, , opts]) => opts?.timeoutMs);
+	expect(timeouts[0]).toBe(10_000);
+	expect(timeouts.at(-1)).toBeLessThanOrEqual(1000);
+});
+
+test.each([10_001, 0])(
+	"Git stops at the shared deadline after an initial %i ms and retains partial output",
+	async (initialMs) => {
+		const dir = repo();
+		const clock = spyOn(performance, "now").mockReturnValue(0);
+		let checks = 0;
+		const spy = spyOn(gitExec, "gitAsync").mockImplementation(async (_, args) => {
+			if (args.includes("--")) return { ok: true, out: "./a/x.log\n", err: "" };
+			if (checks++ === 0) {
+				clock.mockReturnValue(initialMs);
+				return { ok: false, out: "./a/x.log\0", err: "fatal: './b/y.log'" };
+			}
+			clock.mockReturnValue(initialMs + 1001);
+			return { ok: false, out: "", err: "fatal: './c/z.log'" };
+		});
+		onTestFinished(() => {
+			clock.mockRestore();
+			spy.mockRestore();
+		});
+		const result = await ignoredPaths(dir, ["a/x.log", "b/y.log", "c/z.log"]);
+		expect(result).toEqual(new Set(["a/x.log"]));
+		expect(checks).toBe(initialMs === 0 ? 2 : 1);
+		expect(spy.mock.calls.at(-1)?.[1]).toContain("--");
+	},
+);
+
+test("timeouts and diagnostics without a refused input never split listings", async () => {
+	const dir = repo();
+	const spy = spyOn(gitExec, "gitAsync")
+		.mockResolvedValueOnce({ ok: false, out: "", err: "fatal: './unknown/path'" })
+		.mockResolvedValueOnce({ ok: false, out: "", err: "timeout './a/log'", failure: "timeout" });
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	for (let i = 0; i < 2; i++)
+		expect(await ignoredPaths(dir, ["a/log", "b/log"])).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(2);
 });
 
 test("a path git refuses preserves other directories in the same and later index batches", async () => {

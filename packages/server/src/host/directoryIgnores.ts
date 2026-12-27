@@ -1,19 +1,28 @@
 import { posix } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import type { FileNode } from "@thinkrail/contracts";
-import { ignoredPaths } from "../git";
+import { ignoredPaths, MAX_IGNORE_DIRECTORIES } from "../git";
 
 const MAX_PATHS = 4096;
+const SMALL_LISTING_LIMIT = 512;
 
-const pending = new Map<string, { paths: Set<string>; result: Promise<Set<string>> }>();
+const pending = new Map<
+	string,
+	{ paths: Set<string>; requests: number; result: Promise<Set<string>> }
+>();
 
 function checkDirectory(worktree: string, paths: string[]): Promise<Set<string>> {
 	const first = paths[0];
 	if (!first?.includes("/") || paths.length >= MAX_PATHS) return ignoredPaths(worktree, paths);
 	const parent = posix.dirname(posix.dirname(first));
-	const key = `${worktree}\0${parent}`;
+	const key = `${worktree}\0${parent}\0${paths.length > SMALL_LISTING_LIMIT}`;
 	const batch = pending.get(key);
-	if (batch && batch.paths.size + paths.length <= MAX_PATHS) {
+	if (
+		batch &&
+		batch.requests < MAX_IGNORE_DIRECTORIES &&
+		batch.paths.size + paths.length <= MAX_PATHS
+	) {
+		batch.requests++;
 		for (const path of paths) batch.paths.add(path);
 		return batch.result;
 	}
@@ -23,7 +32,7 @@ function checkDirectory(worktree: string, paths: string[]): Promise<Set<string>>
 		if (pending.get(key)?.paths === group) pending.delete(key);
 		return ignoredPaths(worktree, [...group]);
 	});
-	pending.set(key, { paths: group, result });
+	pending.set(key, { paths: group, result, requests: 1 });
 	return result;
 }
 
