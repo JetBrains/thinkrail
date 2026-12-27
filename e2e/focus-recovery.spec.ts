@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
@@ -13,14 +14,32 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
-import { expectFocusInside } from "./fixtures/focus";
-import { settleFrames } from "./fixtures/frames";
 import { commitFile } from "./fixtures/git";
-import { MCP_STDIO_SERVER, USER_MCP_CONFIG, writeUserMcpServers } from "./fixtures/mcp";
+import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { chatSessionId, openPlanPage, writePlan } from "./fixtures/plan";
+
+const USER_MCP_CONFIG = join(E2E_PI_AGENT_DIR, "mcp.json");
+const STDIO_SERVER = fileURLToPath(
+	new URL("../packages/server/src/agent/mcp/fixtures/stdioServer.ts", import.meta.url),
+);
 
 const fileRow = (page: Page, name: string) =>
 	page.getByTestId("file-node").filter({ hasText: new RegExp(`^${name}[MAUR]?$`) });
+
+function settleFrames(page: Page): Promise<void> {
+	return page.evaluate(
+		() =>
+			new Promise<void>((resolve) =>
+				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+			),
+	);
+}
+
+async function expectFocusInside(container: Locator): Promise<void> {
+	await expect
+		.poll(() => container.evaluate((element) => element.contains(document.activeElement)))
+		.toBe(true);
+}
 
 test("deleting a file from the Files tree focuses the next file in its folder", async ({
 	page,
@@ -52,8 +71,11 @@ test("deleting a file from the Files tree focuses the next file in its folder", 
 test("removing an MCP server in Settings focuses the next server's row inside the dialog", async ({
 	page,
 }) => {
-	const entry = { command: resolveBunExecutable(), args: [MCP_STDIO_SERVER], enabled: false };
-	writeUserMcpServers({ "focus-alpha": entry, "focus-beta": entry });
+	const entry = { command: resolveBunExecutable(), args: [STDIO_SERVER], enabled: false };
+	writeFileSync(
+		USER_MCP_CONFIG,
+		JSON.stringify({ mcpServers: { "focus-alpha": entry, "focus-beta": entry } }),
+	);
 	try {
 		await openFixtureProject(page);
 		await enterDefaultWorkspace(page);

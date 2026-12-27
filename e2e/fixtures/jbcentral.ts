@@ -79,6 +79,14 @@ export async function connectCentral(page: Page): Promise<void> {
 	await connect.click();
 }
 
+/** Opens Settings → Providers, connects the stub Central and leaves Settings open. */
+export async function connectFixtureProvider(page: Page): Promise<void> {
+	await openProviders(page);
+	await waitForCentralState(page, "supported");
+	await connectCentral(page);
+	await waitForCentralState(page, "configured");
+}
+
 export async function waitForVersionProbe(after: number): Promise<void> {
 	await expect
 		.poll(() => centralInvocationCount("--version"), { timeout: 15_000 })

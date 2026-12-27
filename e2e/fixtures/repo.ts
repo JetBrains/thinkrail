@@ -8,6 +8,11 @@ export const LONG_LINE = Array.from(
 	(_, index) => `segment-${String(index + 1).padStart(2, "0")}`,
 ).join(" ");
 
+const ONE_PIXEL_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMCAoGB9x0AAAAASUVORK5CYII=",
+	"base64",
+);
+
 export function fixtureRepoHealthy(): boolean {
 	try {
 		gitQuiet(E2E_FIXTURE_REPO, "rev-parse", "--git-dir");
@@ -148,20 +153,8 @@ export function seedFixtureRepo(): void {
 		join(E2E_FIXTURE_REPO, "themes", "SPEC.md"),
 		"# Theme spec target\n\nReached through a parent-relative Markdown link.\n",
 	);
-	writeFileSync(
-		join(E2E_FIXTURE_REPO, "logo.png"),
-		Buffer.from(
-			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMCAoGB9x0AAAAASUVORK5CYII=",
-			"base64",
-		),
-	);
-	writeFileSync(
-		join(E2E_FIXTURE_REPO, "RENDERERS.png"),
-		Buffer.from(
-			"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMCAoGB9x0AAAAASUVORK5CYII=",
-			"base64",
-		),
-	);
+	writeFileSync(join(E2E_FIXTURE_REPO, "logo.png"), ONE_PIXEL_PNG);
+	writeFileSync(join(E2E_FIXTURE_REPO, "RENDERERS.png"), ONE_PIXEL_PNG);
 	writeFileSync(
 		join(E2E_FIXTURE_REPO, "RENDERERS.svg"),
 		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect x="80" y="45" width="160" height="90" fill="#888"/></svg>\n',

@@ -38,7 +38,7 @@ function groupRow(page: Page, group: "mcp-user-servers" | "mcp-project-servers",
 	return page.getByTestId(group).locator(`[data-testid="mcp-server-row"][data-name="${name}"]`);
 }
 
-/** Switches pi's built-in MCP client through the wire, as another window would; also the tests' cleanup. */
+/** Switches one of pi's built-in extensions through the wire, as another window would. */
 async function setBuiltinExtension(page: Page, path: string, enabled: boolean): Promise<void> {
 	await withWire(page, (wire) =>
 		wire.request("packages.setResourceEnabled", {

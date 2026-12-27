@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -11,7 +11,7 @@ import {
 	openWorkspaceChat,
 	settingsDialog,
 } from "./fixtures/app";
-import { git, gitText } from "./fixtures/git";
+import { git, gitText, initRepo } from "./fixtures/git";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { withWireAt } from "./fixtures/wire";
 
@@ -83,14 +83,7 @@ function seedUpstream(): string {
 	const root = join(E2E_DATA_DIR, "open-project-upstream");
 	rmSync(root, { recursive: true, force: true });
 	const work = join(root, "work");
-	mkdirSync(work, { recursive: true });
-	git(work, "init", "-b", "main");
-	git(work, "config", "user.email", "e2e@thinkrail.test");
-	git(work, "config", "user.name", "ThinkRail E2E");
-	git(work, "config", "commit.gpgsign", "false");
-	writeFileSync(join(work, "README.md"), "# widget\n");
-	git(work, "add", "-A");
-	git(work, "commit", "-m", "seed");
+	initRepo(work, "# widget\n");
 	git(root, "clone", "--quiet", "--bare", work, "widget.git");
 	return join(root, "widget.git");
 }

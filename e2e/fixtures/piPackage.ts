@@ -1,5 +1,6 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { E2E_PI_AGENT_DIR } from "./paths";
 
 /** A pi extension module registering one tool (and optionally one command). */
 export function piExtensionSource(tool: string, command?: string): string {
@@ -54,4 +55,14 @@ export function writePiPackageFixture(
 		);
 	}
 	return dir;
+}
+
+/** Removes every declared package and extension switch from the lane's pi settings. */
+export function clearPackageSettings(): void {
+	const path = join(E2E_PI_AGENT_DIR, "settings.json");
+	if (!existsSync(path)) return;
+	const settings = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+	delete settings.packages;
+	delete settings.extensions;
+	writeFileSync(path, `${JSON.stringify(settings, null, 2)}\n`);
 }

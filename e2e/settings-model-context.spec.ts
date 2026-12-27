@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION, type Workspace } from "@thinkrail/contracts";
 import { closeSettings, openSettingsSection, openWorkspaceChat } from "./fixtures/app";
-import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
+import { connectFixtureProvider } from "./fixtures/jbcentral";
+import { serveOlderHost } from "./fixtures/olderHost";
 import { E2E_CENTRAL_EXTENSION_SOURCE, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { unreachedInSection } from "./fixtures/settingsTree";
@@ -84,10 +85,7 @@ test.beforeEach(async ({ page }) => {
 		E2E_CENTRAL_EXTENSION_SOURCE,
 	);
 	writeFileSync(modelsPath, JSON.stringify(seed));
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 	await page.getByTestId("settings-nav-models").click();
 	await expectChosen(page, "all", "default");
 	wire = await E2eWire.connect(Number(new URL(page.url()).port));
@@ -463,31 +461,8 @@ test("pre-v76 hosts hide context controls without sending unsupported requests",
 	page,
 }) => {
 	let reads = 0;
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as { method?: string };
-			if (frame.method === "model.contextSettings" || frame.method === "model.setContextWindow")
-				reads++;
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as {
-				channel?: string;
-				data?: Record<string, unknown>;
-			};
-			browser.send(
-				frame.channel === "server.welcome"
-					? JSON.stringify({
-							...frame,
-							data: {
-								...frame.data,
-								protocolVersion: CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION - 1,
-							},
-						})
-					: message,
-			);
-		});
+	await serveOlderHost(page, CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION - 1, ({ method }) => {
+		if (method === "model.contextSettings" || method === "model.setContextWindow") reads++;
 	});
 	await page.reload();
 	await openModels(page);

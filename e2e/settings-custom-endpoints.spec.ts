@@ -12,6 +12,7 @@ import {
 	waitForAgentSettled,
 } from "./fixtures/app";
 import { openProviders } from "./fixtures/jbcentral";
+import { serveOlderHost } from "./fixtures/olderHost";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { E2eWire } from "./fixtures/wire";
@@ -214,30 +215,8 @@ test("older hosts hide the API choice and receive a legacy Chat Completions save
 }) => {
 	writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
 	const saves: Record<string, unknown>[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as {
-				method?: string;
-				params?: Record<string, unknown>;
-			};
-			if (frame.method === "customEndpoints.save" && frame.params) saves.push(frame.params);
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as {
-				channel?: string;
-				data?: Record<string, unknown>;
-			};
-			browser.send(
-				frame.channel === "server.welcome"
-					? JSON.stringify({
-							...frame,
-							data: { ...frame.data, protocolVersion: CUSTOM_ENDPOINT_API_PROTOCOL_VERSION - 1 },
-						})
-					: message,
-			);
-		});
+	await serveOlderHost(page, CUSTOM_ENDPOINT_API_PROTOCOL_VERSION - 1, ({ method, params }) => {
+		if (method === "customEndpoints.save" && params) saves.push(params);
 	});
 	await page.reload();
 	await openWorkspaceChat(page);

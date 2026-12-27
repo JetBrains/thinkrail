@@ -1,17 +1,19 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { PROJECT_ORDER_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	createWorkspaceViaDialog,
 	defaultWorkspaceRow,
+	loadPersistedWorkspaces,
 	openAppFresh,
 	openFixtureProject,
 	stagePlainFolder,
 	worktreeRows,
 } from "./fixtures/app";
 import { parseFrame, signal } from "./fixtures/channelHold";
-import { git } from "./fixtures/git";
+import { initRepo } from "./fixtures/git";
+import { serveOlderHost } from "./fixtures/olderHost";
 import {
 	E2E_DATA_DIR,
 	E2E_FIXTURE_REPO,
@@ -83,14 +85,7 @@ async function openProjectActions(page: Page, row: Locator): Promise<Locator> {
 function seedSecondRepo(name = "second-project"): string {
 	const repo = join(E2E_DATA_DIR, name);
 	rmSync(repo, { recursive: true, force: true });
-	mkdirSync(repo, { recursive: true });
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "e2e@thinkrail.test");
-	git(repo, "config", "user.name", "ThinkRail E2E");
-	git(repo, "config", "commit.gpgsign", "false");
-	writeFileSync(join(repo, "README.md"), "# second project\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "seed");
+	initRepo(repo, "# second project\n");
 	writeFileSync(E2E_PICK_DIR_POINTER, repo);
 	return repo;
 }
@@ -212,28 +207,8 @@ test("a host before the project order protocol ignores Alt+Shift+arrows on a pro
 	page,
 }) => {
 	const methods: unknown[] = [];
-	await page.routeWebSocket(/\/ws(?:\?|$)/, (browserSocket) => {
-		const serverSocket = browserSocket.connectToServer();
-		browserSocket.onMessage((message) => {
-			methods.push(parseFrame(message)?.method);
-			serverSocket.send(message);
-		});
-		serverSocket.onMessage((message) => {
-			const frame = parseFrame(message);
-			if (frame?.channel !== "server.welcome") {
-				browserSocket.send(message);
-				return;
-			}
-			browserSocket.send(
-				JSON.stringify({
-					...frame,
-					data: {
-						...(frame.data as Record<string, unknown>),
-						protocolVersion: PROJECT_ORDER_PROTOCOL_VERSION - 1,
-					},
-				}),
-			);
-		});
+	await serveOlderHost(page, PROJECT_ORDER_PROTOCOL_VERSION - 1, ({ method }) => {
+		methods.push(method);
 	});
 	await openFixtureProject(page);
 	await openSecondProject(page);
@@ -387,9 +362,7 @@ test("activating a workspace in one project keeps the other project's rail expan
 	page,
 }) => {
 	await openFixtureProject(page);
-	seedSecondRepo();
-	await page.getByTestId("add-project-menu").click();
-	await page.getByTestId("menu-open-project").click();
+	await openSecondProject(page);
 
 	const fixtureExpand = page
 		.getByTestId("project-item")
@@ -589,9 +562,7 @@ test("project context actions stay compact and close/reopen is lossless across c
 	await page.keyboard.press("Escape");
 	await expect(fixtureName).toBeFocused();
 
-	const secondRepo = seedSecondRepo();
-	await page.getByTestId("add-project-menu").click();
-	await page.getByTestId("menu-open-project").click();
+	const secondRepo = await openSecondProject(page);
 	await expect(page.getByTestId("welcome-title")).toHaveText("second-project");
 
 	const observer = await context.newPage();
@@ -669,16 +640,6 @@ test("project context actions stay compact and close/reopen is lossless across c
 	await openAppFresh(page);
 });
 
-function fixtureProjectId(): string {
-	const projects = JSON.parse(readFileSync(join(E2E_DATA_DIR, "projects.json"), "utf8")) as {
-		id: string;
-		path: string;
-	}[];
-	const project = projects.find((candidate) => candidate.path.endsWith("sample-project"));
-	if (!project) throw new Error("the fixture project is not persisted");
-	return project.id;
-}
-
 async function routeWorkspaceLists(
 	page: Page,
 	answer: (params: { projectId?: string; includeDiffStats?: boolean }) => "pass" | "fail" | "hold",
@@ -716,7 +677,7 @@ test("a project whose workspace list fails says so with Retry and its cause, and
 	page,
 }) => {
 	await openFixtureProject(page);
-	const projectId = fixtureProjectId();
+	const projectId = loadPersistedWorkspaces()[0]?.projectId;
 	let failures = 0;
 	let requests = 0;
 	const route = await routeWorkspaceLists(page, (params) => {
@@ -761,7 +722,7 @@ test("a project whose workspace list fails says so with Retry and its cause, and
 
 test("a project's workspace rows appear without waiting for their diff stats", async ({ page }) => {
 	await openFixtureProject(page);
-	const projectId = fixtureProjectId();
+	const projectId = loadPersistedWorkspaces()[0]?.projectId;
 	let statsRequests = 0;
 	const route = await routeWorkspaceLists(page, (params) => {
 		if (params.projectId !== projectId || params.includeDiffStats === false) return "pass";

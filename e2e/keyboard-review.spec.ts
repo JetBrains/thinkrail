@@ -132,23 +132,31 @@ async function expectHonestSurface(surface: Locator): Promise<void> {
 	await expect(surface).toHaveCSS("outline-style", "solid");
 }
 
+const CURSOR_FILE = {
+	name: "cursor.ts",
+	original: CURSOR_ORIGINAL,
+	modified: CURSOR_MODIFIED,
+	shown: "l5b = 51",
+};
+
 async function openCursorDiff(
 	page: Page,
-	options: { keybindings?: KeybindingOverrides; view?: "split" } = {},
+	options: { keybindings?: KeybindingOverrides; view?: "split"; file?: typeof CURSOR_FILE } = {},
 ): Promise<{
 	diff: Locator;
 	cursor: Locator;
 	workspaceId: string;
 }> {
+	const file = options.file ?? CURSOR_FILE;
 	await openFixtureProject(page);
 	if (options.keybindings) await setKeybindings(page, options.keybindings);
 	const workspace = await createWorkspaceViaDialog(page);
-	await commitAndModify(page, workspace.id, "cursor.ts", CURSOR_ORIGINAL, CURSOR_MODIFIED);
+	await commitAndModify(page, workspace.id, file.name, file.original, file.modified);
 	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("change-item").filter({ hasText: "cursor.ts" }).dblclick();
+	await page.getByTestId("change-item").filter({ hasText: file.name }).dblclick();
 	if (options.view === "split") await page.getByTestId("diff-toggle-split").click();
 	const diff = page.getByTestId("diff-view");
-	await expect(diff.getByText("l5b = 51", { exact: false }).last()).toBeVisible();
+	await expect(diff.getByText(file.shown, { exact: false }).last()).toBeVisible();
 	await page.locator('[data-testid="editor-tab"][data-active="true"]').click();
 	const cursor = cursorProxy(diff);
 	await tabTo(page, cursor);
@@ -255,27 +263,19 @@ test("a Pierre diff is one Tab stop with a line cursor: lines, sides, a range, a
 test("a virtualized diff scrolls the cursor's line into view as it jumps between far hunks", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	const workspace = await createWorkspaceViaDialog(page);
 	const lines = Array.from({ length: 1_500 }, (_, index) => `far line ${index + 1}`);
 	const changed = lines.map((line, index) =>
 		index === 4 || index === 1_399 ? `${line} edited` : line,
 	);
-	await commitAndModify(
-		page,
-		workspace.id,
-		"FAR.txt",
-		`${lines.join("\n")}\n`,
-		`${changed.join("\n")}\n`,
-	);
-	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("change-item").filter({ hasText: "FAR.txt" }).dblclick();
-	await page.getByTestId("diff-toggle-split").click();
-	const diff = page.getByTestId("diff-view");
-	await expect(diff.getByText("far line 5 edited").last()).toBeVisible();
-	await page.locator('[data-testid="editor-tab"][data-active="true"]').click();
-	const cursor = cursorProxy(diff);
-	await tabTo(page, cursor);
+	const { diff, cursor } = await openCursorDiff(page, {
+		view: "split",
+		file: {
+			name: "FAR.txt",
+			original: `${lines.join("\n")}\n`,
+			modified: `${changed.join("\n")}\n`,
+			shown: "far line 5 edited",
+		},
+	});
 	await expect(cursorRow(diff, "additions", 5)).toHaveCount(1);
 
 	await page.keyboard.press("End");
@@ -296,25 +296,17 @@ test("a virtualized diff scrolls the cursor's line into view as it jumps between
 test("a virtualized diff keeps the cursor's line in view when a draft taller than the pane hangs under it", async ({
 	page,
 }) => {
-	await openFixtureProject(page);
-	const workspace = await createWorkspaceViaDialog(page);
 	const lines = Array.from({ length: 1_500 }, (_, index) => `tall line ${index + 1}`);
 	const changed = lines.map((line, index) => (index === 1 ? `${line} edited` : line));
-	await commitAndModify(
-		page,
-		workspace.id,
-		"TALL.txt",
-		`${lines.join("\n")}\n`,
-		`${changed.join("\n")}\n`,
-	);
-	await revealWorkbenchTool(page, "changes");
-	await page.getByTestId("change-item").filter({ hasText: "TALL.txt" }).dblclick();
-	await page.getByTestId("diff-toggle-split").click();
-	const diff = page.getByTestId("diff-view");
-	await expect(diff.getByText("tall line 2 edited").last()).toBeVisible();
-	await page.locator('[data-testid="editor-tab"][data-active="true"]').click();
-	const cursor = cursorProxy(diff);
-	await tabTo(page, cursor);
+	const { diff, cursor } = await openCursorDiff(page, {
+		view: "split",
+		file: {
+			name: "TALL.txt",
+			original: `${lines.join("\n")}\n`,
+			modified: `${changed.join("\n")}\n`,
+			shown: "tall line 2 edited",
+		},
+	});
 	await expect(cursorRow(diff, "additions", 2)).toHaveCount(1);
 	await page.keyboard.press("Enter");
 	await expect(page.getByTestId("review-composer-input")).toBeFocused();

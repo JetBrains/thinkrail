@@ -3,16 +3,12 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LOGIN_ENV_MARKER } from "@thinkrail/shared/shellEnv";
 
-function findOnPath(name: string, env: NodeJS.ProcessEnv): string | undefined {
-	return (env.PATH ?? "")
-		.split(delimiter)
-		.filter(Boolean)
-		.map((directory) => join(directory, name))
-		.find(existsSync);
-}
-
 export function resolveBunExecutable(env: NodeJS.ProcessEnv = process.env): string {
-	const executable = findOnPath(process.platform === "win32" ? "bun.exe" : "bun", env);
+	const executable = executableOnPath(
+		env.PATH ?? "",
+		process.platform === "win32" ? "bun.exe" : "bun",
+		env,
+	);
 	if (!executable) throw new Error("bun executable not found for the e2e host");
 	return executable;
 }
@@ -40,7 +36,7 @@ const FAKED_TOOLS = ["pi", "air", "code"];
 export function hermeticE2ePath(fakeBinDir: string, env: NodeJS.ProcessEnv = process.env): string {
 	if (process.platform !== "win32")
 		return [fakeBinDir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(delimiter);
-	const git = findOnPath("git.exe", env);
+	const git = executableOnPath(env.PATH ?? "", "git.exe", env);
 	if (!git) throw new Error("git executable not found for the e2e host");
 	const systemRoot = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
 	const ambient = [dirname(git), join(systemRoot, "System32"), systemRoot].join(delimiter);
@@ -81,6 +77,6 @@ export function writeFakeGh(fakeBinDir: string, scenarioPath: string, logPath: s
 	chmodSync(target, 0o755);
 }
 
-function shellQuote(value: string): string {
+export function shellQuote(value: string): string {
 	return `'${value.replaceAll("'", `'\\''`)}'`;
 }

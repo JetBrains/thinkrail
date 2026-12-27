@@ -13,12 +13,12 @@ import {
 import { commitFile } from "../fixtures/git";
 import { E2E_FIXTURE_REPO } from "../fixtures/paths";
 import { seedWorkspaceSession } from "../fixtures/sessions";
+import { interceptAppWire } from "../fixtures/streamReplay";
 import { buildChatReplay, buildTextReplay, type ChatReplay, chatHistory } from "./chatReplay";
 import { longMarkdown } from "./longMarkdown";
+import { nextFrames, profileEveryTest } from "./profiling";
 import {
 	assertProfilingReady,
-	attachRenderProfiler,
-	detachRenderProfiler,
 	MARKDOWN_SUBTREE,
 	type MainThreadCost,
 	type RenderProfile,
@@ -70,12 +70,6 @@ function record(result: ScenarioRun): void {
 	writeFileSync(join(OUT_DIR, `${result.scenario}-${result.run}.json`), JSON.stringify(result));
 }
 
-async function nextFrames(page: Page, count = 2): Promise<void> {
-	await page.evaluate(async (frames) => {
-		for (let frame = 0; frame < frames; frame += 1) await new Promise(requestAnimationFrame);
-	}, count);
-}
-
 async function measure(
 	page: Page,
 	scenario: string,
@@ -92,20 +86,6 @@ async function measure(
 	const profile = await readRenderProfile(page);
 	const mainThread = await stopProbe();
 	record({ scenario, run, cpuRate: CPU_RATE, wallMs, counters, mainThread, profile });
-}
-
-async function interceptWire(page: Page): Promise<() => WebSocketRoute> {
-	let current: WebSocketRoute | null = null;
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => server.send(message));
-		server.onMessage((message) => browser.send(message));
-		current = browser;
-	});
-	return () => {
-		if (!current) throw new Error("app wire is not connected");
-		return current;
-	};
 }
 
 function maxScrollTop(root: Locator): Promise<number> {
@@ -131,7 +111,7 @@ function numberedSource(lines: number, edit: (line: number) => string | null): s
 }
 
 async function chatStreaming(page: Page, run: number): Promise<void> {
-	const wire = await interceptWire(page);
+	const wire = await interceptAppWire(page);
 	await openFixtureProject(page);
 	await assertProfilingReady(page);
 	const title = `Streaming replay ${run}`;
@@ -162,7 +142,7 @@ async function chatStreaming(page: Page, run: number): Promise<void> {
 
 function longStream(scenario: string, targetChars: number) {
 	return async (page: Page, run: number): Promise<void> => {
-		const wire = await interceptWire(page);
+		const wire = await interceptAppWire(page);
 		await openFixtureProject(page);
 		await assertProfilingReady(page);
 		const title = `Long stream replay ${run}`;
@@ -221,7 +201,7 @@ async function streamInterleaved(socket: WebSocketRoute, replays: ChatReplay[]):
 function parallelAgents(includeVisible: boolean) {
 	return async (page: Page, run: number): Promise<void> => {
 		const scenario = includeVisible ? "parallel-agents" : "background-agents";
-		const wire = await interceptWire(page);
+		const wire = await interceptAppWire(page);
 		await openFixtureProject(page);
 		await assertProfilingReady(page);
 		const agents = await openAgentChats(page, run);
@@ -376,28 +356,15 @@ const SCENARIOS: Record<ScenarioName, (page: Page, run: number) => Promise<void>
 	"parallel-agents": parallelAgents(true),
 	"background-agents": parallelAgents(false),
 };
-const HEAVY = new Set<ScenarioName>([
-	"long-stream",
-	"long-stream-xl",
-	"parallel-agents",
-	"background-agents",
-]);
 
-test.beforeEach(async ({ page, baseURL }) => {
-	if (!baseURL) throw new Error("perf runs need a baseURL");
-	await attachRenderProfiler(page, baseURL, SUBTREE_ROOTS);
-});
-
-test.afterEach(async ({ page }) => {
-	await detachRenderProfiler(page);
-});
+profileEveryTest(SUBTREE_ROOTS);
 
 for (let run = 1; run <= RUNS; run += 1) {
 	for (const name of SCENARIO_NAMES) {
 		if (!SELECTED.has(name)) continue;
 		const scenario = SCENARIOS[name];
 		test(`${name} run ${run}`, async ({ page }) => {
-			if (HEAVY.has(name)) test.setTimeout(HEAVY_TIMEOUT_MS);
+			if (!DEFAULT_SCENARIOS.includes(name)) test.setTimeout(HEAVY_TIMEOUT_MS);
 			await scenario(page, run);
 		});
 	}

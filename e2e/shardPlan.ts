@@ -1,3 +1,5 @@
+import { readPlaywrightReport, record } from "./fullRunPlan";
+
 export const AUTO_E2E_SHARD_CAP = 8;
 export const MAX_E2E_SHARDS = 16;
 
@@ -109,12 +111,6 @@ export interface ListedTest {
 
 const TEST_LIST_DELIMITER = "\u203A";
 
-type JsonRecord = Record<string, unknown>;
-
-function record(value: unknown): JsonRecord | null {
-	return value !== null && typeof value === "object" ? (value as JsonRecord) : null;
-}
-
 function collectSuiteTests(value: unknown, file: string, parents: string[], tests: ListedTest[]) {
 	const suite = record(value);
 	if (!suite) return;
@@ -176,16 +172,7 @@ function assertAddressable(tests: readonly ListedTest[]): void {
 }
 
 export function listedPlaywrightTests(output: string): ListedTest[] {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(output);
-	} catch {
-		throw new Error("Playwright shard listing did not return JSON");
-	}
-	const report = record(parsed);
-	if (!report || !Array.isArray(report.suites) || !Array.isArray(report.errors)) {
-		throw new Error("Playwright shard listing returned an invalid report");
-	}
+	const report = readPlaywrightReport(output, "shard listing");
 	if (report.errors.length > 0) {
 		const message = record(report.errors[0])?.message;
 		throw new Error(

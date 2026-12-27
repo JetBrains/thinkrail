@@ -5,6 +5,7 @@ import {
 	assertOnlyReviewedArgv,
 	centralInvocationCount,
 	connectCentral,
+	connectFixtureProvider,
 	openProviders,
 	waitForCentralState,
 } from "./fixtures/jbcentral";
@@ -26,10 +27,7 @@ test("top-bar quota follows healthy Central and exposes only recurring values", 
 	page,
 }) => {
 	await openFixtureProject(page);
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 
 	await expect(quota(page)).toHaveAttribute("data-state", "available");
 	await expect(quota(page)).toContainText("19.92 / 20");
@@ -115,10 +113,7 @@ test("stale quota keeps its value, retries immediately, and preserves both numbe
 	page,
 }) => {
 	await openFixtureProject(page);
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 	await expect(quota(page)).toHaveAttribute("data-state", "available");
 
 	writeFileSync(E2E_CENTRAL_STATE, "quota-error");

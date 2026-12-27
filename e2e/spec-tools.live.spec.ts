@@ -1,12 +1,5 @@
-import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { expandActivityStep, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
-
-async function openChatAndSend(page: Page, prompt: string): Promise<void> {
-	await openWorkspaceChat(page);
-	await page.getByTestId("chat-input").fill(prompt);
-	await page.getByTestId("chat-send").click();
-}
+import { expandActivityStep, openChatAndSend, waitForAgentSettled } from "./fixtures/app";
 
 test("spec_grep is invoked against the workspace specs and rendered", { tag: "@agent" }, async ({
 	page,

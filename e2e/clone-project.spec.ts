@@ -18,6 +18,7 @@ import {
 } from "@thinkrail/contracts";
 import { closeSettings, openAppFresh, openSettingsSection } from "./fixtures/app";
 import { commitFile, git, gitText } from "./fixtures/git";
+import { serveOlderHost } from "./fixtures/olderHost";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
 import { E2eWire } from "./fixtures/wire";
 
@@ -162,26 +163,7 @@ test("the projects folder set in Settings is where the Clone dialog starts, and 
 test("hosts before the projects folder keep the clone parent at the home folder", async ({
 	page,
 }) => {
-	await page.routeWebSocket(/\/ws(?:\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => server.send(message));
-		server.onMessage((message) => {
-			const frame = parseFrame(message);
-			if (frame.channel === "server.welcome") {
-				browser.send(
-					JSON.stringify({
-						...frame,
-						data: {
-							...(frame.data as Record<string, unknown>),
-							protocolVersion: PROJECTS_FOLDER_PROTOCOL_VERSION - 1,
-						},
-					}),
-				);
-			} else {
-				browser.send(message);
-			}
-		});
-	});
+	await serveOlderHost(page, PROJECTS_FOLDER_PROTOCOL_VERSION - 1);
 	const dialog = await openCloneDialog(page);
 	await expect(dialog.getByTestId("clone-project-parent")).toHaveValue("~");
 });
@@ -315,30 +297,9 @@ test("the parent picker and manual name wait for the host destination reply befo
 
 test("hosts before protocol 95 hide cloning in both project menus", async ({ page }) => {
 	const cloneRequests: unknown[] = [];
-	await page.routeWebSocket(/\/ws(?:\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = parseFrame(message);
-			if (frame.method === "project.clone" || frame.method === "project.cloneDestination")
-				cloneRequests.push(frame);
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const frame = parseFrame(message);
-			if (frame.channel === "server.welcome") {
-				browser.send(
-					JSON.stringify({
-						...frame,
-						data: {
-							...(frame.data as Record<string, unknown>),
-							protocolVersion: PROJECT_CLONE_PROTOCOL_VERSION - 1,
-						},
-					}),
-				);
-			} else {
-				browser.send(message);
-			}
-		});
+	await serveOlderHost(page, PROJECT_CLONE_PROTOCOL_VERSION - 1, (request) => {
+		if (request.method === "project.clone" || request.method === "project.cloneDestination")
+			cloneRequests.push(request);
 	});
 	await openAppFresh(page);
 	await page.getByTestId("welcome-action").filter({ hasText: "Open project" }).click();

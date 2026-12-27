@@ -1,11 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import {
-	TEXT_SEARCH_LIMITS,
-	TEXT_SEARCH_PROTOCOL_VERSION,
-	WS_CHANNELS,
-} from "@thinkrail/contracts";
+import { TEXT_SEARCH_LIMITS, TEXT_SEARCH_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
@@ -14,6 +10,7 @@ import {
 } from "./fixtures/app";
 import { expectDialogContained } from "./fixtures/dialogContainment";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
+import { serveOlderHost } from "./fixtures/olderHost";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 
 const FIND_DIR = join(E2E_FIXTURE_REPO, "find");
@@ -289,23 +286,8 @@ test("an older host hides the command, and the window says the host needs an upd
 	page,
 }) => {
 	const hostRequests: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as { method?: string };
-			if (frame.method === "search.text") hostRequests.push(frame.method);
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as {
-				channel?: string;
-				data: { protocolVersion: number };
-			};
-			if (frame.channel === WS_CHANNELS.serverWelcome) {
-				frame.data.protocolVersion = TEXT_SEARCH_PROTOCOL_VERSION - 1;
-				socket.send(JSON.stringify(frame));
-			} else socket.send(message);
-		});
+	await serveOlderHost(page, TEXT_SEARCH_PROTOCOL_VERSION - 1, ({ method }) => {
+		if (method === "search.text") hostRequests.push(method);
 	});
 	await page.clock.install();
 	await openFixtureProject(page);

@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 
-export interface SentFrame<Params = Record<string, unknown>> {
-	id?: string;
+interface SentFrame<Params> {
 	params?: Params;
 }
 

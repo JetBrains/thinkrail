@@ -10,7 +10,7 @@ import {
 	revealModelGroups,
 } from "./fixtures/app";
 import { withWire } from "./fixtures/installedExtensions";
-import { connectCentral, openProviders, waitForCentralState } from "./fixtures/jbcentral";
+import { connectFixtureProvider, openProviders, waitForCentralState } from "./fixtures/jbcentral";
 import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 
@@ -49,13 +49,6 @@ async function restoreDefaults(page: Page, defaults: SavedDefaults): Promise<voi
 			},
 		}),
 	);
-}
-
-async function connectFixtureProvider(page: Page): Promise<void> {
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
 }
 
 async function disconnectFixtureProvider(page: Page): Promise<void> {

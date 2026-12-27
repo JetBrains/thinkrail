@@ -4,10 +4,9 @@ import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "..
 import { E2E_FIXTURE_REPO } from "../fixtures/paths";
 import { seedWorkspaceSession } from "../fixtures/sessions";
 import { chatHistory } from "./chatReplay";
+import { nextFrames, profileEveryTest, renders } from "./profiling";
 import {
 	assertProfilingReady,
-	attachRenderProfiler,
-	detachRenderProfiler,
 	MARKDOWN_SUBTREE,
 	type RenderProfile,
 	readRenderProfile,
@@ -20,10 +19,6 @@ import {
 // before that work every one of these was non-zero.
 
 const SUBTREE_ROOTS = { [MARKDOWN_SUBTREE]: ["AssistantMarkdown", "Markdown"] };
-
-function renders(profile: RenderProfile, component: string): number {
-	return profile.components[component]?.renders ?? 0;
-}
 
 // The expensive chat body (and its markdown subtree) must never re-render, and the memoized
 // GroupTabBody boundary must skip. This holds even when the enclosing group view legitimately
@@ -51,12 +46,6 @@ async function openCenterChat(page: Page): Promise<void> {
 	).toBeVisible();
 }
 
-async function nextFrames(page: Page, count = 2): Promise<void> {
-	await page.evaluate(async (frames) => {
-		for (let frame = 0; frame < frames; frame += 1) await new Promise(requestAnimationFrame);
-	}, count);
-}
-
 // Drag a resize handle, but sample the profiler only across the live move phase (after pointer-down,
 // before pointer-up) — the drag projection is root-local there and must not reach the bodies. The
 // pointer-up commit legitimately changes the document and is intentionally excluded.
@@ -77,14 +66,7 @@ async function profileResizeMoves(page: Page, handle: Locator): Promise<RenderPr
 	return profile;
 }
 
-test.beforeEach(async ({ page, baseURL }) => {
-	if (!baseURL) throw new Error("isolation proof needs a baseURL");
-	await attachRenderProfiler(page, baseURL, SUBTREE_ROOTS);
-});
-
-test.afterEach(async ({ page }) => {
-	await detachRenderProfiler(page);
-});
+profileEveryTest(SUBTREE_ROOTS);
 
 test("resizing a side panel does not re-render the center chat body", async ({ page }) => {
 	await openCenterChat(page);

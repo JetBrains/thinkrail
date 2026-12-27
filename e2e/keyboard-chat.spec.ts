@@ -437,10 +437,7 @@ test("↓/j read a tall message a line at a time before stepping on, Space pages
 	await expect(page.locator('[data-chat-row-id$=":divider"]').last()).toBeFocused();
 	await expect(chatScroll).toHaveAttribute("data-follow-state", "following");
 	await expect
-		.poll(async () => {
-			const geometry = await readChatScrollGeometry(chatScroll);
-			return geometry.maxScrollTop - geometry.scrollTop;
-		})
+		.poll(async () => (await readChatScrollGeometry(chatScroll)).distanceFromEnd)
 		.toBeLessThanOrEqual(1);
 	await page.keyboard.press("Home");
 	await expect(question).toBeFocused();
@@ -768,10 +765,7 @@ test("End in a long newest-first chat whose old messages are taller than estimat
 	await waitForScrollStability(chatScroll);
 	await enterTranscript(page);
 	await expect(newest).toBeFocused();
-	const distanceFromEnd = async () => {
-		const geometry = await readChatScrollGeometry(chatScroll);
-		return geometry.maxScrollTop - geometry.scrollTop;
-	};
+	const distanceFromEnd = async () => (await readChatScrollGeometry(chatScroll)).distanceFromEnd;
 
 	await page.keyboard.press("End");
 	const oldest = row(page, "request 1: page through the long history");

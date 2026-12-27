@@ -444,6 +444,12 @@ export async function waitForAgentSettled(page: Page, timeout = 90_000): Promise
 	await expect(chatScroll).toHaveAttribute("data-streaming", "false", { timeout });
 }
 
+export async function openChatAndSend(page: Page, prompt: string): Promise<void> {
+	await openWorkspaceChat(page);
+	await page.getByTestId("chat-input").fill(prompt);
+	await page.getByTestId("chat-send").click();
+}
+
 export function routineActivityRows(page: Page): Locator {
 	return page.locator(
 		'[data-testid="thinking-group"], [data-testid="activity-group"], [data-testid="activity-step"]',
@@ -468,6 +474,12 @@ export async function expandActivityStep(page: Page, tool: string): Promise<Loca
 		await expect(step).toHaveAttribute("data-expanded", "true");
 	}
 	return step;
+}
+
+/** Waits for the agent to settle, then expands its first step that used `tool`. */
+export async function expandToolStep(page: Page, tool: string): Promise<Locator> {
+	await waitForAgentSettled(page);
+	return expandActivityStep(page, tool);
 }
 
 export function settingsDialog(page: Page): Locator {

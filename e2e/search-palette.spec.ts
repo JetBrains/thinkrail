@@ -6,7 +6,6 @@ import {
 	MAX_SEARCH_PREVIEW_BYTES,
 	MAX_SEARCH_QUERY_LENGTH,
 	SEARCH_PROTOCOL_VERSION,
-	WS_CHANNELS,
 	type WsClientMessage,
 	type WsParams,
 	type WsResult,
@@ -23,6 +22,7 @@ import {
 	worktreeRow,
 } from "./fixtures/app";
 import { resetKeybindings, setKeybindings } from "./fixtures/keybindings";
+import { serveOlderHost } from "./fixtures/olderHost";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { recordSentFrames } from "./fixtures/sentFrames";
 import { seedWorkspaceSession } from "./fixtures/sessions";
@@ -84,6 +84,71 @@ async function nextFrame(page: Page): Promise<void> {
 
 function chip(page: Page, scope: string) {
 	return page.locator(`[data-testid="search-chip"][data-scope="${scope}"]`);
+}
+
+type SearchQuery = WsParams<"search.query">;
+
+interface FileAnswer {
+	names: readonly string[];
+	state?: "indexing" | "ready";
+	tier?: number;
+	cut?: object;
+}
+
+function searchGroups(query: SearchQuery, { names, state = "ready", tier, cut }: FileAnswer) {
+	return (query.kinds ?? []).map((kind) =>
+		kind === "file"
+			? {
+					kind,
+					state,
+					total: names.length,
+					...(cut ? { cut } : {}),
+					hits: names.map((name) => ({
+						id: `file:${query.context.workspaceId}:${name}`,
+						kind,
+						title: name,
+						tier: tier ?? (name.startsWith(query.query) ? MATCH_TIER.prefix : MATCH_TIER.substring),
+						score: 1,
+						projectId: query.context.projectId,
+						workspaceId: query.context.workspaceId,
+						path: name,
+					})),
+				}
+			: { kind, state: "ready", total: 0, hits: [] },
+	);
+}
+
+/** Answers the page's `search.query` for `text` in the host's place; `answer` decides what and when. */
+async function answerSearch(
+	page: Page,
+	text: string,
+	answer: (reply: (files: FileAnswer) => void) => void,
+): Promise<void> {
+	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
+		const server = socket.connectToServer();
+		socket.onMessage((message) => {
+			const frame = JSON.parse(String(message)) as WsClientMessage;
+			if (
+				!("method" in frame) ||
+				frame.method !== "search.query" ||
+				(frame.params as SearchQuery).query !== text
+			) {
+				server.send(message);
+				return;
+			}
+			const query = frame.params as SearchQuery;
+			answer((files) =>
+				socket.send(
+					JSON.stringify({
+						id: frame.id,
+						ok: true,
+						result: { groups: searchGroups(query, files) },
+					}),
+				),
+			);
+		});
+		server.onMessage((message) => socket.send(message));
+	});
 }
 
 function seedAttention(repo: string) {
@@ -417,10 +482,7 @@ test("commands run from the palette and show their shortcut", async ({ page }) =
 
 	await openPalette(page);
 	await page.getByTestId("search-input").fill(">bottom");
-	await expect(page.locator('[data-testid="search-chip"][data-scope="commands"]')).toHaveAttribute(
-		"data-active",
-		"true",
-	);
+	await expect(chip(page, "commands")).toHaveAttribute("data-active", "true");
 	const row = page.locator('[data-testid="search-row"][data-item-id="command:view.toggleBottom"]');
 	await expect(row).toBeVisible();
 	await expect(row.locator("kbd")).not.toHaveCount(0);
@@ -673,10 +735,7 @@ test("host search: a file by name opens as a tab, a spec section by its words op
 	await enterDefaultWorkspace(page);
 	await openPalette(page);
 	await page.getByTestId("search-input").fill("/notes");
-	await expect(page.locator('[data-testid="search-chip"][data-scope="files"]')).toHaveAttribute(
-		"data-active",
-		"true",
-	);
+	await expect(chip(page, "files")).toHaveAttribute("data-active", "true");
 	const file = page.locator('[data-testid="search-row"][data-kind="file"]', {
 		hasText: "notes.txt",
 	});
@@ -901,53 +960,11 @@ test("host rows that land after the user moved the selection never push it or th
 	const released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	const groups = (params: WsParams<"search.query">, names: readonly string[], state: string) =>
-		(params.kinds ?? []).map((kind) =>
-			kind === "file"
-				? {
-						kind,
-						state,
-						total: names.length,
-						hits: names.map((name) => ({
-							id: `file:${params.context.workspaceId}:${name}`,
-							kind,
-							title: name,
-							tier: name.startsWith("zqxprobe") ? MATCH_TIER.prefix : MATCH_TIER.substring,
-							score: 1,
-							projectId: params.context.projectId,
-							workspaceId: params.context.workspaceId,
-							path: name,
-						})),
-					}
-				: { kind, state: "ready", total: 0, hits: [] },
-		);
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		let answered = 0;
-		socket.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as WsClientMessage;
-			if (
-				!("method" in frame) ||
-				frame.method !== "search.query" ||
-				(frame.params as WsParams<"search.query">).query !== "zqxprobe"
-			) {
-				server.send(message);
-				return;
-			}
-			const query = frame.params as WsParams<"search.query">;
-			const reply = (names: readonly string[], state: string) =>
-				socket.send(
-					JSON.stringify({
-						id: frame.id,
-						ok: true,
-						result: { groups: groups(query, names, state) },
-					}),
-				);
-			answered += 1;
-			if (answered === 1) reply(shown, "indexing");
-			else void released.then(() => reply([...shown, ...better], "ready"));
-		});
-		server.onMessage((message) => socket.send(message));
+	let answered = 0;
+	await answerSearch(page, "zqxprobe", (reply) => {
+		answered += 1;
+		if (answered === 1) reply({ names: shown, state: "indexing" });
+		else void released.then(() => reply({ names: [...shown, ...better] }));
 	});
 	try {
 		await openFixtureProject(page);
@@ -1120,52 +1137,8 @@ test("a Start row the user selected keeps its place and its Enter when host rows
 	const released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as WsClientMessage;
-			if (
-				!("method" in frame) ||
-				frame.method !== "search.query" ||
-				(frame.params as WsParams<"search.query">).query !== "startprobe"
-			) {
-				server.send(message);
-				return;
-			}
-			const query = frame.params as WsParams<"search.query">;
-			void released.then(() =>
-				socket.send(
-					JSON.stringify({
-						id: frame.id,
-						ok: true,
-						result: {
-							groups: (query.kinds ?? []).map((kind) =>
-								kind === "file"
-									? {
-											kind,
-											state: "ready",
-											total: 1,
-											hits: [
-												{
-													id: `file:${query.context.workspaceId}:${name}`,
-													kind,
-													title: name,
-													tier: MATCH_TIER.prefix,
-													score: 1,
-													projectId: query.context.projectId,
-													workspaceId: query.context.workspaceId,
-													path: name,
-												},
-											],
-										}
-									: { kind, state: "ready", total: 0, hits: [] },
-							),
-						},
-					}),
-				),
-			);
-		});
-		server.onMessage((message) => socket.send(message));
+	await answerSearch(page, "startprobe", (reply) => {
+		void released.then(() => reply({ names: [name], tier: MATCH_TIER.prefix }));
 	});
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
@@ -1194,23 +1167,8 @@ test("an older host gets the local scopes only, with a notice, and never a searc
 	page,
 }) => {
 	const hostRequests: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as { method?: string };
-			if (frame.method?.startsWith("search.")) hostRequests.push(frame.method);
-			server.send(message);
-		});
-		server.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as {
-				channel?: string;
-				data: { protocolVersion: number };
-			};
-			if (frame.channel === WS_CHANNELS.serverWelcome) {
-				frame.data.protocolVersion = SEARCH_PROTOCOL_VERSION - 1;
-				socket.send(JSON.stringify(frame));
-			} else socket.send(message);
-		});
+	await serveOlderHost(page, SEARCH_PROTOCOL_VERSION - 1, ({ method }) => {
+		if (method?.startsWith("search.")) hostRequests.push(method);
 	});
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
@@ -1218,7 +1176,7 @@ test("an older host gets the local scopes only, with a notice, and never a searc
 	const notice = page.getByTestId("search-notice");
 	await expect(notice).toContainText("doesn't search files");
 	await expect(notice).toHaveAttribute("data-kind", "info");
-	await expect(page.locator('[data-testid="search-chip"][data-scope="files"]')).toHaveCount(0);
+	await expect(chip(page, "files")).toHaveCount(0);
 	await page.clock.install();
 	await page.getByTestId("search-input").fill("/notes");
 	await expect(page.getByTestId("search-input")).toHaveValue("/notes");
@@ -1230,44 +1188,8 @@ test("an older host gets the local scopes only, with a notice, and never a searc
 test("an incomplete search shows a yellow mark whose tip names each reason, on hover or tap, and Escape closes only the tip", async ({
 	page,
 }) => {
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			const frame = JSON.parse(String(message)) as WsClientMessage;
-			if (
-				!("method" in frame) ||
-				frame.method !== "search.query" ||
-				(frame.params as WsParams<"search.query">).query !== "zqxcut"
-			) {
-				server.send(message);
-				return;
-			}
-			const params = frame.params as WsParams<"search.query">;
-			const groups = (params.kinds ?? []).map((kind) =>
-				kind === "file"
-					? {
-							kind,
-							state: "ready",
-							total: 1,
-							cut: { time: true, fileList: 128_000 },
-							hits: [
-								{
-									id: `file:${params.context.workspaceId}:zqxcut.ts`,
-									kind,
-									title: "zqxcut.ts",
-									tier: MATCH_TIER.prefix,
-									score: 1,
-									projectId: params.context.projectId,
-									workspaceId: params.context.workspaceId,
-									path: "zqxcut.ts",
-								},
-							],
-						}
-					: { kind, state: "ready", total: 0, hits: [] },
-			);
-			socket.send(JSON.stringify({ id: frame.id, ok: true, result: { groups } }));
-		});
-		server.onMessage((message) => socket.send(message));
+	await answerSearch(page, "zqxcut", (reply) => {
+		reply({ names: ["zqxcut.ts"], cut: { time: true, fileList: 128_000 } });
 	});
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
@@ -1335,10 +1257,7 @@ test("a dropped connection keeps the found rows and their scope, disabled until 
 	);
 	await expect(file).toBeVisible();
 	await expect(file).toHaveAttribute("aria-disabled", "true");
-	await expect(page.locator('[data-testid="search-chip"][data-scope="files"]')).toHaveAttribute(
-		"data-active",
-		"true",
-	);
+	await expect(chip(page, "files")).toHaveAttribute("data-active", "true");
 	await page.keyboard.press("Enter");
 	await expect(palette(page)).toBeVisible();
 
