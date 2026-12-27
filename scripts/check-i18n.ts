@@ -38,6 +38,7 @@ export const I18N_ROOTS = [
 ] as const;
 
 const SKIPPED_DIRECTORIES = new Set(["node_modules", "generated", "dist", "server", "scripts"]);
+const CONSUMER_SKIPPED_DIRECTORIES = new Set(["node_modules"]);
 
 const TEXT_ATTRIBUTES = new Set([
 	"alt",
@@ -211,33 +212,31 @@ export async function sourceViolations(
 	return found;
 }
 
-function sourceFiles(root: string): string[] {
+function sourceFiles(root: string, skipped: ReadonlySet<string> = SKIPPED_DIRECTORIES): string[] {
 	if (!existsSync(root)) return [];
-	const files: string[] = [];
-	const walk = (dir: string, inExtension: boolean) => {
-		for (const entry of readdirSync(dir, { withFileTypes: true })) {
-			const path = join(dir, entry.name);
-			if (entry.isDirectory()) {
-				if (SKIPPED_DIRECTORIES.has(entry.name) || entry.name.startsWith(".")) continue;
-				walk(path, inExtension);
-			} else if (
-				/\.(?:ts|tsx)$/.test(entry.name) &&
-				!/\.(?:test|spec)\.tsx?$/.test(entry.name) &&
-				!entry.name.endsWith(".d.ts") &&
-				(!inExtension || path.split(sep).includes("web"))
-			) {
-				files.push(path);
-			}
-		}
-	};
-	walk(root, root.endsWith("thinkrail-extensions"));
-	return files;
+	return readdirSync(root, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(root, entry.name);
+		if (entry.isDirectory())
+			return skipped.has(entry.name) || entry.name.startsWith(".")
+				? []
+				: sourceFiles(path, skipped);
+		return /\.(?:ts|tsx)$/.test(entry.name) &&
+			!/\.(?:test|spec)\.tsx?$/.test(entry.name) &&
+			!entry.name.endsWith(".d.ts")
+			? [path]
+			: [];
+	});
 }
 
 export async function i18nViolations(api: API, repoRoot: string): Promise<I18nViolation[]> {
 	const root = resolve(repoRoot);
 	const violations: I18nViolation[] = [];
-	for (const path of I18N_ROOTS.flatMap((dir) => sourceFiles(join(root, dir)))) {
+	const paths = I18N_ROOTS.flatMap((dir) =>
+		sourceFiles(join(root, dir)).filter(
+			(path) => dir !== "thinkrail-extensions" || path.split(sep).includes("web"),
+		),
+	);
+	for (const path of paths) {
 		const file = relative(root, path).split(sep).join("/");
 		for (const violation of await sourceViolations(api, path, readFileSync(path, "utf8")))
 			violations.push({ file, ...violation });
@@ -270,23 +269,11 @@ export function catalogProblems(catalogText: string, sources: readonly string[])
 }
 
 function consumerSources(root: string): string[] {
-	return KEY_CONSUMER_ROOTS.flatMap((dir) => {
-		const absolute = join(root, dir);
-		if (!existsSync(absolute)) return [];
-		const files: string[] = [];
-		const walk = (path: string) => {
-			for (const entry of readdirSync(path, { withFileTypes: true })) {
-				const child = join(path, entry.name);
-				if (entry.isDirectory()) {
-					if (entry.name !== "node_modules" && !entry.name.startsWith(".")) walk(child);
-				} else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.(?:test|spec)\.tsx?$/.test(entry.name)) {
-					files.push(readFileSync(child, "utf8"));
-				}
-			}
-		};
-		walk(absolute);
-		return files;
-	});
+	return KEY_CONSUMER_ROOTS.flatMap((dir) =>
+		sourceFiles(join(root, dir), CONSUMER_SKIPPED_DIRECTORIES).map((path) =>
+			readFileSync(path, "utf8"),
+		),
+	);
 }
 
 if (import.meta.main) {

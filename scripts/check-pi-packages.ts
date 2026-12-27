@@ -521,22 +521,14 @@ function run(
 function assertDualRuntime(tarball: string, scratch: string): void {
 	const extracted = mkdtempSync(join(scratch, "extract-"));
 	run("tar", ["-xzf", tarball, "-C", extracted], scratch);
-	const visit = (path: string): void => {
-		for (const entry of readdirSync(path, { withFileTypes: true })) {
-			const child = join(path, entry.name);
-			if (entry.isDirectory()) visit(child);
-			else if (/\.(?:[cm]?[jt]s)$/.test(entry.name)) {
-				const source = readFileSync(child, "utf8");
-				for (const pattern of BUN_ONLY) {
-					if (pattern.test(source))
-						fail(
-							`${basename(tarball)}: ${child.slice(extracted.length + 1)} uses a Bun-only API (${pattern})`,
-						);
-				}
-			}
+	for (const entry of readdirSync(extracted, { recursive: true, encoding: "utf8" })) {
+		if (!/\.(?:[cm]?[jt]s)$/.test(entry)) continue;
+		const source = readFileSync(join(extracted, entry), "utf8");
+		for (const pattern of BUN_ONLY) {
+			if (pattern.test(source))
+				fail(`${basename(tarball)}: ${entry} uses a Bun-only API (${pattern})`);
 		}
-	};
-	visit(extracted);
+	}
 }
 
 const packages = publishablePiPackages();
