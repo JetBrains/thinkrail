@@ -1,6 +1,6 @@
 ---
 name: upgrading-core-dependencies
-description: "Use when upgrading a ThinkRail core dependency, i.e. one the host works around and tracks in a compatibility registry (for example pi or Electrobun/Hutch), or when asked to update core dependencies without naming one. Not for routine bumps of other packages."
+description: "Use when upgrading a ThinkRail core dependency, i.e. one the host works around and tracks in a compatibility registry (for example pi, Electrobun/Hutch or Bun), or when asked to update core dependencies without naming one. Not for routine bumps of other packages."
 ---
 
 # Upgrading a core dependency
