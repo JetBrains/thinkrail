@@ -426,7 +426,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can
   outwait it and re-exported here);
   `subprocess` (`runBounded`, the bounded child behind both async runners);
-  `@thinkrail/shared/codedError` (naming a failure for the wire); `@thinkrail/shared/spawn`
+  `@thinkrail/shared/codedError` (naming a failure for the wire); `@thinkrail/shared/errorCode`; `@thinkrail/shared/spawn`
   (`spawnSyncCaptured` / `spawnSyncCapturedBytes`, the sync runners with `windowsHide`).
 - **Forbidden:** `host`; sibling features.
 

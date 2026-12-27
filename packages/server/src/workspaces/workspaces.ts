@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, rmdirSync, statSync } from "node:fs";
 import { rm } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import {
 	DEFAULT_WORKSPACE_NAME,
 	type DiffStats,
@@ -48,12 +48,7 @@ import {
 	isChatsContainer,
 	isChatWorkspace,
 } from "./chats";
-import {
-	contains,
-	creationBranchReserved,
-	creationRecords,
-	repointCreationBases,
-} from "./creationRecords";
+import { creationBranchReserved, creationRecords, repointCreationBases } from "./creationRecords";
 import { gitWorktreeEntries, samePath } from "./worktreeRegistry";
 
 const log = logger("workspaces");
@@ -360,6 +355,11 @@ function ownershipPath(path: string): string {
 		current = dirname(current);
 	}
 	return join(canonicalPath(current), ...rest);
+}
+
+function contains(ancestor: string, path: string): boolean {
+	const rel = relative(ancestor, path);
+	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }
 
 interface PathRegistry {

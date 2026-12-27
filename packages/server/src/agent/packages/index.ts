@@ -39,6 +39,7 @@ export {
 export {
 	createPiSettings,
 	disabledPackages,
+	type PackageDeclarationScope,
 	type PiSettingsOptions,
 	type PiSettingsPackages,
 	setDisabledPackagesResolver,

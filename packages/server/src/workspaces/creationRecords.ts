@@ -81,16 +81,12 @@ export function deleteCreation(id: string): WorkspaceCreationRecord | undefined 
 	return record;
 }
 
-export function contains(ancestor: string, path: string): boolean {
-	const rel = relative(ancestor, path);
-	return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
-}
-
 export function creationOwnsPath(path: string): boolean {
 	const wanted = canonicalPath(path);
-	return loadWorkspaceCreations().some((record) =>
-		contains(canonicalPath(record.worktreePath), wanted),
-	);
+	return loadWorkspaceCreations().some((record) => {
+		const rel = relative(canonicalPath(record.worktreePath), wanted);
+		return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+	});
 }
 
 export function creationBranchReserved(projectId: string, branch: string): boolean {

@@ -13,6 +13,7 @@ import {
 	putReviewRecord,
 	readAutoCycles,
 	readReviewRecords,
+	restoreReviewRecord,
 	setAutoCycles,
 } from "./reviews";
 import {
@@ -118,13 +119,15 @@ test("review sidecar: put/read round-trip, rollback restore, corrupt file reads 
 	};
 	expect(putReviewRecord(repo, SESSION, "t_1", record)).toBeUndefined();
 	expect(readReviewRecords(repo, SESSION)).toEqual({ t_1: record });
-	// Replace returns the previous record.
+	// Replace returns the previous record; a rollback puts it back.
 	const next = {
 		state: "reviewed" as const,
 		reviewedShas: ["abc", "def"],
 		at: "2026-01-02T00:00:00Z",
 	};
 	expect(putReviewRecord(repo, SESSION, "t_1", next)).toEqual(record);
+	expect(restoreReviewRecord(repo, SESSION, "t_1", next, record)).toBe(true);
+	expect(readReviewRecords(repo, SESSION)).toEqual({ t_1: record });
 	// Plain drop removes; a corrupt file reads as none.
 	dropReviewRecord(repo, SESSION, "t_1");
 	expect(readReviewRecords(repo, SESSION)).toEqual({});

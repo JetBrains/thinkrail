@@ -151,7 +151,7 @@ classification every content read in the host shares. Agent and review writes ar
   `classifyBytes`, `CONTENT_SNIFF_BYTES`, `mimeFromPath`,
   `hashBytes`, `decodeText`, `resourceMeta`.
 - **Allowed deps:** `persistence` (workspace lookup); `trash` (`claimAndTrashFile`, the delete);
-  `contracts` (`FileNode`, `ResourceMeta`); `shared` (`CodedError`, `DELETE_CLAIM_PREFIX`); Node
+  `contracts` (`FileNode`, `ResourceMeta`); `shared` (`CodedError`, `errorCode`, `DELETE_CLAIM_PREFIX`); Node
   `fs`/`path`/`crypto`/`stream`/`timers`.
 - **Forbidden:** `host`; sibling features.
 
