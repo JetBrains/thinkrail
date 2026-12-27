@@ -13,6 +13,7 @@ import {
 	type CsvRow,
 	type CsvSelection,
 	csvSelectionDraft,
+	isCellSelected,
 	parseCsv,
 	placedTableThreadIds,
 	sniffDelimiter,
@@ -40,12 +41,7 @@ function rowForSide(row: AlignedCsvRow, side: Side): CsvRow | null {
 }
 
 function selected(state: SelectionState | null, side: Side, row: number, col: number): boolean {
-	if (!state || state.side !== side) return false;
-	const firstRow = Math.min(state.selection.anchor.row, state.selection.focus.row);
-	const lastRow = Math.max(state.selection.anchor.row, state.selection.focus.row);
-	const firstCol = Math.min(state.selection.anchor.col, state.selection.focus.col);
-	const lastCol = Math.max(state.selection.anchor.col, state.selection.focus.col);
-	return row >= firstRow && row <= lastRow && col >= firstCol && col <= lastCol;
+	return state?.side === side && isCellSelected(state.selection, row, col);
 }
 
 function rowTint(kind: AlignedCsvRow["kind"]): string {
@@ -108,13 +104,7 @@ export default function CsvDiff({
 		return result;
 	}, [modifiedTable.rows, originalTable.rows, review]);
 	const draft = selection ? csvSelectionDraft(selection.rows, selection.selection) : null;
-	const focusSurface = review
-		? review.worktree.focus
-			? review.worktree
-			: review.base.focus
-				? review.base
-				: null
-		: null;
+	const focusSurface = [review?.worktree, review?.base].find((surface) => surface?.focus);
 	const focusId = focusSurface?.focus?.id ?? null;
 
 	useEffect(() => {

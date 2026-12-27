@@ -1,4 +1,5 @@
 import { create, type Delta } from "jsondiffpatch";
+import { escapePointerSegment } from "./jsonScanner";
 
 export type JsonDiffKind = "added" | "removed" | "changed" | "moved";
 
@@ -54,10 +55,6 @@ const patcher = create({
 	objectHash: stableObjectHash,
 	arrays: { detectMove: true, includeValueOnMove: true },
 });
-
-function escapePointerSegment(segment: string): string {
-	return segment.replaceAll("~", "~0").replaceAll("/", "~1");
-}
 
 function childPointer(pointer: string, segment: string | number): string {
 	return `${pointer}/${escapePointerSegment(String(segment))}`;

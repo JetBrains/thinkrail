@@ -18,12 +18,13 @@ import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResourcePreferences } from "../../host";
-import type {
-	ResourceContent,
-	ResourceDiffProps,
-	ReviewThread,
-	ReviewThreadActions,
-	SurfaceReview,
+import {
+	type ResourceContent,
+	type ResourceDiffProps,
+	type ReviewThread,
+	type ReviewThreadActions,
+	type SurfaceReview,
+	threadLineRange,
 } from "../../registry";
 import { ReviewComposer } from "../../support/ReviewComposer";
 import { ReviewThreadCard } from "../../support/ReviewThreadCard";
@@ -49,7 +50,6 @@ import {
 	diffPlacedThreadIds,
 	type OpenComposer,
 	selectionComposer,
-	threadLineRange,
 	usePierreFocus,
 } from "./pierreReview";
 import { usePierreVirtualizer } from "./pierreVirtualizer";

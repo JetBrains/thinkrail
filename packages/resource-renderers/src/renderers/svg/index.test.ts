@@ -5,15 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { registerResourceRenderer, resolveRenderers } from "../../registry";
 import { codeRenderer } from "../code";
 import { imageRenderer } from "../image";
+import { visualDiffViewState } from "../VisualDiff";
 import { svgRenderer } from ".";
 import { SvgFrame } from "./SvgFrame";
-import {
-	buildSvgDocument,
-	svgByteLength,
-	svgDataUrl,
-	svgDiffViewState,
-	svgIntrinsicSize,
-} from "./svgDocument";
+import { buildSvgDocument, svgByteLength, svgDataUrl, svgIntrinsicSize } from "./svgDocument";
 
 test("SVG renderer registration outranks raster images and stays sandboxed", () => {
 	expect(currentTranslator()(svgRenderer.labelKey)).toBe("Vector");
@@ -106,5 +101,5 @@ test("SVG documents carry token values and intrinsic geometry", () => {
 	});
 	expect(svgIntrinsicSize("<svg></svg>")).toEqual({ width: 300, height: 150 });
 	expect(svgByteLength("é")).toBe(2);
-	expect(svgDiffViewState({ mode: "difference" })).toBe("difference");
+	expect(visualDiffViewState({ mode: "difference" })).toBe("difference");
 });

@@ -22,7 +22,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useFocusHome } from "../host";
-import type { ReviewThread, SurfaceReview } from "../registry";
+import { draftLineLabel, type SurfaceReview, threadLineRange } from "../registry";
 import {
 	type BlockCursorState,
 	blockCursorCommand,
@@ -42,7 +42,12 @@ import { mapPreviewSelection } from "./previewAnchor";
 import { ReviewComposer } from "./ReviewComposer";
 import { READER_SCOPE, useReaderKeys, viewportSpan } from "./readingSurface";
 import { revealReviewCard } from "./revealFocus";
-import { markReviewRegions, type SourceLineRange, stampedSelectionLines } from "./sourceLines";
+import {
+	linesLabel,
+	markReviewRegions,
+	type SourceLineRange,
+	stampedSelectionLines,
+} from "./sourceLines";
 
 const BLOCK_CURSOR = "data-review-block-cursor";
 const BLOCK_RANGE = "data-review-block-range";
@@ -66,13 +71,6 @@ function sameOption(left: CursorOption | null, right: CursorOption | null): bool
 			left.position === right.position &&
 			left.size === right.size)
 	);
-}
-
-function threadLineRange(thread: ReviewThread): SourceLineRange | null {
-	const range = thread.anchor.selectors.find((selector) => selector.kind === "lineRange");
-	return range?.kind === "lineRange"
-		? { startLine: range.startLine, endLine: range.endLine }
-		: null;
 }
 
 export function PreviewCommenting({
@@ -109,11 +107,6 @@ export function PreviewCommenting({
 	const [cursorOption, setCursorOption] = useState<CursorOption | null>(null);
 	const { commenting, threads } = review;
 
-	const linesLabel = (lines: SourceLineRange) =>
-		lines.startLine === lines.endLine
-			? t("panels.reviewZones.line", { line: lines.startLine })
-			: t("panels.reviewZones.lines", { start: lines.startLine, end: lines.endLine });
-
 	const blockOption = (
 		elements: readonly HTMLElement[],
 		blocks: readonly CursorBlock[],
@@ -127,9 +120,9 @@ export function PreviewCommenting({
 		const range = from === to ? null : blockRangeLines(blocks, at);
 		return {
 			key: `${block.start}${range ? `-${at.anchor}` : ""}`,
-			place: linesLabel({ startLine: block.start, endLine: block.end }),
+			place: linesLabel(t, { startLine: block.start, endLine: block.end }),
 			text: blockText(element),
-			extent: range ? linesLabel(range) : null,
+			extent: range ? linesLabel(t, range) : null,
 			position: index + 1,
 			size: blocks.length,
 		};
@@ -362,15 +355,12 @@ export function PreviewCommenting({
 
 	const onCursorBlur = () => setCursorShown(false);
 
-	const label = selection ? linesLabel(selection) : t("panels.previewCommenting.wholeFile");
+	const label = selection ? linesLabel(t, selection) : t("panels.previewCommenting.wholeFile");
 
 	const draft = selection
 		? {
 				selectors: [{ kind: "lineRange" as const, ...selection }],
-				label:
-					selection.startLine === selection.endLine
-						? `L${selection.startLine}`
-						: `L${selection.startLine}–${selection.endLine}`,
+				label: draftLineLabel(selection.startLine, selection.endLine),
 			}
 		: { selectors: [], label: "file" };
 	const composerInsert: ComposerInsert | null = composing

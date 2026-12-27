@@ -46,10 +46,6 @@ export default function ImageView({
 	);
 
 	useEffect(() => {
-		setLoaded((current) => (current?.identity === identity ? current : null));
-	}, [identity]);
-
-	useEffect(() => {
 		onPlacedThreadIds?.(placed);
 		return () => onPlacedThreadIds?.(NO_THREADS);
 	}, [onPlacedThreadIds, placed]);

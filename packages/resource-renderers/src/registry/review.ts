@@ -3,6 +3,30 @@ import type { MessageKey } from "@thinkrail/locales";
 import type { Translator } from "@thinkrail/locales/react";
 import type { ResourceIntent, ResourceRenderer, ReviewThread } from "./types";
 
+export function threadLineRange(
+	thread: Pick<ReviewThread, "anchor">,
+): { startLine: number; endLine: number } | null {
+	const range = thread.anchor.selectors.find((selector) => selector.kind === "lineRange");
+	return range?.kind === "lineRange"
+		? { startLine: range.startLine, endLine: range.endLine }
+		: null;
+}
+
+export function anchorMissesLines(
+	anchor: ReviewAnchor,
+	item: { startLine: number; endLine: number },
+): boolean {
+	const lines = anchor.selectors.find((candidate) => candidate.kind === "lineRange");
+	return (
+		lines?.kind === "lineRange" &&
+		(item.endLine < lines.startLine || item.startLine > lines.endLine)
+	);
+}
+
+export function draftLineLabel(startLine: number, endLine: number): string {
+	return startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
+}
+
 export function anchorLabel(
 	anchor: ReviewAnchor,
 	ipynbCellOrdinals?: ReadonlyMap<string, number>,
@@ -23,11 +47,7 @@ export function anchorLabel(
 		return `${structural.scheme} ${structural.ref}`;
 	}
 	const line = anchor.selectors.find((selector) => selector.kind === "lineRange");
-	if (line?.kind === "lineRange") {
-		return line.startLine === line.endLine
-			? `L${line.startLine}`
-			: `L${line.startLine}–${line.endLine}`;
-	}
+	if (line?.kind === "lineRange") return draftLineLabel(line.startLine, line.endLine);
 	const region = anchor.selectors.find((selector) => selector.kind === "region");
 	if (region?.kind === "region") {
 		return region.page === undefined ? "region" : `p${region.page} region`;

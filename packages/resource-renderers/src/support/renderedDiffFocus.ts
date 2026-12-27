@@ -6,13 +6,12 @@ export type FocusSegment<T> = { kind: "visible"; items: T[] } | { kind: "hidden"
 export function focusSegments<T>(
 	items: readonly T[],
 	isChanged: (item: T) => boolean,
-	context = FOCUS_CONTEXT_BLOCKS,
 ): FocusSegment<T>[] {
 	const visible = items.map(() => false);
 	items.forEach((item, index) => {
 		if (!isChanged(item)) return;
-		const from = Math.max(0, index - context);
-		const to = Math.min(items.length - 1, index + context);
+		const from = Math.max(0, index - FOCUS_CONTEXT_BLOCKS);
+		const to = Math.min(items.length - 1, index + FOCUS_CONTEXT_BLOCKS);
 		for (let i = from; i <= to; i++) visible[i] = true;
 	});
 

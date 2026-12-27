@@ -3,10 +3,6 @@ import type { Translator } from "@thinkrail/locales/react";
 export const MIN_IMAGE_ZOOM = 0.1;
 export const MAX_IMAGE_ZOOM = 8;
 
-export type ImageDiffMode = "2-up" | "swipe" | "onion" | "difference";
-
-const IMAGE_DIFF_MODES: readonly ImageDiffMode[] = ["2-up", "swipe", "onion", "difference"];
-
 export function clampImageZoom(zoom: number): number {
 	if (!Number.isFinite(zoom)) return 1;
 	return Math.min(MAX_IMAGE_ZOOM, Math.max(MIN_IMAGE_ZOOM, zoom));
@@ -42,10 +38,4 @@ export function imageViewState(state: unknown): { mode: "fit" | "zoom"; zoom: nu
 		mode,
 		zoom: clampImageZoom(typeof rawZoom === "number" ? rawZoom : 1),
 	};
-}
-
-export function imageDiffViewState(state: unknown): ImageDiffMode {
-	if (typeof state !== "object" || state === null) return "2-up";
-	const mode = Reflect.get(state, "mode");
-	return IMAGE_DIFF_MODES.find((candidate) => candidate === mode) ?? "2-up";
 }

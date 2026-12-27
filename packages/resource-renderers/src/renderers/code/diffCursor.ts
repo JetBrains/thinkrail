@@ -35,11 +35,7 @@ function sideStart(start: number, count: number): number {
 	return start - (count === 0 ? 0 : 1) + 1;
 }
 
-export function diffCursorRows(
-	fileDiff: FileDiffMetadata,
-	layout: DiffCursorLayout,
-	collapsedContextThreshold = COLLAPSED_CONTEXT_THRESHOLD,
-): DiffRow[] {
+export function diffCursorRows(fileDiff: FileDiffMetadata, layout: DiffCursorLayout): DiffRow[] {
 	const rows: DiffRow[] = [];
 	let deletion = 1;
 	let addition = 1;
@@ -47,7 +43,7 @@ export function diffCursorRows(
 		deletion = sideStart(hunk.deletionStart, hunk.deletionCount);
 		addition = sideStart(hunk.additionStart, hunk.additionCount);
 		const before = Math.max(0, hunk.collapsedBefore);
-		if (!fileDiff.isPartial && before > 0 && before <= collapsedContextThreshold) {
+		if (!fileDiff.isPartial && before > 0 && before <= COLLAPSED_CONTEXT_THRESHOLD) {
 			contextRows(rows, deletion - before, addition - before, before);
 		}
 		for (const content of hunk.hunkContent) {
@@ -85,7 +81,7 @@ export function diffCursorRows(
 		fileDiff.deletionLines.length > 0 &&
 		remaining > 0 &&
 		remaining === fileDiff.deletionLines.length - deletion + 1 &&
-		remaining <= collapsedContextThreshold
+		remaining <= COLLAPSED_CONTEXT_THRESHOLD
 	) {
 		contextRows(rows, deletion, addition, remaining);
 	}

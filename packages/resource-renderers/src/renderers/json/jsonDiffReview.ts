@@ -42,15 +42,10 @@ function topLevelRemovedNodes(
 	removed: JsonDiffClassification["removed"],
 ): JsonNode[] {
 	if (!document) return [];
-	const pointers = new Set(removed.keys());
-	return [...pointers]
+	return [...removed.keys()]
 		.filter((pointer) => {
-			let parent = pointer;
-			while (parent.includes("/")) {
-				parent = parent.slice(0, parent.lastIndexOf("/"));
-				if (pointers.has(parent)) return false;
-			}
-			return true;
+			const cut = pointer.lastIndexOf("/");
+			return cut < 0 || !removedAtOrAbove(pointer.slice(0, cut), removed);
 		})
 		.flatMap((pointer) => {
 			const node = document.nodes.get(pointer);

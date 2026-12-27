@@ -2,7 +2,14 @@ import type { AnnotationSide, FileDiffMetadata, Hunk, SelectedLineRange } from "
 import type { MessageKey } from "@thinkrail/locales";
 import { t } from "@thinkrail/locales/react";
 import { type RefObject, useEffect } from "react";
-import type { AnchorDraft, ResourceDiffProps, ReviewThread, SurfaceReview } from "../../registry";
+import {
+	type AnchorDraft,
+	draftLineLabel,
+	type ResourceDiffProps,
+	type ReviewThread,
+	type SurfaceReview,
+	threadLineRange,
+} from "../../registry";
 import { revealReviewCard } from "../../support/revealFocus";
 import type { PierreVirtualizer } from "./pierreVirtualizer";
 
@@ -11,19 +18,6 @@ export const COLLAPSED_CONTEXT_THRESHOLD = 3;
 export interface RenderedDiffLines {
 	additions: ReadonlySet<number>;
 	deletions: ReadonlySet<number>;
-}
-
-export function threadLineRange(
-	thread: Pick<ReviewThread, "anchor">,
-): { startLine: number; endLine: number } | null {
-	const range = thread.anchor.selectors.find((selector) => selector.kind === "lineRange");
-	return range?.kind === "lineRange"
-		? { startLine: range.startLine, endLine: range.endLine }
-		: null;
-}
-
-export function draftLineLabel(startLine: number, endLine: number): string {
-	return startLine === endLine ? `L${startLine}` : `L${startLine}–${endLine}`;
 }
 
 export function composerLineLabel(startLine: number, endLine: number): string {
@@ -113,9 +107,8 @@ export function filePlacedThreadIds(
 export function diffPlacedThreadIds(
 	fileDiff: FileDiffMetadata,
 	review: ResourceDiffProps["review"],
-	collapsedContextThreshold = COLLAPSED_CONTEXT_THRESHOLD,
 ): ReadonlySet<string> {
-	const rendered = renderedDiffLineNumbers(fileDiff, collapsedContextThreshold);
+	const rendered = renderedDiffLineNumbers(fileDiff);
 	const ids = new Set<string>();
 	for (const [surface, side] of [
 		[review?.base, "deletions"],

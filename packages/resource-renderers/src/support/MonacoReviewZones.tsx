@@ -1,10 +1,11 @@
 import { useT } from "@thinkrail/locales/react";
 import { useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
-import type { SurfaceReview } from "../registry";
+import { draftLineLabel, type SurfaceReview, threadLineRange } from "../registry";
 import { ReviewComposer } from "./ReviewComposer";
 import { ReviewThreadCard } from "./ReviewThreadCard";
-import { type MonacoReviewZoneState, threadLineRange } from "./reviewWidgets";
+import type { MonacoReviewZoneState } from "./reviewWidgets";
+import { linesLabel } from "./sourceLines";
 
 export function MonacoReviewZones({
 	zones,
@@ -45,19 +46,9 @@ export function MonacoReviewZones({
 						<ReviewComposer
 							draft={{
 								selectors: [{ kind: "lineRange", ...composer.selection }],
-								label:
-									composer.selection.startLine === composer.selection.endLine
-										? `L${composer.selection.startLine}`
-										: `L${composer.selection.startLine}–${composer.selection.endLine}`,
+								label: draftLineLabel(composer.selection.startLine, composer.selection.endLine),
 							}}
-							label={
-								composer.selection.startLine === composer.selection.endLine
-									? t("panels.reviewZones.line", { line: composer.selection.startLine })
-									: t("panels.reviewZones.lines", {
-											start: composer.selection.startLine,
-											end: composer.selection.endLine,
-										})
-							}
+							label={linesLabel(t, composer.selection)}
 							commenting={review.commenting}
 							onClose={onCloseComposer}
 							onReturnFocus={() => onReturnFocus()}

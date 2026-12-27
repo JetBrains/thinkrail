@@ -39,7 +39,7 @@ function ownChangeLabel(t: Translator, mark: JsonDiffMark): string {
 	return t("viewer.json.change.changed");
 }
 
-function valueLabel(value: unknown): string {
+export function valueLabel(value: unknown): string {
 	if (Array.isArray(value)) return `[${value.length}]`;
 	if (value !== null && typeof value === "object") return `{${Object.keys(value).length}}`;
 	return jsonPrimitiveLabel(value);
@@ -69,12 +69,6 @@ function NestedChangeLine({ change, depth }: { change: JsonNestedChange; depth: 
 			) : null}
 		</div>
 	);
-}
-
-function summary(node: JsonNode): string {
-	if (node.type === "object") return `{${node.children.length}}`;
-	if (node.type === "array") return `[${node.children.length}]`;
-	return jsonPrimitiveLabel(node.value);
 }
 
 function subtreeHasThread(
@@ -148,7 +142,7 @@ export function JsonTree({
 				{node.key !== undefined ? (
 					<span className="text-primary">{JSON.stringify(node.key)}: </span>
 				) : null}
-				{renderValue ? renderValue(node, mark) : summary(node)}
+				{renderValue ? renderValue(node, mark) : valueLabel(node.value)}
 			</button>
 			{threads.length > 0 ? (
 				<span className="flex shrink-0 gap-2">

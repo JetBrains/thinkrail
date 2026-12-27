@@ -144,25 +144,13 @@ function JsonValue({ value, name }: { value: unknown; name?: string }) {
 	);
 }
 
-export function NotebookFrame({
-	title,
-	document,
-	fill = false,
-}: {
-	title: string;
-	document: string;
-	fill?: boolean;
-}) {
+export function NotebookFrame({ title, document }: { title: string; document: string }) {
 	return (
 		<iframe
 			title={title}
 			sandbox=""
 			srcDoc={document}
-			className={
-				fill
-					? "pointer-events-none h-full w-full border-0"
-					: "h-[240px] w-full border border-border-muted bg-container-workspace-bg"
-			}
+			className="h-[240px] w-full border border-border-muted bg-container-workspace-bg"
 		/>
 	);
 }

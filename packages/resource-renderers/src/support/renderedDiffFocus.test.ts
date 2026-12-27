@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { FOCUS_CONTEXT_BLOCKS, focusSegments } from "./renderedDiffFocus";
+import { focusSegments } from "./renderedDiffFocus";
 
 type Block = { id: number; changed: boolean };
 
@@ -14,7 +14,6 @@ function shape(segments: ReturnType<typeof focusSegments<Block>>) {
 const changed = (block: Block) => block.changed;
 
 test("a change in the middle keeps context blocks on both sides and hides the rest", () => {
-	expect(FOCUS_CONTEXT_BLOCKS).toBe(2);
 	expect(shape(focusSegments(blocks(11, [5]), changed))).toEqual([
 		"hidden:0,1,2",
 		"visible:3,4,5,6,7",
@@ -47,17 +46,4 @@ test("a document without rendered changes collapses into one hidden run", () => 
 
 test("a document that changed everywhere stays fully visible", () => {
 	expect(shape(focusSegments(blocks(3, [0, 1, 2]), changed))).toEqual(["visible:0,1,2"]);
-});
-
-test("the context width is a parameter", () => {
-	expect(shape(focusSegments(blocks(7, [3]), changed, 0))).toEqual([
-		"hidden:0,1,2",
-		"visible:3",
-		"hidden:4,5,6",
-	]);
-	expect(shape(focusSegments(blocks(7, [3]), changed, 1))).toEqual([
-		"hidden:0,1",
-		"visible:2,3,4",
-		"hidden:5,6",
-	]);
 });

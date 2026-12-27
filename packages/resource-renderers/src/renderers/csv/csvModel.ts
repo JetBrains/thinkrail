@@ -1,6 +1,6 @@
 import type { ReviewAnchor } from "@thinkrail/contracts";
 import { diffArrays } from "diff";
-import type { AnchorDraft, ReviewThread } from "../../registry";
+import { type AnchorDraft, anchorMissesLines, type ReviewThread } from "../../registry";
 
 export interface CsvRow {
 	index: number;
@@ -239,6 +239,15 @@ export function alignCsvRows(
 	return aligned;
 }
 
+export function isCellSelected(selection: CsvSelection | null, row: number, col: number): boolean {
+	if (!selection) return false;
+	const firstRow = Math.min(selection.anchor.row, selection.focus.row);
+	const lastRow = Math.max(selection.anchor.row, selection.focus.row);
+	const firstCol = Math.min(selection.anchor.col, selection.focus.col);
+	const lastCol = Math.max(selection.anchor.col, selection.focus.col);
+	return row >= firstRow && row <= lastRow && col >= firstCol && col <= lastCol;
+}
+
 export function csvSelectionDraft(
 	rows: readonly CsvRow[],
 	selection: CsvSelection,
@@ -285,14 +294,7 @@ export function tableCellOfAnchor(anchor: ReviewAnchor, rows: readonly CsvRow[])
 	const col = Number(match[2]);
 	const sourceRow = rows[row];
 	if (!sourceRow || col >= sourceRow.cells.length) return null;
-	const lines = anchor.selectors.find((candidate) => candidate.kind === "lineRange");
-	if (
-		lines?.kind === "lineRange" &&
-		(sourceRow.endLine < lines.startLine || sourceRow.startLine > lines.endLine)
-	) {
-		return null;
-	}
-	return { row, col };
+	return anchorMissesLines(anchor, sourceRow) ? null : { row, col };
 }
 
 export function placedTableThreadIds(

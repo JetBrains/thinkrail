@@ -12,7 +12,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { type ResourceHost, useResourceHost, useResourcePreferences } from "../host";
-import type { ResourceViewProps, SurfaceReview } from "../registry";
+import { type ResourceViewProps, type SurfaceReview, threadLineRange } from "../registry";
 import { MonacoReviewZones } from "./MonacoReviewZones";
 import { decorateEditorContextMenus } from "./monacoMenuIcons";
 import {
@@ -37,8 +37,7 @@ import {
 } from "./reviewWidgets";
 
 function focusLine(review: SurfaceReview): number | null {
-	const range = review.focus?.anchor.selectors.find((selector) => selector.kind === "lineRange");
-	return range?.kind === "lineRange" ? range.startLine : null;
+	return review.focus ? (threadLineRange(review.focus)?.startLine ?? null) : null;
 }
 
 const NATIVE_READING_KEYS = new Set(["PageUp", "PageDown", "ArrowLeft", "ArrowRight"]);

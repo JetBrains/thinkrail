@@ -6,7 +6,7 @@ import { ReviewThreadCard } from "../../support/ReviewThreadCard";
 import { revealReviewCard } from "../../support/revealFocus";
 import { diffContentStamp, useStampedComposer } from "../reviewComposerState";
 import { StaleComposerNotice } from "../StaleComposerNotice";
-import { JsonTree, type JsonTreeThread } from "./JsonTree";
+import { JsonTree, type JsonTreeThread, valueLabel } from "./JsonTree";
 import { classifyJsonDiff, type JsonDiffMark } from "./jsonDiff";
 import { buildJsonDiffReviewLayout } from "./jsonDiffReview";
 import {
@@ -23,12 +23,6 @@ type Side = "base" | "worktree";
 interface SelectedNode {
 	node: JsonNode;
 	side: Side;
-}
-
-function nodeSummary(node: JsonNode): string {
-	if (node.type === "object") return `{${node.children.length}}`;
-	if (node.type === "array") return `[${node.children.length}]`;
-	return jsonPrimitiveLabel(node.value);
 }
 
 export default function JsonDiff({
@@ -95,13 +89,7 @@ export default function JsonDiff({
 		return { current, removed };
 	}, [layout.placements]);
 	const draft = selected ? jsonNodeDraft(selected.node) : null;
-	const focusSurface = review
-		? review.worktree.focus
-			? review.worktree
-			: review.base.focus
-				? review.base
-				: null
-		: null;
+	const focusSurface = [review?.worktree, review?.base].find((surface) => surface?.focus);
 	const focusId = focusSurface?.focus?.id ?? null;
 
 	useEffect(() => {
@@ -167,11 +155,11 @@ export default function JsonDiff({
 			return (
 				<>
 					<span className="mr-4 text-feedback-info">{t("viewer.json.moved")}</span>
-					{nodeSummary(node)}
+					{valueLabel(node.value)}
 				</>
 			);
 		}
-		return nodeSummary(node);
+		return valueLabel(node.value);
 	};
 	const removedMark = (node: JsonNode): JsonDiffMark => ({
 		kind: "removed",

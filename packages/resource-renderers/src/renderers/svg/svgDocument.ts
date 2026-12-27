@@ -3,10 +3,6 @@ export interface SvgThemeTokens {
 	foreground: string;
 }
 
-export type SvgDiffMode = "2-up" | "swipe" | "onion" | "difference";
-
-const SVG_DIFF_MODES: readonly SvgDiffMode[] = ["2-up", "swipe", "onion", "difference"];
-
 function cssValue(value: string): string {
 	return value
 		.replaceAll("&", "&amp;")
@@ -75,10 +71,4 @@ export function svgIntrinsicSize(svg: string): { width: number; height: number }
 
 export function svgByteLength(svg: string): number {
 	return new TextEncoder().encode(svg).byteLength;
-}
-
-export function svgDiffViewState(state: unknown): SvgDiffMode {
-	if (typeof state !== "object" || state === null) return "2-up";
-	const mode = Reflect.get(state, "mode");
-	return SVG_DIFF_MODES.find((candidate) => candidate === mode) ?? "2-up";
 }

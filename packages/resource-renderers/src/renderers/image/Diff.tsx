@@ -1,10 +1,10 @@
 import { type Translator, useT } from "@thinkrail/locales/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { DiffSideLabels, ResourceContent, ResourceDiffProps } from "../../registry";
 import type { Size } from "../regionReview";
 import { contentStamp, diffContentStamp } from "../reviewComposerState";
-import { sideCaption, VisualDiff, type VisualDiffSide } from "../VisualDiff";
-import { formatByteLength, imageDiffViewState, imageSourceUrl } from "./imageState";
+import { sideCaption, VisualDiff, type VisualDiffSide, visualDiffViewState } from "../VisualDiff";
+import { formatByteLength, imageSourceUrl } from "./imageState";
 
 type LoadedSize = { identity: string; size: Size } | null;
 
@@ -82,13 +82,6 @@ export default function ImageDiff({
 	const originalSize = loadedOriginal?.identity === originalIdentity ? loadedOriginal.size : null;
 	const modifiedSize = loadedModified?.identity === modifiedIdentity ? loadedModified.size : null;
 
-	useEffect(() => {
-		setLoadedOriginal((current) => (current?.identity === originalIdentity ? current : null));
-	}, [originalIdentity]);
-	useEffect(() => {
-		setLoadedModified((current) => (current?.identity === modifiedIdentity ? current : null));
-	}, [modifiedIdentity]);
-
 	const originalSide: VisualDiffSide = {
 		present: original.kind === "bytes",
 		content: (
@@ -127,7 +120,7 @@ export default function ImageDiff({
 			modified={modifiedSide}
 			contentStamp={diffContentStamp(original, modified)}
 			onPlacedThreadIds={onPlacedThreadIds}
-			initialMode={imageDiffViewState(viewState)}
+			initialMode={visualDiffViewState(viewState)}
 			onViewState={onViewState}
 			labels={sideLabels}
 		/>
