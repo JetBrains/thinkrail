@@ -407,8 +407,10 @@ additions remain visible; the host never rewrites the user's repository or globa
   even outside sparse checkout. Only a missing index in a new repository or an ordinary v2 index
   permits that pass. Extended flags require v3 or later. Sparse, split (including a v2 delta),
   redirected and uncertain indexes use Git's indexed checks for every group size. No index state
-  survives a request. Without a local Git directory a single indexed stdin pass lets Git
-  discover a parent repository without launching many failing commands for a plain folder. The host uses
+  survives a request. For a workspace inside a repository, look for the nearest enclosing
+  Git directory before filtering. Indexed stdin rescans that parent's index for every path.
+  If there is no known root, a single indexed stdin pass still lets Git decide without launching
+  many failing commands for a plain folder. The host uses
   it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
   timeout adds only what git printed before it stopped. For Files, `prepareSiblingIgnores` uses one
   indexed check for small shared listings within a conservative command-line budget, unless the

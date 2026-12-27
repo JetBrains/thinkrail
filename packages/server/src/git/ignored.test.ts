@@ -236,6 +236,12 @@ test("two clean sibling listings avoid reading a large v2 index", async () => {
 	expect((await mixed(["other/keep.log"])).has("other/keep.log")).toBe(false);
 	expect(spy.mock.calls).toHaveLength(2);
 	expect(spy.mock.calls[1]?.[1]).not.toContain("--no-index");
+	const nested = join(dir, "src", "child");
+	mkdirSync(nested);
+	const clean = Array.from({ length: 1024 }, (_, i) => `src/${i}.ts`);
+	expect(await ignoredPaths(nested, clean)).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls[2]?.[1]).toContain("--no-index");
 });
 
 test("ignoredPaths reports nothing outside a repository", async () => {

@@ -8,8 +8,8 @@ import {
 	readSync,
 	statSync,
 } from "node:fs";
-import { open, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { type GitResult, gitAsync, nonInteractiveGitEnv } from "./gitExec";
 
 const TIMEOUT_MS = 10_000;
@@ -38,11 +38,28 @@ const decoder = new TextDecoder();
 function gitDirOf(worktreePath: string): string | null {
 	const dotGit = join(worktreePath, ".git");
 	try {
-		if (statSync(dotGit).isDirectory()) return dotGit;
+		const entry = statSync(dotGit);
+		if (entry.isDirectory()) return dotGit;
+		if (!entry.isFile() || entry.size > HINT_BYTES) return null;
 		const target = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim();
 		return target ? resolve(worktreePath, target) : null;
 	} catch {
 		return null;
+	}
+}
+
+async function enclosingGitDir(worktreePath: string) {
+	let child = await realpath(worktreePath);
+	while (true) {
+		const parent = dirname(child);
+		if (parent === child) return null;
+		try {
+			await lstat(join(parent, ".git"));
+			return gitDirOf(parent);
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") return null;
+		}
+		child = parent;
 	}
 }
 
@@ -81,10 +98,12 @@ async function checkPlan(
 ): Promise<"index" | "rules" | "discover" | { separate: string }> {
 	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
 		return "index";
-	const gitDir = gitDirOf(worktreePath);
-	if (!gitDir) return group && smallListing(group) ? "index" : "discover";
-	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
 	const direct = group && smallListing(group);
+	let gitDir = gitDirOf(worktreePath);
+	if (!gitDir && !direct && !existsSync(join(worktreePath, ".git")))
+		gitDir = await enclosingGitDir(worktreePath).catch(() => null);
+	if (!gitDir) return direct ? "index" : "discover";
+	if (existsSync(join(gitDir, "info", "sparse-checkout"))) return "index";
 	let fd: number;
 	try {
 		fd = openSync(join(gitDir, "index"), constants.O_RDONLY | constants.O_NONBLOCK);
