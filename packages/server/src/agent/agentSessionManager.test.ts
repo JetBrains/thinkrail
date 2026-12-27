@@ -3576,14 +3576,9 @@ test("a live question blocks continuation, keeps the follow-up lane behind it, a
 	};
 	let continuationCalls = 0;
 	let continuationContext = "";
-	let releaseContinuation = (): void => {};
-	const continuationGate = new Promise<void>((resolve) => {
-		releaseContinuation = resolve;
-	});
-	let markContinuationStarted = (): void => {};
-	const continuationStarted = new Promise<void>((resolve) => {
-		markContinuationStarted = resolve;
-	});
+	const { promise: continuationGate, resolve: releaseContinuation } = Promise.withResolvers<void>();
+	const { promise: continuationStarted, resolve: markContinuationStarted } =
+		Promise.withResolvers<void>();
 	fauxA.setResponses([
 		fauxAssistantMessage(fauxToolCall("ask_user_question", question, { id: toolCallId })),
 		async (context) => {
@@ -4901,35 +4896,17 @@ test("summaries and state records carry the first prompt's head as a display fal
 	});
 	expect(recordFor(unnamed)?.title).toBe("");
 	expect(recordFor(live.sessionId)?.title).toBe("");
-	expect(records.find((record) => record.sessionId === unnamed)?.firstPrompt).toBe(
-		"Please refactor the auth module",
-	);
-	expect(records.find((record) => record.sessionId === live.sessionId)?.firstPrompt).toBe(
-		"Live prompt",
-	);
-	expect(records.find((record) => record.sessionId === compacted)?.firstPrompt).toBe(
-		"The real first prompt",
-	);
+	expect(recordFor(unnamed)?.firstPrompt).toBe("Please refactor the auth module");
+	expect(recordFor(live.sessionId)?.firstPrompt).toBe("Live prompt");
+	expect(recordFor(compacted)?.firstPrompt).toBe("The real first prompt");
 
 	const attached = await getSessionMessages(compacted, "ws-first-prompt", cwd);
 	expect(attached.summary.firstPrompt).toBe("The real first prompt");
-	expect(attached.messages.some((message) => message.role === "user")).toBe(true);
-	expect(
-		attached.messages.some(
-			(message) =>
-				message.role === "user" &&
-				typeof message.content === "string" &&
-				message.content.includes("The real first prompt"),
-		),
-	).toBe(true);
-	expect(
-		attached.messages.some(
-			(message) =>
-				message.role === "user" &&
-				typeof message.content === "string" &&
-				message.content === "A later prompt",
-		),
-	).toBe(true);
+	const userTexts = attached.messages.flatMap((message) =>
+		message.role === "user" && typeof message.content === "string" ? [message.content] : [],
+	);
+	expect(userTexts.some((text) => text.includes("The real first prompt"))).toBe(true);
+	expect(userTexts).toContain("A later prompt");
 	expect(SessionManager.open(listedPath(unnamed, cwd)).getSessionName()).toBeUndefined();
 
 	fauxA.setResponses([fauxAssistantMessage("noted"), fauxAssistantMessage("ok")]);
@@ -5216,14 +5193,9 @@ test("a malformed detached transcript is never treated as authoritative absence"
 
 test("a pending delete blocks live commands, then trash failure restores the same runtime", async () => {
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	let reportTrashStarted: () => void = () => {};
-	const trashStarted = new Promise<void>((resolve) => {
-		reportTrashStarted = resolve;
-	});
-	let failTrash: () => void = () => {};
-	const trashOutcome = new Promise<void>((_resolve, reject) => {
-		failTrash = () => reject(new Error("recycle bin unavailable"));
-	});
+	const { promise: trashStarted, resolve: reportTrashStarted } = Promise.withResolvers<void>();
+	const { promise: trashOutcome, reject: rejectTrash } = Promise.withResolvers<void>();
+	const failTrash = () => rejectTrash(new Error("recycle bin unavailable"));
 	setTrashImplementationForTests(async () => {
 		reportTrashStarted();
 		await trashOutcome;
@@ -5275,14 +5247,9 @@ test("a pending delete blocks live commands, then trash failure restores the sam
 test("concurrent deletes of one chat coalesce into a single owned transaction", async () => {
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
 	let trashCalls = 0;
-	let reportTrashStarted: () => void = () => {};
-	const trashStarted = new Promise<void>((resolve) => {
-		reportTrashStarted = resolve;
-	});
-	let failTrash: () => void = () => {};
-	const trashOutcome = new Promise<void>((_resolve, reject) => {
-		failTrash = () => reject(new Error("recycle bin unavailable"));
-	});
+	const { promise: trashStarted, resolve: reportTrashStarted } = Promise.withResolvers<void>();
+	const { promise: trashOutcome, reject: rejectTrash } = Promise.withResolvers<void>();
+	const failTrash = () => rejectTrash(new Error("recycle bin unavailable"));
 	setTrashImplementationForTests(async () => {
 		trashCalls++;
 		reportTrashStarted();
@@ -5333,14 +5300,9 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 
 test("archival teardown is not blocked by a chat whose recoverable delete is mid-trash", async () => {
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	let reportTrashStarted: () => void = () => {};
-	const trashStarted = new Promise<void>((resolve) => {
-		reportTrashStarted = resolve;
-	});
-	let failTrash: () => void = () => {};
-	const trashOutcome = new Promise<void>((_resolve, reject) => {
-		failTrash = () => reject(new Error("recycle bin unavailable"));
-	});
+	const { promise: trashStarted, resolve: reportTrashStarted } = Promise.withResolvers<void>();
+	const { promise: trashOutcome, reject: rejectTrash } = Promise.withResolvers<void>();
+	const failTrash = () => rejectTrash(new Error("recycle bin unavailable"));
 	setTrashImplementationForTests(async () => {
 		reportTrashStarted();
 		await trashOutcome;

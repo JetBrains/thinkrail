@@ -288,10 +288,7 @@ test.skipIf(!target || !posix)(
 		const script = join(pathDir, "nemo-speech");
 		writeFileSync(script, '#!/bin/sh\nsleep 1\necho "nemo-speech 0.4.0"\n');
 		chmodSync(script, 0o755);
-		let open: () => void = () => {};
-		const gate = new Promise<void>((resolve) => {
-			open = resolve;
-		});
+		const { promise: gate, resolve: open } = Promise.withResolvers<void>();
 		files.set("/multi.gguf", { body: multilingual, gate });
 		const init = initSpeech();
 		installSpeech("multilingual");

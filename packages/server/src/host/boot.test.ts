@@ -38,11 +38,7 @@ const tmpDirs: string[] = [];
 const originalDataDir = process.env.THINKRAIL_DATA_DIR;
 let testRuntime: ModelRuntime;
 
-interface Deferred<T> {
-	promise: Promise<T>;
-	resolve(value: T): void;
-	reject(error: unknown): void;
-}
+type Deferred<T> = ReturnType<typeof Promise.withResolvers<T>>;
 
 interface SocketFrame {
 	channel?: string;
@@ -63,23 +59,13 @@ interface CheckHarness<T> {
 	waitForCheck(index: number): Promise<Deferred<T>>;
 }
 
-function deferred<T>(): Deferred<T> {
-	let resolve = (_value: T): void => {};
-	let reject = (_error: unknown): void => {};
-	const promise = new Promise<T>((done, fail) => {
-		resolve = done;
-		reject = fail;
-	});
-	return { promise, resolve, reject };
-}
-
 function createCheckHarness<T>(): CheckHarness<T> {
 	const checks: Deferred<T>[] = [];
 	const waiters = new Map<number, (check: Deferred<T>) => void>();
 	return {
 		checks,
 		check: () => {
-			const pending = deferred<T>();
+			const pending = Promise.withResolvers<T>();
 			const index = checks.push(pending) - 1;
 			waiters.get(index)?.(pending);
 			waiters.delete(index);

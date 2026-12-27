@@ -185,14 +185,6 @@ afterAll(async () => {
 	rmSync(root, { recursive: true, force: true });
 });
 
-function deferred(): { promise: Promise<void>; resolve(): void } {
-	let resolve = () => {};
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 /** Holds every session preparation inside pi's extension binding until released: a first session still starting. */
 function holdSessionPreparations(): {
 	entered: Promise<void>;
@@ -201,8 +193,8 @@ function holdSessionPreparations(): {
 	restore(): void;
 } {
 	const original = AgentSession.prototype.bindExtensions;
-	const entered = deferred();
-	const release = deferred();
+	const entered = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
 	const sessionIds: string[] = [];
 	AgentSession.prototype.bindExtensions = async function (bindings) {
 		await original.call(this, bindings);

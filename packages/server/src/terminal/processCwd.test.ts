@@ -26,14 +26,6 @@ function table(
 	};
 }
 
-function deferred<T>() {
-	let resolve: (value: T) => void = () => {};
-	const promise = new Promise<T>((settle) => {
-		resolve = settle;
-	});
-	return { promise, resolve };
-}
-
 describe("parseLsofCwds", () => {
 	test("pairs each pid record with its name record", () => {
 		expect(parseLsofCwds("p41\nfcwd\nn/w/sub\np40\nfcwd\nn/w\n")).toEqual(
@@ -174,7 +166,7 @@ describe("systemProcessTable on macOS", () => {
 
 describe("createWorkingDirectoryCache", () => {
 	test("concurrent asks for one shell share a single probe", async () => {
-		const probe = deferred<string[]>();
+		const probe = Promise.withResolvers<string[]>();
 		let probes = 0;
 		const cwds = createWorkingDirectoryCache({
 			ttlMs: 1_000,
@@ -213,7 +205,7 @@ describe("createWorkingDirectoryCache", () => {
 
 	test("a slow probe is not expired while it is still running", async () => {
 		let now = 0;
-		const probe = deferred<string[]>();
+		const probe = Promise.withResolvers<string[]>();
 		let probes = 0;
 		const cwds = createWorkingDirectoryCache({
 			ttlMs: 10,

@@ -512,14 +512,8 @@ test("a whole-file revert whose folder turns into an outside link mid-claim tras
 
 test("a write landing while revert trashes its claim survives and the receipt restores prior bytes", async () => {
 	write("raced.txt", "before revert\n");
-	let enteredTrash!: () => void;
-	let releaseTrash!: () => void;
-	const entered = new Promise<void>((resolve) => {
-		enteredTrash = resolve;
-	});
-	const released = new Promise<void>((resolve) => {
-		releaseTrash = resolve;
-	});
+	const { promise: entered, resolve: enteredTrash } = Promise.withResolvers<void>();
+	const { promise: released, resolve: releaseTrash } = Promise.withResolvers<void>();
 	let claimed = "";
 	setTrashImplementationForTests(async (input) => {
 		claimed = typeof input === "string" ? input : (input[0] ?? "");
@@ -552,14 +546,8 @@ test("a write landing while revert trashes its claim survives and the receipt re
 
 test("a failed revert trash preserves its claim without overwriting a concurrent recreation", async () => {
 	write("failed-race.txt", "claimed bytes\n");
-	let enteredTrash!: () => void;
-	let releaseTrash!: () => void;
-	const entered = new Promise<void>((resolve) => {
-		enteredTrash = resolve;
-	});
-	const released = new Promise<void>((resolve) => {
-		releaseTrash = resolve;
-	});
+	const { promise: entered, resolve: enteredTrash } = Promise.withResolvers<void>();
+	const { promise: released, resolve: releaseTrash } = Promise.withResolvers<void>();
 	setTrashImplementationForTests(async () => {
 		enteredTrash();
 		await released;
@@ -594,14 +582,8 @@ test("a failed undo trash preserves its claim without overwriting a concurrent r
 		{ kind: "file" },
 		{ originalHash: hash("one\ntwo\nthree\n"), modifiedHash: null },
 	);
-	let enteredTrash!: () => void;
-	let releaseTrash!: () => void;
-	const entered = new Promise<void>((resolve) => {
-		enteredTrash = resolve;
-	});
-	const released = new Promise<void>((resolve) => {
-		releaseTrash = resolve;
-	});
+	const { promise: entered, resolve: enteredTrash } = Promise.withResolvers<void>();
+	const { promise: released, resolve: releaseTrash } = Promise.withResolvers<void>();
 	setTrashImplementationForTests(async () => {
 		enteredTrash();
 		await released;
@@ -772,14 +754,8 @@ test("a write landing while undo trashes its claim survives and the undo receipt
 			modifiedHash: null,
 		},
 	);
-	let enteredTrash!: () => void;
-	let releaseTrash!: () => void;
-	const entered = new Promise<void>((resolve) => {
-		enteredTrash = resolve;
-	});
-	const released = new Promise<void>((resolve) => {
-		releaseTrash = resolve;
-	});
+	const { promise: entered, resolve: enteredTrash } = Promise.withResolvers<void>();
+	const { promise: released, resolve: releaseTrash } = Promise.withResolvers<void>();
 	let claimed = "";
 	setTrashImplementationForTests(async (input) => {
 		claimed = typeof input === "string" ? input : (input[0] ?? "");
@@ -973,14 +949,8 @@ test("forgetting a workspace drops its receipts so an undo is RECEIPT_UNKNOWN", 
 
 test("a workspace removed while a revert awaits the trash never regains a receipt ring", async () => {
 	write("late.txt", "to be trashed\n");
-	let enteredTrash!: () => void;
-	let releaseTrash!: () => void;
-	const entered = new Promise<void>((resolve) => {
-		enteredTrash = resolve;
-	});
-	const released = new Promise<void>((resolve) => {
-		releaseTrash = resolve;
-	});
+	const { promise: entered, resolve: enteredTrash } = Promise.withResolvers<void>();
+	const { promise: released, resolve: releaseTrash } = Promise.withResolvers<void>();
 	setTrashImplementationForTests(async (input) => {
 		const path = typeof input === "string" ? input : (input[0] ?? "");
 		enteredTrash();
