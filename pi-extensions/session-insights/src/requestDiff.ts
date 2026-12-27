@@ -20,7 +20,7 @@ import { turnsOf } from "./plan.ts";
 import { type Redactor, safeCut, safeStart } from "./redact.ts";
 import { contextOf } from "./timeline.ts";
 import { isRecord } from "./totals.ts";
-import type { BuiltTrace } from "./trace.ts";
+import { type BuiltTrace, contentText } from "./trace.ts";
 import type { TraceStore } from "./traceStore.ts";
 
 const CALL_ID_MAX = 400;
@@ -60,18 +60,6 @@ interface Request {
 	messages: Listed[];
 }
 
-function textOf(content: unknown): string {
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.flatMap((block) =>
-			isRecord(block) && block.type === "text" && typeof block.text === "string"
-				? [block.text]
-				: [],
-		)
-		.join("\n");
-}
-
 function serialize(value: unknown): string {
 	try {
 		return JSON.stringify(value ?? null) ?? "";
@@ -105,7 +93,7 @@ function replaySystem(messages: readonly Record<string, unknown>[]): SystemState
 	const content: string[] = [];
 	for (const message of messages) {
 		if (message.role !== "system") continue;
-		const text = textOf(message.content);
+		const text = contentText(message.content);
 		if (text) content.push(text);
 		if (isRecord(message.sections))
 			for (const [name, value] of Object.entries(message.sections)) {
@@ -177,7 +165,7 @@ function messageLabel(message: Record<string, unknown>, redactor: Redactor): str
 	const line = (text: string) => redactor.label(text, LABEL_CHARS);
 	switch (message.role) {
 		case "assistant": {
-			const text = textOf(message.content);
+			const text = contentText(message.content);
 			if (text.trim()) return line(text);
 			const calls = (Array.isArray(message.content) ? message.content : []).flatMap((block) =>
 				isRecord(block) && block.type === "toolCall" && typeof block.name === "string"
@@ -188,11 +176,11 @@ function messageLabel(message: Record<string, unknown>, redactor: Redactor): str
 		}
 		case "toolResult":
 			return line(
-				`${typeof message.toolName === "string" ? message.toolName : ""} · ${textOf(message.content)}`,
+				`${typeof message.toolName === "string" ? message.toolName : ""} · ${contentText(message.content)}`,
 			);
 		case "custom":
 			return line(
-				`${typeof message.customType === "string" ? message.customType : ""}: ${textOf(message.content)}`,
+				`${typeof message.customType === "string" ? message.customType : ""}: ${contentText(message.content)}`,
 			);
 		case "bashExecution":
 			return line(typeof message.command === "string" ? message.command : "");
@@ -200,7 +188,7 @@ function messageLabel(message: Record<string, unknown>, redactor: Redactor): str
 		case "branchSummary":
 			return line(typeof message.summary === "string" ? message.summary : "");
 		default:
-			return line(textOf(message.content));
+			return line(contentText(message.content));
 	}
 }
 
@@ -262,13 +250,8 @@ function sectionDiffs(before: SystemState | null, after: SystemState, redactor: 
 	};
 	if (content(before) !== null || content(after) !== null)
 		push("(content)", before ? content(before) : null, content(after));
-	for (const name of names) {
-		if (!before) {
-			push(name, null, after.sections.get(name) ?? null);
-			continue;
-		}
-		push(name, before.sections.get(name) ?? null, after.sections.get(name) ?? null);
-	}
+	for (const name of names)
+		push(name, before?.sections.get(name) ?? null, after.sections.get(name) ?? null);
 	return out;
 }
 

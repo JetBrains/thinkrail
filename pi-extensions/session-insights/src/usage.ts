@@ -22,11 +22,12 @@ import {
 } from "./core.ts";
 import { type ScopedSession, type StatsInput, statsScope } from "./crossSession.ts";
 import { localDay } from "./day.ts";
-import type { ToolDigest } from "./digest.ts";
+import { slot, type ToolDigest } from "./digest.ts";
 import { byText, dayRange, mean, median, wilson } from "./stats.ts";
 import {
 	addTotals,
 	costOrigin,
+	counted,
 	emptySpend,
 	type SpendTotals,
 	tokensOf,
@@ -34,19 +35,6 @@ import {
 } from "./totals.ts";
 
 const CHARS_PER_TOKEN = 4;
-
-function slot<K, V>(map: Map<K, V>, key: K, create: () => V): V {
-	let value = map.get(key);
-	if (value === undefined) {
-		value = create();
-		map.set(key, value);
-	}
-	return value;
-}
-
-function counted(value: number): Figure {
-	return { value, origin: "counted" };
-}
 
 /** Days and how they fold into sparkline points. */
 class Calendar {

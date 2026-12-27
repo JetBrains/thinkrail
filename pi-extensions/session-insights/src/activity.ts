@@ -1,8 +1,7 @@
 import { type Activity, SUBAGENT_TOOLS, type ToolEvent } from "./core.ts";
 import type { CallFacts } from "./facts.ts";
-import { toolFamily } from "./toolFamily.ts";
+import { SHELL_TOOLS, toolFamily } from "./toolFamily.ts";
 
-const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "background_command"]);
 const SEARCH_TOOLS: ReadonlySet<string> = new Set(["grep", "find", "ls"]);
 const EDIT_TOOLS: ReadonlySet<string> = new Set(["edit", "write"]);
 const SUBAGENT: ReadonlySet<string> = new Set(SUBAGENT_TOOLS);
@@ -12,7 +11,7 @@ const WEB_TOOLS: ReadonlySet<string> = new Set([
 	"get_search_content",
 	"source_check",
 ]);
-const TEST_HEAD =
+export const TEST_HEAD =
 	/(?:^|[\s:])(?:test|tests|vitest|jest|pytest|playwright|mocha|rspec|phpunit|ctest|e2e)(?:[\s:]|$)/;
 const LINT_HEAD =
 	/(?:^|[\s:])(?:lint|eslint|biome|prettier|ruff|flake8|pylint|clippy|stylelint|shellcheck|fmt|format|black|isort)(?:[\s:]|$)/;

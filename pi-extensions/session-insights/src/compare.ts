@@ -3,7 +3,6 @@ import {
 	type CompareDirection,
 	type CompareMetric,
 	type CompareMetricId,
-	type CompareStat,
 	type CompareVerdict,
 	type IndexState,
 	type ListProject,
@@ -67,7 +66,7 @@ export function mainModel(session: ScopedSession): string | null {
 
 interface MetricSpec {
 	id: CompareMetricId;
-	stat: CompareStat;
+	stat: BootStat;
 	direction: CompareDirection;
 	origin: Origin;
 	/** A session's value (and a ratio's denominator); `null` when it has none. */
@@ -355,9 +354,8 @@ async function compareMetric(
 ): Promise<CompareMetric> {
 	const left = sampleOf(spec, a);
 	const right = sampleOf(spec, b);
-	const kind = spec.stat as BootStat;
-	const statA = statOf(kind, { values: left.values, weights: left.weights });
-	const statB = statOf(kind, { values: right.values, weights: right.weights });
+	const statA = statOf(spec.stat, { values: left.values, weights: left.weights });
+	const statB = statOf(spec.stat, { values: right.values, weights: right.weights });
 	const delta = statA !== null && statB !== null ? statB - statA : null;
 	const relative = delta !== null && statA ? delta / Math.abs(statA) : null;
 	const enough =
@@ -369,7 +367,7 @@ async function compareMetric(
 	else if (!enough) verdict = "tooFew";
 	else {
 		interval = await bootstrapDifference(
-			kind,
+			spec.stat,
 			{ values: left.values, weights: left.weights },
 			{ values: right.values, weights: right.weights },
 			{

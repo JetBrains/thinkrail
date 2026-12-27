@@ -12,8 +12,8 @@ import {
 	type ToolRecovery,
 	type TraceEvent,
 } from "./core.ts";
-import { sharedWords } from "./facts.ts";
 import { turnsOf } from "./plan.ts";
+import { jaccard } from "./repeats.ts";
 import { byText } from "./stats.ts";
 import type { BuiltTrace } from "./trace.ts";
 
@@ -33,7 +33,7 @@ function similar(trace: BuiltTrace, a: ToolEvent, b: ToolEvent): boolean {
 	const right = trace.facts.get(b.id)?.call;
 	if (!left || !right) return false;
 	if (left.path !== null && left.path === right.path) return true;
-	return sharedWords(left.words, right.words) >= RETRY_SHARED_WORDS;
+	return jaccard(left.words, right.words) >= RETRY_SHARED_WORDS;
 }
 
 function spanOrigin(events: readonly TraceEvent[]): Figure["origin"] {

@@ -37,7 +37,18 @@ import { isSecretName, labelOf, type Redactor, safeCut } from "./redact.ts";
 import { type PromptSentence, promptSentences, promptWords } from "./repeats.ts";
 import { recordsActivity } from "./summary.ts";
 import { bashHead, toolFamily } from "./toolFamily.ts";
-import { addSpend, emptySpend, isRecord, type Spend, type SpendTotals, spendOf } from "./totals.ts";
+import {
+	addSpend,
+	count,
+	emptySpend,
+	finite,
+	isRecord,
+	type Spend,
+	type SpendTotals,
+	spendOf,
+	text,
+	timeOf,
+} from "./totals.ts";
 import { idleGaps, waitBands } from "./waits.ts";
 
 /** Approximated spans longer than this are outliers (a result written after a restart), drawn as points. */
@@ -50,6 +61,10 @@ export const APPROXIMATE_CAP_MS = 2 * 60 * 60 * 1000;
  */
 export function succeeded(event: ToolEvent): boolean {
 	return event.missing !== true && event.error !== true;
+}
+
+export function isFailure(event: TraceEvent): boolean {
+	return event.error === true && (event.kind === "tool" || event.kind === "llm");
 }
 const REQUEST_START_MIN_MS = 50;
 const REQUEST_START_MAX_MS = 60 * 60 * 1000;
@@ -250,27 +265,9 @@ export interface BuiltTrace {
 	promptWords: ReadonlyMap<string, readonly number[]>;
 }
 
-function text(value: unknown): string | null {
-	return typeof value === "string" ? value : null;
-}
-
 /** A name the model or a tool wrote (a subagent's role), masked like any label. */
 function maskedName(value: unknown, redactor: Redactor): string | null {
 	return typeof value === "string" ? redactor.clean(value) : null;
-}
-
-function finite(value: unknown): number | null {
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function count(value: unknown): number {
-	return finite(value) ?? 0;
-}
-
-function timeOf(value: unknown): number | null {
-	if (typeof value !== "string") return null;
-	const time = Date.parse(value);
-	return Number.isFinite(time) ? time : null;
 }
 
 export function contentText(content: unknown): string {
@@ -1200,9 +1197,6 @@ export function taskTitles(tasks: readonly (readonly string[])[]): string[] {
 		let title = lines[0] ?? "";
 		if ((title.length < TITLE_SHORT_CHARS || title.endsWith(":")) && lines[1])
 			title += ` ${lines[1].replace(/^\d+[.)]\s*/, "")}`;
-		const flat = title.replace(/\s+/g, " ").trim();
-		return flat.length > TRACE_LABEL_CHARS
-			? `${flat.slice(0, safeCut(flat, TRACE_LABEL_CHARS - 1))}…`
-			: flat;
+		return labelOf(title, TRACE_LABEL_CHARS);
 	});
 }

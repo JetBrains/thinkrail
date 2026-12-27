@@ -1,4 +1,4 @@
-import { activityOf } from "./activity.ts";
+import { activityOf, TEST_HEAD } from "./activity.ts";
 import { countedCalls, missCauses } from "./context.ts";
 import {
 	type Activity,
@@ -15,19 +15,15 @@ import type { PromptSentence } from "./repeats.ts";
 import { type SearchColumns, searchColumns } from "./searchIndex.ts";
 import type { SessionSummary } from "./summary.ts";
 import { contextOf } from "./timeline.ts";
-import { toolFamily } from "./toolFamily.ts";
+import { SHELL_TOOLS, toolFamily } from "./toolFamily.ts";
 import { addSpend, emptySpend, type SpendTotals } from "./totals.ts";
 import { type BuiltTrace, type CatalogModel, type EventSource, succeeded } from "./trace.ts";
 
-const SHELL_TOOLS: readonly string[] = ["bash", "background_command"];
 const EVIDENCE = 3;
 const FAILURES_KEPT = 200;
 /** A model failure that says the request did not fit the context window. */
 const CONTEXT_LIMIT =
 	/prompt is too long|too many tokens|exceeds? (?:the )?(?:model'?s? )?(?:maximum )?context|context (?:length|window) (?:exceeded|limit)|maximum context length|context_length_exceeded|input is too long/i;
-/** A command that runs tests (for "done without verification", a heuristic). */
-const TEST_RUN =
-	/(?:^|[\s:])(?:test|tests|vitest|jest|pytest|playwright|mocha|rspec|phpunit|ctest|e2e)(?:[\s:]|$)/;
 
 export interface ToolDigest {
 	family: ToolFamily;
@@ -172,7 +168,7 @@ export interface SessionDigest {
 	search: SearchColumns;
 }
 
-function slot<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+export function slot<K, V>(map: Map<K, V>, key: K, create: () => V): V {
 	let value = map.get(key);
 	if (value === undefined) {
 		value = create();
@@ -191,7 +187,7 @@ function keep(events: string[], id: string): void {
 
 /** A shell call by its command head, any other by its tool name. */
 export function toolKey(event: ToolEvent): string {
-	return SHELL_TOOLS.includes(event.tool) && event.head ? event.head : event.tool;
+	return SHELL_TOOLS.has(event.tool) && event.head ? event.head : event.tool;
 }
 
 function emptyTool(family: ToolFamily): ToolDigest {
@@ -286,7 +282,7 @@ function fileTouch(digest: SessionDigest, trace: BuiltTrace, event: ToolEvent): 
 function commandFacts(trace: BuiltTrace, digest: SessionDigest, calls: readonly ToolEvent[]): void {
 	const pending = new Map<string, CallRef>();
 	for (const event of calls) {
-		if (!SHELL_TOOLS.includes(event.tool) || !event.head) continue;
+		if (!SHELL_TOOLS.has(event.tool) || !event.head) continue;
 		const command = slot(digest.commands, event.head, () => ({
 			...emptyTool(toolFamily(event.tool, event.head ?? null)),
 			exits: new Map(),
@@ -328,10 +324,10 @@ function unverifiedClaims(trace: BuiltTrace): string[] {
 				edited = true;
 				tested = false;
 			} else if (
-				SHELL_TOOLS.includes(event.tool) &&
+				SHELL_TOOLS.has(event.tool) &&
 				event.head &&
 				!event.missing &&
-				TEST_RUN.test(event.head)
+				TEST_HEAD.test(event.head)
 			)
 				tested = true;
 		} else if (event.kind === "llm" && trace.claims.has(event.id) && edited && !tested)

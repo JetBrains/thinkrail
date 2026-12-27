@@ -15,6 +15,7 @@ import type { SessionIndex } from "./sessionIndex.ts";
 import { joinSubagents, type SubagentJoin } from "./subagents.ts";
 import type { SessionSummary } from "./summary.ts";
 import { costOrigin, isRecord, tokenTotals } from "./totals.ts";
+import type { ChildTranscript } from "./waves.ts";
 
 export interface SessionPlacement {
 	projectId: string | null;
@@ -113,11 +114,8 @@ function childrenOf(index: SessionIndex, sessionId: string): SessionSummary[] {
 export function childTranscriptsOf(
 	index: SessionIndex,
 	sessionId: string,
-): Map<string, { childId: string; file: string; spend: SessionSummary["spend"] | null }> {
-	const out = new Map<
-		string,
-		{ childId: string; file: string; spend: SessionSummary["spend"] | null }
-	>();
+): Map<string, ChildTranscript> {
+	const out = new Map<string, ChildTranscript>();
 	for (const file of index.childFiles(sessionId)) {
 		const child = index.childSummary(file);
 		if (!child || child.sessionId === sessionId || out.has(child.sessionId)) continue;

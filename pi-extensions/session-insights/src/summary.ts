@@ -19,6 +19,8 @@ import {
 	type Spend,
 	type SpendTotals,
 	spendOf,
+	text,
+	timeOf,
 	tokensOf,
 	usageSpend,
 } from "./totals.ts";
@@ -142,16 +144,6 @@ function slot<T>(map: Record<string, T>, key: string, create: () => T): T {
 	const value = create();
 	Object.defineProperty(map, key, { value, enumerable: true, writable: true, configurable: true });
 	return value;
-}
-
-function text(value: unknown): string | null {
-	return typeof value === "string" ? value : null;
-}
-
-function timeOf(value: unknown): number | null {
-	if (typeof value !== "string") return null;
-	const time = Date.parse(value);
-	return Number.isFinite(time) ? time : null;
 }
 
 function messageText(content: unknown): string {

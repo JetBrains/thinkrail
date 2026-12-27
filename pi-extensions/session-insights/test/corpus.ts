@@ -28,7 +28,7 @@ function tool(
 	builder: TranscriptBuilder,
 	name: string,
 	args: Record<string, unknown>,
-	options: { error?: boolean; text?: string; details?: unknown; cost?: number } = {},
+	options: { error?: boolean; details?: unknown; cost?: number } = {},
 ): void {
 	call += 1;
 	const id = `call-${call}`;
@@ -41,9 +41,7 @@ function tool(
 		toolCallId: id,
 		toolName: name,
 		isError: options.error === true,
-		text:
-			options.text ??
-			(options.error ? "error: expected 3 to equal 4\nCommand exited with code 1" : "ok"),
+		text: options.error ? "error: expected 3 to equal 4\nCommand exited with code 1" : "ok",
 		...(options.details !== undefined ? { details: options.details } : {}),
 		durationMs: 800,
 	});

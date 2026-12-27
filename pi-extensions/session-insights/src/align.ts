@@ -16,11 +16,12 @@ import {
 } from "./core.ts";
 import type { CallFacts } from "./facts.ts";
 import { jaccard } from "./repeats.ts";
+import { SHELL_TOOLS } from "./toolFamily.ts";
 import { isRecord } from "./totals.ts";
 import type { BuiltTrace } from "./trace.ts";
 import { parseRevision } from "./traceQueries.ts";
+import { lowerBound } from "./waits.ts";
 
-const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "background_command"]);
 const KEPT_HEADS: ReadonlySet<string> = new Set([
 	"git",
 	"gh",
@@ -372,17 +373,6 @@ function filterObjects(a: SideModel, b: SideModel): [(readonly number[])[], (rea
 	const keep = (list: readonly number[]) =>
 		list.filter((object) => (counts.get(object) ?? 0) / total <= ALIGN_RULES.commonObjects);
 	return [a.objects.map(keep), b.objects.map(keep)];
-}
-
-function lowerBound(list: readonly number[], value: number): number {
-	let low = 0;
-	let high = list.length;
-	while (low < high) {
-		const middle = (low + high) >>> 1;
-		if ((list[middle] ?? 0) < value) low = middle + 1;
-		else high = middle;
-	}
-	return low;
 }
 
 /**

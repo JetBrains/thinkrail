@@ -7,6 +7,7 @@ import {
 	type AskUserQuestionOption,
 	CHAT_LABEL,
 	DISCUSS_LABEL,
+	filePreviewPath,
 	OTHER_LABEL,
 } from "./core.ts";
 import { previewEcho } from "./questionnaire.ts";
@@ -47,10 +48,7 @@ function previewText(target: {
 	previewFile?: string | undefined;
 	previewBefore?: string | undefined;
 }): string | undefined {
-	if (target.previewFile)
-		return target.previewBefore
-			? `${target.previewBefore} → ${target.previewFile}`
-			: target.previewFile;
+	if (target.previewFile) return filePreviewPath(target);
 	return target.preview ? truncate(target.preview, MAX_PREVIEW_CHARS) : undefined;
 }
 

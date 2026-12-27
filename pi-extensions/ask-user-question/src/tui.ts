@@ -26,6 +26,7 @@ import {
 	type AskUserQuestionOption,
 	CHAT_LABEL,
 	DECLINE_MESSAGE,
+	filePreviewPath,
 	isAckDetails,
 	isAskUserQuestionResult,
 	OTHER_LABEL,
@@ -105,10 +106,7 @@ function filePreviewLine(
 	target: { previewFile?: string | undefined; previewBefore?: string | undefined },
 	theme: Theme,
 ): string {
-	const path = target.previewBefore
-		? `${target.previewBefore} → ${target.previewFile}`
-		: (target.previewFile ?? "");
-	return `${theme.fg("muted", "preview:")} ${path}`;
+	return `${theme.fg("muted", "preview:")} ${filePreviewPath(target)}`;
 }
 
 function headerOf(question: { header?: string | undefined } | undefined, index: number): string {

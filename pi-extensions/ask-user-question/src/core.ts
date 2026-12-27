@@ -213,6 +213,15 @@ export function textResult<D>(text: string, details: D): AskToolResult<D> {
 	return { content: [{ type: "text", text }], details };
 }
 
+export function filePreviewPath(target: {
+	previewFile?: string | undefined;
+	previewBefore?: string | undefined;
+}): string {
+	return target.previewBefore
+		? `${target.previewBefore} → ${target.previewFile}`
+		: (target.previewFile ?? "");
+}
+
 function answerSegment(a: AskUserQuestionAnswer): string {
 	if (a.kind === "discuss") {
 		const why = a.reason ? DISCUSS_REASON_TEXT[a.reason] : undefined;
@@ -225,10 +234,7 @@ function answerSegment(a: AskUserQuestionAnswer): string {
 	const scalar = a.kind === "multi" ? (a.selected ?? []).join(", ") : (a.answer ?? "(no answer)");
 	const parts = [`"${a.question}"="${scalar}"`];
 	if (a.kind === "multi" && a.answer) parts.push(`user's own answer: "${a.answer}"`);
-	if (a.previewFile)
-		parts.push(
-			`selected preview: file ${a.previewBefore ? `${a.previewBefore} → ${a.previewFile}` : a.previewFile}`,
-		);
+	if (a.previewFile) parts.push(`selected preview: file ${filePreviewPath(a)}`);
 	else if (a.preview) parts.push(`selected preview: ${a.preview}`);
 	if (a.notes) parts.push(`user notes: ${a.notes}`);
 	return `${parts.join(". ")}.`;

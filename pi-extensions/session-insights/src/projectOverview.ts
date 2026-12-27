@@ -30,7 +30,7 @@ import { buildSequences } from "./sequences.ts";
 import { byText, dayRange } from "./stats.ts";
 import type { JsonStore } from "./store.ts";
 import type { SessionSummary } from "./summary.ts";
-import { addTotals, costOrigin, emptySpend, tokensOf, tokenTotals } from "./totals.ts";
+import { addTotals, costOrigin, counted, emptySpend, tokensOf, tokenTotals } from "./totals.ts";
 
 const R = PROJECT_OVERVIEW_RULES;
 const SEVERITY_ORDER: readonly FindingSeverity[] = ["error", "warning", "info"];
@@ -50,10 +50,6 @@ export interface ProjectOverviewInput extends StatsInput {
 interface Entry {
 	row: SessionListRow;
 	summary: SessionSummary;
-}
-
-function counted(value: number | null): Figure {
-	return { value, origin: "counted" };
 }
 
 function window(entries: readonly Entry[]): ProjectUsageWindow {
@@ -235,13 +231,7 @@ async function heavyOf(
 	await stage();
 	const visible = findings
 		.filter((finding) => !finding.hidden)
-		.map((finding, order) => ({ finding, order }))
-		.sort(
-			(a, b) =>
-				SEVERITY_ORDER.indexOf(a.finding.severity) - SEVERITY_ORDER.indexOf(b.finding.severity) ||
-				a.order - b.order,
-		)
-		.map(({ finding }) => finding);
+		.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
 	return {
 		findings: {
 			top: visible.slice(0, R.findings).map(card),

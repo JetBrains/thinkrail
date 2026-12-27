@@ -180,7 +180,7 @@ const WRITING = new Set([
 const SEARCH_TOOLS = new Set(["grep", "find", "ls", "web_search", "source_check"]);
 const READ_TOOLS = new Set(["read", "fetch_content", "get_search_content"]);
 const WRITE_TOOLS = new Set(["edit", "write"]);
-const SHELL_TOOLS = new Set(["bash", "background_command"]);
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(["bash", "background_command"]);
 const SUBAGENT = new Set(SUBAGENT_TOOLS);
 
 function baseName(path: string): string {
