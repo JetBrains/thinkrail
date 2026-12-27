@@ -4,8 +4,10 @@ import { resolveShellEnv } from "@thinkrail/shared/shellEnv";
 import { reportError } from "../analytics";
 import { applyHostEnvironment } from "../environment";
 import { initLogging, logger } from "../log";
+import { type PortRange, type RunningRelay, relayDir, startRelay } from "../relay";
 import {
 	type CertificateIdentifier,
+	type CertificateManager,
 	createAcmeClient,
 	createCertificateManager,
 	createTlsStore,
@@ -13,7 +15,13 @@ import {
 } from "../tls";
 import { installCrashLog } from "./crashLog";
 import { initializeHostRuntime } from "./hostRuntime";
-import { type CreateServerOptions, createServer, type RunningServer } from "./server";
+import { certifiedServer, httpsRedirect } from "./listeners";
+import {
+	type CreateServerOptions,
+	createServer,
+	type HostRelayOptions,
+	type RunningServer,
+} from "./server";
 
 export interface BootHostOptions {
 	port: number;
@@ -31,6 +39,10 @@ export interface BootHostOptions {
 	behindProxy?: boolean;
 	socket?: string;
 	publicUrls?: readonly string[];
+	/** Also serve the relay role (`serve --relay`). */
+	relay?: HostRelayOptions;
+	/** Keep a link to this relay (`serve --relay-url`). */
+	relayLink?: CreateServerOptions["relayLink"];
 }
 
 const log = logger("host");
@@ -78,6 +90,9 @@ function attachProcessSignals(server: RunningServer): RunningServer {
 		get claimToken() {
 			return server.claimToken;
 		},
+		relay: server.relay,
+		relayLink: () => server.relayLink(),
+		onRelayLink: (listener) => server.onRelayLink(listener),
 		startAttributionClaim: () => server.startAttributionClaim(),
 		stop,
 		shutdown,
@@ -110,6 +125,8 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 		...(options.behindProxy ? { behindProxy: true } : {}),
 		...(options.socket ? { socket: options.socket } : {}),
 		...(options.publicUrls ? { publicUrls: options.publicUrls } : {}),
+		...(options.relay ? { relay: options.relay } : {}),
+		...(options.relayLink ? { relayLink: options.relayLink } : {}),
 	});
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);
@@ -124,6 +141,98 @@ export function ownerUrl(origin: string, ownerToken: string): string {
 /** The link that claims a host without an owner: the token rides the fragment, which never reaches a server. */
 export function claimUrl(origin: string, claimToken: string): string {
 	return `${origin}${CLAIM_PATH}#${new URLSearchParams({ [ACCESS_LINK_TOKEN_KEY]: claimToken })}`;
+}
+
+export interface BootRelayOptions {
+	/** The link and client endpoints' port (443). */
+	port: number;
+	/** One port per paired host, for its browsers. */
+	hostPorts: PortRange;
+	/** The bind address. */
+	host: string;
+	/** The IP address or domain hosts and browsers reach the relay at. */
+	publicHost: string;
+	/** A Let's Encrypt certificate for these identifiers; without, plain http (development only). */
+	acme?: { identifiers: readonly CertificateIdentifier[]; directoryUrl?: string };
+	appVersion?: string;
+	verbose?: boolean;
+}
+
+/** `thinkrail relay`: the relay role alone, with no host, stopped by SIGINT / SIGTERM. */
+export async function bootRelay(options: BootRelayOptions): Promise<RunningRelay> {
+	await initLogging({
+		...(options.verbose ? { level: "debug" as const } : {}),
+		...(options.appVersion ? { appVersion: options.appVersion } : {}),
+	});
+	installCrashLog(options.appVersion);
+	let certificates: CertificateManager | null = null;
+	let challenges: ReturnType<typeof Bun.serve> | null = null;
+	if (options.acme) {
+		const tls = publicTls(options.acme);
+		const manager = tls.certificates;
+		challenges = Bun.serve({
+			port: ACME_CHALLENGE_PORT,
+			hostname: options.host,
+			fetch: (req) => manager.http01Handler(req) ?? httpsRedirect(req, options.port),
+		});
+		try {
+			if (!(await manager.start())) throw new Error("No certificate to serve.");
+		} catch (error) {
+			manager.stop();
+			challenges.stop(true);
+			throw error;
+		}
+		certificates = manager;
+	}
+	let relay: RunningRelay;
+	try {
+		relay = await startRelay({
+			dir: relayDir(),
+			publicHost: options.publicHost,
+			port: options.port,
+			hostPorts: options.hostPorts,
+			secure: certificates !== null,
+			listen: (port, handlers) => {
+				const listener = certifiedServer({
+					port,
+					hostname: options.host,
+					certificates,
+					...handlers,
+				});
+				return { port: listener.port ?? port, stop: listener.stop };
+			},
+		});
+	} catch (error) {
+		certificates?.stop();
+		challenges?.stop(true);
+		throw error;
+	}
+	const stop = (): void => {
+		process.off("SIGINT", onSignal);
+		process.off("SIGTERM", onSignal);
+		relay.stop();
+		certificates?.stop();
+		challenges?.stop(true);
+	};
+	const onSignal = (): void => {
+		stop();
+		process.exit(0);
+	};
+	process.on("SIGINT", onSignal);
+	process.on("SIGTERM", onSignal);
+	log.info(`relay listening on port ${relay.port}`);
+	return {
+		get url() {
+			return relay.url;
+		},
+		fingerprint: relay.fingerprint,
+		get port() {
+			return relay.port;
+		},
+		mintPairingToken: () => relay.mintPairingToken(),
+		hosts: () => relay.hosts(),
+		stop,
+	};
 }
 
 function publicTls(

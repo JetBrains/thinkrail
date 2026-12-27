@@ -1,3 +1,5 @@
+import type { AccessRelayLink } from "./relay";
+
 /** What a grant lets its holder do, each role including the ones before it. */
 export const ACCESS_ROLES = ["viewer", "prompter", "full", "owner"] as const;
 export type AccessRole = (typeof ACCESS_ROLES)[number];
@@ -127,6 +129,8 @@ export interface AccessState {
 	pending: PendingJoin[];
 	invites: AccessInviteSummary[];
 	tailscale: AccessTailscaleSettings;
+	/** The relay this host keeps a link to, from `RELAY_PROTOCOL_VERSION`. */
+	relay?: AccessRelayLink;
 }
 
 export interface AccessInviteParams {

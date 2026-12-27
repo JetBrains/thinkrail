@@ -39,6 +39,12 @@ export {
 	writeStreamMessage,
 } from "./messages";
 export {
+	type ServerSocket,
+	ServerSocketTransport,
+	streamCloseCode,
+	streamTransport,
+} from "./nested";
+export {
 	type ChannelTransport,
 	type MemoryTransportOptions,
 	memoryTransportPair,

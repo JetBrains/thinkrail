@@ -1,0 +1,111 @@
+---
+id: submodule-server-relay
+type: submodule-design
+status: active
+title: relay — the relay role and a host's link to its relay
+parent: module-server
+depends-on: [module-channel, module-contracts]
+references: [remote-access, submodule-server-host, submodule-server-people, submodule-server-tls, module-cli]
+tags: [remote, security, public-surface-checked]
+---
+
+## Responsibility
+
+The *relay* role of [[remote-access]] Decision 5: a home Mac behind NAT stays reachable through a server
+its owner runs. A host keeps one outbound end-to-end channel ([[module-channel]]) to the relay; over it
+the relay opens a stream for every installed client and every browser request that reaches it. The
+module holds both halves: the relay (`startRelay`) and the host's side of the link (`openRelayLink`,
+the remembered link). It never decrypts an installed client's traffic and keeps nothing a host serves.
+
+## Boundary
+
+- **Public surface (barrel):** `startRelay`, `openRelayLink`, `mintPairingToken`, `relayDir`,
+  `readLinkRecord`, `writeLinkRecord`, `CLIENT_STREAM_KIND`, `RELAYED_FOR_HEADER`, `type RunningRelay`,
+  `type RelayListen`, `type RelayLimits`, `type PortRange`, `type RelayLink`, `type RelayLinkState`,
+  `type RelayLinkRecord`, `type RelayAssignment`.
+- **Allowed deps:** `@thinkrail/channel` (the channel, `ServerSocketTransport`, the HTTP and message
+  conventions) and `@thinkrail/channel/link` (`reconnectDelay`), `@thinkrail/contracts` (the relay URL,
+  routes, `WS_MAX_FRAME_BYTES`), `people` (`loadIdentity`, `HostChannelKey`, `hostIdOf`, `fingerprintOf`,
+  the 0600 secret-file writer — the relay's identity is the same kind of key, in its own directory),
+  `persistence` (`dataDir`), `log`, Bun.
+- **Forbidden:** `host` and every feature module; TLS, certificates and choosing ports to bind (the
+  caller's `listen` decides; [[submodule-server-host]] composes it with [[submodule-server-tls]]); reading
+  or logging a stream's bytes beyond counting them.
+
+## Identity and pairing
+
+`<dataDir>/relay/` holds the relay's Ed25519 identity and X25519 channel key (`identity.json`,
+`channel-key.json`, made by `people`'s primitives), the paired hosts (`hosts.json`) and the pairing
+token (`pairing-token.json`), all 0600.
+
+- **Relay URL:** `wss://<publicHost>[:port]#<relay key>` ([[module-contracts]] § Relay); the fragment is
+  the relay's Ed25519 key in full, which a host pins. `fingerprint` is the people-format digest a person
+  compares with the relay's terminal.
+- **Pairing token:** one at a time, 32 random bytes, an hour (`PAIRING_TOKEN_TTL_MS`); only its SHA-256
+  is stored, compared in constant time, and a match overwrites it, so it works once. `mintPairingToken`
+  replaces the live one: `thinkrail relay` mints one at start, `thinkrail relay-token` another, which the
+  running relay reads on the next pairing (the file is read fresh). *Why a file:* the relay is a
+  headless service, and a token minted from a second command needs no control socket.
+- **Paired hosts:** `{ hostId, publicKey, name, port, pairedAt }`; `hostId` is people's `hostIdOf` of the
+  key, the same id the host advertises. Each gets the lowest free port of `hostPorts` (never the relay's
+  own port) and keeps it, so a host's browser origin and its cookies survive restarts. The relay process
+  is the file's only writer; a file that does not parse is set aside (`hosts.json.corrupt-<ms>`).
+  Nothing unpairs a host yet: delete it from the file and restart.
+
+## The host link
+
+A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the relay key from the URL
+(no static key to pin; the binding proves the X25519 key). Its handshake payload is the hello
+`{ name, token? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
+key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
+assignment `{ hostId, browserUrl, clientUrl }`. A new link for a host replaces its old one (closed
+4409 `replaced`). The relay opens streams; a stream the host opens is reset.
+
+`openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
+full-jitter backoff from `reconnectDelay`, and the terminal `stopped` for `refused` (not paired, a bad
+token), `identity_mismatch` (not the relay the URL pins) or `closed`. The token is sent until the relay
+admits the host once. The remembered link is `<dataDir>/relay/link.json` (`{ url, assignment? }`),
+written by [[submodule-server-host]] once the link opened.
+
+## Streams
+
+- **`client`** (`CLIENT_STREAM_KIND`): an installed client's own channel to the host, opened when a
+  WebSocket reaches `RELAY_CLIENT_ROUTE` + `<hostId>` on the relay's port or `/channel` on the host's
+  browser port. Its head is a request head naming the client's address (`RELAYED_FOR_HEADER`, set by
+  the relay alone). The stream carries the socket's binary messages as stream messages and its close
+  code as a final text message ([[module-channel]] § Transports, `streamTransport`), so the relay passes
+  the client's Noise messages through untouched and never holds a key that opens them.
+- **`http`**: a browser's request on the host's port, which the relay serves over TLS from the same
+  certificate (an IP certificate covers every port). The relay forwards the request head with the
+  browser's own headers — `Host`, `Origin`, cookies — minus hop-by-hop and forwarding headers, adds
+  `RELAYED_FOR_HEADER`, streams the body, and answers with the host's head (cookies included) and body.
+  A WebSocket upgrade keeps `upgrade: websocket`; a `101` head turns the stream into the socket's
+  messages both ways, any other head is answered as a plain response. The relay terminates TLS for this
+  traffic, so it sees what a browser sends ([[remote-access]] Decision 6).
+- A host that is not linked answers 502; an unknown `hostId` 404.
+
+## Limits
+
+`DEFAULT_RELAY_LIMITS`, overridable per relay:
+
+- **Streams per host** (256): client channels, requests and browser sockets open at once; past it a
+  request or upgrade gets 503.
+- **Bytes per minute per host** (1 GiB, both ways, fixed one-minute windows): new streams get 503 while
+  the minute is spent, and the stream whose bytes cross it ends — a response body errors, a socket
+  closes 1013, a request body resets. *Why cut, not throttle:* the bound protects the owner's server
+  from abuse, not fairness between a host's streams, and Bun's server sockets cannot be paused.
+- **Unauthenticated handshakes per address**: host-link handshakes and client connections share 30 a
+  minute per address (429 past it), and at most 8 host-link handshakes may be unfinished at once. A
+  client's own handshake runs on the host, which has its own `/channel` limit.
+- Buffers: a socket's messages to the browser wait while it buffers more than 1 MiB (holding the
+  stream's credit back); a stream that holds more than 16 MiB unsent from a socket closes it 1013.
+
+## Verification
+
+`store.test.ts`, `limits.test.ts` and `protocol.test.ts` cover pairing, ports, the token, the link
+record, the meters and the payload codecs. [[submodule-server-host]]'s `relay.test.ts` runs a TLS
+relay, a real host and an installed client in one process: the owner links through `access.relayLink`,
+a browser gets the app and an anonymous `whoami` at the relay port (the Locked page) and signs in with a
+`Secure` cookie named by that port, an installed client's channel crosses `/c/<hostId>` end to end with
+a marker that never appears in the bytes the relay forwards, unpaired keys, used tokens and a wrong
+relay key are refused, and the limits cut streams, bytes and handshakes.

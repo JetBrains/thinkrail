@@ -30,7 +30,6 @@ import {
 	WIRE_STREAM_KIND,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
-import type { ServerWebSocket } from "bun";
 import type { Principal } from "../access";
 import { logger } from "../log";
 import { devicePrincipal, deviceSeen, isCurrentPrincipal, peopleState } from "../people";
@@ -79,56 +78,6 @@ export interface ChannelServing {
 	/** Awaited before a wire client opens, as the `/ws` upgrade awaits it. */
 	prepareWire(): Promise<void>;
 	handle(request: Request, principal: Principal, address: string): Promise<Response>;
-}
-
-/** A `/channel` socket as the channel's transport; the Bun handlers feed it. */
-export class SocketTransport implements ChannelTransport {
-	readonly #ws: ServerWebSocket<unknown>;
-	readonly #inbox: Uint8Array[] = [];
-	#onMessage: ((bytes: Uint8Array) => void) | undefined;
-	#onClose: ((code: number) => void) | undefined;
-	#closedWith: number | undefined;
-
-	constructor(ws: ServerWebSocket<unknown>) {
-		this.#ws = ws;
-	}
-
-	send(bytes: Uint8Array<ArrayBuffer>): void {
-		if (this.#ws.send(bytes) === 0 && this.#ws.readyState === WebSocket.OPEN) this.#ws.terminate();
-	}
-
-	close(code?: number): void {
-		this.#ws.close(code);
-	}
-
-	onMessage(cb: (bytes: Uint8Array) => void): void {
-		this.#onMessage = cb;
-		for (const bytes of this.#inbox.splice(0)) cb(bytes);
-	}
-
-	onClose(cb: (code: number) => void): void {
-		this.#onClose = cb;
-		if (this.#closedWith !== undefined) cb(this.#closedWith);
-	}
-
-	bufferedAmount(): number {
-		return this.#ws.getBufferedAmount();
-	}
-
-	received(message: string | Uint8Array): void {
-		if (typeof message === "string") {
-			this.#ws.close(4400);
-			return;
-		}
-		if (this.#onMessage) this.#onMessage(message);
-		else this.#inbox.push(message);
-	}
-
-	closed(code: number): void {
-		if (this.#closedWith !== undefined) return;
-		this.#closedWith = code;
-		this.#onClose?.(code);
-	}
 }
 
 /** A wire client carried by a channel stream; its messages are length-prefixed frames. */
@@ -227,6 +176,17 @@ function streamUrl(stream: ChannelStream): URL | null {
 	}
 }
 
+/** Runs a wire client over `stream`, as a `/ws` socket's client runs. */
+export function openWireStream(
+	stream: ChannelStream,
+	data: ClientData,
+	serving: ChannelServing,
+): void {
+	const client = new StreamClient(stream, data, serving.wire, serving.outboundLimitBytes);
+	serving.wire.open(client);
+	client.listen();
+}
+
 async function serveWire(
 	stream: ChannelStream,
 	principal: Principal,
@@ -237,15 +197,8 @@ async function serveWire(
 		stream.reset(PROTOCOL_ERROR, "malformed stream head");
 		return;
 	}
-	const client = new StreamClient(
-		stream,
-		clientDataOf(url.searchParams, principal),
-		serving.wire,
-		serving.outboundLimitBytes,
-	);
 	await serving.prepareWire();
-	serving.wire.open(client);
-	client.listen();
+	openWireStream(stream, clientDataOf(url.searchParams, principal), serving);
 }
 
 function serveSpeech(stream: ChannelStream, principal: Principal, serving: ChannelServing): void {
@@ -262,6 +215,15 @@ function serveSpeech(stream: ChannelStream, principal: Principal, serving: Chann
 		stream.reset(FORBIDDEN, "forbidden");
 		return;
 	}
+	openSpeechStream(stream, principal, serving);
+}
+
+/** Runs a voice-input relay over `stream` for an admitted principal, as a `/speech` socket's runs. */
+export function openSpeechStream(
+	stream: ChannelStream,
+	principal: Principal,
+	serving: ChannelServing,
+): void {
 	const relay = createSpeechRelay({
 		send: (message) => {
 			writeStreamMessage(stream, message).catch(() => {});
@@ -333,18 +295,29 @@ async function serveHttp(
 		log.warn("a request over a channel failed", error);
 		response = new Response("internal error", { status: 500 });
 	}
+	if (!(await sendResponse(stream, response, head.method, false))) aborted.abort();
+}
+
+/** Writes `response` as the stream's answer; false when the stream failed meanwhile. A channel never passes a cookie on. */
+export async function sendResponse(
+	stream: ChannelStream,
+	response: Response,
+	method: string,
+	cookies: boolean,
+): Promise<boolean> {
 	const headers: HttpHeaders = [];
 	response.headers.forEach((value, name) => {
-		if (name !== "set-cookie") headers.push([name, value]);
+		if (cookies || name !== "set-cookie") headers.push([name, value]);
 	});
 	try {
 		await stream.write(encodeHttpResponseHead({ status: response.status, headers }));
-		if (response.body && head.method !== "HEAD") {
+		if (response.body && method !== "HEAD") {
 			for await (const chunk of response.body) await stream.write(chunk);
 		}
 		stream.end();
+		return true;
 	} catch {
-		aborted.abort();
+		return false;
 	}
 }
 

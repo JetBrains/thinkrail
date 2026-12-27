@@ -1,4 +1,11 @@
-import type { AccessTailscaleStatus, Ack, WsParams, WsResult } from "@thinkrail/contracts";
+import type {
+	AccessRelayLink,
+	AccessState,
+	AccessTailscaleStatus,
+	Ack,
+	WsParams,
+	WsResult,
+} from "@thinkrail/contracts";
 import type { Principal } from "../access";
 import {
 	accessState,
@@ -19,9 +26,17 @@ import {
 	setTailscale,
 } from "../people";
 
+/** The host's link to its relay, which Settings shows and sets. */
+export interface AccessRelayControl {
+	status(): AccessRelayLink | null;
+	link(url: string, token?: string): void;
+	unlink(): void;
+}
+
 /** What the wire needs from the server around a change: tell the admins, and end what it revoked. */
 export interface AccessWireHost {
 	readonly publicUrls: readonly string[];
+	readonly relay: AccessRelayControl;
 	publish(): void;
 	close(matches: (principal: Principal) => boolean): void;
 	tailscaleStatus(): Promise<AccessTailscaleStatus>;
@@ -47,6 +62,13 @@ function revokes(revoked: Revoked): (principal: Principal) => boolean {
 
 const OK: Ack = { ok: true };
 
+/** `access.state` and the `access.changed` push: the people state, the public URLs and the relay link. */
+export function currentAccessState(): AccessState {
+	const state = accessState(peopleState(), host?.publicUrls ?? []);
+	const relay = host?.relay.status();
+	return relay ? { ...state, relay } : state;
+}
+
 function changed(revoked?: Revoked): Ack {
 	publishAccessChanged();
 	if (revoked) host?.close(revokes(revoked));
@@ -54,7 +76,7 @@ function changed(revoked?: Revoked): Ack {
 }
 
 export const accessWire = {
-	state: (): WsResult<"access.state"> => accessState(peopleState(), host?.publicUrls ?? []),
+	state: (): WsResult<"access.state"> => currentAccessState(),
 	invite: (params: WsParams<"access.invite">): WsResult<"access.invite"> => {
 		const created = createInvite(peopleState(), params);
 		publishAccessChanged();
@@ -100,6 +122,15 @@ export const accessWire = {
 		const revoked = setTailscale(peopleState(), params);
 		publishAccessChanged();
 		if (revoked) setTimeout(() => host?.close(revokes(revoked)), 0);
+		return OK;
+	},
+	relayLink: (params: WsParams<"access.relayLink">): Ack => {
+		if (!host) throw new Error("The host is stopping.");
+		host.relay.link(params.url, params.token);
+		return OK;
+	},
+	relayUnlink: (): Ack => {
+		host?.relay.unlink();
 		return OK;
 	},
 	/** The owner connections close after this reply has gone out, so the rotating client still learns the token. */

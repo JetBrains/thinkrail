@@ -4,7 +4,7 @@ type: submodule-design
 status: active
 title: people — the host's identity, owner token, people and devices
 parent: module-server
-references: [remote-access, submodule-server-access, module-contracts, submodule-server-tailscale, module-channel]
+references: [remote-access, submodule-server-access, module-contracts, submodule-server-tailscale, module-channel, submodule-server-relay]
 ---
 
 ## Responsibility
@@ -149,7 +149,9 @@ shape and the mtime-cached registry, without the Nostr derivation.
 
 ## Boundary
 
-- **Public surface:** the `index.ts` barrel.
+- **Public surface:** the `index.ts` barrel. Besides the flows, it lends `loadIdentity`,
+  `HostChannelKey`, `hostIdOf`, `fingerprintOf` and the 0600 `readSecretFile` / `writeSecretFile` to
+  [[submodule-server-relay]], whose own identity is the same kind of key in `<dataDir>/relay/`.
 - **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `hostRoleOf`), `persistence`
   (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/channel` (`channelKeysFrom`, the binding),
   `@thinkrail/shared` (`CodedError`), `node:crypto`, `node:fs`, `node:os` (the host name).

@@ -64,30 +64,21 @@ function serveSocket<D>(options: ListenOptions<D>, path: string): Server<D> {
 	}
 }
 
-/** Serves on `port` (https once `tls` holds a certificate), the challenge port and the socket alike. */
-export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
-	const { hostname, tls, socket } = options;
-	let port = options.port;
-	const challenges =
-		tls?.httpPort === undefined
-			? null
-			: Bun.serve({
-					port: tls.httpPort,
-					hostname,
-					fetch: (req) => tls.certificates.http01Handler(req) ?? httpsRedirect(req, port),
-				});
-	let certificate: ServedCertificate | null = null;
-	if (tls) {
-		try {
-			certificate = await tls.certificates.start();
-			if (!certificate) throw new Error("No certificate to serve.");
-		} catch (error) {
-			tls.certificates.stop();
-			challenges?.stop(true);
-			throw error;
-		}
-	}
+export interface CertifiedOptions<D> {
+	readonly port: number;
+	readonly hostname: string;
+	/** A started manager; null serves plain http. */
+	readonly certificates: CertificateManager | null;
+	fetch(req: Request, server: Server<D>): Promise<Response | undefined> | Response | undefined;
+	readonly websocket: WebSocketHandler<D>;
+}
 
+/** One listener on `port` with the manager's current certificate, rebound on the same port on every renewal. */
+export function certifiedServer<D>(options: CertifiedOptions<D>): Listeners {
+	const { hostname, certificates } = options;
+	let certificate = certificates?.current() ?? null;
+	if (certificates && !certificate) throw new Error("No certificate to serve.");
+	let port = options.port;
 	const serve = (served: ServedCertificate | null): Server<D> =>
 		Bun.serve<D, never>({
 			port,
@@ -115,14 +106,55 @@ export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
 		}
 		certificate = next;
 	};
-	const unsubscribe = tls?.certificates.onChange(swap);
+	const unsubscribe = certificates?.onChange(swap);
+	return {
+		get port() {
+			return main.port;
+		},
+		stop(closeActiveConnections = false) {
+			unsubscribe?.();
+			for (const old of draining) old.stop(closeActiveConnections);
+			draining.clear();
+			main.stop(closeActiveConnections);
+		},
+	};
+}
+
+/** Serves on `port` (https once `tls` holds a certificate), the challenge port and the socket alike. */
+export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
+	const { hostname, tls, socket } = options;
+	let port = options.port;
+	const challenges =
+		tls?.httpPort === undefined
+			? null
+			: Bun.serve({
+					port: tls.httpPort,
+					hostname,
+					fetch: (req) => tls.certificates.http01Handler(req) ?? httpsRedirect(req, port),
+				});
+	if (tls) {
+		try {
+			if (!(await tls.certificates.start())) throw new Error("No certificate to serve.");
+		} catch (error) {
+			tls.certificates.stop();
+			challenges?.stop(true);
+			throw error;
+		}
+	}
+	const main = certifiedServer({
+		port,
+		hostname,
+		certificates: tls?.certificates ?? null,
+		fetch: options.fetch,
+		websocket: options.websocket,
+	});
+	port = main.port ?? port;
 
 	let local: Server<D> | null = null;
 	if (socket) {
 		try {
 			local = serveSocket(options, socket);
 		} catch (error) {
-			unsubscribe?.();
 			tls?.certificates.stop();
 			challenges?.stop(true);
 			main.stop(true);
@@ -135,12 +167,9 @@ export async function listen<D>(options: ListenOptions<D>): Promise<Listeners> {
 			return main.port;
 		},
 		stop(closeActiveConnections = false) {
-			unsubscribe?.();
 			tls?.certificates.stop();
 			challenges?.stop(closeActiveConnections);
 			local?.stop(closeActiveConnections);
-			for (const old of draining) old.stop(closeActiveConnections);
-			draining.clear();
 			main.stop(closeActiveConnections);
 		},
 	};

@@ -336,4 +336,6 @@ export const METHOD_POLICIES: {
 	"access.viewToken": on("read", WORKSPACE_ID),
 	"access.tailscaleStatus": host("admin"),
 	"access.setTailscale": host("admin"),
+	"access.relayLink": host("admin"),
+	"access.relayUnlink": host("admin"),
 };
