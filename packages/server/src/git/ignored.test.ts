@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as gitExec from "./gitExec";
-import { ignoredPaths, MAX_IGNORE_DIRECTORIES } from "./ignored";
+import { ignoredPaths, prepareSiblingIgnores } from "./ignored";
 
 let root: string;
 
@@ -146,11 +146,17 @@ test("a symlink in the rule check does not hide matches in later directories", a
 		join(dir, "link"),
 		process.platform === "win32" ? "junction" : "dir",
 	);
-	const ignored = await ignoredPaths(dir, ["link/x.log", "src/x.log"]);
-	expect(ignored.has("src/x.log")).toBe(true);
+	const src = [...Array.from({ length: 128 }, (_, i) => `src/${i}.log`), "src/x.log"];
+	const link = ["link/x.log"];
+	const lookup = await prepareSiblingIgnores(dir, [...link, ...src]);
+	const ignored = await lookup(src);
+	expect(src.filter((path) => ignored.has(path))).toEqual(src);
+	expect((await lookup(link)).has("link/x.log")).toBe(
+		(await ignoredPaths(dir, link)).has("link/x.log"),
+	);
 });
 
-test("a refused directory costs one retry even among many healthy siblings", async () => {
+test("one refused directory separates from healthy siblings without dropping the refused listing", async () => {
 	const dir = repo();
 	const link = Bun.spawnSync([
 		"git",
@@ -167,67 +173,100 @@ test("a refused directory costs one retry even among many healthy siblings", asy
 	onTestFinished(() => {
 		spy.mockRestore();
 	});
-	const ignored = await ignoredPaths(dir, ["sub/one.log", "sub/two.log", ...healthy]);
-	expect(ignored).toEqual(new Set(healthy));
+	const lookup = await prepareSiblingIgnores(dir, ["sub/x.log", ...healthy]);
+	const sub = lookup(["sub/x.log"]);
+	for (const path of healthy) expect((await lookup([path])).has(path)).toBe(true);
+	expect(await sub).toEqual(new Set());
 	expect(spy.mock.calls).toHaveLength(3);
 });
 
-test("Git retries share a deadline and stop even if every directory is refused", async () => {
-	const dir = repo();
-	const paths = Array.from({ length: MAX_IGNORE_DIRECTORIES + 10 }, (_, i) => `bad-${i}/x.log`);
-	let refused = 0;
-	const spy = spyOn(gitExec, "gitAsync").mockImplementation(async () => ({
-		ok: false,
-		out: "",
-		err: `fatal: pathspec './${paths[refused++]}' is beyond a symbolic link`,
-	}));
-	onTestFinished(() => {
-		spy.mockRestore();
-	});
-	expect(await ignoredPaths(dir, paths)).toEqual(new Set());
-	expect(refused).toBe(MAX_IGNORE_DIRECTORIES);
-	const timeouts = spy.mock.calls.map(([, , opts]) => opts?.timeoutMs);
-	expect(timeouts[0]).toBe(10_000);
-	expect(timeouts.at(-1)).toBeLessThanOrEqual(1000);
-});
-
-test.each([10_001, 0])(
-	"Git stops at the shared deadline after an initial %i ms and retains partial output",
-	async (initialMs) => {
+test.each([
+	{ ok: false, out: "", err: "fatal: './missing/path'" },
+	{ ok: false, out: "./other/partial.log\n", err: "fatal: truncated" },
+	{ ok: false, out: "", err: "timeout './a/log'", failure: "timeout" as const },
+	{ ok: false, out: "", err: "failed to start", failure: "launch" as const },
+])(
+	"incomplete shared index results leave each listing an independent check (%o)",
+	async (failure) => {
 		const dir = repo();
-		const clock = spyOn(performance, "now").mockReturnValue(0);
-		let checks = 0;
-		const spy = spyOn(gitExec, "gitAsync").mockImplementation(async (_, args) => {
-			if (args.includes("--")) return { ok: true, out: "./a/x.log\n", err: "" };
-			if (checks++ === 0) {
-				clock.mockReturnValue(initialMs);
-				return { ok: false, out: "./a/x.log\0", err: "fatal: './b/y.log'" };
-			}
-			clock.mockReturnValue(initialMs + 1001);
-			return { ok: false, out: "", err: "fatal: './c/z.log'" };
-		});
+		const paths = ["a/log", ...Array.from({ length: 15 }, (_, i) => `pkg-${i}/log`), "src/x.log"];
+		const spy = spyOn(gitExec, "gitAsync").mockResolvedValueOnce(failure);
 		onTestFinished(() => {
-			clock.mockRestore();
 			spy.mockRestore();
 		});
-		const result = await ignoredPaths(dir, ["a/x.log", "b/y.log", "c/z.log"]);
-		expect(result).toEqual(new Set(["a/x.log"]));
-		expect(checks).toBe(initialMs === 0 ? 2 : 1);
-		expect(spy.mock.calls.at(-1)?.[1]).toContain("--");
+		const lookup = await prepareSiblingIgnores(dir, paths);
+		expect(await lookup(["src/x.log"])).toEqual(new Set(["src/x.log"]));
+		expect(spy.mock.calls).toHaveLength(2);
+		expect(spy.mock.calls[1]?.[1].slice(-2)).toEqual(["--", "./src/x.log"]);
 	},
 );
 
-test("timeouts and diagnostics without a refused input never split listings", async () => {
+test("a failed shared rule pass falls back to the full listing including tracked paths", async () => {
 	const dir = repo();
-	const spy = spyOn(gitExec, "gitAsync")
-		.mockResolvedValueOnce({ ok: false, out: "", err: "fatal: './unknown/path'" })
-		.mockResolvedValueOnce({ ok: false, out: "", err: "timeout './a/log'", failure: "timeout" });
+	const add = Bun.spawnSync(["git", "-C", dir, "add", "-f", "src/x.log"]);
+	if (!add.success) throw new Error(add.stderr.toString());
+	const listing = ["src/x.log", "src/new.log", "src/y.ts"];
+	const expected = await ignoredPaths(dir, listing);
+	const spy = spyOn(gitExec, "gitAsync").mockResolvedValueOnce({
+		ok: false,
+		out: "",
+		err: "fatal: failed",
+	});
 	onTestFinished(() => {
 		spy.mockRestore();
 	});
-	for (let i = 0; i < 2; i++)
-		expect(await ignoredPaths(dir, ["a/log", "b/log"])).toEqual(new Set());
-	expect(spy.mock.calls).toHaveLength(2);
+	const lookup = await prepareSiblingIgnores(dir, [
+		...Array.from({ length: 128 }, (_, i) => `large/${i}`),
+		...listing,
+	]);
+	expect(await lookup(listing)).toEqual(expected);
+	expect(expected).toEqual(new Set(["src/new.log"]));
+	expect(spy.mock.calls[0]?.[1]).toContain("--no-index");
+	expect(spy.mock.calls).toHaveLength(3);
+});
+
+test("a second refusal ends shared retries and no diagnostic drops an input", async () => {
+	const dir = repo();
+	const paths = Array.from({ length: 16 }, (_, i) => `pkg-${i}/file.log`);
+	const spy = spyOn(gitExec, "gitAsync")
+		.mockResolvedValueOnce({ ok: false, out: "", err: `fatal: './${paths[0]}'` })
+		.mockResolvedValueOnce({ ok: false, out: "", err: `fatal: './${paths[1]}'` });
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, paths);
+	const results = await Promise.all(paths.map((path) => lookup([path])));
+	for (const [i, path] of paths.entries()) expect(results[i]?.has(path)).toBe(true);
+	expect(spy.mock.calls).toHaveLength(2 + paths.length);
+});
+
+test("a healthy sibling can finish before another listing's isolated check", async () => {
+	const dir = repo();
+	const pending = Promise.withResolvers<Awaited<ReturnType<typeof gitExec.gitAsync>>>();
+	const spy = spyOn(gitExec, "gitAsync")
+		.mockResolvedValueOnce({ ok: false, out: "", err: "fatal: unknown" })
+		.mockImplementationOnce(() => pending.promise);
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, ["blocked/x.log", "src/x.log"]);
+	const blocked = lookup(["blocked/x.log"]);
+	expect(await lookup(["src/x.log"])).toEqual(new Set(["src/x.log"]));
+	pending.resolve({ ok: false, out: "", err: "timeout", failure: "timeout" });
+	expect(await blocked).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(3);
+});
+
+test("clean shared listings need only one check even with a nonzero no-match exit", async () => {
+	const dir = repo();
+	const spy = spyOn(gitExec, "gitAsync");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const lookup = await prepareSiblingIgnores(dir, ["src/y.ts", "other/y.ts"]);
+	expect(await lookup(["src/y.ts"])).toEqual(new Set());
+	expect(await lookup(["other/y.ts"])).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(1);
 });
 
 test("a path git refuses preserves other directories in the same and later index batches", async () => {
@@ -247,8 +286,9 @@ test("a path git refuses preserves other directories in the same and later index
 		...Array.from({ length: 1_500 }, (_, index) => `src/file-${index}.log`),
 		"src/last.log",
 	];
-	const ignored = await ignoredPaths(dir, paths);
-	expect(ignored.has("sub/inside.log")).toBe(false);
+	const lookup = await prepareSiblingIgnores(dir, paths);
+	const ignored = await lookup(paths.slice(1));
+	expect((await lookup(["sub/inside.log"])).has("sub/inside.log")).toBe(false);
 	expect(ignored.has("src/file-0.log")).toBe(true);
 	expect(ignored.has("src/last.log")).toBe(true);
 });

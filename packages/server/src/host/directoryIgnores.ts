@@ -1,39 +1,40 @@
 import { posix } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import type { FileNode } from "@thinkrail/contracts";
-import { ignoredPaths, MAX_IGNORE_DIRECTORIES } from "../git";
+import { ignoredPaths, prepareSiblingIgnores } from "../git";
 
 const MAX_PATHS = 4096;
+const MAX_REQUESTS = 128;
 const SMALL_LISTING_LIMIT = 512;
 
 const pending = new Map<
 	string,
-	{ paths: Set<string>; requests: number; result: Promise<Set<string>> }
+	{ paths: Set<string>; requests: number; result: ReturnType<typeof prepareSiblingIgnores> }
 >();
 
-function checkDirectory(worktree: string, paths: string[]): Promise<Set<string>> {
+async function checkDirectory(worktree: string, paths: string[]): Promise<Set<string>> {
 	const first = paths[0];
 	if (!first?.includes("/") || paths.length >= MAX_PATHS) return ignoredPaths(worktree, paths);
 	const parent = posix.dirname(posix.dirname(first));
 	const key = `${worktree}\0${parent}\0${paths.length > SMALL_LISTING_LIMIT}`;
 	const batch = pending.get(key);
-	if (
-		batch &&
-		batch.requests < MAX_IGNORE_DIRECTORIES &&
-		batch.paths.size + paths.length <= MAX_PATHS
-	) {
+	if (batch && batch.requests < MAX_REQUESTS && batch.paths.size + paths.length <= MAX_PATHS) {
 		batch.requests++;
 		for (const path of paths) batch.paths.add(path);
-		return batch.result;
+		return (await batch.result)(paths);
 	}
 
 	const group = new Set(paths);
 	const result = setImmediate().then(() => {
 		if (pending.get(key)?.paths === group) pending.delete(key);
-		return ignoredPaths(worktree, [...group]);
+		if (group.size === paths.length) {
+			const single = ignoredPaths(worktree, paths);
+			return () => single;
+		}
+		return prepareSiblingIgnores(worktree, [...group]);
 	});
 	pending.set(key, { paths: group, result, requests: 1 });
-	return result;
+	return (await result)(paths);
 }
 
 export async function markIgnoredNodes(worktree: string, nodes: FileNode[]): Promise<FileNode[]> {

@@ -797,7 +797,7 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
     recoverable), yet chat history is purged with the worktree — a deliberate scope choice, not a leak.
 - **Files shares Git ignore checks across concurrent directory listings.** The root listing starts
   immediately so the tree can paint. Sibling listings in one worktree collect distinct paths until the
-  next event loop turn, capped at 4,096 entries and Git's `MAX_IGNORE_DIRECTORIES` requests.
+  next event loop turn, capped at 4,096 entries and 128 requests.
   Listings over 512 entries group separately so that
   a directory large enough to need multiple index runs by count cannot hold up its smaller siblings.
   Large listings still share checks with one another. Each response marks only its own nodes. Detach the

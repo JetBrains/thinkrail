@@ -318,7 +318,7 @@ test("fs.readDir shares Git checks across child listings and refreshes after a r
 	const checks = spy.mock.calls.filter(
 		([args]) => Array.isArray(args) && args.includes("check-ignore"),
 	);
-	expect(checks).toHaveLength(2);
+	expect(checks).toHaveLength(1);
 	writeFileSync(join(repo, ".gitignore"), "");
 	expect((await list("a"))[0]?.gitignored).toBeUndefined();
 });
