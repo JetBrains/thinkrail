@@ -1349,6 +1349,11 @@ enabled/confirmed choice before entering analytics attribution.
     then `sendOrQuarantine`. A test rejects any `.publish(` call in the server source. Addressed sends
     (search results, MCP login, feedback asks) use the same rule. The terminal publisher keeps its
     own latch and treats a quarantined socket as unavailable.
+- **The host compresses the frames that repay it.** `perMessageDeflate` is on, and `sendOrQuarantine` asks for
+  compression per frame, from 1 KiB to 4 MiB. Smaller frames do not shrink enough to matter. Bun compresses on
+  the main thread, at 20 to 30 ms per MB and once per socket, so a larger frame would stall every other client.
+  Streaming pays this for each snapshot: a 12,000-character answer costs about 60 ms in total per open tab, and
+  sends a fifth of the bytes. Terminal output and `server.welcome` skip `sendOrQuarantine` and stay plain.
 - **A backpressured socket gets stream snapshots conflated, not dropped (#1179).**
   - **Why.** Streaming is O(n²) on the wire: each `message_update` and `tool_execution_update` repeats
     the whole response or output so far. Without conflation, a slow tab piles that up until

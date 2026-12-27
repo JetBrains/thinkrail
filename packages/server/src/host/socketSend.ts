@@ -1,4 +1,6 @@
 export const SLOW_CONSUMER_DRAIN_DEADLINE_MS = 30_000;
+export const MIN_COMPRESSED_FRAME_BYTES = 1024;
+export const MAX_COMPRESSED_FRAME_BYTES = 4 * 1024 * 1024;
 
 export class SlowConsumerError extends Error {
 	readonly code = "WS_SLOW_CONSUMER";
@@ -14,10 +16,15 @@ export type SendOutcome = "delivered" | "backpressured" | "dropped";
 export interface OutboundSocket {
 	readonly readyState: number;
 	readonly data: { slowSince?: number };
-	send(frame: string): number;
+	send(frame: string, compress?: boolean): number;
 	getBufferedAmount(): number;
 	close(): void;
 	terminate(): void;
+}
+
+function worthCompressing(frame: string): boolean {
+	const bytes = Buffer.byteLength(frame);
+	return bytes >= MIN_COMPRESSED_FRAME_BYTES && bytes <= MAX_COMPRESSED_FRAME_BYTES;
 }
 
 export function sendOrQuarantine(
@@ -30,7 +37,7 @@ export function sendOrQuarantine(
 	if (ws.data.slowSince !== undefined) return "dropped";
 	let status: number;
 	try {
-		status = ws.send(frame);
+		status = ws.send(frame, worthCompressing(frame));
 	} catch {
 		ws.close();
 		return "dropped";

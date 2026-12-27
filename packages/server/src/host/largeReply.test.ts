@@ -116,3 +116,12 @@ test("replies queued behind one larger than Bun's default 16 MiB buffer still ar
 	expect(small.ok).toBe(true);
 	socket.close();
 }, 30_000);
+
+test("a client that supports compression gets it", async () => {
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${server.port}/ws?client=compressed&protocol=${PROTOCOL_VERSION}`,
+	);
+	await new Promise((resolve) => socket.addEventListener("open", resolve, { once: true }));
+	expect(socket.extensions).toContain("permessage-deflate");
+	socket.close();
+});
