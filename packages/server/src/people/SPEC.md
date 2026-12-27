@@ -15,7 +15,8 @@ owns the stored facts a principal is built from and the flows that hand one out.
 
 - **Identity** (`identity.json`): the host's Ed25519 key pair. `publicKey` is the base64url raw key,
   `hostId` the first 16 base32 characters of its SHA-256 (lowercase), `fingerprint` four groups of four hex
-  digits of the same hash for a person to compare with the terminal. A corrupt or inconsistent file is
+  digits of the same hash for a person to compare with the terminal, and `linkFingerprint` the whole hash
+  (base64url), which every claim and invite link carries as `fp` so a client checks the key it pins. A corrupt or inconsistent file is
   regenerated (devices then re-join: their keys are filed under the old `hostId`).
 - **Channel key** (`channel-key.json`, `channelKey.ts`): the X25519 static key of the host's end-to-end
   channel ([[module-channel]]) with its binding, the identity's Ed25519 signature over it. It is loaded on
@@ -59,11 +60,15 @@ outcome, never reported to Error Tracking.
   (`remote/pairing.ts`).
 - **Claim token** (`tokens.ts`): one at a time, 10 minutes, minted at boot while the host has no owner
   person and re-minted on demand (`mintClaimToken`; `liveClaimToken` is the unused, unexpired one).
+  `mintOwnerLink` (behind `POST /access/owner-link`, host admin) answers the claim while there is no owner
+  person and else an owner-person invite without approval: how a launcher holding the owner token — the
+  desktop after an SSH bootstrap — pairs a device as the owner.
   `claim` is allowed only while no owner person exists; it creates the owner person (with the name the
   device gave) and its first device, and signs it in.
 - **Invites**: `{ id, token, role, forPersonId?, requireApproval (default true), name?, createdAt,
   expiresAt }`, 10 minutes by default, at most 7 days, in memory only, single use. The link carries the
-  token in its fragment (`/join#k=<token>`), so it never reaches a server log. `join` with approval adds a
+  token and the host's `linkFingerprint` in its fragment (`/join#k=<token>&fp=<fingerprint>`), so neither
+  reaches a server log. `join` with approval adds a
   pending join (`joins.ts`) whose six-digit code comes from SHA-256 of the join handshake
   (`joinCodeInput`), which the joining page derives on its own, so both screens show the same digits;
   without approval it adds the device at once and signs it in. An invite for an existing person adds the
@@ -130,8 +135,8 @@ person's `tailscale:` identities.
 ## Management
 
 `manage.ts` backs the `access.*` wire methods ([[module-contracts]] § Access): `accessState` (people with
-the owner person first — created on first need — their devices, the pending joins, the live invites and
-the public URLs the host hands it, as `whoami` takes them),
+the owner person first — created on first need — their devices, the pending joins, the live invites, the
+public URLs the host hands it, as `whoami` takes them, and the `linkFingerprint` invite links carry),
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
 `setRole`, `revokeDevice`, `removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's

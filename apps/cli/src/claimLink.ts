@@ -113,10 +113,16 @@ export async function runClaimLink(argv: readonly string[]): Promise<number> {
 			console.error(`The host answered ${response.status}.`);
 			return 1;
 		}
-		const minted = (await response.json()) as { token: string; expiresAt: number };
+		const minted = (await response.json()) as {
+			token: string;
+			expiresAt: number;
+			linkFingerprint: string;
+		};
 		const publicUrls = Array.isArray(who.publicUrls) ? who.publicUrls.filter(isString) : [];
 		const origin = publicUrls[0] ?? target.url;
-		console.log(await claimLinkText(claimUrl(origin, minted.token), minted.expiresAt));
+		console.log(
+			await claimLinkText(claimUrl(origin, minted.token, minted.linkFingerprint), minted.expiresAt),
+		);
 		return 0;
 	} catch (error) {
 		console.error(`Could not reach the host at ${target.url}: ${String(error)}`);

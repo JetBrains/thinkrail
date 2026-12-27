@@ -16,6 +16,7 @@ import {
 } from "@thinkrail/channel/link";
 import {
 	type AccessInviteCreated,
+	type AccessOwnerLink,
 	type AccessState,
 	accessCookieNames,
 	base64UrlToBytes,
@@ -102,7 +103,7 @@ async function device(): Promise<Device> {
 	};
 }
 
-function link(paired: PairedHost, keys: ChannelKeys, release = RELEASE): HostLink {
+function hostLink(paired: PairedHost, keys: ChannelKeys, release = RELEASE): HostLink {
 	const opened = openHostLink({
 		route: paired.origin,
 		pins: paired.pins,
@@ -172,12 +173,29 @@ async function browse(entry: EntryPoint): Promise<Record<string, string>> {
 	return { cookie };
 }
 
+test("a link pins only the host it names: another fingerprint or none pairs nothing", async () => {
+	const claim = mintClaimToken(peopleState());
+	if (!claim) throw new Error("the fresh host has an owner");
+	const stranger = await device();
+	const pair = (fragment: string) =>
+		pairDevice({
+			claimUrl: `${origin}/claim#${fragment}`,
+			deviceKey: stranger.deviceKey,
+			names: { personName: "Eve", deviceName: "Eve's CLI" },
+		});
+	await expect(pair(`k=${claim.token}&fp=${"A".repeat(43)}`)).rejects.toMatchObject({
+		code: "identity_mismatch",
+	});
+	await expect(pair(`k=${claim.token}`)).rejects.toMatchObject({ code: "invalid-link" });
+	expect(peopleState().store.hasOwner()).toBe(false);
+});
+
 test("a claimed device runs the web app's wire and byte routes through its entry point", async () => {
 	const claim = mintClaimToken(peopleState());
 	if (!claim) throw new Error("the fresh host has an owner");
 	const owner = await device();
 	const paired = await pairDevice({
-		claimUrl: `${origin}/claim#k=${claim.token}`,
+		claimUrl: `${origin}/claim#k=${claim.token}&fp=${server.linkFingerprint}`,
 		deviceKey: owner.deviceKey,
 		names: { personName: "Olya", deviceName: "Olya's CLI" },
 	});
@@ -186,9 +204,9 @@ test("a claimed device runs the web app's wire and byte routes through its entry
 		signingPublicKey: who.hostPublicKey,
 		channelPublicKey: who.channelPublicKey,
 	});
-	const hostLink = link(paired, owner.channelKeys);
-	expect((await settled(hostLink)).kind).toBe("open");
-	const entry = serveEntryPoint(hostLink);
+	const ownerLink = hostLink(paired, owner.channelKeys);
+	expect((await settled(ownerLink)).kind).toBe("open");
+	const entry = serveEntryPoint(ownerLink);
 	cleanup.push(() => entry.stop());
 
 	expect((await fetch(`${entry.origin}/access/whoami`)).status).toBe(401);
@@ -238,7 +256,7 @@ test("an invited device pairs once the owner approves, and revoking it stops its
 	const invited = await device();
 	const codes: string[] = [];
 	const pairing = pairDevice({
-		joinUrl: `${origin}/join#k=${invite.token}`,
+		joinUrl: `${origin}/join#k=${invite.token}&fp=${server.linkFingerprint}`,
 		deviceKey: invited.deviceKey,
 		names: { personName: "Ivan", deviceName: "Ivan's desktop" },
 		onPending: ({ code }) => codes.push(code),
@@ -249,19 +267,45 @@ test("an invited device pairs once the owner approves, and revoking it stops its
 	const pending = state.pending.find((join) => join.personName === "Ivan");
 	expect(pending?.code).toBe(codes[0]);
 	await owner.request("a1", "access.approveJoin", { joinId: pending?.id });
-	const hostLink = link(await pairing, invited.channelKeys);
-	expect((await settled(hostLink)).kind).toBe("open");
+	const invitedLink = hostLink(await pairing, invited.channelKeys);
+	expect((await settled(invitedLink)).kind).toBe("open");
 
 	const ivan = ((await owner.request("s2", "access.state")).result as AccessState).people.find(
 		(person) => person.name === "Ivan",
 	);
 	const stopped = new Promise<HostLinkState>((resolve) =>
-		hostLink.onState((next) => {
+		invitedLink.onState((next) => {
 			if (next.kind === "stopped") resolve(next);
 		}),
 	);
 	await owner.request("r1", "access.revokeDevice", { deviceId: ivan?.devices[0]?.id });
 	expect(await stopped).toEqual({ kind: "stopped", stop: { code: "refused" } });
+});
+
+test("the owner token's owner link adds a device to the owner person without approval", async () => {
+	const minted = await fetch(`${origin}/access/owner-link`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${server.ownerToken}`,
+			"Content-Type": "application/json",
+			"X-ThinkRail-Request": "access",
+		},
+		body: "{}",
+	});
+	const link = (await minted.json()) as AccessOwnerLink;
+	expect(link).toMatchObject({ kind: "join", linkFingerprint: server.linkFingerprint });
+	const laptop = await device();
+	const paired = await pairDevice({
+		joinUrl: `${origin}/join#k=${link.token}&fp=${link.linkFingerprint}`,
+		deviceKey: laptop.deviceKey,
+		names: { deviceName: "Desktop over SSH" },
+		onPending: () => {
+			throw new Error("an owner link never waits for approval");
+		},
+	});
+	expect((await settled(hostLink(paired, laptop.channelKeys))).kind).toBe("open");
+	const ownerPerson = peopleState().store.ownerPerson();
+	expect(ownerPerson.devices.map((one) => one.name)).toContain("Desktop over SSH");
 });
 
 test("a link of another release stops with both versions; an unknown device is refused", async () => {
@@ -280,11 +324,11 @@ test("a link of another release stops with both versions; an unknown device is r
 	const known = await device();
 	peopleState().store.addDevice(claimed.id, { name: "Old", publicKey: known.deviceKey.publicKey });
 	const older: ChannelRelease = { version: "0.0.1", protocolVersion: PROTOCOL_VERSION };
-	expect(await settled(link(paired, known.channelKeys, older))).toEqual({
+	expect(await settled(hostLink(paired, known.channelKeys, older))).toEqual({
 		kind: "stopped",
 		stop: { code: "version_mismatch", host: RELEASE, client: older },
 	});
-	expect(await settled(link(paired, (await device()).channelKeys))).toEqual({
+	expect(await settled(hostLink(paired, (await device()).channelKeys))).toEqual({
 		kind: "stopped",
 		stop: { code: "refused" },
 	});

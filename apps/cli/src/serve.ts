@@ -182,7 +182,7 @@ export async function runServe(
 	const claim = server.claimToken;
 	console.log(
 		claim
-			? await claimLinkText(claimUrl(origin, claim.token), claim.expiresAt)
+			? await claimLinkText(claimUrl(origin, claim.token, server.linkFingerprint), claim.expiresAt)
 			: "This host has an owner; invite people from Settings → People & devices.",
 	);
 	if (server.relay) {
@@ -207,9 +207,10 @@ function reportRelayLink(server: BootedHost["server"]): void {
 			if (link.clientUrl) console.log(`installed clients → ${link.clientUrl}`);
 			const claim = server.claimToken;
 			if (claim) {
-				void claimLinkText(claimUrl(link.browserUrl, claim.token), claim.expiresAt).then((text) =>
-					console.log(text),
-				);
+				void claimLinkText(
+					claimUrl(link.browserUrl, claim.token, server.linkFingerprint),
+					claim.expiresAt,
+				).then((text) => console.log(text));
 			}
 		} else if (link.status === "refused") {
 			reported = link.status;

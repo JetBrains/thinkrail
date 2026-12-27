@@ -29,6 +29,8 @@ export interface HostIdentity {
 	readonly hostId: string;
 	/** Four groups of four hex digits of SHA-256(public key), for a person to compare by eye. */
 	readonly fingerprint: string;
+	/** base64url SHA-256(public key), which claim and invite links carry for a client to check. */
+	readonly linkFingerprint: string;
 	sign(data: Uint8Array): Uint8Array;
 }
 
@@ -62,6 +64,10 @@ function base32(bytes: Uint8Array): string {
 
 export function hostIdOf(publicKey: string): string {
 	return base32(digestOf(publicKey)).slice(0, 16);
+}
+
+export function linkFingerprintOf(publicKey: string): string {
+	return digestOf(publicKey).toString("base64url");
 }
 
 export function fingerprintOf(publicKey: string): string {
@@ -123,6 +129,7 @@ export function loadIdentity(dir: string): HostIdentity {
 		publicKey,
 		hostId: hostIdOf(publicKey),
 		fingerprint: fingerprintOf(publicKey),
+		linkFingerprint: linkFingerprintOf(publicKey),
 		sign: (data) => new Uint8Array(sign(null, data, privateKey)),
 	};
 }

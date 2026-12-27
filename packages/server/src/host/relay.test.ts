@@ -309,7 +309,7 @@ test("an installed client's channel crosses the relay end to end; the relay forw
 		.result as AccessInviteCreated;
 	const device = await identity();
 	const paired = await pairDevice({
-		joinUrl: `${browserUrl}/join#k=${invite.token}`,
+		joinUrl: `${browserUrl}/join#k=${invite.token}&fp=${server.linkFingerprint}`,
 		deviceKey: device.deviceKey,
 		names: { personName: "Olya", deviceName: "Olya's laptop" },
 		fetch: insecureFetch,

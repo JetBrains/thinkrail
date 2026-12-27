@@ -209,6 +209,7 @@ describe("anonymous requests", () => {
 
 	test("only the owner mints a claim link; whoami advertises no public URL by default", async () => {
 		expect((await post("/access/claim-link", {})).status).toBe(403);
+		expect((await post("/access/owner-link", {})).status).toBe(403);
 		expect((await whoami()).publicUrls).toEqual([]);
 	});
 });
@@ -222,7 +223,8 @@ describe("device sessions", () => {
 		const minted = await post("/access/claim-link", {}, owner);
 		expect(minted.status).toBe(200);
 		const claimToken = (await minted.json()) as AccessClaimLink;
-		expect(server.claimToken).toEqual(claimToken);
+		expect(server.claimToken).toEqual({ token: claimToken.token, expiresAt: claimToken.expiresAt });
+		expect(claimToken.linkFingerprint).toBe(server.linkFingerprint);
 		const { hostPublicKey } = await whoami();
 		const challenge = async () =>
 			((await (await fetch(`${origin}/access/challenge`)).json()) as { challenge: string })

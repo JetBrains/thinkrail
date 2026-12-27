@@ -4,6 +4,7 @@ import type {
 	NativeNotificationBridge,
 	NativeNotificationInput,
 	NativeOpenFileRequest,
+	NativeSurfaceBridge,
 	NativeUpdateBridge,
 	NativeUpdateState,
 	NativeWindowControlsBridge,
@@ -32,6 +33,13 @@ import { takePreloadGlobal } from "./preloadGlobals";
 import type { DesktopRpc } from "./rpc";
 import { createShortcutsBridge } from "./shortcutsBridge";
 import {
+	INITIAL_SURFACE_GLOBAL,
+	NATIVE_SURFACE_GLOBAL,
+	readSurfaceSeed,
+	SURFACE_RPC_RECEIVER,
+	SURFACE_SHELL_RECEIVER,
+} from "./surfaceSeed";
+import {
 	createWindowChromeStyleWriter,
 	INITIAL_WINDOW_CHROME_GLOBAL,
 	NATIVE_WINDOW_CONTROLS_GLOBAL,
@@ -45,6 +53,7 @@ interface DesktopPreferenceAdapter {
 }
 
 const initialWindowChrome = takePreloadGlobal(INITIAL_WINDOW_CHROME_GLOBAL);
+const surfaceSeed = readSurfaceSeed(takePreloadGlobal(INITIAL_SURFACE_GLOBAL));
 const windowChromeStyle = createWindowChromeStyleWriter(() => document.documentElement ?? null);
 document.addEventListener("DOMContentLoaded", windowChromeStyle.flush, { once: true });
 windowChromeStyle.update(initialWindowChrome);
@@ -59,7 +68,7 @@ window.addEventListener("focus", () => {
 });
 const shortcuts = createShortcutsBridge(() => rpc.request.quitApp());
 const pageZoom = createPageZoomBridge((action, source) => {
-	electroview.rpc?.send.pageZoomRequested({ action, source });
+	rpc.send.pageZoomRequested({ action, source });
 });
 const rpc = Electroview.defineRPC<DesktopRpc>({
 	maxRequestTime: 5000,
@@ -89,7 +98,43 @@ const rpc = Electroview.defineRPC<DesktopRpc>({
 		},
 	},
 });
-const electroview = new Electrobun.Electroview({ rpc });
+const globals = globalThis as typeof globalThis & Record<string, unknown>;
+const sendToHost = (message: unknown) => {
+	const send = Reflect.get(globals, "__electrobunSendToHost");
+	if (typeof send === "function") send(message);
+};
+const hidden = (name: string, value: unknown) =>
+	Object.defineProperty(globals, name, {
+		value,
+		writable: false,
+		configurable: false,
+		enumerable: false,
+	});
+if (typeof Reflect.get(globals, "__electrobun") === "object") {
+	new Electrobun.Electroview({ rpc });
+} else {
+	let receive: ((message: unknown) => void) | undefined;
+	hidden(SURFACE_RPC_RECEIVER, (message: unknown) => receive?.(message));
+	rpc.setTransport({
+		send: (message: unknown) => sendToHost({ thinkrailRpc: message }),
+		registerHandler: (handler: (message: unknown) => void) => {
+			receive = handler;
+		},
+	});
+}
+const shellListeners = new Set<(data: unknown, senderOrigin: string) => void>();
+hidden(SURFACE_SHELL_RECEIVER, (data: unknown) => {
+	for (const listener of shellListeners) listener(data, surfaceSeed.shellOrigin);
+});
+const surfaceBridge: NativeSurfaceBridge = Object.freeze({
+	shellOrigin: surfaceSeed.shellOrigin,
+	post: (envelope: Parameters<NativeSurfaceBridge["post"]>[0]) => sendToHost(envelope),
+	subscribe: (listener: (data: unknown, senderOrigin: string) => void) => {
+		shellListeners.add(listener);
+		return () => shellListeners.delete(listener);
+	},
+});
+hidden(NATIVE_SURFACE_GLOBAL, surfaceBridge);
 installExternalOpenRouting(window);
 window.addEventListener("keydown", (event) =>
 	handlePageZoomShortcut(event, navigator.platform, (action) =>
@@ -102,9 +147,8 @@ window.addEventListener(
 	{ passive: false },
 );
 installPageZoomGestures(window, navigator.platform, (gesture) => {
-	electroview.rpc?.send.pageZoomGestureRequested(gesture);
+	rpc.send.pageZoomGestureRequested(gesture);
 });
-const globals = globalThis as typeof globalThis & Record<string, unknown>;
 const updateBridge: NativeUpdateBridge = Object.freeze({
 	getState: () => rpc.request.getUpdateState(),
 	checkForUpdates: () => rpc.request.checkForUpdates(),
@@ -116,12 +160,7 @@ const updateBridge: NativeUpdateBridge = Object.freeze({
 		return () => updateListeners.delete(listener);
 	},
 });
-Object.defineProperty(globals, "__THINKRAIL_NATIVE_UPDATES__", {
-	value: updateBridge,
-	writable: false,
-	configurable: false,
-	enumerable: false,
-});
+if (surfaceSeed.updates) hidden("__THINKRAIL_NATIVE_UPDATES__", updateBridge);
 Object.defineProperty(globals, "__THINKRAIL_NATIVE_SHORTCUTS__", {
 	value: shortcuts.bridge,
 	writable: false,
@@ -188,7 +227,7 @@ if (needsNativeClipboard(navigator.platform)) {
 }
 const menuBridge: NativeMenuBridge = Object.freeze({
 	setLabels: (labels: Readonly<Record<string, string>>) => {
-		electroview.rpc?.send.menuLabelsChanged({ labels: { ...labels } });
+		rpc.send.menuLabelsChanged({ labels: { ...labels } });
 	},
 });
 Object.defineProperty(globals, "__THINKRAIL_NATIVE_MENU__", {
@@ -212,12 +251,12 @@ const preferenceAdapter: DesktopPreferenceAdapter = Object.freeze({
 	setItem: (key: string, value: string) => {
 		if (!isDesktopPreferenceKey(key) || !isDesktopPreferenceValue(value)) return;
 		preferences.set(key, value);
-		electroview.rpc?.send.preferenceWrite({ key, value });
+		rpc.send.preferenceWrite({ key, value });
 	},
 	removeItem: (key: string) => {
 		if (!isDesktopPreferenceKey(key)) return;
 		preferences.delete(key);
-		electroview.rpc?.send.preferenceRemove({ key });
+		rpc.send.preferenceRemove({ key });
 	},
 });
 Object.defineProperty(globals, STABLE_PREFERENCES_GLOBAL, {
@@ -227,7 +266,7 @@ Object.defineProperty(globals, STABLE_PREFERENCES_GLOBAL, {
 	enumerable: false,
 });
 
-const sendRoute = () => electroview.rpc?.send.routeChanged({ hash: window.location.hash });
+const sendRoute = () => rpc.send.routeChanged({ hash: window.location.hash });
 const replaceState = history.replaceState.bind(history);
 history.replaceState = (...args: Parameters<History["replaceState"]>) => {
 	replaceState(...args);

@@ -13,7 +13,7 @@ import { inviteLink, linkOrigin, takeAccessLink } from "./boot";
 import type { DeviceKey } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
 import { accessErrorKey } from "./linkFlows";
-import { joinRequest, sessionRequest, tokenIdOf } from "./proofs";
+import { joinRequest, keyFingerprintOf, sessionRequest, tokenIdOf } from "./proofs";
 
 const key32 = (fill: number) => bytesToBase64Url(new Uint8Array(32).fill(fill));
 
@@ -36,19 +36,24 @@ const bytes = (text: string): Uint8Array<ArrayBuffer> => {
 	return decoded;
 };
 
-test("an invite link carries its token, name and device flag in the fragment only", () => {
-	const link = inviteLink("https://host.example", "tok_en-123", { name: "Olya", forPerson: true });
+test("an invite link carries its token, host fingerprint, name and device flag in the fragment only", () => {
+	const link = inviteLink("https://host.example", "tok_en-123", "fp_1", {
+		name: "Olya",
+		forPerson: true,
+	});
 	const url = new URL(link);
 	expect(`${url.origin}${url.pathname}${url.search}`).toBe("https://host.example/join");
 	expect(takeAccessLink(url)).toEqual({
 		kind: "join",
 		token: "tok_en-123",
+		fingerprint: "fp_1",
 		name: "Olya",
 		forPerson: true,
 	});
 	expect(takeAccessLink({ pathname: "/claim", hash: "#k=abc" })).toEqual({
 		kind: "claim",
 		token: "abc",
+		fingerprint: null,
 		forPerson: false,
 	});
 	expect(takeAccessLink({ pathname: "/join", hash: "" })).toBeNull();
@@ -57,20 +62,27 @@ test("an invite link carries its token, name and device flag in the fragment onl
 
 test("a Remote control link carries the chat to open, and only an app route survives", () => {
 	const route = chatRoute("p1", "w1", "s 1");
-	const link = inviteLink("https://host.example", "tok", { forPerson: true, route });
+	const link = inviteLink("https://host.example", "tok", "fp_1", { forPerson: true, route });
 	const url = new URL(link);
 	expect(url.hash).not.toContain("#/v1");
-	expect(takeAccessLink(url)).toEqual({ kind: "join", token: "tok", forPerson: true, route });
+	expect(takeAccessLink(url)).toEqual({
+		kind: "join",
+		token: "tok",
+		fingerprint: "fp_1",
+		forPerson: true,
+		route,
+	});
 	for (const hostile of ["https://evil.example/", "//evil.example/", "/join#k=x"]) {
-		const fragment = new URLSearchParams({ k: "tok", to: hostile });
+		const fragment = new URLSearchParams({ k: "tok", fp: "fp_1", to: hostile });
 		expect(takeAccessLink({ pathname: "/join", hash: `#${fragment}` })).toEqual({
 			kind: "join",
 			token: "tok",
+			fingerprint: "fp_1",
 			forPerson: false,
 		});
-		expect(new URL(inviteLink("https://host.example", "tok", { route: hostile })).hash).toBe(
-			"#k=tok",
-		);
+		expect(
+			new URL(inviteLink("https://host.example", "tok", "fp_1", { route: hostile })).hash,
+		).toBe("#k=tok&fp=fp_1");
 	}
 });
 
@@ -79,6 +91,13 @@ test("a link opens on a public URL of the host unless the page is already on one
 	expect(linkOrigin("http://localhost:24242", urls)).toBe("https://203.0.113.7");
 	expect(linkOrigin("https://host.example", urls)).toBe("https://host.example");
 	expect(linkOrigin("http://localhost:24242", [])).toBe("http://localhost:24242");
+});
+
+test("a link's fingerprint is the SHA-256 of the host's raw key, as the host computes it", async () => {
+	const hostPublicKey = key32(7);
+	const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes(hostPublicKey)));
+	expect(await keyFingerprintOf(hostPublicKey)).toBe(bytesToBase64Url(digest));
+	expect(await keyFingerprintOf("not base64url!")).toBeNull();
 });
 
 test("proofs sign the shared transcripts and MAC with the link token", async () => {
