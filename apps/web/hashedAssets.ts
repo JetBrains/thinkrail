@@ -6,7 +6,7 @@ function hashedNames(
 	name: string,
 	found: (fileNames: readonly string[], context: Rolldown.PluginContext) => void,
 ): Plugin {
-	const templated = new Set<string>();
+	const hashedByTemplate = new Map<string, boolean>();
 	return {
 		name,
 		enforce: "post",
@@ -18,7 +18,10 @@ function hashedNames(
 				assetFileNames(asset) {
 					const template =
 						typeof assetFileNames === "function" ? assetFileNames(asset) : assetFileNames;
-					if (template.includes("[hash")) for (const known of asset.names) templated.add(known);
+					const hashed = template.includes("[hash");
+					for (const known of asset.names) {
+						hashedByTemplate.set(known, hashed && hashedByTemplate.get(known) !== false);
+					}
 					return template;
 				},
 			};
@@ -26,10 +29,17 @@ function hashedNames(
 		generateBundle: {
 			order: "post",
 			handler(_options, bundle) {
-				const hashed = Object.values(bundle).filter((file) =>
+				const files = Object.values(bundle);
+				const owners = new Map<string, number>();
+				for (const file of files) {
+					if (file.type === "chunk") continue;
+					for (const known of file.names) owners.set(known, (owners.get(known) ?? 0) + 1);
+				}
+				const hashed = files.filter((file) =>
 					file.type === "chunk"
 						? file.preliminaryFileName !== file.fileName
-						: file.names.some((known) => templated.has(known)),
+						: file.names.length > 0 &&
+							file.names.every((known) => hashedByTemplate.get(known) && owners.get(known) === 1),
 				);
 				found(
 					hashed.map((file) => file.fileName),

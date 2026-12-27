@@ -108,7 +108,9 @@ On 19.2.0 it grew by about 1,500 entries per 12 KB message; on the fixed release
 
 **The build says which names carry a content hash.** The `hashedAssets.ts` plugin writes
 `dist/hashed-assets.json`, the emitted files whose name Vite derived from their content. It takes that from the build, never from the
-look of a name: workers are a separate build that hands over finished names, so the plugin also runs there. The host caches
+look of a name: workers are a separate build that hands over finished names, so the plugin also runs there.
+An asset whose source name two outputs share, or that any naming rule left without a hash, is not listed: a
+missing entry costs one download, a wrong one shows old code for a year. The host caches
 only those for good ([[submodule-server-host]] § Static files); `index.html` and copied `public/` files are
 never listed.
 

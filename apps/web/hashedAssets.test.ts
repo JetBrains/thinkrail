@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build } from "vite";
+import { build, type Rolldown } from "vite";
 import { hashedAssets } from "./hashedAssets";
 
 let root: string;
@@ -27,7 +27,7 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 async function buildWith(names: {
 	readonly chunk?: string;
-	readonly asset?: string;
+	readonly asset?: string | ((asset: Rolldown.PreRenderedAsset) => string);
 	readonly worker?: string;
 }): Promise<{ listed: string[]; emitted: string[] }> {
 	const hashed = hashedAssets();
@@ -88,4 +88,27 @@ test("leaves out scripts, styles and workers that a build names without a hash",
 	expect(emitted).toContain("assets/chunk-job.js");
 	expect(emitted).toContain("assets/chunk-page.js");
 	expect(listed).toEqual([expect.stringMatching(/^assets\/index-.+\.js$/)]);
+});
+
+test("leaves out an asset that shares its source name with one named without a hash", async () => {
+	for (const folder of ["defaults", "runtime"]) {
+		mkdirSync(join(root, "src", folder));
+		writeFileSync(join(root, "src", folder, "config.json"), JSON.stringify({ folder }));
+	}
+	writeFileSync(
+		join(root, "src", "page.js"),
+		`import first from "./defaults/config.json?url&no-inline";
+import second from "./runtime/config.json?url&no-inline";
+console.log(first, second);`,
+	);
+	const { listed, emitted } = await buildWith({
+		asset: ({ originalFileNames }) =>
+			originalFileNames.some((name) => name.includes("runtime"))
+				? "assets/[name][extname]"
+				: "assets/[name]-[hash][extname]",
+	});
+	expect(emitted).toContain("assets/config.json");
+	expect(emitted.filter((name) => name.startsWith("assets/config")).length).toBe(2);
+	expect(listed.filter((name) => name.startsWith("assets/config"))).toEqual([]);
+	expect(listed.some((name) => name.endsWith(".css"))).toBe(true);
 });
