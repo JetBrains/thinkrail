@@ -99,10 +99,7 @@ afterAll(() => {
 });
 
 function latch() {
-	let release = () => {};
-	const promise = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const { promise, resolve: release } = Promise.withResolvers<void>();
 	releases.push(release);
 	return { promise, release };
 }
@@ -603,7 +600,7 @@ test.each(["reload", "quit"] as const)(
 		worker.setResponses([
 			async (_context, options) => {
 				entered.release();
-				options?.signal?.addEventListener("abort", aborted.release, { once: true });
+				options?.signal?.addEventListener("abort", () => aborted.release(), { once: true });
 				await allowSettlement.promise;
 				return fauxAssistantMessage("Interrupted local work");
 			},

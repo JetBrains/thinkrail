@@ -90,10 +90,7 @@ function fixture(decorate?: (core: DelegationService) => DelegationService) {
 	return { service, owner, execution, signal, scope, delegation };
 }
 function latch() {
-	let release = () => {};
-	const promise = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const { promise, resolve: release } = Promise.withResolvers<void>();
 	return { release, promise };
 }
 function noticeSink() {

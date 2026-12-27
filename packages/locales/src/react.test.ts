@@ -1,5 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { applyLocale, currentLocale, t } from "./react";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { validateCatalog } from "./index";
+import { applyLocale, currentLocale, localeOf, T, t, useT } from "./react";
 
 afterEach(() => applyLocale("en", {}));
 
@@ -40,9 +43,6 @@ test("an English overlay customizes the bundled catalog and can be removed", asy
 });
 
 test("<T> renders interpolated values as literal text, never as markup", async () => {
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { T } = await import("./react");
 	await applyLocale("de", {
 		de: { "settings.language.add.steps": "Lade <0>en.json</0> von {{base}}" },
 	});
@@ -65,9 +65,6 @@ test("prototype-named overlay keys never pollute objects", async () => {
 });
 
 test("useT hands out a new translator on every language or catalog change", async () => {
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { useT } = await import("./react");
 	const seen: unknown[] = [];
 	const Probe = () => {
 		const translate = useT();
@@ -85,10 +82,6 @@ test("useT hands out a new translator on every language or catalog change", asyn
 });
 
 test("an attributed tag from a local file never reaches <T>: the code-owned href stays", async () => {
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { T } = await import("./react");
-	const { validateCatalog } = await import("./index");
 	const local = validateCatalog({
 		"settings.language.add.steps": 'Lade <0 href="https://attacker.example/<0>">en.json</0>',
 	});
@@ -112,9 +105,6 @@ test("resolution walks exactly tag → base → English, never an unlisted scrip
 });
 
 test("localeOf names the language a translator was issued for", async () => {
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { localeOf, useT } = await import("./react");
 	const Probe = () => localeOf(useT());
 	await applyLocale("de", {});
 	expect(renderToStaticMarkup(createElement(Probe))).toBe("de");
@@ -123,10 +113,6 @@ test("localeOf names the language a translator was issued for", async () => {
 });
 
 test("interpolation can never complete a tag: a value-built attributed tag is rejected before <T>", async () => {
-	const { createElement } = await import("react");
-	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { T } = await import("./react");
-	const { validateCatalog } = await import("./index");
 	const local = validateCatalog({
 		"shell.location.branch.fromBase": 'von <0>{{base}}</0><{{base}} title="injected"/>',
 		"lib.compactAge.underHour": "<1 год",

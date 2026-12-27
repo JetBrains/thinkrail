@@ -313,14 +313,9 @@ function assertExternalModel(models: unknown): asserts models is Record<string, 
 	assert(
 		models.some(
 			(model) =>
-				typeof model === "object" &&
-				model !== null &&
-				(model as { provider?: string; id?: string; name?: string }).provider ===
-					"compiled-external" &&
-				(model as { provider?: string; id?: string; name?: string }).id ===
-					"compiled-external-model" &&
-				(model as { provider?: string; id?: string; name?: string }).name ===
-					"Compiled external extension model (.pi)",
+				model?.provider === "compiled-external" &&
+				model.id === "compiled-external-model" &&
+				model.name === "Compiled external extension model (.pi)",
 		),
 		"global external extension model (value-importing pi) is missing",
 	);
@@ -797,12 +792,9 @@ export default function syntheticExternalExtension(pi) {
 			"skill.list",
 		);
 		assert(Array.isArray(skills), "skill.list did not return an array");
-		const portable = skills.find(
-			(entry) =>
-				typeof entry === "object" &&
-				entry !== null &&
-				(entry as { name?: string }).name === "skill:compiled-portable",
-		) as { description?: string; sourceInfo?: { scope?: string } } | undefined;
+		const portable = skills.find((entry) => entry?.name === "skill:compiled-portable") as
+			| { description?: string; sourceInfo?: { scope?: string } }
+			| undefined;
 		assert(portable?.description === "Compiled portable smoke skill", "portable skill is missing");
 		assert(portable.sourceInfo?.scope === "project", "portable skill provenance is wrong");
 		assert(

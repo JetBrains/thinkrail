@@ -1585,18 +1585,11 @@ export interface LayoutPresetSideRegion {
 	groups: LayoutPresetSideGroup[];
 }
 
-export interface LayoutPresetBottomGroup {
-	id: string;
-	weight: number;
-	folded: boolean;
-	tools: LayoutToolId[];
-}
-
 export interface LayoutPresetBottomRegion {
 	visible: boolean;
 	height: number;
 	alignment: LayoutBottomAlignment;
-	groups: LayoutPresetBottomGroup[];
+	groups: LayoutPresetSideGroup[];
 }
 
 export interface LayoutPreset {

@@ -160,13 +160,11 @@ test("worker births use the stored schema without broadening delegation modes", 
 });
 
 test("strict snapshots reject dangling evidence, impossible outcomes and mismatched artifacts", () => {
-	const corruptions: Array<(state: DagState) => void> = [
-		(state) => {
-			const worker = state.nodes.worker;
-			if (!worker) throw new Error("Missing worker");
-			worker.taskFile = { ...worker.taskFile, sha256: "b".repeat(64) };
+	const corruptions: Array<(parts: ReturnType<typeof fixture>) => void> = [
+		({ node }) => {
+			node.taskFile = { ...node.taskFile, sha256: "b".repeat(64) };
 		},
-		(state) => {
+		({ state }) => {
 			state.proposals.proposal = {
 				id: "proposal",
 				createdVersion: 1,
@@ -176,7 +174,7 @@ test("strict snapshots reject dangling evidence, impossible outcomes and mismatc
 				disposition: "pending",
 			};
 		},
-		(state) => {
+		({ state }) => {
 			state.proposals.key = {
 				id: "different",
 				createdVersion: 1,
@@ -186,10 +184,7 @@ test("strict snapshots reject dangling evidence, impossible outcomes and mismatc
 				disposition: "pending",
 			};
 		},
-		(state) => {
-			const worker = state.nodes.worker;
-			const activation = worker?.attempts[0]?.activations[0];
-			if (!activation) throw new Error("Missing activation");
+		({ activation }) => {
 			activation.calls = {
 				["c".repeat(64)]: {
 					fingerprint: "f".repeat(64),
@@ -198,9 +193,7 @@ test("strict snapshots reject dangling evidence, impossible outcomes and mismatc
 				},
 			};
 		},
-		(state) => {
-			const activation = state.nodes.worker?.attempts[0]?.activations[0];
-			if (!activation) throw new Error("Missing activation");
+		({ state, activation }) => {
 			const target = { nodeId: "worker", attempt: 1, activation: 1 };
 			state.proposals.proposal = {
 				id: "proposal",
@@ -228,14 +221,11 @@ test("strict snapshots reject dangling evidence, impossible outcomes and mismatc
 				},
 			};
 		},
-		(state) => {
-			const outcome = state.nodes.worker?.attempts[0]?.activations[0]?.outcome;
-			if (!outcome) throw new Error("Missing outcome");
-			outcome.details.status = "running";
+		({ activation }) => {
+			if (!activation.outcome) throw new Error("Missing outcome");
+			activation.outcome.details.status = "running";
 		},
-		(state) => {
-			const activation = state.nodes.worker?.attempts[0]?.activations[0];
-			if (!activation) throw new Error("Missing activation");
+		({ state, activation }) => {
 			state.proposals.proposal = {
 				id: "proposal",
 				createdVersion: 1,
@@ -248,10 +238,10 @@ test("strict snapshots reject dangling evidence, impossible outcomes and mismatc
 		},
 	];
 	for (const corrupt of corruptions) {
-		const { state } = fixture();
-		corrupt(state);
+		const parts = fixture();
+		corrupt(parts);
 		try {
-			decodeState(state);
+			decodeState(parts.state);
 			throw new Error("Expected corrupt state rejection");
 		} catch (error) {
 			expect(error).toBeInstanceOf(DagError);

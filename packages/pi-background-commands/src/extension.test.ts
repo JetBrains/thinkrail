@@ -893,10 +893,7 @@ test("a command held when the user stops the parent is shown without waking it",
 test("several commands held when the user stops the parent are all shown without waking it", async () => {
 	const { session, finish, close } = await injected();
 	const counter = countSettles(session);
-	let parked = () => {};
-	const parkedPromise = new Promise<void>((resolve) => {
-		parked = resolve;
-	});
+	const { promise: parkedPromise, resolve: parked } = Promise.withResolvers<void>();
 	try {
 		faux.setResponses([
 			fauxAssistantMessage([
@@ -997,10 +994,7 @@ test("one factory serving two sessions keeps each session's Stop to itself", asy
 	const factory = createBackgroundCommandsExtension({ canDeliverCompletion: () => allowed });
 	const first = await makeSession(factory);
 	const second = await makeSession(factory);
-	let parked = () => {};
-	const parkedPromise = new Promise<void>((resolve) => {
-		parked = resolve;
-	});
+	const { promise: parkedPromise, resolve: parked } = Promise.withResolvers<void>();
 	try {
 		faux.setResponses([
 			startCommand("printf HELD_IN_FIRST"),

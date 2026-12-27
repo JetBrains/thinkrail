@@ -1,18 +1,10 @@
-import {
-	existsSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SHARED_MODULE_EXPORTS } from "@thinkrail/extension-api/installed";
 import { EXTENSION_API_VERSION } from "../src/shared";
-import { buildSdk } from "./build";
+import { buildSdk, files } from "./build";
 
 export const SNAPSHOT_DIR = fileURLToPath(new URL("../api/", import.meta.url));
 
@@ -20,16 +12,9 @@ export function snapshotFile(api: string): string {
 	return join(SNAPSHOT_DIR, `${api}.api.md`);
 }
 
-function declarationFiles(dir: string): string[] {
-	return readdirSync(dir).flatMap((name) => {
-		const path = join(dir, name);
-		if (statSync(path).isDirectory()) return declarationFiles(path);
-		return path.endsWith(".d.ts") ? [path] : [];
-	});
-}
-
 export function renderSnapshot(api: string, dist: string): string {
-	const sections = declarationFiles(dist)
+	const sections = files(dist)
+		.filter((path) => path.endsWith(".d.ts"))
 		.map(
 			(path) => [relative(dist, path).replaceAll("\\", "/"), readFileSync(path, "utf8")] as const,
 		)

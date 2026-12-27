@@ -1,10 +1,7 @@
 import { lstatSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { errnoCodeOf } from "./codedError";
 import { WORKSPACE_CONTEXT_DIR } from "./paths";
-
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-}
 
 export function seedArtifactsDir(root: string): string {
 	let dir = root;
@@ -14,7 +11,7 @@ export function seedArtifactsDir(root: string): string {
 			try {
 				mkdirSync(dir);
 			} catch (error) {
-				if (errorCode(error) !== "EEXIST") throw error;
+				if (errnoCodeOf(error) !== "EEXIST") throw error;
 			}
 		}
 		if (!lstatSync(dir).isDirectory())
@@ -25,7 +22,7 @@ export function seedArtifactsDir(root: string): string {
 	try {
 		writeFileSync(gitignore, "*\n", { flag: "wx" });
 	} catch (error) {
-		if (errorCode(error) !== "EEXIST") throw error;
+		if (errnoCodeOf(error) !== "EEXIST") throw error;
 	}
 	return dir;
 }
