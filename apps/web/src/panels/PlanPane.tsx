@@ -70,6 +70,7 @@ import { ToolRendererBoundary } from "../chat/ToolRendererBoundary";
 import { useToolInteraction } from "../chat/toolInteraction";
 import { DefaultToolRenderer, useToolRegistry, useToolRenderer } from "../chat/toolRegistry";
 import { hydrateSessionRuntime, useChatTodos } from "../chat/useChatTodos";
+import { useSessionWatch } from "../chat/useSessionWatch";
 import { copyText } from "../lib";
 import {
 	isChatWorkspace,
@@ -754,6 +755,7 @@ function PlanSessionLiveBody({
 	slotRef: RefObject<HTMLDivElement | null>;
 }) {
 	const t = useT();
+	useSessionWatch(sessionId);
 	const runtime = useAppStore((s) => s.sessions[sessionId]);
 	const [focusScope] = useState<object>(() => ({}));
 	const actions = useMemo<ChatActions>(() => {

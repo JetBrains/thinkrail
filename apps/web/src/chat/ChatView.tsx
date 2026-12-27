@@ -109,6 +109,7 @@ import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
 import type { SentPrompt } from "./useRepeatHint";
 import { useSessionStats } from "./useSessionStats";
+import { useSessionWatch } from "./useSessionWatch";
 import "./tools/register";
 import type { ChatAttachment } from "./types";
 import { useHistorySearch } from "./useHistorySearch";
@@ -264,6 +265,7 @@ export default function ChatView({
 	}, [t, workspaces]);
 
 	const currentModel = selectCatalogModel(models, sessionModel) ?? sessionModel;
+	useSessionWatch(sessionId);
 	const liveActivity = useLiveActivity(sessionId);
 	const roundOutcome = useRoundOutcome(workspaceId, sessionId, workspaceRoot);
 	useSessionStats({

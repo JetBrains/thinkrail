@@ -345,14 +345,16 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     (`tokensBefore` + optional `estimatedTokensAfter`); the host constructs this projection rather than
     casting pi's richer object wholesale, and wire data remains untrusted, so the reducer guards the field
     shapes rather than assuming them;
+  - **`message_update` drops pi's `message`:** `assistantMessageEvent` already carries the same response, and
+    sending both doubled every streaming frame;
   - **`SessionEventPayload`** (`{ sessionId, event: PiEvent }`) — the `pi.event` push frame.
     - **Two events are full snapshots.** A `message_update` whose `assistantMessageEvent` carries
       `partial` holds the whole response so far; that includes `text_end`, `thinking_end` and
       `toolcall_end`. A `tool_execution_update` holds the whole `partialResult` for its
       `(sessionId, toolCallId)`.
-    - **A backpressured connection may get only the newest unsent snapshot** per assistant message or
-      tool call. That snapshot is still delivered once the backpressure clears, even if the producer
-      emits nothing more. Consumers render these events from the snapshot, never by accumulating the
+    - **A connection may get only the newest snapshot** per assistant message or tool call. For a session
+      the page watches, it always arrives, even if the producer emits nothing more. For any other session it
+      arrives before that session's next non-snapshot event, or when the page starts to watch it. Consumers render these events from the snapshot, never by accumulating the
       nested deltas, and never by requiring every content-boundary event.
     - **Ordering.** No other Pi event is conflated. A held snapshot is delivered before any later
       non-snapshot Pi event, `session.state` or `pi.extensionUi` of the same session.
@@ -1374,8 +1376,9 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `WsParams`/`WsResult` helpers, and `PROTOCOL_VERSION`. A private type check ties `WS_METHODS` to `WsMethodMap`
   in both directions, so a method in one and not the other fails to compile. Request ids are also the reconnect idempotency key:
   an unresolved client replays the same frame/id, and the host returns the one cached result for
-  `(clientKey, requestId)` instead of executing the handler again. Two client→host frames that are *not* requests close
-  that loop (hence **`WsClientMessage`**, discriminated on the key): **`WsAck`** (`{ ack: string[] }`) names
+  `(clientKey, requestId)` instead of executing the handler again. Three client→host frames are *not* requests. **`WsWatch`** (`{ watch: string[] }`) states the complete set of
+  sessions whose live text the page shows; it is connection state, so it is sent first on every (re)connect,
+  gets no reply, and an older host ignores it, so it needs no protocol bump. The other two close that loop (all three hence **`WsClientMessage`**, discriminated on the key): **`WsAck`** (`{ ack: string[] }`) names
   responses the client has *read* — the only thing that distinguishes a reply the page received from one that
   died in a socket buffer, and so the only thing that lets the host free a retained result — or requests whose
   client deadline fired, which the host then abandons ([[submodule-server-host]]); an older host ignores a receipt

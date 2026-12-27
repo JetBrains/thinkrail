@@ -646,6 +646,12 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					);
 					return;
 				}
+				if ("watch" in req && Array.isArray(req.watch)) {
+					ws.data.held?.watch(
+						req.watch.filter((id: unknown): id is string => typeof id === "string"),
+					);
+					return;
+				}
 				if (
 					!("id" in req) ||
 					typeof req.id !== "string" ||
@@ -1220,10 +1226,14 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (payload.event.type === "tool_execution_start") {
 			taskObservation.toolStarted(workspaceId, payload.sessionId, payload.event);
 		}
-		const frame = JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
+		let serialized: string | undefined;
+		const frame = (): string => {
+			serialized ??= JSON.stringify({ channel: WS_CHANNELS.piEvent, data: payload });
+			return serialized;
+		};
 		fanOut(WS_CHANNELS.piEvent, admitsScope({ workspaceId }), (socket) => {
 			if (socket.data.held) socket.data.held.deliver(payload, frame);
-			else pushTo(WS_CHANNELS.piEvent, frame)(socket);
+			else pushTo(WS_CHANNELS.piEvent, frame())(socket);
 		});
 		if (isTodoToolEnd(payload.event)) {
 			const observeCompletion = taskObservation.toolFinished(payload.sessionId, payload.event);

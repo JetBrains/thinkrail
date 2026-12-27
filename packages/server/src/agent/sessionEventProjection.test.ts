@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import type { PiEvent } from "@thinkrail/contracts";
 import { projectSessionEvent } from "./sessionEventProjection";
 
 test("compaction_end serializes only the versioned token-count allowlist", () => {
@@ -163,4 +164,18 @@ test("every image an event carries leaves as a reference, while pi's own objects
 	}
 	expect(toolResult.content[1]).toBe(image);
 	expect(image.data).toBe("iVBORw0KGgoAAAANSUhEUg==");
+});
+
+test("message_update carries the response so far once, inside its assistant event", () => {
+	const partial = { role: "assistant", content: [{ type: "text", text: "so far" }] };
+	const assistantMessageEvent = { type: "text_delta", contentIndex: 0, delta: "far", partial };
+	const source = {
+		type: "message_update",
+		message: partial,
+		assistantMessageEvent,
+	} as unknown as AgentSessionEvent;
+	expect(projectSessionEvent(source, null, "session-1")).toEqual({
+		type: "message_update",
+		assistantMessageEvent,
+	} as unknown as PiEvent);
 });

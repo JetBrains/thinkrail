@@ -814,4 +814,24 @@ describe("WsTransport admission", () => {
 		expect(new Set(requestsIn(replacement.sent).map((frame) => frame.id)).size).toBe(600);
 		expect(statuses.at(-1)).toBe("connected");
 	});
+
+	test("states the watched sessions on every connection, ahead of the replays", async () => {
+		const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+		transport.watchSessions(["a"]);
+		transport.connect();
+		const first = TestWebSocket.instances[0];
+		first?.open();
+		transport.watchSessions(["b"]);
+		expect(first?.sent).toEqual([
+			JSON.stringify({ watch: ["a"] }),
+			JSON.stringify({ resume: [] }),
+			JSON.stringify({ watch: ["b"] }),
+		]);
+
+		first?.close();
+		await tick(520);
+		const replacement = TestWebSocket.instances[1];
+		replacement?.open();
+		expect(replacement?.sent[0]).toBe(JSON.stringify({ watch: ["b"] }));
+	});
 });

@@ -75,7 +75,6 @@ export const textStreamReplay = (
 		return [
 			push({
 				type: "message_update",
-				message: partial,
 				assistantMessageEvent: {
 					type: "text_delta",
 					contentIndex: 0,
@@ -94,7 +93,6 @@ export const textStreamReplay = (
 				push({ type: "message_start", message }),
 				push({
 					type: "message_update",
-					message,
 					assistantMessageEvent: { type: "text_start", contentIndex: 0, partial: message },
 				}),
 			],
@@ -102,7 +100,6 @@ export const textStreamReplay = (
 			[
 				push({
 					type: "message_update",
-					message: final,
 					assistantMessageEvent: { type: "done", reason: "stop", message: final },
 				}),
 				push({ type: "message_end", message: final }),
@@ -128,7 +125,6 @@ export const toolCallReplay = (sessionId: string, toolCall: ToolCall, timestamp:
 		push({ type: "message_start", message }),
 		push({
 			type: "message_update",
-			message: final,
 			assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, partial: final },
 		}),
 		push({ type: "message_end", message: final }),

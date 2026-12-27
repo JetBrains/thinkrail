@@ -1349,19 +1349,29 @@ enabled/confirmed choice before entering analytics attribution.
     then `sendOrQuarantine`. A test rejects any `.publish(` call in the server source. Addressed sends
     (search results, MCP login, feedback asks) use the same rule. The terminal publisher keeps its
     own latch and treats a quarantined socket as unavailable.
-- **A backpressured socket gets stream snapshots conflated, not dropped (#1179).**
+- **A socket gets only the newest stream snapshot, and for a session its page does not show, only at an event boundary (#1179).**
   - **Why.** Streaming is O(n²) on the wire: each `message_update` and `tool_execution_update` repeats
     the whole response or output so far. Without conflation, a slow tab piles that up until
-    quarantine.
+    quarantine, and a page with 60 running chats parses every update of 59 chats nobody can see.
+  - **Watched sessions.** A page sends `{ watch: [sessionId] }` with the complete set of sessions whose live
+    text it shows. The set belongs to the socket, so a reconnect states it again. A socket that never sent
+    one (an older page) watches everything. A snapshot of an unwatched session is always held; when the
+    session becomes watched, its held snapshots go out at once.
+  - **Interval.** After a snapshot is sent, the socket holds every later one for `SNAPSHOT_INTERVAL_MS`,
+    then sends the newest per key. The first snapshot after a pause is never delayed. 40 ms sits just above
+    the page's own 32 ms batch, which would drop the difference anyway.
   - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
-    applies after subscription and audience admission. While `getBufferedAmount() > 0`, it keeps the
-    newest serialized frame per session's assistant message or tool call, instead of sending it. The
-    frame is serialized once per publication. Host observers still see every event.
+    applies after subscription and audience admission. For an unwatched session, inside the interval, or
+    while `getBufferedAmount() > 0`, it keeps the newest frame per session's assistant message or tool
+    call, instead of sending it. A frame is serialized on its first send and at most once per publication,
+    so a replaced snapshot costs no `JSON.stringify`. That can run in a timer, where a throw would end the
+    host, so a snapshot that cannot be serialized is logged and skipped. Host observers still see every event.
   - **Barrier.** Before a later frame of the same session (a non-snapshot Pi event, `session.state`,
     or `pi.extensionUi`), it sends that session's held frames synchronously. It keeps going through
     `-1` (accepted) and stops only if the socket is quarantined. A held frame is therefore exactly a
     delayed send.
-  - **Flushing in a pause.** Bun's `drain` fires on writable progress, not on an empty buffer: a
+  - **Flushing in a pause.** Only watched sessions flush here: an unwatched one waits for its barrier and
+    never counts as pending output. Bun's `drain` fires on writable progress, not on an empty buffer: a
     probe saw it fire repeatedly with tens of MiB still buffered. So `drain` and the 1 s reconciler
     flush held frames only at `getBufferedAmount() === 0`. A flush that hits backpressure stops
     there. A drain that leaves held frames waiting or backpressured does not lift the terminal latch

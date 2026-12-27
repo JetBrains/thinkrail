@@ -17,6 +17,7 @@ export type {
 import type { AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type {
 	AssistantMessage,
+	AssistantMessageEvent,
 	ImageContent,
 	Model,
 	StopReason,
@@ -131,7 +132,8 @@ type WithWireMessage<E> = E extends { message: AgentMessage }
 	: E;
 
 export type PiEvent =
-	| WithWireMessage<Exclude<AgentEvent, { type: "agent_end" }>>
+	| WithWireMessage<Exclude<AgentEvent, { type: "agent_end" | "message_update" }>>
+	| { type: "message_update"; assistantMessageEvent: AssistantMessageEvent }
 	| { type: "agent_end"; messages: WireAgentMessage[]; willRetry: boolean }
 	| { type: "agent_settled"; terminal: AgentSettlement | null }
 	| {

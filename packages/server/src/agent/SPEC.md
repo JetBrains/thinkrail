@@ -396,7 +396,8 @@ re-opened transcripts provider-valid.
     tagged with its id + `bindExtensions({ mode:'rpc', uiContext })`. The event projection retains the
     final `agent_end` assistant's reported terminal metadata and attaches it to `agent_settled`, so the
     wire has one authoritative automatic-work terminal even when compaction/retry happens between those
-    events; it forwards rather than re-derives pi's result. A `compaction_end` is separately projected to
+    events; it forwards rather than re-derives pi's result. A `message_update` is projected without its `message`,
+    which repeats the response its assistant event already carries. A `compaction_end` is separately projected to
     a **fresh allowlisted event**: its `result` carries only `tokensBefore` and optional
     `estimatedTokensAfter`, never pi's summary, entry id, usage, or extension details. Tool
     `tool_execution_end` / `tool_execution_update` frames drop `structuredContent` from the (partial)

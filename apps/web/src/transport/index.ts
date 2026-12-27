@@ -54,4 +54,5 @@ export {
 	supportsTurnChanges,
 	supportsUserThemes,
 	updateKeybindings,
+	watchSession,
 } from "./wireTransport";

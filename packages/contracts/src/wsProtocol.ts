@@ -1777,7 +1777,11 @@ export interface WsResume {
 	resume: string[];
 }
 
-export type WsClientMessage = WsRequest | WsAck | WsResume;
+export interface WsWatch {
+	watch: string[];
+}
+
+export type WsClientMessage = WsRequest | WsAck | WsResume | WsWatch;
 
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 

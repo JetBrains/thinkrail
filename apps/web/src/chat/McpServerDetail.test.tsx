@@ -182,6 +182,7 @@ describe("the mounted detail", () => {
 					outputReads.push({ method, params });
 					return new Promise(() => {});
 				},
+				watchSessions: () => {},
 			}),
 		}));
 	});
