@@ -8,6 +8,7 @@ import { type CliOptions, openOrigin, parseArgs, parseSubcommand, USAGE } from "
 import { openUiThenStartAttribution } from "./attributionReadiness";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { runClaimLink } from "./claimLink";
+import { runGateway } from "./gateway";
 import { runRelay, runRelayToken } from "./relay";
 import { runServe } from "./serve";
 import { runUninstall } from "./uninstall";
@@ -47,6 +48,14 @@ async function bootstrap(build: BuildKind): Promise<void> {
 			build,
 			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR),
 			hostUpdate: hostUpdateFor(build),
+		});
+		if (exitCode !== null) process.exit(exitCode);
+		return;
+	}
+	if (subcommand === "gateway") {
+		const exitCode = await runGateway(argv.slice(1), {
+			build,
+			staticDir: staticDirOf(process.env.THINKRAIL_STATIC_DIR),
 		});
 		if (exitCode !== null) process.exit(exitCode);
 		return;

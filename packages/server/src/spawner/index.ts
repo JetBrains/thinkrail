@@ -2,6 +2,7 @@ export {
 	type CommandResult,
 	type CommandRunner,
 	createOsUserSpawner,
+	nodeSpawnerFs,
 	type OsUserSpawnerOptions,
 	osUserForPerson,
 	runtimeDirFor,

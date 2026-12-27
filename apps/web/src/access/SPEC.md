@@ -31,6 +31,11 @@ are [[submodule-server-people]]'s.
    the host key whoami answered (`keyFingerprintOf`, base64url — the host builds the same value), and
    **Wrong host** when it is not or the link names none; otherwise **Locked**.
 
+**Another node's flows.** `setAccessEndpoint({ route, claimPath, joinPath, home })`, called once before
+`bootAccess`, points every request, the link paths and where a signed-in page goes at another node's
+routes; the team gateway's page uses it for `/gateway/access/*` ([[submodule-web-gateway]]). The default is
+the host's own. A known page's boot answer carries its `who`.
+
 `watchAccess()` (after `initTransport`) asks again each time the connection drops: a host restart forgot
 the session, so the page signs in again with its key before the next reconnect; a revoked device or a
 rotated owner token gets no principal, and the page reloads into Locked.
@@ -78,7 +83,7 @@ known, else the first public URL — an owner on `localhost` or an SSH tunnel sh
 ## Boundary
 
 - **Public surface:** the `index.ts` barrel — `bootAccess`, `AccessBoot`, `inviteLink`, `linkOrigin`,
-  `watchAccess`, `AccessScreen`.
+  `watchAccess`, `AccessScreen`, `setAccessEndpoint`, `AccessEndpoint`.
 - **Allowed deps:** `contracts` (access wire and transcripts), `store` (the connection status the watch
   follows), `ui`, `@thinkrail/locales/react`, React, Remix Icon.
 - **Forbidden:** `transport` (the boot runs before the transport exists; `/access/*` is plain same-origin

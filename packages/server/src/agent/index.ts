@@ -53,6 +53,7 @@ export {
 	setExtensionSettingsResolver,
 	setSpecsEnabledResolver,
 } from "./extensions";
+export { setGatewayModels } from "./gatewayModels";
 export {
 	type GuestDriver,
 	guestCallNeedsOwner,

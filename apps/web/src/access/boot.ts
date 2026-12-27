@@ -3,13 +3,12 @@ import {
 	ACCESS_LINK_TOKEN_KEY,
 	type AccessSignedIn,
 	type AccessWhoami,
-	CLAIM_PATH,
 	isAppRoute,
-	JOIN_PATH,
 	OWNER_TOKEN_PARAM,
 } from "@thinkrail/contracts";
 import { AccessRequestError, fetchChallenge, fetchWhoami, postAccess } from "./api";
 import { hasDeviceCrypto, storedDeviceKey } from "./deviceKey";
+import { accessEndpoint } from "./endpoint";
 import { keyFingerprintOf, sessionRequest } from "./proofs";
 
 /** What a claim or invite link carried in its fragment. */
@@ -28,7 +27,7 @@ export interface AccessLink {
 
 /** Where the page goes once it knows who it is. */
 export type AccessBoot =
-	| { readonly kind: "app" }
+	| { readonly kind: "app"; readonly who?: AccessWhoami }
 	| {
 			readonly kind: "link";
 			readonly link: AccessLink;
@@ -44,8 +43,9 @@ const LINK_ROUTE_KEY = "to";
 
 /** Reads a claim or join link's fragment and removes it from the address, so the token is not kept. */
 export function takeAccessLink(location: Pick<Location, "pathname" | "hash">): AccessLink | null {
+	const { claimPath, joinPath } = accessEndpoint();
 	const kind =
-		location.pathname === CLAIM_PATH ? "claim" : location.pathname === JOIN_PATH ? "join" : null;
+		location.pathname === claimPath ? "claim" : location.pathname === joinPath ? "join" : null;
 	if (!kind) return null;
 	const fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
 	const token = fragment.get(ACCESS_LINK_TOKEN_KEY);
@@ -76,7 +76,7 @@ export function inviteLink(
 	if (options.name) fragment.set(LINK_NAME_KEY, options.name);
 	if (options.forPerson) fragment.set(LINK_DEVICE_KEY, "1");
 	if (isAppRoute(options.route)) fragment.set(LINK_ROUTE_KEY, options.route);
-	return `${origin}${JOIN_PATH}#${fragment.toString()}`;
+	return `${origin}${accessEndpoint().joinPath}#${fragment.toString()}`;
 }
 
 /** The origin a shared link opens: this page's when people reach the host there or nothing else is known, else its first public URL. */
@@ -128,8 +128,8 @@ export async function bootAccess(): Promise<AccessBoot> {
 		return { kind: "app" };
 	}
 	if (who.principal.kind !== "anonymous") {
-		if (link) history.replaceState(history.state, "", link.route ?? "/");
-		return { kind: "app" };
+		if (link) history.replaceState(history.state, "", link.route ?? accessEndpoint().home);
+		return { kind: "app", who };
 	}
 	if (!link) return { kind: "locked", who };
 	const matches =

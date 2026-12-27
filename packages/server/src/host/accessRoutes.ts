@@ -14,6 +14,7 @@ import {
 	joinStatus,
 	mintClaimToken,
 	mintOwnerLink,
+	type PeopleState,
 	pendingJoinPolled,
 	peopleState,
 	type SignedIn,
@@ -105,6 +106,8 @@ export interface AccessRoutesOptions {
 	/** The origins people reach this host at now (a relay link adds one). */
 	readonly publicUrls?: () => readonly string[];
 	readonly now?: () => number;
+	/** The people the routes sign in: the host's own by default, a gateway's for its team. */
+	readonly state?: () => PeopleState;
 }
 
 /** Who sent an `/access/*` request, and the cookie names of the host it reached (none over a channel). */
@@ -122,6 +125,7 @@ export function createAccessRoutes({
 	onChanged,
 	publicUrls = () => [],
 	now,
+	state: stateOf = peopleState,
 }: AccessRoutesOptions): AccessRoutes {
 	const requests = new RateWindow(REQUESTS_PER_MINUTE, MINUTE_MS, now);
 	const guesses = new RateWindow(FAILED_PROOFS_PER_MINUTE, MINUTE_MS, now);
@@ -142,7 +146,7 @@ export function createAccessRoutes({
 					? [credentialCookie(url, cookies.session, signed.session.value, SESSION_COOKIE_MAX_AGE_S)]
 					: [],
 			);
-		const state = peopleState();
+		const state = stateOf();
 		switch (route) {
 			case "session": {
 				const signed = signIn(state, body);
@@ -205,11 +209,9 @@ export function createAccessRoutes({
 				refuse(polling && !requests.hit(address) ? "rate-limited" : code);
 			if (req.method === "GET" || req.method === "HEAD") {
 				if (route === "whoami") {
-					return reply(
-						await whoami(peopleState(), principal, PROTOCOL_VERSION, publicUrls(), tailnet),
-					);
+					return reply(await whoami(stateOf(), principal, PROTOCOL_VERSION, publicUrls(), tailnet));
 				}
-				if (route === "challenge") return reply(issueChallenge(peopleState()));
+				if (route === "challenge") return reply(issueChallenge(stateOf()));
 				return refuse("invalid-request");
 			}
 			if (req.method !== "POST") {
@@ -231,7 +233,7 @@ export function createAccessRoutes({
 				return unlessOverBudget(error.code);
 			}
 			if (polling) {
-				const joinId = pendingJoinPolled(peopleState(), body);
+				const joinId = pendingJoinPolled(stateOf(), body);
 				if (joinId === null ? !requests.hit(address) || guessing() : !polls.hit(joinId)) {
 					return refuse("rate-limited");
 				}
