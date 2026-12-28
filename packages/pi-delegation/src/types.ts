@@ -203,7 +203,6 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 export interface ChildUiRequest {
 	readonly parentSessionId: string;
 	readonly info: Readonly<ChildInfo>;
-	/** Aborts once the child's current run is cancelled or the child is disposed. */
 	signal(): AbortSignal;
 }
 

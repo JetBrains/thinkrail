@@ -1454,8 +1454,8 @@ re-opened transcripts provider-valid.
     `register_mcp_server`: a child connects no MCP servers by design.
   - `childQuestions` — bound as `childUi` (core decision #33). `ctx.ui.confirm` / `select` / `input` from a
     child's hook open the normal extension dialog of the **parent** chat, titled `Subagent "<role>": …`.
-    The result is `false` / `undefined` when the child stops, the parent is gone, or no connected client
-    can show the chat; `ctx.hasUI` is then false too. An open question survives a short
+    The result is `false` / `undefined` when the child stops or is still being created (its `session_start`
+    hooks), the parent is gone, or no connected client can show the chat; `ctx.hasUI` is then false too. An open question survives a short
     disconnect: the host calls `settleUnreachableChildQuestions` when it forgets a client. What cancels
     the parent's own dialogs (a new message there, an interrupt) cancels these too. Notifications,
     statuses and widgets of a child stay silent, and `editor` answers `undefined`, since pi gives it no
