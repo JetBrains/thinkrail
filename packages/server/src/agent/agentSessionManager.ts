@@ -3577,7 +3577,12 @@ export async function abortSession(
 ): Promise<SessionQueueContent | undefined> {
 	const entry = mustGetEntry(sessionId);
 	if (hasActiveRun(entry)) markCancelledRun(entry);
-	if (restoreQueue) return abortEntry(entry, true, acceptedAnswerGraceMs);
+	if (restoreQueue) {
+		stopSessionChildren(entry.workspaceId, sessionId, "user");
+		const restored = await abortEntry(entry, true, acceptedAnswerGraceMs);
+		stopSessionChildren(entry.workspaceId, sessionId, "user");
+		return restored;
+	}
 	clearInterrupt(entry);
 	const handoff: NonNullable<Entry["interruptPending"]> = {};
 	entry.interruptPending = handoff;

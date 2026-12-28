@@ -2045,7 +2045,13 @@ moves to the Trash, and only then is its delegation service released, so a faile
 any parent abort is awaited; individual removal likewise signals resources before waiting for the main turn.
 Streaming destructive removal reuses the manager's queue-draining Stop path, discarding the drained
 input while retaining the same bounded accepted-answer persistence grace before the parent is disposed.
-Main-turn Stop alone never closes Resource owners.
+Main-turn Stop alone never closes Resource owners, and background commands keep running. The user's Stop
+(`abortSession(..., true)`) does stop the chat's subagents (`stopSessionChildren`, reason `"user"`), so none
+wakes the chat later; the parent still receives each stopped result as context. It signals them twice: at
+once, and again when the parent is idle, for a child whose spawn was in flight. Plan reviews stop too,
+including ones started from the plan page: a surviving review could send an automatic fix and restart the
+chat, and the step can be reviewed again. Interrupt, steering, queueing, reloads and internal aborts leave
+children running.
 Command and detached-subagent completion delivery respect pending session deletion and its rollback;
 no notice may append or wake the parent behind a transcript being moved to trash. The tombstone is
 temporary and does not dispose either owner. Resource reload retains the command service and portable

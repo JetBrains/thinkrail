@@ -220,8 +220,10 @@ parent, aborts a working parent nor disables later delegation.
 
 Stopping the **parent** works the same way for outcomes held at that moment: an aborted
 `agent_settled` marks them non-waking, they are shown (`appended`) once the gate allows, and the mark
-survives a closed gate or a reload until the next accepted user prompt. Outcomes that finish after the
-stop wake the parent as usual (user-settled, 2026-10: Stop stops the current run, not later results).
+survives a closed gate or a reload until the next accepted user prompt. A parent abort alone does not stop
+detached children, and outcomes that finish after it wake the parent as usual. ThinkRail's Stop button also
+stops the children with reason `"user"` ([[submodule-server-agent]]), which reverses the 2026-10 decision
+that Stop leaves later results alone: a stopped chat restarted by itself.
 After a provider error ends a run, held outcomes wake it once, together, through
 `agent_before_settle`. Permanent session shutdown suppresses delivery entirely; retained-owner reload
 only pauses delivery. Standalone Pi behavior is unchanged unless its caller explicitly supplies the

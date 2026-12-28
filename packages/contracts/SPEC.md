@@ -1232,7 +1232,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   queue entries are bare strings with no id, and the host emulates per-item removal over Pi's all-or-nothing
   `clearQueue`, see the server agent SPEC)/**`abort`** (ordinary abort preserves queued lanes for Interrupt;
   `{ restoreQueue: true }` atomically drains complete content before signalling abort and returns it after the
-  session reaches idle, which is Stop's lossless path)/`dispose`/**`delete`**/`setModel`/
+  session reaches idle, which is Stop's lossless path and also stops the chat's subagents)/`dispose`/**`delete`**/`setModel`/
   `setThinkingLevel`/`compact`/`getStats`/`getCommands`/`extUiReply`/**`respondToTool`** (the inline
   reply to an interactive tool call, correlated by tool call id)/**`list`**/**`getMessages`** (the
   read side) / **`settings.update`** (merge + validate + persist a top-level partial `AppConfig`; rejects a

@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
+	type FauxResponseFactory,
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
@@ -1023,6 +1024,89 @@ test("user stop of a detached Agent child does not wake its idle parent", async 
 		setSessionPublisher(() => {});
 	}
 });
+
+test.each([
+	["Stop", "background", 1],
+	["Stop during spawn", "child-created", 1],
+	["Interrupt", "background", 2],
+] as const)(
+	"%s ends or keeps a detached child without a stray wake",
+	async (action, phase, runs) => {
+		const p = await parent();
+		const working = deferred();
+		const gate = deferred();
+		let starts = 0;
+		let stopping: Promise<unknown> | undefined;
+		setSessionPublisher(({ sessionId, event }) => {
+			if (sessionId === p.sessionId && event.type === "agent_start") starts++;
+		});
+		const unsubscribe = delegationServiceFor(p.workspaceId).onLifecycle((event) => {
+			if (phase === "child-created" && event.type === phase)
+				stopping = abortSession(p.sessionId, true);
+		});
+		const respond: FauxResponseFactory = async (context, options) => {
+			const task = JSON.stringify(context.messages);
+			if (!task.includes("Delegate in the background.")) {
+				await gate.promise;
+				return fauxAssistantMessage("CHILD_DONE");
+			}
+			if (task.includes("CHILD_DONE")) return fauxAssistantMessage("WOKEN");
+			working.resolve();
+			await new Promise((resolve) =>
+				options?.signal?.addEventListener("abort", resolve, { once: true }),
+			);
+			return fauxAssistantMessage("STOPPED");
+		};
+		faux.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("Agent", {
+					subagent_type: "worker",
+					task: "Do background work",
+					run_in_background: true,
+				}),
+			),
+			respond,
+			respond,
+			respond,
+		]);
+		try {
+			const turn = promptSession(p.sessionId, "Delegate in the background.");
+			if (phase === "background") {
+				await working.promise;
+				stopping = abortSession(p.sessionId, action === "Stop");
+			}
+			await turn;
+			await stopping;
+			if (action === "Interrupt") {
+				const { subagents } = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+				expect(subagents).toMatchObject([{ status: "running" }]);
+			}
+			gate.resolve();
+			const status = action === "Interrupt" ? "completed" : "aborted";
+			await waitFor(async () => {
+				const { messages, summary } = await getSessionMessages(p.sessionId, p.workspaceId, p.cwd);
+				return (
+					!summary.isStreaming &&
+					starts >= runs &&
+					messages.some(
+						(m) =>
+							m.role === "custom" &&
+							m.customType === "subagent-completion" &&
+							JSON.stringify(m.content).includes(`${status}:`),
+					)
+				);
+			});
+			expect(starts).toBe(runs);
+			expect(
+				(await getSessionResources(p.workspaceId, p.sessionId, p.cwd)).subagents,
+			).toMatchObject([{ status, ...(status === "aborted" ? { abortReason: "user" } : {}) }]);
+		} finally {
+			gate.resolve();
+			unsubscribe();
+			setSessionPublisher(() => {});
+		}
+	},
+);
 
 function recordStates(sessionId: string): { states: SessionState[]; stop: () => void } {
 	const states: SessionState[] = [];
