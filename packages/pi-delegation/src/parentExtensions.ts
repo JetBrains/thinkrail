@@ -54,8 +54,8 @@ export function namesTool(
 		!modifiers.includes(`-${name}`) && (defaults.includes(name) || modifiers.includes(`+${name}`));
 }
 
-/** Keeps a parent extension to the tools the child names, at load and later; an embedder tool keeps its name. */
-export function limitParentTools(
+/** At load and later: only tools the child names, where an embedder tool keeps its name, and no commands. */
+export function limitParentExtensions(
 	result: LoadExtensionsResult,
 	owners: ReadonlySet<string>,
 	isNamed: (name: string) => boolean,
@@ -63,8 +63,10 @@ export function limitParentTools(
 	const own = result.extensions.filter((extension) => !owners.has(extension.path));
 	const admits = (name: string) =>
 		isNamed(name) && !own.some((extension) => extension.tools.has(name));
-	for (const { path, tools } of result.extensions) {
+	for (const { path, tools, commands } of result.extensions) {
 		if (!owners.has(path)) continue;
+		commands.clear();
+		commands.set = () => commands;
 		for (const name of [...tools.keys()]) if (!admits(name)) tools.delete(name);
 		const register = tools.set.bind(tools);
 		tools.set = (name, tool) => (admits(name) ? register(name, tool) : tools);

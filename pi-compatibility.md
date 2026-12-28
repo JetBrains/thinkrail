@@ -346,12 +346,14 @@ restart and toggle-reload regressions on upgrades.
 - **Parent extensions in children** — [[module-pi-delegation]], `src/parentExtensions.ts` (decision #32).
   Pi can load an extension file whole or not at all, and exclude tools only by names known up front. The
   child's `extensionsOverride` therefore removes unnamed tools from the public `Extension.tools` map and
-  guards its `set`, which `pi.registerTool` calls at any time; and it drops the queued provider
-  registrations, then wraps the provider methods `bindCore` installs on the shared `ExtensionRuntime`.
-  Loads take turns because pi's import cache holds one cwd. **Removal gate:** a per-extension tool filter
-  and a load without provider registration. Re-verify that `registerTool` writes through
-  `extension.tools.set`, that the runtime's provider methods still receive the extension path, and that
-  `extensionsOverride` runs before the session is built; run `parentExtensions.test.ts` on every upgrade.
+  guards its `set`, which `pi.registerTool` calls at any time; it empties `Extension.commands` and ignores
+  its `set` the same way, since `prompt()` runs a command that a task's text starts with; and it drops the
+  queued provider registrations, then wraps the provider methods `bindCore` installs on the shared
+  `ExtensionRuntime`. Loads take turns because pi's import cache holds one cwd. **Removal gate:** a
+  per-extension tool and command filter and a load without provider registration. Re-verify that
+  `registerTool` and `registerCommand` write through `extension.tools.set` and `extension.commands.set`,
+  that the runtime's provider methods still receive the extension path, and that `extensionsOverride` runs
+  before the session is built; run `parentExtensions.test.ts` on every upgrade.
 - **Extension providers in the shared catalog** — [[submodule-server-agent]], the user-extension pass in
   `piRuntime.ts` (`registerUserExtensionProviders`, #1351). Pi applies the queued
   `pendingProviderRegistrations` / `pendingNativeProviderRegistrations` / `pendingVirtualModelRegistrations`

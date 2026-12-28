@@ -198,6 +198,33 @@ test("a child runs the user's replacement of bash", async () => {
 	});
 });
 
+test("a task that starts with a user command's name reaches the child's model", async () => {
+	writeExtension(
+		agentDir,
+		"commands",
+		`export default function commands(pi) {
+	const command = { handler: async () => {} };
+	pi.registerCommand("deploy", command);
+	pi.on("session_start", () => pi.registerCommand("late", command));
+}
+`,
+	);
+	await withParent(async (parent) => {
+		for (const task of ["/deploy the site", "/late the site"]) {
+			let prompt = "";
+			faux.setResponses([
+				(context) => {
+					prompt = JSON.stringify(context.messages.at(-1));
+					return fauxAssistantMessage("DONE");
+				},
+			]);
+			const child = await spawn(parent, {});
+			expect((await child.runQueued(task)).finalText).toBe("DONE");
+			expect(prompt).toContain(task);
+		}
+	});
+});
+
 test("a project extension loads in a child only while the project is trusted", async () => {
 	writeExtension(join(cwd, ".pi"), "guard", GUARD);
 	for (trusted of [false, true]) {
