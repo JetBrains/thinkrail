@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { getCurrentTools, InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	type FauxResponseFactory,
@@ -229,21 +229,18 @@ test("an isolated worker's edit lands only in its worktree; the chat sees the st
 
 	updateConfig({ subagentIsolatedAgentApply: false });
 	refreshSubagentTools("ws1");
-	let declared = "";
+	let offered: string[] = [];
 	script({
 		chat: [
 			(context) => {
-				declared = JSON.stringify(context.messages.filter((message) => message.role === "system"));
+				offered = getCurrentTools(context.messages).map(({ name }) => name);
 				return fauxAssistantMessage("IDLE");
 			},
 		],
 	});
 	await promptSession(sessionId, "Anything else?");
-	expect(declared).toContain("get_subagent_result");
-	const removed = declared.lastIndexOf('"toolsRemoved":[{"name":"apply_subagent_changes"');
-	expect(removed).toBeGreaterThan(
-		declared.lastIndexOf('"name":"apply_subagent_changes","description"'),
-	);
+	expect(offered).toContain("get_subagent_result");
+	expect(offered).not.toContain("apply_subagent_changes");
 });
 
 test("an isolated child's plan lands in the chat's workspace, not in its worktree", async () => {

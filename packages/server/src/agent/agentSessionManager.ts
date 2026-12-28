@@ -200,9 +200,8 @@ import {
 	foreignSubagentOwner,
 	guardSubagentTools,
 	isSubagentTool,
-	offeredSubagentTools,
-	subagentOwnerChanged,
-	subagentSwitchGuard,
+	setSubagentToolsEnabled,
+	withHostActivation,
 } from "./subagentOwner";
 import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
@@ -1027,30 +1026,32 @@ export function subagentsEnabled(workspaceId: string): boolean {
 	}
 }
 
+function setEntrySubagentTools({ session, workspaceId }: Entry): void {
+	setSubagentToolsEnabled(session, subagentsEnabled(workspaceId), [
+		...(isolatedAgentApply(workspaceId) ? [] : [APPLY_CHANGES_TOOL]),
+		...(parallelAvailable(subagentCeilingFor(workspaceId)) ? [] : [DELEGATE_PARALLEL_TOOL]),
+	]);
+}
+
 function guardEntrySubagentTools(entry: Entry): void {
-	guardSubagentTools(entry.session, () =>
-		queueMicrotask(() => {
-			if (sessions.get(entry.session.sessionId) === entry && !entry.reloadRunning)
-				applySubagentTools(entry);
-		}),
-	);
+	const { session, workspaceId } = entry;
+	const isEnabled = () => subagentsEnabled(workspaceId);
+	setEntrySubagentTools(entry);
+	guardSubagentTools(session, {
+		isEnabled,
+		onClaim: () => {
+			if (sessions.get(session.sessionId) !== entry || entry.reloadRunning) return;
+			announceSubagentOwner(session);
+			scheduleEntryStatePublish(entry);
+		},
+	});
 }
 
 function applySubagentTools(entry: Entry): void {
-	const withoutSubagents = entry.session
-		.getActiveToolNames()
-		.filter((name) => !isSubagentTool(name));
-	const enabled = subagentsEnabled(entry.workspaceId);
-	const fits = (name: string) =>
-		(name !== APPLY_CHANGES_TOOL || isolatedAgentApply(entry.workspaceId)) &&
-		(name !== DELEGATE_PARALLEL_TOOL || parallelAvailable(subagentCeilingFor(entry.workspaceId)));
-	entry.session.setActiveToolsByName([
-		...withoutSubagents,
-		...offeredSubagentTools(entry.session, enabled).filter(fits),
-	]);
+	setEntrySubagentTools(entry);
 	entry.subagentToolsRefreshPending = false;
 	applyPeerTools(entry);
-	if (enabled) announceSubagentOwner(entry.session);
+	announceSubagentOwner(entry.session);
 }
 
 function effectivePeerProfile(workspaceId: string, link: PeerLinkRecord): NodeProfile {
@@ -1168,7 +1169,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
-	if (subagentOwnerChanged(session)) applySubagentTools(entry);
+	announceSubagentOwner(session);
 	applyPeerTools(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
@@ -2061,8 +2062,7 @@ async function createParentSessionInternal(
 				() => skillAdmissionResolver(workspaceId),
 				generation.excludedSessionExtensionPaths,
 				[
-					subagents.extension,
-					subagentSwitchGuard(() => subagentsEnabled(workspaceId)),
+					withHostActivation(subagents.extension),
 					createBackgroundCommandsExtension({ service: commands }),
 					resourceInterruptionExtension(() =>
 						interruptedSessionResources(workspaceId, sessionId, commands),
