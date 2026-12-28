@@ -563,14 +563,17 @@ export function startPlanReview(
 	if (itemReviewActive(sessionId, itemId)) return false;
 	const params = { workspaceId, sessionId, id: itemId };
 	const { pkg, reviewedSha } = startTodoReview(params);
-	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async () => {
+	const started = enqueuePlanReview(workspaceId, sessionId, itemId, async (signal) => {
 		let itemTitle = itemId;
 		try {
+			signal.throwIfAborted();
 			itemTitle = await itemTitleOf(workspaceId, sessionId, itemId);
-			const result = await runReview(params, pkg, reviewedSha, itemTitle, undefined, runSubagent);
+			const result = await runReview(params, pkg, reviewedSha, itemTitle, signal, runSubagent);
+			signal.throwIfAborted();
 			await recordVerdict(params, result, reviewedSha, true);
 		} catch (err) {
 			cancelTodoReview(params);
+			if (signal.aborted) return;
 			// The detached path has no chat to carry the error; publish it so the plan page can toast. See planReview.SPEC.md.
 			reviewFailedPublisher({
 				workspaceId,

@@ -694,6 +694,43 @@ test("reviews of one plan run one at a time, and a step already under review is 
 	expect(overlapped).toBe(false);
 });
 
+test("the user's Stop ends the running plan review and the queued ones, and later reviews still run", async () => {
+	const sessionId = await workerSession();
+	const running = committedItem(sessionId, "running");
+	const queued = committedItem(sessionId, "queued");
+	const failures: ReviewFailedPayload[] = [];
+	setReviewFailedPublisher((payload) => failures.push(payload));
+	let runs = 0;
+	const started = Promise.withResolvers<void>();
+	const finish = Promise.withResolvers<void>();
+	const runner: ReviewRunner = async () => {
+		runs += 1;
+		started.resolve();
+		await finish.promise;
+		return { childSessionId: "child", status: "completed" as const, finalText: requestChanges };
+	};
+	try {
+		startPlanReview(WS, sessionId, running, runner);
+		startPlanReview(WS, sessionId, queued, runner);
+		await started.promise;
+		await handleRequest("session.abort", { sessionId, restoreQueue: true }, { clientKey: "test" });
+		finish.resolve();
+		await settle(sessionId, running);
+		await settle(sessionId, queued);
+
+		expect(runs).toBe(1);
+		for (const id of [running, queued])
+			expect(todoReviewRecord({ workspaceId: WS, sessionId, id })).toBeUndefined();
+		expect(failures).toEqual([]);
+
+		startPlanReview(WS, sessionId, queued, verdictRunner(approve));
+		await settle(sessionId, queued);
+		expect(todoReviewRecord({ workspaceId: WS, sessionId, id: queued })?.state).toBe("reviewed");
+	} finally {
+		setReviewFailedPublisher(() => {});
+	}
+});
+
 test("a subagent that returns no parsable verdict clears the reviewing mark instead of stranding it", async () => {
 	const sessionId = await workerSession();
 	const id = committedItem(sessionId);

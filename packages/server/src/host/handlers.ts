@@ -362,7 +362,7 @@ import {
 	packagesSetResourceEnabled,
 	packagesUpdate,
 } from "./packages";
-import { planReviewRunning } from "./planReviewQueue";
+import { planReviewRunning, stopPlanReviews } from "./planReviewQueue";
 import {
 	additionalCapture,
 	captureAdditional,
@@ -1598,7 +1598,11 @@ const handlers: WsHandlers = {
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
 	"session.abort": async (p) => {
 		const stopping = abortSession(p.sessionId, p.restoreQueue);
-		if (p.restoreQueue) runObservation.clearQueue(p.sessionId);
+		if (p.restoreQueue) {
+			runObservation.clearQueue(p.sessionId);
+			const workspaceId = getSessionWorkspaceId(p.sessionId);
+			if (workspaceId) stopPlanReviews(workspaceId, p.sessionId);
+		}
 		const restoredQueue = await stopping;
 		return {
 			ok: true,

@@ -179,13 +179,18 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `request_review` tool by awaiting `onPlanChain` for its result. The chain keeps Review All — and a tool
   request racing a button review of a different step — from opening two provider streams at once; the
   per-item claim keeps two verdicts from racing onto one record.
+- **The user's Stop ends the plan's detached reviews, running and queued.** `session.abort` with
+  `restoreQueue` calls `stopPlanReviews`, which aborts the signal shared by the reviews enqueued so far; a
+  surviving one could send an automatic fix and restart the stopped chat. A stopped review records no
+  verdict, clears its `reviewing` mark and raises no failure toast. A verdict already being recorded when
+  Stop lands still completes. Reviews started after Stop run normally.
 
 ## Boundary
 
 - **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
   `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
-  `releaseItemReview` / `itemReviewActive` / `planReviewRunning`.
+  `releaseItemReview` / `itemReviewActive` / `planReviewRunning` / `stopPlanReviews`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
   `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks

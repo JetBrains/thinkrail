@@ -3,6 +3,7 @@ import { logger } from "../log";
 const log = logger("review");
 const chains = new Map<string, Promise<void>>();
 const active = new Set<string>();
+const stops = new Map<string, AbortController>();
 
 const planKey = (workspaceId: string, sessionId: string): string =>
 	JSON.stringify([workspaceId, sessionId]);
@@ -43,7 +44,9 @@ export function onPlanChain<T>(
 			() => {},
 		)
 		.finally(() => {
-			if (chains.get(plan) === next) chains.delete(plan);
+			if (chains.get(plan) !== next) return;
+			chains.delete(plan);
+			stops.delete(plan);
 		});
 	chains.set(plan, next);
 	return result;
@@ -53,11 +56,14 @@ export function enqueuePlanReview(
 	workspaceId: string,
 	sessionId: string,
 	itemId: string,
-	run: () => Promise<void>,
+	run: (signal: AbortSignal) => Promise<void>,
 ): boolean {
 	const item = itemKey(sessionId, itemId);
 	if (!claimItemReview(sessionId, itemId)) return false;
-	onPlanChain(workspaceId, sessionId, run)
+	const plan = planKey(workspaceId, sessionId);
+	const stop = stops.get(plan) ?? new AbortController();
+	stops.set(plan, stop);
+	onPlanChain(workspaceId, sessionId, () => run(stop.signal))
 		.catch((err) => {
 			log.warn(`plan review failed (${itemId})`, err);
 		})
@@ -65,4 +71,10 @@ export function enqueuePlanReview(
 			active.delete(item);
 		});
 	return true;
+}
+
+export function stopPlanReviews(workspaceId: string, sessionId: string): void {
+	const plan = planKey(workspaceId, sessionId);
+	stops.get(plan)?.abort();
+	stops.delete(plan);
 }
