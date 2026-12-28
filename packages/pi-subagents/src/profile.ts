@@ -109,6 +109,7 @@ export const CLONE_TOOL = "clone_repo";
 const LISTED_ONLY_TOOLS = [PLAN_TOOL, CLONE_TOOL];
 const EDIT_TOOLS = ["read", "edit", "write", "bash"];
 const MUTATING_TOOLS = ["edit", "write", "bash", "powershell"];
+const MUTATING_DEFAULTS = ["edit", "write", "bash"];
 
 /** Whether an access level changes files: `edit` in the shared workspace, `isolated` in its own one. */
 export function writes(access: Access): boolean {
@@ -147,9 +148,24 @@ function deepFreeze(profile: CapabilityProfile): CapabilityProfile {
 	});
 }
 
+interface SelectionChanges {
+	added: string[];
+	removed: string[];
+}
+
+function selectionChanges(tools: readonly string[]): SelectionChanges | undefined {
+	if (tools.length === 0 || !tools.every((entry) => /^[+-]./.test(entry))) return undefined;
+	const signs = new Map(tools.map((entry) => [entry.slice(1), entry[0]]));
+	const named = (sign: string) =>
+		[...signs].flatMap(([name, entrySign]) => (entrySign === sign ? [name] : []));
+	return { added: named("+"), removed: named("-") };
+}
+
 export function inferAccess(tools: readonly string[] | undefined): Access {
 	if (tools === undefined) return "edit";
-	return tools.some((tool) => MUTATING_TOOLS.includes(tool)) ? "edit" : "read-only";
+	const { added, removed } = selectionChanges(tools) ?? { added: tools, removed: MUTATING_TOOLS };
+	const mutates = MUTATING_DEFAULTS.some((tool) => !removed.includes(tool));
+	return mutates || added.some((tool) => MUTATING_TOOLS.includes(tool)) ? "edit" : "read-only";
 }
 
 export type Thoroughness = "quick" | "medium" | "very thorough";
@@ -517,6 +533,9 @@ export function deriveTools(
 		...Object.values(ASK_TOOLS),
 		...LISTED_ONLY_TOOLS,
 	].filter((name) => !granted.includes(name));
+	const changes = base && selectionChanges(base);
+	if (base && changes && (options.keepBase || writes(profile.access)))
+		return { tools: [...base], excludeTools: withheld };
 	let tools: string[] | undefined;
 	if (options.keepBase) tools = base === undefined ? undefined : [...base];
 	else if (!writes(profile.access)) {
@@ -525,7 +544,8 @@ export function deriveTools(
 			...(options.readOnlyTools ?? []),
 			...(options.guardedBash ? ["bash"] : []),
 		];
-		tools = (base ?? allowed).filter((name) => allowed.includes(name));
+		const listed = changes ? allowed.filter((name) => !changes.removed.includes(name)) : base;
+		tools = (listed ?? allowed).filter((name) => allowed.includes(name));
 	} else tools = base === undefined ? undefined : [...base, ...EDIT_TOOLS];
 	if (tools !== undefined)
 		tools = [...new Set([...tools.filter((name) => !withheld.includes(name)), ...granted])];

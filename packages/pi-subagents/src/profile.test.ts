@@ -271,6 +271,16 @@ test("isolated sits between verify and edit: an isolated ceiling lowers edit pre
 	);
 });
 
+test("a list of only + and - entries changes the default tools instead of replacing them", () => {
+	expect(inferAccess(["-deploy"])).toBe("edit");
+	expect(inferAccess(["+codemode", "-write"])).toBe("edit");
+	expect(inferAccess(["-edit", "-write", "-bash"])).toBe("read-only");
+	expect(inferAccess(["-bash", "-edit", "-write", "+powershell"])).toBe("edit");
+	expect(deriveTools(profile(), ["-deploy"]).tools).toEqual(["-deploy"]);
+	expect(deriveTools(profile({ access: "read-only" }), ["-grep"]).tools).not.toContain("grep");
+	expect(deriveTools(profile({ access: "read-only" }), ["-grep"]).tools).toContain("read");
+});
+
 test("a definition without access infers it from its tools; spawn, background and relation default off", () => {
 	expect(inferAccess(undefined)).toBe("edit");
 	expect(inferAccess(["read", "grep"])).toBe("read-only");

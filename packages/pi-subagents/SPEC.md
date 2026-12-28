@@ -242,7 +242,8 @@ file over 256 KiB (`MAX_AGENT_FILE_BYTES`) is skipped like a malformed one. An i
 `peer` counts as invalid) and never skips the file; invalid budgets, tiers, vendors and caps
 are ignored, like `max_turns`. A definition without
 `access` keeps its tool list exactly while its effective access is the one inferred from it
-(read-only when it lists none of edit, write, bash, powershell; no list infers edit); spawns default
+(read-only when it lists none of edit, write, bash, powershell; no list infers edit; a list of only
+`+name` / `-name` entries changes the default tools, so it infers edit while a default write tool is left); spawns default
 to 0, background to off and relation to worker. Malformed files are skipped, never fatal. Every
 builtin sets `extensions: true` (the embedder's curated child set — inert under pure-pi
 zero-config) with the spec READ tools (`spec_search`/`spec_grep`/`spec_get`/`spec_graph`) allowlisted for the
