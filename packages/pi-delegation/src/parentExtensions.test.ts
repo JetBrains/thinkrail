@@ -92,7 +92,7 @@ async function childTools(
 	return { ...tools, errors };
 }
 
-test("a parent extension replaces the child's own tools and adds only the ones it names", async () => {
+test("a parent extension replaces the child's own tools and adds its new ones, unless the child's tools limit them", async () => {
 	const path = extensionFile(
 		"tools",
 		`pi.registerTool(${tool("bash")});
@@ -104,11 +104,18 @@ test("a parent extension replaces the child's own tools and adds only the ones i
 	);
 
 	const defaults = await childTools([path], {});
-	expect(defaults.active.sort()).toEqual(["bash", "edit", "read", "write"]);
+	expect(defaults.active).toEqual(
+		expect.arrayContaining(["bash", "code_search", "edit", "grep", "late_search", "read", "write"]),
+	);
 	expect(defaults.owner("bash")).toBe("user bash");
-	expect(defaults.owner("grep")).not.toBe("user grep");
-	expect(defaults.all).not.toContain("code_search");
-	expect(defaults.all).not.toContain("late_search");
+	expect(defaults.owner("grep")).toBe("user grep");
+	expect(defaults.all).toContain("mcp__x__y");
+
+	const limited = await childTools([path], { tools: ["read", "bash"] });
+	expect(limited.all.sort()).toEqual(["bash", "read"]);
+
+	const excluded = await childTools([path], { excludeTools: ["code_search"] });
+	expect(excluded.all).not.toContain("code_search");
 
 	const named = await childTools([path], { tools: ["read", "code_search", "late_search"] });
 	expect(named.active.sort()).toEqual(["code_search", "late_search", "read"]);
@@ -117,8 +124,10 @@ test("a parent extension replaces the child's own tools and adds only the ones i
 	const matched = await childTools([path], { tools: ["read", "*_search", "mcp__x__*"] });
 	expect(matched.all.sort()).toEqual(["code_search", "late_search", "mcp__x__y", "read"]);
 
-	const modified = await childTools([path], { tools: ["-bash", "+late_search"] });
-	expect(modified.active.sort()).toEqual(["edit", "late_search", "read", "write"]);
+	const modified = await childTools([path], { tools: ["-bash", "-late_search"] });
+	expect(modified.active).toContain("code_search");
+	expect(modified.active).not.toContain("bash");
+	expect(modified.all).not.toContain("late_search");
 });
 
 test("an embedder tool keeps its name over a parent extension's", async () => {

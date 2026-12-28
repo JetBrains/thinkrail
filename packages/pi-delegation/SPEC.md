@@ -534,17 +534,18 @@ run-scoped signal. Non-user paths retain their behavior.
     unbound, every child `read` of an image there returned pi's `[Image omitted…]` note. The hook
     sits on `DelegationBindings` beside the factory sets, keeping decision #3's firewall: the
     settings manager stays infrastructure no consumer shapes per child.
-32. **Every child loads its parent's extensions: hooks always, new tools only by name** (issue #545;
+32. **Every child loads its parent's extensions: hooks always, tools unless its `tools`
+    limits them** (issue #545;
     supersedes the first form of this decision, where only the owner of the model's provider followed,
     and #25's "never inheritance"). A permission guard the user installed must stop a child too, at
     every depth, whatever the role or its `extensions` flag. `ParentContext.extensionPaths` projects the
     files the parent has loaded; `src/parentExtensions.ts` owns the rules:
     - **Hooks run** ahead of the embedder's, as in the parent.
-    - **Tools:** a parent extension's tool is used when the child already has that name (a sandboxed
-      `bash`) or its `tools` names it. Any other is never registered, so no script reaches it either; a
-      registration at `session_start` or later passes the same check. "Already has" is the child's
-      default selection when `tools` is absent or only modifies it; a plain `tools` list is matched
-      here with pi's `*` rule, since pi's allowlist keeps every MCP-named tool registered for scripts.
+    - **Tools:** a child without `tools` gets every tool of its parent's extensions, a replaced `bash`
+      and new ones, as a chat does. A plain `tools` list limits them, matched here with pi's `*` rule,
+      since pi's allowlist keeps every MCP-named tool registered for scripts. `-name` removes one. A tool
+      left out is never registered, so no script reaches it either; a registration at `session_start` or
+      later passes the same check. `excludeTools` stays pi's.
       A tool one of the child's factories registered at load keeps its name.
     - **Commands** are not registered in a child, at load or later: its prompts are written by a model,
       and a task that starts with `/deploy` must reach the child's model, not run the user's command.
@@ -559,9 +560,11 @@ run-scoped signal. Non-user paths retain their behavior.
       `onExtensionError`; the child still runs, since the core cannot tell a guard from any other extension.
     - **Trust and provenance** are the embedder's: explicit paths are not trust-gated, so the projection
       honours the child's trust ([[submodule-server-agent]]). A child loads nothing its parent does not.
-    Both reasons #25 gave against inheritance are met: a tool that waits for a human is a new tool and
-    stays out, and a second load in the same folder is a cached import. Rejected: an opt-in per agent
+    Both reasons #25 gave against inheritance are met: a dialog in a headless child is cancelled at
+    once, so it cannot hang, and a second load in the same folder is a cached import. Rejected: an opt-in per agent
     file (the guard is off until found), only extensions without tools (a sandboxed `bash` would be
-    lost), all tools (a second tree of agents the core cannot stop).
+    lost), new tools only when `tools` names them (an extension's author expects its tool in every session).
+    Accepted cost: a tool that starts agents of its own does so in a child too, as in a chat, and the core
+    can neither list nor stop them.
     Not covered: instances in one folder share module state; `ctx.modelRegistry` still reaches the shared
     runtime; pure pi (its `ctx` does not carry the loaded files) and resource contexts.
