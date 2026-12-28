@@ -2,8 +2,13 @@ import { expect, test } from "bun:test";
 import type { GatewayState } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { GatewayRequestError, hostDestination } from "./api";
-import { GatewayAdminView, type GatewayAdminViewProps, parseModels } from "./GatewayAdmin";
-import { gatewayErrorKey } from "./GatewayApp";
+import {
+	GatewayAdminView,
+	type GatewayAdminViewProps,
+	parseModels,
+	sameBackend,
+} from "./GatewayAdmin";
+import { GatewayOpenHost, gatewayErrorKey } from "./GatewayApp";
 
 const STATE: GatewayState = {
 	access: {
@@ -85,6 +90,15 @@ test("people show their host, an admin tag and revoked models; the admin person 
 	expect(dana).toContain("Shared models revoked");
 	expect(dana).toContain("Restore shared models");
 	expect(dana).toContain("gateway-person-remove");
+});
+
+test("a container backend that cannot run names its engine, not systemd", () => {
+	const markup = render({
+		...STATE,
+		spawner: { kind: "container", engine: "docker", image: "thinkrail-host:1" },
+	});
+	expect(markup).toContain("Host status unknown · Docker is not reachable on this server");
+	expect(markup).not.toContain("systemd");
 });
 
 test("a waiting join shows its code; usage shows each person's counts; a shared key is never shown", () => {
@@ -181,4 +195,34 @@ test("each person's devices are listed; one can be added or revoked, but not the
 	expect(danaRow.match(/gateway-device-revoke/g)).toHaveLength(2);
 	expect(markup.match(/gateway-invite-link/g)).toHaveLength(1);
 	expect(danaRow.split('data-testid="gateway-invites"')[0]).toContain("gateway-invite-link");
+});
+
+test("the page that waits for a person's host shows a sized loading bar and a line of text", () => {
+	const markup = renderToStaticMarkup(<GatewayOpenHost />);
+	expect(markup).toContain("Starting your workspace");
+	expect(markup).toContain(
+		'class="flex w-full max-w-sm flex-col gap-12" data-testid="gateway-waiting"',
+	);
+});
+
+test("only a change of backend moves where chats and files live", () => {
+	const docker = { kind: "container", engine: "docker", image: "a" } as const;
+	expect(sameBackend({ kind: "os-user" }, docker)).toBe(false);
+	expect(sameBackend(docker, { kind: "os-user" })).toBe(false);
+	expect(sameBackend(docker, { ...docker, engine: "podman" })).toBe(false);
+	expect(sameBackend(docker, { ...docker, image: "b", network: "n" })).toBe(true);
+});
+
+test("a waiting row says when approving makes the person an admin, and not for a new device of a person", () => {
+	const [join] = STATE.access.pending;
+	if (!join) throw new Error("no join");
+	const withJoin = (extra: Partial<typeof join>): GatewayState => ({
+		...STATE,
+		access: { ...STATE.access, pending: [{ ...join, ...extra }] },
+	});
+	expect(render(STATE)).not.toContain("Will be an admin");
+	expect(render(withJoin({ role: "owner" }))).toContain("Will be an admin");
+	expect(render(withJoin({ role: "owner", forPersonId: "p_dana" }))).not.toContain(
+		"Will be an admin",
+	);
 });
