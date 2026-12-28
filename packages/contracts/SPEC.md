@@ -1813,7 +1813,8 @@ so an already-loaded old client clears retired markers after reconnect. No activ
   Node-only carries *what* it mirrors, never *which pi version it was last checked against*: those
   markers had to be hand-edited across several files on every bump and nothing verified them. A
   UI-relevant lifecycle member must be explicit here (especially the host-enriched `agent_settled`, and
-  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats);
+  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats, or to a
+  `message_end` for an extension notice);
   UI-irrelevant session events may remain unmodelled and ignored. Re-audit a
   mirror when a bump's changelog touches it, not because a comment names a version.
 - **Type-only, from the package roots, always** (type-only imports are erased by
