@@ -354,6 +354,11 @@ restart and toggle-reload regressions on upgrades.
   `registerTool` and `registerCommand` write through `extension.tools.set` and `extension.commands.set`,
   that the runtime's provider methods still receive the extension path, and that `extensionsOverride` runs
   before the session is built; run `parentExtensions.test.ts` on every upgrade.
+- **Live `hasUI` in children** — [[module-pi-delegation]], `assemble` in `src/service.ts` (decision #33). Pi
+  derives `ctx.hasUI` from whether a UI context was bound, once. A child's questions reach somebody only
+  while a client is connected, so the runner's public `hasUI` method is wrapped before bind. **Removal
+  gate:** a UI context that can report its own availability. Re-verify that `createContext` reads
+  `runner.hasUI()` on each access; `childExtensions.test.ts` covers both answers.
 - **Extension providers in the shared catalog** — [[submodule-server-agent]], the user-extension pass in
   `piRuntime.ts` (`registerUserExtensionProviders`, #1351). Pi applies the queued
   `pendingProviderRegistrations` / `pendingNativeProviderRegistrations` / `pendingVirtualModelRegistrations`

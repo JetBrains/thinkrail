@@ -74,6 +74,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setExtUiReach,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -98,6 +99,7 @@ import {
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
 	settleSessionsForShutdown,
+	settleUnreachableChildQuestions,
 	setWorkspaceToolsHost,
 	watchUserMcpConfig,
 } from "../agent";
@@ -466,6 +468,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				releaseInvitation(clientKey);
 				cancelMcpProbesOwnedBy(clientKey);
 				hostSearch().forgetClient(clientKey);
+				settleUnreachableChildQuestions();
 			}, CLIENT_REPLAY_RETENTION_MS),
 		);
 	};
@@ -1236,17 +1239,29 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		}
 	});
 
+	const admitsSession = (sessionId: string) => {
+		const workspaceId = getSessionAttribution(sessionId);
+		return admitsScope(workspaceId === undefined ? {} : { workspaceId });
+	};
+	setExtUiReach((sessionId) => {
+		const admits = admitsSession(sessionId);
+		return [...sockets.values()].some(
+			(socket) => socket.isSubscribed(WS_CHANNELS.piExtensionUi) && admits(socket),
+		);
+	});
 	setExtUiPublisher((request, audience) => {
-		const workspaceId = getSessionAttribution(request.sessionId);
-		const aboutChat = workspaceId !== undefined && isChatWorkspaceId(workspaceId);
+		const admits = admitsSession(request.sessionId);
 		fanOut(
 			WS_CHANNELS.piExtensionUi,
-			({ data: { protocolVersion } }) =>
-				(!audience ||
-					((audience.belowProtocol === undefined || protocolVersion < audience.belowProtocol) &&
-						(audience.atLeastProtocol === undefined ||
-							protocolVersion >= audience.atLeastProtocol))) &&
-				(!aboutChat || seesChats(protocolVersion)),
+			(socket) => {
+				const { protocolVersion } = socket.data;
+				return (
+					(audience?.belowProtocol === undefined || protocolVersion < audience.belowProtocol) &&
+					(audience?.atLeastProtocol === undefined ||
+						protocolVersion >= audience.atLeastProtocol) &&
+					admits(socket)
+				);
+			},
 			pushTo(
 				WS_CHANNELS.piExtensionUi,
 				JSON.stringify({ channel: WS_CHANNELS.piExtensionUi, data: request }),
@@ -1424,6 +1439,7 @@ function restoreSeamDefaults(): void {
 	setArtifactsPublisher(null);
 	setSessionPublisher(() => {});
 	setExtUiPublisher(() => {});
+	setExtUiReach(() => false);
 	setLoginPublisher(() => {});
 	setJbcentralAppliedPublisher(() => {});
 	setJbcentralChangedPublisher(() => {});

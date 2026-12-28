@@ -3,6 +3,7 @@ import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type {
 	ExtensionContext,
 	ExtensionError,
+	ExtensionUIContext,
 	InlineExtension,
 	ModelRegistry,
 	ModelRuntime,
@@ -197,6 +198,19 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 		extensionPaths?: readonly string[];
 	};
 
+export interface ChildUiRequest {
+	readonly parentSessionId: string;
+	readonly info: Readonly<ChildInfo>;
+	/** Aborts once the child's current run is cancelled or the child is disposed. */
+	signal(): AbortSignal;
+}
+
+export interface ChildUi {
+	context: ExtensionUIContext;
+	/** Whether a question would reach somebody now: the child's `ctx.hasUI`. */
+	isAvailable(): boolean;
+}
+
 export interface DelegationBindings {
 	resolveParent?: (sessionId: string) => ParentContext | undefined;
 	delegationRoot?: string;
@@ -212,6 +226,8 @@ export interface DelegationBindings {
 	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
 	/** An extension failed to load or run in a child of this parent. */
 	onExtensionError?: (parentSessionId: string, error: ExtensionError) => void;
+	/** Where the hooks of this parent's children ask; absent, they run without a UI. */
+	childUi?: (child: ChildUiRequest) => ChildUi;
 }
 
 export type HistoryCaptureSource =

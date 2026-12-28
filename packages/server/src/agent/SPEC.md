@@ -792,7 +792,8 @@ re-opened transcripts provider-valid.
     common gate-before-a-tool case; parallel calls stay unanchored rather than guess), and
     `selectForToolCall` anchors explicitly and carries the call's `toolInput` (the MCP guard). `setExtUiPublisher`
     (server→client push seam; an optional `ExtUiAudience` narrows a push by `belowProtocol` and/or
-    `atLeastProtocol`), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
+    `atLeastProtocol`), `setExtUiReach` / `extUiReachesClient` (host probe: would a dialog of this chat reach
+    a connected client now), `resolveExtUi` (browser reply), `cancelExtUiForSession` (on dispose, and once pi accepts a
     user message — a steer or follow-up pi `"queued"`, or an idle prompt whose `preflightResult` says
     `"started"`/`"queued"` — which then answers every pending dialog of that chat; a message an input
     extension `"handled"`, or one preflight rejects (no model, no credentials), leaves the dialog open, and
@@ -1451,6 +1452,14 @@ re-opened transcripts provider-valid.
     deferred on a busy parent leaves them in its loader, and an explicit path would load them anyway.
     `onExtensionError` logs a failure in a child and shows it in the parent chat, except
     `register_mcp_server`: a child connects no MCP servers by design.
+  - `childQuestions` — bound as `childUi` (core decision #33). `ctx.ui.confirm` / `select` / `input` from a
+    child's hook open the normal extension dialog of the **parent** chat, titled `Subagent "<role>": …`.
+    The result is `false` / `undefined` when the child stops, the parent is gone, or no connected client
+    can show the chat; `ctx.hasUI` is then false too. An open question survives a short
+    disconnect: the host calls `settleUnreachableChildQuestions` when it forgets a client. What cancels
+    the parent's own dialogs (a new message there, an interrupt) cancels these too. Notifications,
+    statuses and widgets of a child stay silent, and `editor` answers `undefined`, since pi gives it no
+    signal to close it with.
   - `packages/` ([[submodule-server-agent-packages]]) — pi packages as a thing the host can list and
     change: the read-only catalog (packages, loose extension files, the two host built-ins; chips and
     load errors are what a chat's loader last recorded — `buildResourceLoader`'s `extensionsOverride`
@@ -1659,7 +1668,7 @@ re-opened transcripts provider-valid.
   (their shared `provider.changed` seam); `piLoginOptions` (pi login options
   carrying the lazily created installation device id, for `auth`);
   `completeOnce`/`pickModel` +
-  `OneShotRequest`/`OneShotResult`/`ModelTier`; the `webUiContext` seams (including `publishSessionNotice`);
+  `OneShotRequest`/`OneShotResult`/`ModelTier`; `settleUnreachableChildQuestions`; the `webUiContext` seams (including `publishSessionNotice`);
   `recheckAnthropicExtraUsage` / `disableAnthropicExtraUsageWarning` / `globalProviderWarnings` (see
   Billing warnings); the `toolResponses` mailbox
   and pure helpers (`createToolResponseWaiters`/`toolResponseSessionServices`/`assessRespondability`/
