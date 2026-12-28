@@ -343,18 +343,22 @@ restart and toggle-reload regressions on upgrades.
   Argument completions return full replacement values because pi's autocomplete replaces the whole
   argument text. Recheck `docs/extensions.md` (Mode Behavior, `registerCommand`) on every bump; the
   parity gate's command cases and `extension.test.ts` cover the modes.
-- **Provider-registration provenance** — [[submodule-server-agent]], `recordProviderOwners` in the
-  session loader's `extensionsOverride` ([[module-pi-delegation]] decision #32). Pi keeps no
-  provider-to-extension provenance: `LoadExtensionsResult.runtime.pendingProviderRegistrations` /
-  `pendingNativeProviderRegistrations` carry `extensionPath` only until `bindCore` flushes them, and the
-  post-bind `registerProvider` it installs drops the path. The host reads the queues during every session
-  load; a provider registered only after binding stays unowned, so its children keep the narrow set.
-  Children use the same queues the other way: a child drops its owners' queued registrations before
-  bind, so the shared runtime keeps the parent's; a post-bind re-registration would still replace it.
-  **Removal gate:** a public surface naming the providers each extension registered. Re-verify that the
-  queues still carry `extensionPath` and are filled before `extensionsOverride` runs; run the provider-owner
-  regressions in `agent/extensions.test.ts`, `agent/delegation.test.ts` and `pi-delegation`'s
-  `service.test.ts` on every upgrade.
+- **Parent extensions in children** — [[module-pi-delegation]], `src/parentExtensions.ts` (decision #32).
+  Pi can load an extension file whole or not at all, and exclude tools only by names known up front. The
+  child's `extensionsOverride` therefore removes the tools a child's `tools` leaves out from the public `Extension.tools` map and
+  guards its `set`, which `pi.registerTool` calls at any time; it empties `Extension.commands` and ignores
+  its `set` the same way, since `prompt()` runs a command that a task's text starts with; and it drops the
+  queued provider registrations, then wraps the provider methods `bindCore` installs on the shared
+  `ExtensionRuntime`. Loads take turns because pi's import cache holds one cwd. **Removal gate:** a
+  per-extension tool and command filter and a load without provider registration. Re-verify that
+  `registerTool` and `registerCommand` write through `extension.tools.set` and `extension.commands.set`,
+  that the runtime's provider methods still receive the extension path, and that `extensionsOverride` runs
+  before the session is built; run `parentExtensions.test.ts` on every upgrade.
+- **Live `hasUI` in children** — [[module-pi-delegation]], `assemble` in `src/service.ts` (decision #36). Pi
+  derives `ctx.hasUI` from whether a UI context was bound, once. A child's questions reach somebody only
+  while a client is connected, so the runner's public `hasUI` method is wrapped before bind. **Removal
+  gate:** a UI context that can report its own availability. Re-verify that `createContext` reads
+  `runner.hasUI()` on each access; `childExtensions.test.ts` covers both answers.
 - **Extension providers in the shared catalog** — [[submodule-server-agent]], the user-extension pass in
   `piRuntime.ts` (`registerUserExtensionProviders`, #1351). Pi applies the queued
   `pendingProviderRegistrations` / `pendingNativeProviderRegistrations` / `pendingVirtualModelRegistrations`

@@ -1511,7 +1511,7 @@ test("the base set loads for every child, opted into extensions or not, ahead of
 	}
 });
 
-test("a child loads the parent extension that owns its model's provider, opted into extensions or not", async () => {
+test("a child loads its parent's extensions, so a provider that serves only observed sessions serves it", async () => {
 	const seen = new Set<string>();
 	const seenKey = Symbol.for("pi-delegation-test:observed-sessions");
 	(globalThis as Record<symbol, unknown>)[seenKey] = seen;
@@ -1544,7 +1544,7 @@ test("a child loads the parent extension that owns its model's provider, opted i
 						cwd: parentCwd,
 						model: parent.model,
 						thinkingLevel: parent.thinkingLevel,
-						providerExtensionPaths: (provider: string) => (provider === "bound" ? [owner] : []),
+						extensionPaths: [owner],
 					}
 				: undefined,
 		delegationRoot,
@@ -1566,11 +1566,6 @@ test("a child loads the parent extension that owns its model's provider, opted i
 		expect(outcome.status).toBe("completed");
 		expect(outcome.finalText).toBe("SERVED");
 		expect(seen.has(bound.sessionId)).toBe(true);
-
-		faux.setResponses([fauxAssistantMessage("PLAIN")]);
-		const plain = await owning.createChild(subagentSpec());
-		expect((await plain.runQueued("Go.")).finalText).toBe("PLAIN");
-		expect(seen.has(plain.sessionId)).toBe(false);
 	} finally {
 		await owning.disposeChildrenOf(parent.sessionId);
 		runtime.unregisterProvider("bound");
@@ -1578,7 +1573,7 @@ test("a child loads the parent extension that owns its model's provider, opted i
 	}
 });
 
-test("a child's owner extension never replaces the provider its parent registered", async () => {
+test("a child's instance of a parent extension never replaces the provider its parent registered", async () => {
 	const globals = globalThis as Record<symbol, unknown>;
 	const fauxKey = Symbol.for("pi-delegation-test:faux");
 	globals[fauxKey] = faux;
@@ -1644,7 +1639,7 @@ test("a child's owner extension never replaces the provider its parent registere
 						cwd,
 						model: owning.model,
 						thinkingLevel: owning.thinkingLevel,
-						providerExtensionPaths: (provider: string) => (provider === "replayed" ? [owner] : []),
+						extensionPaths: [owner],
 					}
 				: undefined,
 		delegationRoot,

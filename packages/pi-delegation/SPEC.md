@@ -89,8 +89,8 @@ creation after source-chat disposal, unchanged parent behavior, and zero-worker 
   model refs and nested configuration are detached before admission can await; records and their
   `info` values are frozen copies.
 - Release closes all admission synchronously, signals every child before awaiting any teardown,
-  settles in-flight assembly, emits/awaits each resource child's `session_shutdown`, disposes
-  sessions, then removes registration/context/pacing references. Concurrent release/disposal
+  settles in-flight assembly, shuts each child session down, then removes registration/context/pacing
+  references. Concurrent release/disposal
   share their existing settlement promises; borrowed runtimes are never disposed.
 - Capture serializes one v3 header and exactly the selected ancestor path. `null` is an explicit
   empty branch (`[]`, not `getBranch(null)`). Validation checks identity, shape, ancestry, cuts,
@@ -140,8 +140,8 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   transcript repair; repair policy and synthesized tool results remain host-owned.
 - `DelegationBindings` — everything host-specific: `resolveParent` (optional for resource-only services; parent creation requires it and a live result; returns
   `ParentContext` — `Pick<ExtensionContext, "cwd" | "model" | "thinkingLevel">` plus optional
-  `isProjectTrusted`, `modelRuntime`, `modelRegistry` and `providerExtensionPaths` fields
-  (`providerExtensionPaths(provider)`: the parent's loaded extension paths that registered `provider`,
+  `isProjectTrusted`, `modelRuntime`, `modelRegistry` and `extensionPaths` fields
+  (`extensionPaths`: the extension files the parent has loaded, which every child loads too,
   decision #32). `isProjectTrusted` is the pi-level
   project trust a child's settings manager receives (asked at creation and again at the revalidation
   below): trust is part of the context a child derives from its parent, so a child never loads more of
@@ -170,7 +170,7 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   in pi diagnostics — `buildChildSettings` (decision #31), and optional `isModelAllowed(model)` (host
   model-admission predicate enforced on explicit, inherited, pi-auto-picked and resource-child models;
   absent allows every runtime model), optional `attachChild(ctx)` (per-child host attachments) and
-  `runLimiter` (the shared host-wide limiter) — both under Nesting below.
+  `runLimiter` (the shared host-wide limiter) — both under Nesting below, `onExtensionError` (decision #32) and `childUi` (decision #36).
 - Storage helpers: `defaultDelegationRoot` / `delegationSessionDir` / `deriveChildSessionFile`
   (post-restart transcript reads) / `DEFAULT_SCOPE`.
 - The contract types themselves (incl. `DelegationError`/`DelegationErrorCode`) — enumerated and
@@ -255,7 +255,7 @@ stateDiagram-v2
 | Result collection | Registry snapshot via `findChild(id)`: terminal → final output + details, marks `collected`; running → status snapshot (not an error); unknown id → error naming the restart-loss case + the derived transcript path. The subagent layer treats `collected` as "the parent already has it" and drops the pending completion message. |
 | Join / wait-all | **Not core.** Engine control flow over `run-terminal` events / run promises: join = `Promise.all` over run outcomes; fan-out = spawns sharing a dependency (the semaphore paces them); fail-fast = one shared `AbortController` across sibling `RunOptions.signal`s. |
 | Turn cap | `RunOptions.maxTurns`: on cap, `steer()` a wrap-up instruction, then `abort()`. No wall-clock timeout (provider retries are pi's job). |
-| Abort / dispose | `signal` in `RunOptions` (tool abort, engine fail-fast) and `ChildHandle.abort()` both cancel the active run through one run-scoped signal. The handle path must cancel a run that is still **queued**, not merely call `abort()` on its idle pi session: queued cancellation resolves immediately while the eventual slot grant is handed straight back, and no provider work starts (PR #302 review finding, regression-pinned). A running cancellation aborts the pi session. `ChildHandle.dispose()` first marks the child disposed, cancels through that same signal, and awaits the run's terminal settlement before disposing the pi session and removing the child; a queued run therefore cannot hang behind a sibling or emit terminal lifecycle work after `child-disposed` (follow-up PR #302 review finding, regression-pinned). Every child owns one shared teardown promise: concurrent handle disposal and parent disposal both await it, so `disposed` means admission is closed rather than teardown is already complete. Parent dispose → `disposeChildrenOf` cascade, which includes already-disposing children still registered to that parent, then **marks every captured child disposed and signals every active run synchronously before awaiting any shared teardown**; it cannot return while child work is still settling (second follow-up PR #302 review finding, regression-pinned). Aborting a running child frees its semaphore slot, and an unmarked or uncancelled queued sibling could otherwise issue provider work or remain pending during the cascade. A mid-turn parent abort kills only awaited (foreground) runs via their signals; detached runs survive turn aborts. |
+| Abort / dispose | `signal` in `RunOptions` (tool abort, engine fail-fast) and `ChildHandle.abort()` both cancel the active run through one run-scoped signal. The handle path must cancel a run that is still **queued**, not merely call `abort()` on its idle pi session: queued cancellation resolves immediately while the eventual slot grant is handed straight back, and no provider work starts (PR #302 review finding, regression-pinned). A running cancellation aborts the pi session. `ChildHandle.dispose()` first marks the child disposed, cancels through that same signal, and awaits the run's terminal settlement before disposing the pi session and removing the child; a queued run therefore cannot hang behind a sibling or emit terminal lifecycle work after `child-disposed` (follow-up PR #302 review finding, regression-pinned). Every child owns one shared teardown promise: concurrent handle disposal and parent disposal both await it, so `disposed` means admission is closed rather than teardown is already complete. Parent dispose → `disposeChildrenOf` cascade, which includes already-disposing children still registered to that parent, then **marks every captured child disposed and signals every active run synchronously before awaiting any shared teardown**; it cannot return while child work is still settling (second follow-up PR #302 review finding, regression-pinned). **Shutdown:** every child session, parent- or resource-owned, registered or abandoned during preparation, gets exactly one `session_shutdown` before disposal, so extensions release the timers and connections they hold per session. Its handlers share a 2 s budget, inside the embedder's own shutdown budget; a handler that never settles loses its context and cannot hold the cascade. Aborting a running child frees its semaphore slot, and an unmarked or uncancelled queued sibling could otherwise issue provider work or remain pending during the cascade. A mid-turn parent abort kills only awaited (foreground) runs via their signals; detached runs survive turn aborts. |
 | Restart | Foreground dangling toolCalls → healed by the embedder's generic transcript repair (ThinkRail: `repairDanglingToolCalls`). Registry is in-memory: detached runs are lost (accepted); transcripts remain on disk and stay openable. |
 
 A parent id has a replaceable in-memory lifetime. `disposeChildrenOf(parent)` rotates that lifetime
@@ -301,8 +301,8 @@ to treat lifecycle snapshots as terminal authority.
 The child's resource loader is **narrow by default**: no discovered extensions, no prompt
 templates, no themes; context files, skills, and the embedder's curated extension set
 (`extensions: true` — decision #25) are explicit `SessionOptions` opt-ins, and only the embedder's
-hook-only base set (same decision) and the parent-projected owners of the child model's provider
-(decision #32) load unconditionally; `systemPrompt` maps to `systemPromptOverride`. Model/thinking
+hook-only base set (same decision) and the parent's projected extensions (decision #32) load
+unconditionally; `systemPrompt` maps to `systemPromptOverride`. Model/thinking
 default to the live parent's current values; `cwd` is the parent's. Runtime precedence is parent
 `modelRuntime` → service `modelRuntime` → cached self-created runtime. The self-created path caches a separate runtime and mirrored-registration set per parent
 lineage; `disposeChildrenOf(parent)` drops that cache entry with the lineage. It mirrors the parent's
@@ -516,12 +516,12 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
 24. **`RunSnapshot.errorMessage`** (review round 2): the terminal snapshot keeps an errored run's
     reason — without it, a detached error collected later via `get_subagent_result` carried zero
     diagnostic (the completion message had it, the collection path didn't).
-25. **Child extensions: a curated, embedder-bound set — never inheritance, never disk discovery**
-    (user round). `SessionOptions.extensions: true` loads exactly
+25. **Embedder child extensions: a curated, bound set, never disk discovery** (user round; the user's
+    own extensions follow decision #32). `SessionOptions.extensions: true` loads exactly
     `DelegationBindings.childExtensionFactories` (pi's loader loads injected factories even under
     `noExtensions` — verified); the `tools` allowlist gates which of the set's tools are callable;
-    a child loading any factory is bound `mode: "print"` (headless — `ctx.hasUI` false, dialogs
-    skipped). It also loads `DelegationBindings.childInstalledExtensionFactories` after the
+    a child is bound `mode: "print"` (headless — `ctx.hasUI` false, dialogs
+    skipped) unless the embedder binds `childUi` (decision #36). It also loads `DelegationBindings.childInstalledExtensionFactories` after the
     curated set and a resource's factories, so a third-party factory never takes a tool name from
     them (pi gives a name to its first registration); the core's tool-less cancelled-prompt hook
     still loads after all of them, so an installed `input` hook that resumes after cancellation
@@ -532,9 +532,9 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
     guard; the image guard was made necessary by decision #31's raw-image settings — PR #657 review:
     custom agents default to no extensions, so an opt-in guard left them unguarded). A tool
     registered there would reach children that never opted in, so keeping the set tool-free is the
-    embedder's contract; the core does not police it. Literal "inherit the parent's extensions" is
-    rejected: interactive tools (ask_user_question) hang a hidden non-interactive child, and blanket
-    loading multiplies heavy extensions per child (gotgenes' documented V8-heap incident class).
+    embedder's contract; the core does not police it. The parent's own *factories* are never inherited:
+    they are per-session host bindings, and interactive tools (ask_user_question) would hang a hidden
+    non-interactive child.
     **Subsessions still ride
     the delegation core** — a subsession IS `createChild({visibility: "listed", interactive: true,
     origin: fresh | fork})`, with the core owning creation, lineage, the registry, and lifecycle
@@ -578,32 +578,47 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
     unbound, every child `read` of an image there returned pi's `[Image omitted…]` note. The hook
     sits on `DelegationBindings` beside the factory sets, keeping decision #3's firewall: the
     settings manager stays infrastructure no consumer shapes per child.
-32. **Provider owners follow the model** (2026-10, user-settled). Runtime sharing and registration
-    replay (#26) carry a provider's config, not behaviour its extension implements in session hooks. A
-    provider extension may serve only sessions it observed: one that keys each request by the session's
-    exact assembled system prompt (recorded by its own `before_agent_start` / `agent_start` /
-    `turn_start` hooks) and runs its backend in the cwd its `session_start` hook recorded refuses every
-    narrow child on its model. A child therefore also loads, by path, what its parent projects through
-    `ParentContext.providerExtensionPaths(model.provider)`, whether or not it opted into `extensions`:
-    that extension makes the model work rather than adding a capability. It loads for its hooks, not
-    its provider: the child drops the registrations its owners queue at load, so the borrowed runtime
-    keeps the parent's instead of switching the parent to the child's closures. The child loads nothing
-    its parent does not, and explicit paths are not trust-gated, so the projection honours the child's
-    trust; provenance is the embedder's, because pi exposes none once a runner binds
-    ([[submodule-server-agent]]). Rejected: inheriting the parent's extensions (#25's reasons stand), a
-    user-curated package list (the failure stays until configured), changing such an extension (it
-    cannot learn an unobserved session's cwd), reaching into its private state, and a child-scoped
-    runtime for the owner's own registration (it would lose the parent's runtime-only provider state).
-    Not covered: owners keeping per-instance session state (children reach the parent's instance), an
-    owner re-registering after binding, `session_shutdown` for parent-owned children (unchanged, so
-    owners keep per-child state), pure pi (its `ctx` carries no provenance) and resource contexts.
+32. **Every child loads its parent's extensions: hooks always, tools unless its `tools`
+    limits them** (issue #545;
+    supersedes the first form of this decision, where only the owner of the model's provider followed,
+    and #25's "never inheritance"). A permission guard the user installed must stop a child too, at
+    every depth, whatever the role or its `extensions` flag. `ParentContext.extensionPaths` projects the
+    files the parent has loaded; `src/parentExtensions.ts` owns the rules:
+    - **Hooks run** ahead of the embedder's, as in the parent.
+    - **Tools:** a child without `tools` gets every tool of its parent's extensions, a replaced `bash`
+      and new ones, as a chat does. A plain `tools` list limits them, matched here with pi's `*` rule,
+      since pi's allowlist keeps every MCP-named tool registered for scripts. `-name` removes one. A tool
+      left out is never registered, so no script reaches it either; a registration at `session_start` or
+      later passes the same check. `excludeTools` stays pi's.
+      A tool one of the child's factories registered at load keeps its name.
+    - **Commands** are not registered in a child, at load or later: its prompts are written by a model,
+      and a task that starts with `/deploy` must reach the child's model, not run the user's command.
+    - **Providers:** the child runs on the parent's runtime, so its instance of an extension changes no
+      provider or virtual model there, at load or later (a shutdown hook that unregisters its provider
+      would otherwise take the parent's away). A provider that serves only sessions its extension
+      observed works, because the hooks run in the child.
+    - **Loading:** loads take turns in the process, with other work between two, because pi caches imports
+      for one cwd at a time and an uncached import blocks the event loop. Children in one folder reuse the
+      cached import. A turn ends after 10 s even if a factory still waits.
+    - **Failure:** an extension that does not load or throws in the child is reported through
+      `onExtensionError`; the child still runs, since the core cannot tell a guard from any other extension.
+    - **Trust and provenance** are the embedder's: explicit paths are not trust-gated, so the projection
+      honours the child's trust ([[submodule-server-agent]]). A child loads nothing its parent does not: a
+      nested child gets its parent's files that the top chat still projects.
+    Both reasons #25 gave against inheritance are met: a dialog in a headless child is cancelled at
+    once, so it cannot hang, and a second load in the same folder is a cached import. Rejected: an opt-in per agent
+    file (the guard is off until found), only extensions without tools (a sandboxed `bash` would be
+    lost), new tools only when `tools` names them (an extension's author expects its tool in every session).
+    Accepted cost: a tool that starts agents of its own does so in a child too, as in a chat, and the core
+    can neither list nor stop them.
+    Not covered: instances in one folder share module state; `ctx.modelRegistry` still reaches the shared
+    runtime; pure pi (its `ctx` does not carry the loaded files) and resource contexts.
 33. **Nesting is lineage and lifetime only** (2026-12, sub-step 2 of the subagent-capabilities task).
     The core lets a child parent, records depth and root, cascades stop/teardown down the subtree, cancels
     stragglers at run end, hands the embedder per-child attachments and offers a shared host limiter;
     capability rules, budgets and joining stay in [[module-pi-subagents]]. Rejected: nested storage
     directories (a reader would need the whole path), a host cap counted per tree (it grows with fan-out),
-    lending a parent's slot to its children (deadlock), background grandchildren that outlive their child,
-    and `session_shutdown` to parent-owned children (decision #32 keeps owners' per-child state).
+    lending a parent's slot to its children (deadlock) and background grandchildren that outlive their child.
 34. **Peers are host chats, not `listed` children** (2026-12-18, sub-step 5 of the subagent-capabilities
     task). A peer chat ([[module-pi-subagents]] Peers) is an ordinary chat the embedder creates through its
     own chat path and links to its spawner with an entry in the peer's own transcript; the core neither
@@ -618,3 +633,13 @@ embedder's archive marks in-flight nested runs interrupted like direct ones.
     end, so the core keeps no merge-back policy and no per-run hook. Rejected: settling in the core's
     teardown (a child is reused across runs and resumes, and the report must carry each run's changes) and
     a relative or missing cwd (pi would resolve it against the host's process cwd).
+36. **A child's hooks may ask through the embedder** (issue #545). A guard that asks before `bash` needs
+    an answer, or it blocks everything in a child. `DelegationBindings.childUi` gives each child below
+    a session, at any depth, a UI context that asks in the chat at the top of its tree; the child is then bound `mode: "rpc"`, like an embedder's own chat.
+    - `signal()` aborts when the current run is cancelled or the child ends, before `session_shutdown`,
+      so no question outlives its child. The embedder turns an abort into pi's cancelled result.
+    - Until the child is registered, so in its `session_start` hooks, `signal()` is already aborted and
+      nobody is asked: creation has no handle to stop it by, so an open question there would hang the
+      parent's stop and disposal.
+    - `ctx.hasUI` follows `isAvailable()` live, because clients come and go during a child's life.
+    - Without the binding, and in resource children, a child stays headless. The core shows nothing itself.

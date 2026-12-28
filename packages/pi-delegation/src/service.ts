@@ -5,6 +5,7 @@ import {
 	type AgentSession,
 	createAgentSession,
 	DefaultResourceLoader,
+	type ExtensionError,
 	getAgentDir,
 	type InlineExtension,
 	type LoadExtensionsResult,
@@ -14,8 +15,16 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { captureBranch, captureSession, forkCaptured } from "./history";
 import { hostLimitMessage } from "./limiter";
+import {
+	admitsTool,
+	ignoreProviderChanges,
+	limitParentExtensions,
+	loadInTurn,
+	parentExtensionOwners,
+} from "./parentExtensions";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
+import { shutDownSession } from "./shutdown";
 import {
 	assertSegment,
 	DEFAULT_SCOPE,
@@ -27,6 +36,7 @@ import {
 import {
 	type ChildAttachment,
 	type ChildHandle,
+	type ChildUi,
 	type ChildView,
 	type ChildWorkspace,
 	type CreateChildSpec,
@@ -88,19 +98,26 @@ interface PreparedContext {
 	unsupportedProviders: Set<string>;
 }
 
+interface ParentLink {
+	extensionPaths: readonly string[];
+	onExtensionError?: (error: ExtensionError) => void;
+	ui?: ChildUi | undefined;
+}
+
 interface ChildEntry {
 	readonly record: SpawnRecord | ResourceSpawnRecord;
 	readonly semaphore: Semaphore;
 	readonly resource?: ResourceState;
 	readonly session: AgentSession;
 	readonly runtime?: ModelRuntime;
-	readonly providerPaths?: { provider: string; paths: readonly string[] };
+	readonly extensionPaths?: readonly string[];
 	readonly attachments?: readonly ChildAttachment[];
 	readonly listeners: Set<(e: LifecycleEvent) => void>;
 	handle?: ChildHandle;
 	snapshot?: RunSnapshot;
 	activeRun?: ActiveRun;
 	teardown?: Promise<void>;
+	readonly ended?: AbortController;
 	disposed: boolean;
 }
 
@@ -128,15 +145,8 @@ function repairResourceTranscript(manager: SessionManager): void {
 
 function withoutRegistrationsOf(
 	result: LoadExtensionsResult,
-	paths: readonly string[],
+	owners: ReadonlySet<string>,
 ): LoadExtensionsResult {
-	const owners = new Set(
-		result.extensions.flatMap((extension) =>
-			paths.includes(extension.resolvedPath) || paths.includes(extension.path)
-				? [extension.path]
-				: [],
-		),
-	);
 	const queued = ({ extensionPath }: { extensionPath: string }) => !owners.has(extensionPath);
 	const { runtime } = result;
 	runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter(queued);
@@ -787,14 +797,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			await abortActiveRun(entry).catch(() => {});
 			await activeRun.settled;
 		}
+		entry.ended?.abort();
 		if (entry.session.isStreaming) await entry.session.abort().catch(() => {});
 		if (!entry.resource) await disposeChildrenOf(entry.record.sessionId).catch(() => {});
 		try {
 			await closeAttachments(entry.attachments);
-			if (entry.resource)
-				await entry.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			await shutDownSession(entry.session);
 		} finally {
-			entry.session.dispose();
 			const lineage = lineageOf(entry);
 			if (lineage) {
 				children.delete(lineage.sessionId);
@@ -870,9 +879,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		thinkingLevel: SessionOptions["thinkingLevel"],
 		factories: InlineExtension[],
 		manager: SessionManager,
-		providerExtensionPaths: readonly string[] = [],
+		link: ParentLink = { extensionPaths: [] },
 		attachmentFactories: readonly InlineExtension[] = [],
 	): Promise<AgentSession> {
+		const parentExtensionPaths = link.extensionPaths;
 		const settingsManager =
 			bindings.buildChildSettings?.(cwd, projectTrusted) ??
 			SettingsManager.create(cwd, undefined, { projectTrusted });
@@ -885,18 +895,18 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			...(options.extensions === true ? (bindings.childInstalledExtensionFactories ?? []) : []),
 			dropCancelledPrompt,
 		];
+		let parentOwners: ReadonlySet<string> = new Set();
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,
 			agentDir: getAgentDir(),
 			settingsManager,
 			noExtensions: true,
-			additionalExtensionPaths: [...providerExtensionPaths],
-			...(providerExtensionPaths.length > 0
-				? {
-						extensionsOverride: (result: LoadExtensionsResult) =>
-							withoutRegistrationsOf(result, providerExtensionPaths),
-					}
-				: {}),
+			additionalExtensionPaths: [...parentExtensionPaths],
+			extensionsOverride: (result) => {
+				parentOwners = parentExtensionOwners(result, parentExtensionPaths);
+				limitParentExtensions(result, parentOwners, admitsTool(options.tools));
+				return withoutRegistrationsOf(result, parentOwners);
+			},
 			extensionFactories: childFactories,
 			noPromptTemplates: true,
 			noThemes: true,
@@ -907,7 +917,14 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				diagnostics: current.diagnostics,
 			}),
 		});
-		await resourceLoader.reload();
+		if (parentExtensionPaths.length === 0) await resourceLoader.reload();
+		else await loadInTurn(() => resourceLoader.reload());
+		const loaded = resourceLoader.getExtensions();
+		for (const path of parentExtensionPaths) {
+			if (loaded.extensions.some((extension) => extension.resolvedPath === path)) continue;
+			const error = loaded.errors.find((failure) => failure.path === path)?.error;
+			link.onExtensionError?.({ extensionPath: path, event: "load", error: error ?? "not loaded" });
+		}
 
 		const { session } = await createAgentSession({
 			cwd,
@@ -931,6 +948,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			...(options.tools !== undefined ? { tools: options.tools } : {}),
 			...(options.excludeTools !== undefined ? { excludeTools: options.excludeTools } : {}),
 		});
+		if (parentOwners.size > 0) ignoreProviderChanges(loaded.runtime, parentOwners);
 		try {
 			const effectiveModel = session.model;
 			if (effectiveModel && !isModelAllowed(effectiveModel))
@@ -947,14 +965,19 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				manager.appendModelChange(effectiveModel.provider, effectiveModel.id);
 			if (savedContext.thinkingLevel !== session.thinkingLevel)
 				manager.appendThinkingLevelChange(session.thinkingLevel);
-			if (childFactories.length > 0) await session.bindExtensions({ mode: "print" });
+			const { ui } = link;
+			if (ui) {
+				const runner = session.extensionRunner;
+				const hasUI = runner.hasUI.bind(runner);
+				runner.hasUI = () => hasUI() && ui.isAvailable();
+			}
+			await session.bindExtensions({
+				...(ui ? { mode: "rpc", uiContext: ui.context } : { mode: "print" }),
+				...(link.onExtensionError ? { onError: link.onExtensionError } : {}),
+			});
 			return session;
 		} catch (error) {
-			try {
-				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-			} finally {
-				session.dispose();
-			}
+			await shutDownSession(session);
 			throw error;
 		}
 	}
@@ -998,8 +1021,9 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const entry = children.get(sessionId);
 		if (!entry || entry.disposed || !("rootSessionId" in entry.record)) return undefined;
 		const rootSessionId = entry.record.rootSessionId;
-		if (!bindings.resolveParent?.(rootSessionId)) return undefined;
-		const { session, providerPaths } = entry;
+		const root = bindings.resolveParent?.(rootSessionId);
+		if (!root) return undefined;
+		const { session, extensionPaths = [] } = entry;
 		const captured = session.settingsManager.isProjectTrusted();
 		return {
 			cwd: session.sessionManager.getCwd(),
@@ -1007,11 +1031,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			thinkingLevel: session.thinkingLevel,
 			...(entry.runtime ? { modelRuntime: entry.runtime } : {}),
 			isProjectTrusted: () => {
-				const root = bindings.resolveParent?.(rootSessionId);
-				return captured && root !== undefined && trustOf(root);
+				const live = bindings.resolveParent?.(rootSessionId);
+				return captured && live !== undefined && trustOf(live);
 			},
-			providerExtensionPaths: (provider) =>
-				providerPaths?.provider === provider ? providerPaths.paths : [],
+			extensionPaths: extensionPaths.filter((path) => root.extensionPaths?.includes(path)),
 		};
 	}
 
@@ -1056,16 +1079,21 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			cwd,
 			delegationSessionDir(delegationRoot, scope, parentSessionId),
 		);
-		const providerPaths = model
-			? { provider: model.provider, paths: parent.providerExtensionPaths?.(model.provider) ?? [] }
-			: undefined;
+		const extensionPaths = parent.extensionPaths ?? [];
+		const { rootSessionId } = lineage;
 		let built: AgentSession | undefined;
 		let registered: ChildEntry | undefined;
+		const ended = new AbortController();
+		const signal = () => {
+			if (!registered) return AbortSignal.abort();
+			const run = registered.activeRun?.controller.signal;
+			return run ? AbortSignal.any([run, ended.signal]) : ended.signal;
+		};
 		const attachments =
 			bindings.attachChild?.({
 				sessionId: manager.getSessionId(),
 				parentSessionId,
-				rootSessionId: lineage.rootSessionId,
+				rootSessionId,
 				depth: lineage.depth,
 				info: Object.freeze({ ...spec.info }),
 				view: () => (built ? viewOf(built) : undefined),
@@ -1082,7 +1110,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				options.thinkingLevel ?? parent.thinkingLevel,
 				bindings.childExtensionFactories ?? [],
 				manager,
-				providerPaths?.paths ?? [],
+				{
+					extensionPaths,
+					onExtensionError: (error) => {
+						if (!registered?.disposed) bindings.onExtensionError?.(rootSessionId, error);
+					},
+					ui: bindings.childUi?.({ rootSessionId, info: spec.info, signal }),
+				},
 				attachments.flatMap((attachment) => attachment.factories),
 			);
 		} catch (error) {
@@ -1095,12 +1129,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const trustChanged =
 			current !== undefined && session.settingsManager.isProjectTrusted() !== trustOf(current);
 		if (parentClosed || trustChanged) {
-			try {
-				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-			} finally {
-				session.dispose();
-				await closeAttachments(attachments);
-			}
+			await closeAttachments(attachments);
+			await shutDownSession(session);
 			throw new DelegationError(
 				"unknown-parent",
 				parentClosed
@@ -1117,9 +1147,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			record,
 			session,
 			runtime,
-			...(providerPaths ? { providerPaths } : {}),
+			extensionPaths,
 			attachments,
 			semaphore: semaphoreFor(parentSessionId),
+			ended,
 			listeners: new Set(),
 			disposed: false,
 		};
@@ -1333,7 +1364,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		);
 		const semaphore = resource.semaphore;
 		if (!semaphore) {
-			session.dispose();
+			await shutDownSession(session);
 			throw new DelegationError("disposed", "Resource pacing was released");
 		}
 		const entry: ChildEntry = {

@@ -13,6 +13,8 @@ export {
 	type ChildAttachmentContext,
 	type ChildHandle,
 	type ChildInfo,
+	type ChildUi,
+	type ChildUiRequest,
 	type ChildView,
 	type ChildWorkspace,
 	type CreateChildSpec,

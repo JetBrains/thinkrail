@@ -652,13 +652,13 @@ export function creditArtifactWrite(workspaceId: string, sessionId: string, path
 	const workspace = workspaceOf(workspaceId);
 	if (!workspace) return;
 	const token = `credit:${randomUUID()}`;
-	rememberWriter(workspace, sessionId, token, { path });
+	rememberWriter(workspace, sessionId, token, "write", { path });
 	try {
 		if (reconcile(workspace)) publish(workspaceId);
 	} catch (error) {
 		log.warn("artifacts reconcile failed", error);
 	} finally {
-		forgetToolWriter(workspaceId, token);
+		forgetWriters(workspaceId, sessionId, token);
 	}
 }
 

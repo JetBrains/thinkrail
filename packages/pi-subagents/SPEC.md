@@ -357,7 +357,9 @@ reuse. Per-call text (thoroughness) goes into the task message, notes (the vendo
 result; neither enters the system prompt. The tool set and `maxTurns` come from the effective
 profile (Capabilities below), not an unconditional recursion guard. `extensions: true` passes through
 to the core's curated-set opt-in (core decision #25) — which extensions that set holds is the
-**embedder's** choice, never this package's.
+**embedder's** choice, never this package's. The user's own extensions load in every child of a host
+that projects them, whatever `extensions` says; a definition's `tools` and the access below then limit
+their tools (core decision #32): a `read-only` or `verify` child gets none of their new ones.
 
 ## Capabilities
 

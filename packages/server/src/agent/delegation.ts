@@ -65,6 +65,7 @@ import {
 	writes,
 } from "pi-subagents";
 import { projectImages } from "../images";
+import { logger } from "../log";
 import { dataDir } from "../persistence";
 import { trashFile } from "../trash";
 import {
@@ -82,6 +83,7 @@ import {
 	archiveSubagentRun,
 	publishSessionResourcesChanged,
 } from "./chatResources";
+import { childQuestions } from "./childQuestions";
 import { trackCommandPorts } from "./commandPorts";
 import {
 	childBaseExtensionFactories,
@@ -100,6 +102,9 @@ import {
 	SUBAGENT_USAGE_KIND,
 	type SubagentUsage,
 } from "./subagentUsage";
+import { notifyExtensionError } from "./webUiContext";
+
+const log = logger("agent");
 
 export function delegationRootDir(): string {
 	return join(dataDir(), "delegation");
@@ -500,6 +505,16 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			isModelAllowed: (model) => !isHiddenProvider(model.provider),
 			attachChild: (ctx) => attachChildResources(workspaceId, created, ctx),
 			runLimiter: hostLimiter,
+			onExtensionError: (rootSessionId, error) => {
+				// A child connects no MCP servers, so a server its extension registers is no failure.
+				if (error.event === "register_mcp_server") return;
+				log.warn(
+					`subagent extension ${error.extensionPath} failed on ${error.event}: ${error.error}`,
+				);
+				if (canUseSessionResources(rootSessionId, workspaceId))
+					notifyExtensionError(rootSessionId, error);
+			},
+			childUi: (child) => childQuestions(workspaceId, child),
 		});
 		created.onLifecycle((event) => {
 			const rootSessionId =

@@ -2,6 +2,8 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type {
 	ExtensionContext,
+	ExtensionError,
+	ExtensionUIContext,
 	InlineExtension,
 	ModelRegistry,
 	ModelRuntime,
@@ -191,8 +193,11 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 	Partial<Pick<ExtensionContext, "isProjectTrusted">> & {
 		modelRuntime?: ModelRuntime;
 		modelRegistry?: ExtensionContext["modelRegistry"];
-		/** Loaded paths that registered `provider`, within the child's trust; its children load them. */
-		providerExtensionPaths?: (provider: string) => readonly string[];
+		/**
+		 * Loaded extension files, within the child's trust, that every child loads too: their hooks run, a tool
+		 * the child already has or its `tools` name is theirs, any other tool stays out.
+		 */
+		extensionPaths?: readonly string[];
 	};
 
 /** What a host-supplied service needs to act like the child's own session, read at call time. */
@@ -232,6 +237,20 @@ export interface RunLimiter {
 	tryAcquire(): (() => void) | undefined;
 }
 
+export interface ChildUiRequest {
+	/** The chat at the top of the tree, at any depth. */
+	readonly rootSessionId: string;
+	readonly info: Readonly<ChildInfo>;
+	/** Aborts once the child's current run is cancelled or the child is disposed; aborted until `createChild` has the child. */
+	signal(): AbortSignal;
+}
+
+export interface ChildUi {
+	context: ExtensionUIContext;
+	/** Whether a question would reach somebody now: the child's `ctx.hasUI`. */
+	isAvailable(): boolean;
+}
+
 export interface DelegationBindings {
 	resolveParent?: (sessionId: string) => ParentContext | undefined;
 	delegationRoot?: string;
@@ -247,6 +266,10 @@ export interface DelegationBindings {
 	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
 	attachChild?: (ctx: ChildAttachmentContext) => readonly ChildAttachment[];
 	runLimiter?: RunLimiter;
+	/** An extension failed to load or run in a child, at any depth below this session. */
+	onExtensionError?: (rootSessionId: string, error: ExtensionError) => void;
+	/** Where the hooks of the children ask; absent, they run without a UI. */
+	childUi?: (child: ChildUiRequest) => ChildUi;
 }
 
 export type HistoryCaptureSource =
