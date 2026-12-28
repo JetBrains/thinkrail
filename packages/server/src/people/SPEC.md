@@ -29,7 +29,9 @@ owns the stored facts a principal is built from and the flows that hand one out.
   `THINKRAIL_OWNER_TOKEN` overrides it for one process (dev, e2e); a rotation writes a new file token and
   replaces the override. Compared in constant time over SHA-256 digests. `storedOwnerToken()` reads the
   current data dir's token without creating one, for a local command such as `thinkrail claim-link` that
-  talks to the running host.
+  talks to the running host. `readOwnerToken(dir, env)` is the same for a given access directory; the gateway's
+  `claim-link` reads the gateway's own directory with an empty environment, since `THINKRAIL_OWNER_TOKEN` is a
+  host's token and would be refused there ([[submodule-server-gateway]] § The way back in).
 - **People** (`people.json`, version 1): `{ ownerPersonId?, people: [{ id, name, createdAt, grants,
   devices: [{ id, name, publicKey, createdAt, lastSeenAt? }], identities? }], tailscale? }`. A person
   holds at most one host grant `{ role, on: "host" }`, which `setRole` replaces, and any number of
@@ -254,7 +256,8 @@ shape and the mtime-cached registry, without the Nostr derivation.
 
 - **Public surface:** the `index.ts` barrel. Besides the flows, it lends `loadIdentity`,
   `HostChannelKey`, `hostIdOf` and `fingerprintOf` to
-  [[submodule-server-relay]], whose own identity is the same kind of key in `<dataDir>/relay/`.
+  [[submodule-server-relay]], whose own identity is the same kind of key in `<dataDir>/relay/`, and `readOwnerToken` to
+  [[submodule-server-gateway]] (above).
 - **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `ROLE_ACCESS`, `hostRoleOf`, `hasHostAccess`), `persistence`
   (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/channel` (`channelKeysFrom`, the binding),
   `@thinkrail/shared` (`CodedError`, the secret-file helpers), `node:crypto`, `node:fs`, `node:os` (the host name).

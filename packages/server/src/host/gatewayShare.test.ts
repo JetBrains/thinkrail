@@ -222,7 +222,9 @@ describe("another gateway person joins a chat shared with them", () => {
 		const who = await whoamiOf(DANA);
 		expect(who.principal.kind).toBe("anonymous");
 		expect(who.gatewayGuest).toBe(true);
-		expect((await whoamiOf(link.personId)).gatewayGuest).toBeUndefined();
+		const owner = await whoamiOf(link.personId);
+		expect(owner.gatewayGuest).toBeUndefined();
+		expect([who.viaGateway, owner.viaGateway]).toEqual([true, true]);
 		const unsigned = await fetch("http://localhost/access/gateway-join", {
 			unix: socket,
 			method: "POST",

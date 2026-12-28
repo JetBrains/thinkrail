@@ -1356,6 +1356,7 @@ interface AppState {
 	installAccessState: (state: AccessState | null) => void;
 	/** Who looks at each chat and who types there (`presence.changed`), by session; reset by every welcome. */
 	presence: Record<string, PresenceViewer[]>;
+	planDrafts: Record<string, string>;
 	applyPresence: (change: PresenceChanged) => void;
 	projects: Project[];
 	recentProjects: Project[];
@@ -1885,6 +1886,7 @@ interface AppState {
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
+	updatePlanDraft: (sessionId: string, update: (draft: string) => string) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
 	pasteIntoComposer: (sessionId: string, text: string) => void;
 	updateChatPromptImages: (
@@ -2656,6 +2658,9 @@ function withoutChat(
 				}
 			: {}),
 		...(hasRuntime ? { sessions: omitKey(s.sessions, sessionId) } : {}),
+		...(s.planDrafts[sessionId] !== undefined
+			? { planDrafts: omitKey(s.planDrafts, sessionId) }
+			: {}),
 		...(hasResources
 			? {
 					resourceSnapshots: {
@@ -2995,6 +3000,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	presence: {},
+	planDrafts: {},
 	applyPresence: ({ sessionId, viewers }) =>
 		set((state) => {
 			if (viewers.length > 0) return { presence: { ...state.presence, [sessionId]: viewers } };
@@ -4383,8 +4389,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => {
 			const sessions = { ...s.sessions };
 			const skillsSyncedTickBySession = { ...s.skillsSyncedTickBySession };
+			const planDrafts = { ...s.planDrafts };
 			for (const sessionId of selectWorkspaceSessionIds(s, workspaceId)) {
 				delete sessions[sessionId];
+				delete planDrafts[sessionId];
 				delete skillsSyncedTickBySession[sessionId];
 			}
 			return {
@@ -4402,6 +4410,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				terminalsByWorkspace: omitKey(s.terminalsByWorkspace, workspaceId),
 				activeTerminalByWorkspace: omitKey(s.activeTerminalByWorkspace, workspaceId),
 				sessions,
+				planDrafts,
 				skillsSyncedTickBySession,
 			};
 		}),
@@ -5495,6 +5504,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 				returnedTexts: stillReturned(draft, rt.returnedTexts),
 			})),
 		),
+	updatePlanDraft: (sessionId, update) =>
+		set((s) => {
+			const { [sessionId]: draft = "", ...others } = s.planDrafts;
+			const next = update(draft);
+			if (next === draft) return s;
+			return { planDrafts: next === "" ? others : { ...others, [sessionId]: next } };
+		}),
 	consumeComposerEdit: (sessionId, editId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>

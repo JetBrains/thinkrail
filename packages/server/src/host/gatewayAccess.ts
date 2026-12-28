@@ -46,6 +46,7 @@ export function createGatewayAccess(link: GatewayLink): GatewayAccess {
 		},
 		access: (personId) => ({
 			principal: attributeGateway(peopleState(), link, personId),
+			viaGateway: true,
 			...(personId === link.personId ? {} : { gatewayGuest: personId }),
 		}),
 		serveGuest(req, url, personId) {

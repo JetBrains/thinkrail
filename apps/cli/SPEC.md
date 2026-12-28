@@ -191,11 +191,15 @@ docker|podman` (docker) and `--container-network <name>`, which need it) replace
 for this and every later start, once its backend builds (a refused one exits 1); without it the stored one
 counts. It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup
 mark (`gateway ready`), `thinkrail gateway → <origin>/gateway/`, the fingerprint, public URLs, host-port
-range and spawner, and, while nobody administers it, the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
+range and spawner, and, while nobody administers it (after that, `claim-link` prints one), the claim link `<origin>/gateway/claim#k=<token>&fp=<fingerprint>`
 with a terminal QR. `--socket`, `--install`, `--gateway-secret-file` and the `--relay*` flags are `serve`'s
 only.
 
 ## Claim link (`thinkrail claim-link`)
+
+Without `--url` it first asks the team server running on this data dir (`requestGatewayAdminLink`,
+[[submodule-server-gateway]] § The way back in, over the gateway's own socket) and prints that link; only the user
+the gateway runs as can. When none answers, it asks the host:
 
 `src/claimLink.ts` asks the running host for a link for its owner: `POST /access/owner-link` with the data
 dir's owner token as a bearer (`storedOwnerToken`) and the access request header (hand-rolled, like the
@@ -327,7 +331,7 @@ analytics `remapBase` for binary builds because remapped frames are relative to 
 
 `bun run build:binary` produces a **standalone `thinkrail` executable** — one self-contained file per
 platform — via `bun build --compile`. Bun bundles the host *and* transparently embeds the `bun-pty` native
-lib; the extra steps are the **web UI** (a directory the host normally serves), the **bundled pi
+lib (on Linux staged like the rest, below); the extra steps are the **web UI** (a directory the host normally serves), the **bundled pi
 extensions** (which the server path-loads out of `node_modules` in dev — impossible inside a binary),
 and `trash`'s **native helper sidecars** (which macOS/Windows must execute from real filesystem paths):
 
@@ -353,7 +357,8 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
     factories via the server's exported `BundledExtensionFactory`, so `cli` still never imports
     `@earendil-works/pi-coding-agent`.
   - `src/runtime-assets.generated.ts` — embeds `trash`'s `macos-trash` and `windows-trash.exe` helper
-    binaries, resolved from the server package's dependency context, as a content-hashed manifest.
+    binaries, resolved from the server package's dependency context, as a content-hashed manifest, and a Linux
+    target's `bun-pty` library (`embeddedPtyLibrary`, null elsewhere).
 - `src/compiled-entry.ts` is the binary's entry: on startup it stages the embedded web + skills +
   runtime-helper files to per-build cache dirs (`$XDG_CACHE_HOME`/`~/.cache`/temp; files written straight into the versioned dir,
   then a sibling `<dir>.complete` marker written **last** — readiness is gated on the marker, so a killed
@@ -364,10 +369,22 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   **`registerBundledRuntime`** seam — which injects the factories + staged skills dir + real trash-helper
   paths **and** performs pi's binary-only registrations (the
   statically-bundled OAuth flows + the Bedrock provider module, replacing pi's binary-hostile dynamic
-  imports — see the server agent SPEC) — then hands off to `index.ts`. (`bun-pty` self-extracts
-  automatically; **no photon wasm** — the agent's read tool is set to send images raw, server-side.
+  imports — see the server agent SPEC) — then hands off to `index.ts`. (**No photon wasm** — the agent's read tool is set to send images raw, server-side.
   Skills must be staged to the *real* filesystem: pi reads `SKILL.md` via plain fs and embeds the path in
   the system prompt.)
+- **Terminal library** (`src/ptyLibrary.ts`, Linux). Bun unpacks an embedded library to the temporary folder, and a
+  hardened server, or Docker's `--tmpfs /tmp`, mounts that `noexec`, so no terminal could open there. A Linux build
+  also embeds `bun-pty`'s library in `src/runtime-assets.generated.ts`, and a launch that boots a host puts it in
+  the cache root as `pty/<content hash>/<name>` and names it in `BUN_PTY_LIB`, as the desktop does.
+  - *Why not `exec` on the container's `/tmp`:* it would fix one of the two cases and take a restriction away; the
+    person's own cache, where they may already run programs, needs nothing loosened.
+  - The library runs inside the host, so nobody else may be able to replace it: it is written `0600` through a
+    temporary file and a rename (another launch may have the old one mapped), its bytes are compared on every launch, and
+    it counts only when every folder above it belongs to this user or root and is not writable by a group or by others (a sticky
+    folder is fine, and so is a group-writable one below a folder that lets nobody else through, such as `~/.cache` in
+    a `0700` home; who is in a group cannot be told from its id). The real path is checked and named, not a link to it. So root that kept another user's `HOME` does not load from there.
+  - When it cannot be used, or does not load (a `noexec` home), `BUN_PTY_LIB` stays as it was and Bun unpacks its own copy
+    as before. macOS and Windows always do that.
 - **Bytecode.** `--bytecode` embeds JSC bytecode next to the bundle, so a launch skips parsing the
   ~25MB host graph: `/health` is ready about 0.3s sooner on darwin-arm64 and about 0.7s sooner on
   linux-x64. `--format=esm` is required because `compiled-entry.ts` uses top-level `await`; without it
@@ -489,12 +506,12 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `src/update.ts` (the `update`
   subcommand plus same-channel GitHub release discovery for the host advisory), `src/uninstall.ts` (the
   `uninstall` subcommand), `src/paths.ts` (the installed layout:
-  `install.json` + the staging cache root), and `src/powershell.ts` (the Windows PowerShell seam). Central
+  `install.json` + the staging cache root), `src/ptyLibrary.ts` (the staged terminal library), and `src/powershell.ts` (the Windows PowerShell seam). Central
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
 - **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses —, `ownerUrl`,
   `claimUrl`, `detectPublicIp`, `storedOwnerToken`, `bootRelay`, `mintPairingToken`, `bootGateway`,
-  `gatewayClaimUrl`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
+  `gatewayLinkUrl`, `requestGatewayAdminLink`), `qrcode` (the terminal QR); `@thinkrail/contracts` (the wire `src/attach/` speaks, and the
   routes, addresses and relay status `args.ts`, `claimLink.ts` and `relayReport.ts` read);
   `@earendil-works/pi-tui` (the terminal UI of `src/attach/`, and `replaceControlCharacters` in
   `relayReport.ts`); for `src/attach/` only, `@thinkrail/channel` and its `./link` (pairing and the link to a

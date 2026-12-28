@@ -1,4 +1,4 @@
-import { type BuildKind, bootGateway, detectPublicIp, gatewayClaimUrl } from "@thinkrail/server";
+import { type BuildKind, bootGateway, detectPublicIp, gatewayLinkUrl } from "@thinkrail/server";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 import { version } from "@thinkrail/shared/version";
@@ -86,10 +86,15 @@ export async function runGateway(
 	console.log(
 		claim
 			? await claimLinkText(
-					gatewayClaimUrl(origin, claim.token, gateway.linkFingerprint),
+					gatewayLinkUrl(origin, {
+						kind: "claim",
+						token: claim.token,
+						linkFingerprint: gateway.linkFingerprint,
+					}),
 					claim.expiresAt,
+					"admin-claim",
 				)
-			: `This gateway has an admin; invite people from ${origin}/gateway/.`,
+			: `This gateway has an admin; invite people from ${origin}/gateway/. \`thinkrail claim-link\`, run here as root, prints a link that adds one more device for the admin.`,
 	);
 	return null;
 }
