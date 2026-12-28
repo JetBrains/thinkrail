@@ -333,7 +333,9 @@ restart and toggle-reload regressions on upgrades.
   host replaces `set` on every loaded `Extension.tools` map before `session_start`. It relies on
   `registerTool` writing through that property and then calling `refreshTools()`, on that refresh dropping
   an unregistered name from the active tools (so a new owner's tool starts from its own default), on the runner using the
-  loader's own `Extension` objects, and on `reload({ beforeSessionStart })` running after the new load.
+  loader's own `Extension` objects, and on `reload({ beforeSessionStart })` running after the new load. It
+  hides withheld tools with `prepareLoadout`'s `hiddenDeclarations`, a public pi API: it relies on pi
+  calling the hook again for each request and on hidden tools staying active.
   Remove it when pi offers unregistering or a tool-registration hook. Run `subagentOwner.test.ts` on every
   upgrade.
 - **Superseded vanilla packages** — [[submodule-server-extensions]], left out of the resolved paths before pi

@@ -11,6 +11,7 @@ import { disabledExtensions } from "./extensions";
 import { extensionName, notifyExtUi } from "./webUiContext";
 
 type LoadedExtension = LoadExtensionsResult["extensions"][number];
+type RegisteredTool = Parameters<LoadedExtension["tools"]["set"]>[1];
 
 const SUBAGENT_TOOLS: ReadonlySet<string> = new Set([...RECURSION_GUARD_TOOLS, "steer_subagent"]);
 
@@ -81,97 +82,108 @@ function foreignHolder(extensions: readonly LoadedExtension[]): LoadedExtension 
 	);
 }
 
-/** The foreign owner each session's active tools were last set for. */
-const servedOwner = new WeakMap<AgentSession, string>();
-/** Active sub-agent tools the switch took away, so that it can give back ones their owner activated itself. */
-const hiddenTools = new WeakMap<AgentSession, string[]>();
+const switchedOffSessions = new WeakSet<AgentSession>();
+/** The source each name's active state in pi belongs to. */
+const activationSources = new WeakMap<AgentSession, Map<string, string>>();
 
-function workingHolder(session: AgentSession): LoadedExtension | undefined {
-	const holder = foreignHolder(session.resourceLoader.getExtensions().extensions);
-	return holder && !isSwitchedOff(holder.path) ? holder : undefined;
+export function isWithheldSubagentTool(
+	session: AgentSession,
+	name: string,
+	{ path }: { path: string },
+): boolean {
+	return isSubagentTool(name) && (switchedOffSessions.has(session) || isSwitchedOff(path));
 }
 
-function workingOwnerKey(session: AgentSession): string | undefined {
-	const holder = workingHolder(session);
-	return holder && sourceOf(holder).key;
+export function setSubagentToolsEnabled(session: AgentSession, enabled: boolean): void {
+	if (enabled) switchedOffSessions.delete(session);
+	else switchedOffSessions.add(session);
+	session.setActiveToolsByName(session.getActiveToolNames());
 }
 
-export function subagentOwnerChanged(session: AgentSession): boolean {
-	return servedOwner.get(session) !== workingOwnerKey(session);
+/** pi's active set stays what the extensions chose: the host only hides declarations and blocks foreign calls. */
+function withholdable(
+	session: AgentSession,
+	{ definition, sourceInfo }: RegisteredTool,
+	isEnabled: () => boolean,
+): RegisteredTool {
+	const { name } = definition;
+	return {
+		sourceInfo,
+		definition: {
+			...definition,
+			prepareLoadout: (loadout) =>
+				isWithheldSubagentTool(session, name, sourceInfo)
+					? { hiddenDeclarations: [name] }
+					: definition.prepareLoadout?.(loadout),
+			execute: async (...args) => {
+				if (isForeign(sourceInfo)) {
+					if (isSwitchedOff(sourceInfo.path))
+						throw new Error("This extension is turned off in ThinkRail's settings.");
+					if (!isEnabled()) throw new Error("Subagents are turned off in ThinkRail's settings.");
+				}
+				return definition.execute(...args);
+			},
+		},
+	};
 }
 
 /** Runs before `session_start`; `onClaim` fires whenever a foreign source adds a sub-agent tool name. */
-export function guardSubagentTools(session: AgentSession, onClaim: () => void): void {
+export function guardSubagentTools(
+	session: AgentSession,
+	{ isEnabled, onClaim }: { isEnabled: () => boolean; onClaim: () => void },
+): void {
 	const { extensions, runtime } = session.resourceLoader.getExtensions();
-	const registered = extensions.map(({ tools }) =>
-		[...tools].filter(([name]) => isSubagentTool(name)),
-	);
+	const activationSource = activationSources.get(session) ?? new Map<string, string>();
+	activationSources.set(session, activationSource);
 	const dropGroup = ({ tools }: LoadedExtension) => {
 		for (const name of SUBAGENT_TOOLS) tools.delete(name);
 	};
-	extensions.forEach(dropGroup);
-	for (const [index, extension] of extensions.entries()) {
+	extensions.filter(({ path }) => isSwitchedOff(path)).forEach(dropGroup);
+	const first = foreignHolder(extensions);
+	for (const extension of extensions) {
 		const { tools } = extension;
+		if (first && sourceOf(first).key !== sourceOf(extension).key) dropGroup(extension);
 		const set = tools.set.bind(tools);
-		tools.set = (name, tool) => {
-			if (!isSubagentTool(name)) return set(name, tool);
+		tools.set = (name, registered) => {
+			if (!isSubagentTool(name)) return set(name, registered);
+			const { key } = sourceOf(extension);
 			const holder = foreignHolder(extensions);
-			if (holder && sourceOf(holder).key !== sourceOf(extension).key) return tools;
-			if (isForeign(extension) && !tools.has(name)) {
+			if (holder ? sourceOf(holder).key !== key : isSwitchedOff(extension.path)) return tools;
+			const tool = withholdable(session, registered, isEnabled);
+			const claims = isForeign(extension) && !tools.has(name);
+			if (claims) {
 				extensions.filter((other) => !isForeign(other)).forEach(dropGroup);
-				if (servedOwner.get(session) !== sourceOf(extension).key) {
-					hiddenTools.delete(session);
+				if (activationSource.get(name) !== key) {
 					// pi carries an active name over to a new tool, on a reload only once it is registered.
 					set(name, tool);
 					runtime.refreshTools();
 					tools.delete(name);
 					runtime.refreshTools();
 				}
-				onClaim();
 			}
-			return set(name, tool);
+			activationSource.set(name, key);
+			set(name, tool);
+			if (claims) onClaim();
+			return tools;
 		};
-		for (const [name, tool] of registered[index] ?? []) tools.set(name, tool);
 	}
-	if (foreignHolder(extensions)) runtime.refreshTools();
+	for (const { tools } of extensions) {
+		for (const [name, tool] of [...tools].filter(([name]) => isSubagentTool(name))) {
+			tools.delete(name);
+			tools.set(name, tool);
+		}
+	}
+	if (first) runtime.refreshTools();
 }
 
-/** The sub-agent tools to keep active: those active by default plus those their owner activated. */
-export function offeredSubagentTools(session: AgentSession, enabled: boolean): string[] {
-	const owner = workingOwnerKey(session);
-	if (owner === undefined) servedOwner.delete(session);
-	else servedOwner.set(session, owner);
-	const activated = new Set([
-		...session.getActiveToolNames().filter(isSubagentTool),
-		...(hiddenTools.get(session) ?? []),
-	]);
-	if (!enabled) {
-		hiddenTools.set(session, [...activated]);
-		return [];
-	}
-	hiddenTools.delete(session);
-	return session
-		.getAllTools()
-		.filter(
-			(tool) =>
-				isSubagentTool(tool.name) &&
-				!isSwitchedOff(tool.sourceInfo.path) &&
-				(tool.exposure === "direct" || tool.exposure === "model-only") &&
-				(activated.has(tool.name) || session.getToolDefinition(tool.name)?.defaultActive !== false),
-		)
-		.map((tool) => tool.name);
+/** The portable extension deactivates its names when it starts disabled, whoever owns them; here the host hides them. */
+export function withHostActivation(extension: ExtensionFactory): ExtensionFactory {
+	return (pi) => extension({ ...pi, setActiveTools: () => {} });
 }
 
-/** pi keeps `deferred` and `codemode` tools callable from other tools while they are inactive. */
-export function subagentSwitchGuard(isEnabled: () => boolean): ExtensionFactory {
-	return (pi) => {
-		pi.on("tool_call", ({ toolName }) => {
-			if (!isSubagentTool(toolName) || isEnabled()) return undefined;
-			const tool = pi.getAllTools().find(({ name }) => name === toolName);
-			if (!tool || !isForeign(tool.sourceInfo)) return undefined;
-			return { block: true, reason: "Subagents are turned off in ThinkRail's settings." };
-		});
-	};
+function workingHolder(session: AgentSession): LoadedExtension | undefined {
+	const holder = foreignHolder(session.resourceLoader.getExtensions().extensions);
+	return holder && !isSwitchedOff(holder.path) ? holder : undefined;
 }
 
 export function foreignSubagentOwner(session: AgentSession): string | undefined {
@@ -182,6 +194,7 @@ export function foreignSubagentOwner(session: AgentSession): string | undefined 
 const announced = new WeakMap<AgentSession, Set<string>>();
 
 export function announceSubagentOwner(session: AgentSession): void {
+	if (switchedOffSessions.has(session)) return;
 	const owner = foreignSubagentOwner(session);
 	const known = announced.get(session) ?? new Set<string>();
 	if (owner === undefined || known.has(owner)) return;

@@ -163,9 +163,8 @@ import {
 	foreignSubagentOwner,
 	guardSubagentTools,
 	isSubagentTool,
-	offeredSubagentTools,
-	subagentOwnerChanged,
-	subagentSwitchGuard,
+	setSubagentToolsEnabled,
+	withHostActivation,
 } from "./subagentOwner";
 import {
 	assessRespondability,
@@ -957,25 +956,23 @@ function subagentsEnabled(workspaceId: string): boolean {
 }
 
 function guardEntrySubagentTools(entry: Entry): void {
-	guardSubagentTools(entry.session, () =>
-		queueMicrotask(() => {
-			if (sessions.get(entry.session.sessionId) === entry && !entry.reloadRunning)
-				applySubagentTools(entry);
-		}),
-	);
+	const { session, workspaceId } = entry;
+	const isEnabled = () => subagentsEnabled(workspaceId);
+	setSubagentToolsEnabled(session, isEnabled());
+	guardSubagentTools(session, {
+		isEnabled,
+		onClaim: () => {
+			if (sessions.get(session.sessionId) !== entry || entry.reloadRunning) return;
+			announceSubagentOwner(session);
+			scheduleEntryStatePublish(entry);
+		},
+	});
 }
 
 function applySubagentTools(entry: Entry): void {
-	const withoutSubagents = entry.session
-		.getActiveToolNames()
-		.filter((name) => !isSubagentTool(name));
-	const enabled = subagentsEnabled(entry.workspaceId);
-	entry.session.setActiveToolsByName([
-		...withoutSubagents,
-		...offeredSubagentTools(entry.session, enabled),
-	]);
+	setSubagentToolsEnabled(entry.session, subagentsEnabled(entry.workspaceId));
 	entry.subagentToolsRefreshPending = false;
-	if (enabled) announceSubagentOwner(entry.session);
+	announceSubagentOwner(entry.session);
 }
 
 export function refreshSubagentTools(workspaceId?: string): void {
@@ -1054,7 +1051,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
-	if (subagentOwnerChanged(session)) applySubagentTools(entry);
+	announceSubagentOwner(session);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
 		enabledExtensionMissing(session, disabled) ||
@@ -1857,8 +1854,7 @@ async function createParentSessionInternal(
 				() => skillAdmissionResolver(workspaceId),
 				generation.excludedSessionExtensionPaths,
 				[
-					subagents.extension,
-					subagentSwitchGuard(() => subagentsEnabled(workspaceId)),
+					withHostActivation(subagents.extension),
 					createBackgroundCommandsExtension({ service: commands }),
 					resourceInterruptionExtension(() =>
 						interruptedSessionResources(workspaceId, sessionId, commands),

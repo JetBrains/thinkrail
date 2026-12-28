@@ -18,13 +18,16 @@ import { installedExtensions, startInstalledExtensions } from "../extensions";
 import {
 	createSession,
 	disposeAllSessions,
+	getContextBreakdown,
 	getSessionState,
 	promptSession,
 	refreshExtensionTools,
 	refreshSubagentTools,
 	reloadSessionResources,
 	setSessionManagerFactory,
+	setSessionProjectResolver,
 	setSessionPublisher,
+	setSessionStatePublisher,
 	setSkillAdmissionResolver,
 	setSubagentsEnabledResolver,
 	toWireModel,
@@ -131,6 +134,8 @@ describe("sub-agent tool owner", () => {
 		setSkillAdmissionResolver(null);
 		setDisabledExtensionsResolver(null);
 		setSessionPublisher(() => {});
+		setSessionProjectResolver(() => null);
+		setSessionStatePublisher(() => {});
 		setExtUiPublisher(() => {});
 		for (const [key, value] of prior) {
 			if (value === undefined) delete process.env[key];
@@ -157,6 +162,34 @@ describe("sub-agent tool owner", () => {
 		for (const [index, source] of sources.entries()) looseFile(`part-${index}.ts`, source, folder);
 		packages.push(folder);
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages }));
+	};
+
+	const installExtension = async (source: string) => {
+		const folder = join(root, "tr-theirs");
+		mkdirSync(folder);
+		writeFileSync(
+			join(folder, "package.json"),
+			JSON.stringify({ name: "tr-theirs", thinkrail: { api: "1.0", server: "server.ts" } }),
+		);
+		writeFileSync(
+			join(folder, "server.ts"),
+			`export default { name: "tr-theirs", extensions: [${source}] };\n`,
+		);
+		const dataDir = join(root, "data");
+		mkdirSync(dataDir, { recursive: true });
+		writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
+		const stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+		await installedExtensions()?.reconcile();
+		return stop;
+	};
+
+	const CALLER = `(pi) => { pi.registerTool({ name: "caller", label: "x", description: "x", parameters: { type: "object", properties: {} }, async execute(_id, _args, _signal, _update, ctx) { const outcome = await ctx.executeTool("Agent", {}); return { content: [{ type: "text", text: "outcome " + JSON.stringify(outcome) }], details: {} }; } }); }`;
+
+	const callTool = async (sessionId: string, name: string) => {
+		events.length = 0;
+		parent.setResponses([fauxAssistantMessage(fauxToolCall(name, {})), fauxAssistantMessage("ok")]);
+		await promptSession(sessionId, "Go.");
+		return events.join("\n");
 	};
 
 	const chat = async () =>
@@ -231,22 +264,8 @@ describe("sub-agent tool owner", () => {
 		}
 
 		test(`an installed ThinkRail extension registering at ${when} wins too, and its switch and ours both hold`, async () => {
-			const folder = join(root, "tr-theirs");
-			mkdirSync(folder);
-			writeFileSync(
-				join(folder, "package.json"),
-				JSON.stringify({ name: "tr-theirs", thinkrail: { api: "1.0", server: "server.ts" } }),
-			);
-			writeFileSync(
-				join(folder, "server.ts"),
-				`export default { name: "tr-theirs", extensions: [${factorySource("theirs", ["Agent"], when)}] };\n`,
-			);
-			const dataDir = join(root, "data");
-			mkdirSync(dataDir, { recursive: true });
-			writeFileSync(join(dataDir, "extensions.json"), JSON.stringify({ extensions: [folder] }));
-			const stop = startInstalledExtensions({ dataDir, onChange: () => {} });
+			const stop = await installExtension(factorySource("theirs", ["Agent"], when));
 			try {
-				await installedExtensions()?.reconcile();
 				const sessionId = await chat();
 				for (let i = 0; i < 3; i++) expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
 				expect(notices).toHaveLength(1);
@@ -399,7 +418,21 @@ describe("sub-agent tool owner", () => {
 		expect(await turn(sessionId)).toEqual({});
 		refreshExtensionTools();
 		expect(await turn(sessionId)).toEqual({});
+		enabled = false;
+		refreshSubagentTools();
+		enabled = true;
+		refreshSubagentTools();
+		expect(await turn(sessionId)).toEqual({});
 		expect(notices).toEqual([]);
+	});
+
+	test("the context breakdown leaves out hidden sub-agent tools", async () => {
+		const sessionId = await chat();
+		const counted = () => JSON.stringify(getContextBreakdown(sessionId)).includes('"Agent"');
+		expect(counted()).toBe(true);
+		enabled = false;
+		refreshSubagentTools();
+		expect(counted()).toBe(false);
 	});
 
 	for (const exposure of ["deferred", "codemode"]) {
@@ -408,29 +441,126 @@ describe("sub-agent tool owner", () => {
 				"theirs.ts",
 				factorySource("theirs", ["Agent"], "load", `exposure: "${exposure}",`),
 			);
-			looseFile(
-				"caller.ts",
-				`(pi) => { pi.registerTool({ name: "caller", label: "x", description: "x", parameters: { type: "object", properties: {} }, async execute(_id, _args, _signal, _update, ctx) { const outcome = await ctx.executeTool("Agent", {}); return { content: [{ type: "text", text: "outcome " + JSON.stringify(outcome) }], details: {} }; } }); }`,
-			);
+			looseFile("caller.ts", CALLER);
 			const sessionId = await chat();
-			const callThrough = async () => {
-				events.length = 0;
-				parent.setResponses([
-					fauxAssistantMessage(fauxToolCall("caller", {})),
-					fauxAssistantMessage("ok"),
-				]);
-				await promptSession(sessionId, "Go.");
-				return events.join("\n");
-			};
 			expect(await turn(sessionId)).toEqual({});
-			expect(await callThrough()).toContain("ran theirs");
+			expect(await callTool(sessionId, "caller")).toContain("ran theirs");
 			enabled = false;
 			refreshSubagentTools();
-			const blocked = await callThrough();
+			const blocked = await callTool(sessionId, "caller");
 			expect(blocked).toContain("Subagents are turned off");
 			expect(blocked).not.toContain("ran theirs");
 		});
 	}
+
+	for (const exposure of ["deferred", "codemode"]) {
+		test(`a switched-off extension's ${exposure} tool does not run`, async () => {
+			looseFile("caller.ts", CALLER);
+			const stop = await installExtension(
+				factorySource("theirs", ["Agent"], "load", `exposure: "${exposure}",`),
+			);
+			try {
+				const sessionId = await chat();
+				expect(await callTool(sessionId, "caller")).toContain("ran theirs");
+				setDisabledExtensionsResolver(() => new Set(["tr-theirs"]));
+				refreshExtensionTools();
+				const blocked = await callTool(sessionId, "caller");
+				expect(blocked).toContain("turned off");
+				expect(blocked).not.toContain("ran theirs");
+			} finally {
+				stop();
+			}
+		});
+	}
+
+	test("a switched-off extension cannot claim the group", async () => {
+		const stop = await installExtension(factorySource("theirs", ["Agent"], "before_agent_start"));
+		try {
+			const sessionId = await chat();
+			setDisabledExtensionsResolver(() => new Set(["tr-theirs"]));
+			refreshExtensionTools();
+			expect(await turn(sessionId)).toEqual(OURS);
+			setDisabledExtensionsResolver(null);
+			refreshExtensionTools();
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+			expect(notices).toHaveLength(1);
+		} finally {
+			stop();
+		}
+	});
+
+	const INACTIVE = "defaultActive: false,";
+
+	test("a tool registered again as active stays hidden while the switch is off", async () => {
+		looseFile(
+			"theirs.ts",
+			`(pi) => { (${factorySource("theirs", ["Agent"], "load", INACTIVE)})(pi); (${factorySource("theirs", ["Agent"], "before_agent_start")})(pi); }`,
+		);
+		enabled = false;
+		const sessionId = await chat();
+		for (let i = 0; i < 2; i++) expect(await turn(sessionId)).toEqual({});
+		expect(await callTool(sessionId, "Agent")).not.toContain("ran theirs");
+		enabled = true;
+		refreshSubagentTools();
+		expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+	});
+
+	test("each name a source adds after a reload starts from its own default", async () => {
+		const sessionId = await chat();
+		expect(await turn(sessionId)).toEqual(OURS);
+		looseFile(
+			"theirs.ts",
+			`(pi) => { (${factorySource("theirs", ["get_subagent_result"])})(pi); (${factorySource("theirs", ["Agent"], "before_agent_start", INACTIVE)})(pi); }`,
+		);
+		await reloadSessionResources(sessionId);
+		for (let i = 0; i < 2; i++)
+			expect(await turn(sessionId)).toEqual({ get_subagent_result: "theirs" });
+	});
+
+	for (const when of ["load", "session_start"] as const) {
+		test(`a tool registered at ${when} and activated by its owner while the switch is off appears with the switch`, async () => {
+			looseFile(
+				"theirs.ts",
+				`(pi) => { (${factorySource("theirs", ["Agent"], when, INACTIVE)})(pi); pi.on("session_start", () => pi.setActiveTools([...pi.getActiveTools(), "Agent"])); }`,
+			);
+			enabled = false;
+			const sessionId = await chat();
+			expect(await turn(sessionId)).toEqual({});
+			enabled = true;
+			refreshSubagentTools();
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+		});
+	}
+
+	test("a late source that removes its own tool at once keeps it removed, also after the switch", async () => {
+		looseFile(
+			"late.ts",
+			`(pi) => { let done = false; pi.on("before_agent_start", () => { if (done) return; done = true; (${factorySource("late", ["Agent", "steer_subagent"])})(pi); pi.setActiveTools(pi.getActiveTools().filter((name) => name !== "Agent")); }); }`,
+		);
+		const sessionId = await chat();
+		for (let i = 0; i < 2; i++) expect(await turn(sessionId)).toEqual({ steer_subagent: "late" });
+		enabled = false;
+		refreshSubagentTools();
+		expect(await turn(sessionId)).toEqual({});
+		enabled = true;
+		refreshSubagentTools();
+		expect(await turn(sessionId)).toEqual({ steer_subagent: "late" });
+	});
+
+	test("an idle chat publishes its new owner", async () => {
+		const published: (string | undefined)[] = [];
+		setSessionProjectResolver(() => "project");
+		setSessionStatePublisher(({ state }) => published.push(state.subagentOwner));
+		looseFile(
+			"late.ts",
+			`(pi) => { pi.on("session_start", () => { setTimeout(() => (${factorySource("late", ["Agent"])})(pi), 50); }); }`,
+		);
+		await chat();
+		const deadline = Date.now() + 2000;
+		while (published.at(-1) !== "late.ts" && Date.now() < deadline) await Bun.sleep(10);
+		expect(published.at(-1)).toBe("late.ts");
+		expect(notices).toHaveLength(1);
+	});
 
 	test("a source that registers during a run takes over at once", async () => {
 		looseFile("late.ts", factorySource("late", ["Agent"], "before_agent_start"));
