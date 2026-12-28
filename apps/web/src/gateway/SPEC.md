@@ -23,6 +23,8 @@ web build it ships, and it never shares asset URLs with a person's host, which o
 ([[submodule-web-access]]): the Claim, Join and Locked pages and the device-key sign-in are the host's, with
 a device key kept under the gateway's own `hostId`. A signed-in person who is no admin goes straight on to
 their own host (`GatewayOpenHost`, with words if that fails); the admin gets the surface.
+When the gateway does not answer who the browser is (busy, or just restarting), the page says so and asks again
+every few seconds (`bootAccess(retry)`), so a tab returns by itself and never guesses that it is signed in.
 While a host starts, both waiting pages (`GatewayOpenHost` and the first state load) show one line of text over
 loading rows in a box of fixed width, so the rows have a width inside the centred page.
 
@@ -51,8 +53,8 @@ is not shared with them and offers their own workspace.
   device shows a one-time link there, which joins as that person, and Revoke, with a confirmation, ends one
   (never offered for the admin person's last device, which the gateway refuses). A waiting device says it
   is one.
-- **Invite:** Create invite link (optionally as an admin: the switch asks first and resets after the invite); the link (`inviteLink` on the page's origin, so
-  `/gateway/join#k=…`) is shown once with Copy, live invites with their expiry and Cancel.
+- **Invite:** how long the link works (`InviteExpiry` of [[submodule-web-access]], 24 h unless changed; a device link always 24 h), Create invite link (optionally as an admin: the switch asks first and resets after the invite); the link (`inviteLink` on the page's origin, so
+  `/gateway/join#k=…`) is shown with Copy until its invite is used, cancelled or expired, live invites with their expiry and Cancel.
 - **Shared providers:** name, API kind, base URL, models (or every built-in model) and "Key saved"; Add / Edit
   open a form whose API-key field is a write-only password input — empty on edit keeps the stored key, and
   nothing ever fills it back. The base URL follows the kind until the admin edits it.

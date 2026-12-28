@@ -235,6 +235,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		hosts,
 		publicUrls,
 		onRevoked: (revoked) => relay.closeFor(revoked),
+		onHostClosed: (personId) => relay.closeHost(personId),
 		spawner: choice
 			? {
 					setting: () => spawnerSetting,
@@ -369,7 +370,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 							})}`
 				}`,
 			);
-		if (owner === undefined || alias === null) {
+		if (owner === undefined || alias === null || !hosts.allowed(owner)) {
 			if (url.pathname === WHOAMI_PATH && !isWrite(req)) {
 				return accessRoutes.serve(req, url, { principal: ANONYMOUS, address, cookies: null });
 			}
@@ -408,7 +409,8 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 		inviteId: string | undefined,
 	): Promise<number | Response> => {
 		const owner = ports.personAt(port);
-		if (owner === undefined || !state.store.person(owner)) return gatewayRefusal("not-found");
+		if (owner === undefined) return gatewayRefusal("not-found");
+		if (!hosts.allowed(owner)) return gatewayRefusal("forbidden");
 		const { granted, invited } = await hosts.guestOf(owner, visitor, inviteId);
 		return granted || invited ? port : gatewayRefusal("forbidden");
 	};

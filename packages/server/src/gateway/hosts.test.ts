@@ -20,7 +20,13 @@ function listen(answer: () => Response): string {
 	return unix;
 }
 
-function hostsOver(sockets: string[], spawner: Partial<HostSpawner> = {}): PersonHosts {
+const removing = new Set<string>();
+
+function hostsOver(
+	sockets: string[],
+	spawner: Partial<HostSpawner> = {},
+	modelOrigin: () => Promise<string> = async () => "",
+): PersonHosts {
 	return new PersonHosts({
 		backend: {
 			spawner: {
@@ -37,10 +43,11 @@ function hostsOver(sockets: string[], spawner: Partial<HostSpawner> = {}): Perso
 			linkFor: () => ({ link: { personId: "owner", secret: Buffer.alloc(32, 1) }, path: "" }),
 			tokenFor: () => null,
 			providers: () => [],
+			isBeingRemoved: (personId: string) => removing.has(personId),
 		} as unknown as GatewayStore,
 		people: () => ({ store: { person: () => ({ name: "Ada" }) } }) as unknown as PeopleState,
 		env: {},
-		modelOrigin: async () => "",
+		modelOrigin,
 	});
 }
 
@@ -81,4 +88,74 @@ test("removing a person closes their account where the spawner has one, and a fa
 
 	const failing = hostsOver([], { retire: () => Promise.reject(new Error("usermod failed")) });
 	await expect(failing.retire("p_dana")).rejects.toThrow("usermod failed");
+});
+
+test("a start under way when a person is removed is closed where it began, and is nobody's host", async () => {
+	const asked: string[] = [];
+	const { promise: opened, resolve: open } = Promise.withResolvers<void>();
+	const hosts = hostsOver([], {
+		ensure: async () => {
+			await opened;
+			return { socketPath: join(dir, "late.sock") };
+		},
+		retire: async (personId) => void asked.push(`retire ${personId}`),
+	});
+	const starting = hosts.reach("p_dana");
+	hosts.use({
+		spawner: {
+			kind: "other",
+			ensure: () => Promise.reject(new Error("started again")),
+			stop: async () => void asked.push("the wrong backend"),
+			status: async () => "stopped",
+		},
+		personSocket: () => "",
+		personDataDir: () => "",
+	});
+	removing.add("p_dana");
+	await hosts.retire("p_dana");
+	open();
+	await expect(starting).rejects.toThrow("gone");
+	await expect(hosts.reach("p_dana")).rejects.toThrow("gone");
+	expect(asked).toEqual(["retire p_dana"]);
+});
+
+test("a removal that begins once the host runs, before it is ready, still leaves nobody connected to it", async () => {
+	const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
+	const { promise: origin, resolve: answer } = Promise.withResolvers<string>();
+	const hosts = hostsOver([join(dir, "closing.sock")], { retire: async () => undefined }, () => {
+		ask();
+		return origin;
+	});
+	const starting = hosts.reach("p_eve");
+	await asked;
+	removing.add("p_eve");
+	await hosts.retire("p_eve");
+	answer("");
+	await expect(starting).rejects.toThrow("gone");
+	await expect(hosts.reach("p_eve")).rejects.toThrow("gone");
+});
+
+test("a removal that failed is tried again where the host runs, whatever new hosts start under by then", async () => {
+	const asked: string[] = [];
+	const hosts = hostsOver([join(dir, "stays.sock")], {
+		retire: async () => {
+			asked.push("its own backend");
+			if (asked.length === 1) throw new Error("usermod failed");
+		},
+	});
+	await hosts.reach("p_finn");
+	hosts.use({
+		spawner: {
+			kind: "other",
+			ensure: () => Promise.reject(new Error("started again")),
+			stop: async () => void asked.push("the wrong backend"),
+			status: async () => "missing",
+		},
+		personSocket: () => "",
+		personDataDir: () => "",
+	});
+	removing.add("p_finn");
+	await expect(hosts.retire("p_finn")).rejects.toThrow("usermod failed");
+	await hosts.retire("p_finn");
+	expect(asked).toEqual(["its own backend", "its own backend"]);
 });

@@ -80,8 +80,8 @@ table (§ Method access), kept here so a client can hide what its principal may 
   It stays out of the closed `SPEECH_ERROR_CODES`, which the UI words. **`TLS_ACME_FAILED`**, the built-in
   ACME client could not obtain or renew a certificate ([[submodule-server-tls]]); the failed step travels
   as the error's own `reason`, not a `WsErrorDetail`, because the launcher words it, not a client. The four
-  spawner codes **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`** and
-  **`SPAWNER_START_TIMEOUT`** say why a gateway could not run a person's host ([[submodule-server-spawner]])
+  spawner codes **`SPAWNER_UNSUPPORTED`**, **`SPAWNER_INVALID_SPEC`**, **`SPAWNER_COMMAND_FAILED`**,
+  **`SPAWNER_START_TIMEOUT`** and **`SPAWNER_HOME_OPEN`** say why a gateway could not run a person's host ([[submodule-server-spawner]])
   so its admin surface and Error Tracking tell them apart; no wire method returns them, the gateway's
   admin API carries them as a host's `error` (§ Gateway), beside **`GATEWAY_HOST_UNREACHABLE`** (a host
   that does not answer on its socket). **`GATEWAY_LINK_INVALID`** is a person's host refusing its

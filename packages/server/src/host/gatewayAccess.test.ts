@@ -16,7 +16,7 @@ import {
 } from "@thinkrail/contracts";
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
-import { resetJbcentralStateForTests } from "../auth";
+import { getProviderStatus, resetJbcentralStateForTests } from "../auth";
 import {
 	type GatewayLink,
 	newGatewaySecret,
@@ -243,5 +243,54 @@ describe("a gateway-spawned host", () => {
 			body: JSON.stringify(push),
 		});
 		expect(tcp.status).not.toBe(204);
+	});
+
+	test("a shared model that arrives or leaves while the host runs changes what counts as connected, and pages are told", async () => {
+		const shared = "gateway-office-models";
+		const put = async (providers: GatewayModelsPush["providers"]) => {
+			const answer = await overSocket(GATEWAY_MODELS_ROUTE, {
+				method: "PUT",
+				headers: {
+					"Content-Type": "application/json",
+					[GATEWAY_PRINCIPAL_HEADER]: signed("PUT", GATEWAY_MODELS_ROUTE),
+				},
+				body: JSON.stringify({ providers }),
+			});
+			expect(answer.status).toBe(204);
+		};
+		const connected = async () =>
+			(await getProviderStatus()).providers.filter((provider) => provider.configured);
+		await put([]);
+		expect((await connected()).map((provider) => provider.id)).not.toContain(shared);
+
+		const path = `/ws?client=gw-models&protocol=${PROTOCOL_VERSION}`;
+		const { client, received } = socketUpgrade(path, {
+			[GATEWAY_PRINCIPAL_HEADER]: signed("GET", path),
+		});
+		const told = () =>
+			serverFrames(received()).filter((frame) => frame.text.includes(WS_CHANNELS.providerChanged))
+				.length;
+		try {
+			await until(() => received().length > 0, "the upgrade");
+			await put([
+				{
+					id: "office-models",
+					name: "Office models",
+					kind: "openai-compatible",
+					baseUrl: "http://127.0.0.1:24241/llm/office-models",
+					apiKey: "trg_person-token",
+					models: ["office-model"],
+				},
+			]);
+			await until(() => told() === 1, "the page to be told of the new model");
+			expect(await connected()).toContainEqual(
+				expect.objectContaining({ id: shared, name: "Office models" }),
+			);
+			await put([]);
+			await until(() => told() === 2, "the page to be told the model left");
+			expect((await connected()).map((provider) => provider.id)).not.toContain(shared);
+		} finally {
+			client.destroy();
+		}
 	});
 });

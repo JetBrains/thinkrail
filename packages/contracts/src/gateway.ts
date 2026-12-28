@@ -66,6 +66,7 @@ export type GatewayHostError =
 	| "SPAWNER_INVALID_SPEC"
 	| "SPAWNER_COMMAND_FAILED"
 	| "SPAWNER_START_TIMEOUT"
+	| "SPAWNER_HOME_OPEN"
 	| "GATEWAY_HOST_UNREACHABLE";
 
 export interface GatewayHost {
@@ -149,7 +150,7 @@ export function isGatewayNextPath(value: unknown): value is string {
 
 /** Every admin `POST /gateway/api/<route>` and what it takes; each answers the new `GatewayState`. */
 export interface GatewayApiParams {
-	invite: { admin?: boolean; name?: string; forPersonId?: string };
+	invite: { admin?: boolean; name?: string; forPersonId?: string; ttlMinutes?: number };
 	"cancel-invite": { inviteId: string };
 	approve: { joinId: string };
 	deny: { joinId: string };

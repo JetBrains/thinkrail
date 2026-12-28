@@ -14,6 +14,7 @@ import { osUserForPerson } from "../spawner";
 const PROVIDERS_FILE = "providers.json";
 const TOKENS_FILE = "model-tokens.json";
 const USAGE_FILE = "usage.json";
+const REMOVALS_FILE = "removals.json";
 const LINKS_DIR = "links";
 const TOKEN_PREFIX = "trg_";
 const TOKEN_BYTES = 32;
@@ -117,6 +118,7 @@ export class GatewayStore {
 	#providers: StoredProvider[];
 	readonly #tokens: Record<string, StoredToken>;
 	#byToken = new Map<string, string>();
+	readonly #removing: Set<string>;
 	readonly #usage = new Map<string, GatewayUsage>();
 	#usageTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -132,6 +134,10 @@ export class GatewayStore {
 		this.#tokens =
 			isObject(tokens) && isObject(tokens.people) ? this.#validTokens(tokens.people) : {};
 		this.#index();
+		const removals = readJson(join(dir, REMOVALS_FILE));
+		this.#removing = new Set(
+			isObject(removals) && Array.isArray(removals.people) ? removals.people.map(String) : [],
+		);
 		const usage = readJson(join(dir, USAGE_FILE));
 		if (isObject(usage) && Array.isArray(usage.usage)) {
 			for (const row of usage.usage as GatewayUsage[]) {
@@ -273,11 +279,31 @@ export class GatewayStore {
 			.map(([personId]) => personId);
 	}
 
-	forgetPerson(personId: string): void {
+	#forgetToken(personId: string): void {
 		if (this.#tokens[personId]) {
 			delete this.#tokens[personId];
 			this.#saveTokens();
 		}
+	}
+
+	#saveRemovals(): void {
+		this.#write(REMOVALS_FILE, { version: 1, people: [...this.#removing] });
+	}
+
+	beginRemoval(personId: string): void {
+		this.#removing.add(personId);
+		this.#saveRemovals();
+		this.#forgetToken(personId);
+	}
+
+	isBeingRemoved(personId: string): boolean {
+		return this.#removing.has(personId);
+	}
+
+	endRemoval(personId: string): void {
+		this.#removing.delete(personId);
+		this.#saveRemovals();
+		this.#forgetToken(personId);
 	}
 
 	recordUsage(personId: string, providerId: string, usage: TokenUsage | null): void {
