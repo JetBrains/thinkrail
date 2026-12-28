@@ -1,6 +1,6 @@
 const installScriptUrls = {
-	sh: "https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh",
-	powershell: "https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1",
+	sh: "https://install.thinkrail.ai",
+	powershell: "https://install.thinkrail.ai/install.ps1",
 } as const;
 
 const releaseDownloadBase = "https://github.com/JetBrains/thinkrail/releases/latest/download";

@@ -68,6 +68,7 @@ export function installedExtensionSettingId(name: string, key?: string): string 
 export function installedExtensionSearchEntries(
 	entries: readonly ExtensionCatalogEntry[],
 	settingsSupported: boolean,
+	indexed: (entry: ExtensionCatalogEntry, key: string) => boolean = () => false,
 ): SettingsSearchEntry[] {
 	return entries.flatMap((entry) => [
 		{
@@ -78,7 +79,7 @@ export function installedExtensionSearchEntries(
 			keywords: [entry.name],
 		},
 		...((entry.state ?? "loaded") === "loaded" && settingsSupported
-			? (entry.settings ?? [])
+			? (entry.settings ?? []).filter((setting) => !indexed(entry, setting.key))
 			: []
 		).map(
 			(setting): SettingsSearchEntry => ({

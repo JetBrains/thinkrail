@@ -1,4 +1,4 @@
-import { cn } from "@thinkrail/ui/utils";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { useEffect, useRef, useState } from "react";
 import type { BandPick } from "./bands";
 import { bandAt, GanttEngine, type GanttState, type GanttText, headerHeight } from "./gantt";

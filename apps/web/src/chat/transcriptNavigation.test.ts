@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type LocalKeyEvent, localKeys } from "@thinkrail/ui/local-keys";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { resolveTreeMove } from "@/lib";
+import { messagesToRuntime } from "./hydrate";
 import {
 	type ActivityStep,
 	type ChatRow,
@@ -397,6 +398,29 @@ describe("item actions", () => {
 		expect(opened(tool("b", "bash", { command: "ls" }))).toBeNull();
 		expect(opened(tool("g", "spec_grep", { pattern: "x" }))).toBeNull();
 		expect(transcriptItemFilePath(item("a2"))).toBeNull();
+	});
+
+	test("opens the confirmed edit spelling after restore, ignoring incomplete or failed results", () => {
+		const step = tool("e", "edit", { path: "don't.md" });
+		const { toolResults } = messagesToRuntime([
+			{
+				role: "toolResult",
+				toolCallId: "e",
+				toolName: "edit",
+				content: [],
+				details: { patch: "--- don’t.md\n+++ don’t.md\n@@ -1 +1 @@\n-a\n+b\n" },
+				isError: false,
+				timestamp: 1,
+			},
+		]);
+		const restored = toolResults.e;
+		if (!restored) throw new Error("missing edit result");
+		const opened = (tool: RoutineToolStep["tool"]) =>
+			transcriptItemFilePath({ ...item("t2"), source: { ...step, tool } });
+		expect(opened(restored)).toBe("don’t.md");
+		expect(opened({ ...restored, status: "running" })).toBe("don't.md");
+		expect(opened({ ...restored, status: "error" })).toBe("don't.md");
+		expect(opened(step.tool)).toBe("don't.md");
 	});
 
 	test("skips a trailing round divider when it names the newest content", () => {

@@ -174,7 +174,7 @@ export function getToolSummary(
 	const summary = resolveRegistration(toolName, registry)?.summary;
 	if (!summary) return "";
 	try {
-		return summary(props, t);
+		return summary({ ...props, t }, t);
 	} catch (error) {
 		reportToolPresentationError(summary, error, "tool-summary");
 		return "";

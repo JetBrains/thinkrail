@@ -7,12 +7,12 @@ import {
 	RiFolderLine,
 	RiRobot2Line,
 } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { SessionListRow, SessionsListResult } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { cn } from "@thinkrail/ui/utils";
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useState } from "react";
 import { isBadged, OUTCOME_LABEL, sessionName } from "./copy";
 import {

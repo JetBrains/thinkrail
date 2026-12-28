@@ -4,7 +4,8 @@ import hintMode from "@thinkrail/ext-hint-mode/web";
 import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
 import sessionInsights from "@thinkrail/ext-session-insights/web";
-import visualize, { MermaidView } from "@thinkrail/ext-visualize/web";
+import visualize from "@thinkrail/ext-visualize/web";
+import webAccess from "@thinkrail/ext-web-access/web";
 import type {
 	PanelChatAction,
 	PanelDeclaration,
@@ -29,6 +30,7 @@ import {
 	enabledWebExtensions,
 	extensionPanels,
 	findExtensionPanel,
+	panelKey,
 	registerWebExtensions,
 	webExtensionCommands,
 	webExtensions,
@@ -52,8 +54,8 @@ test("the ordered web registry composes the public visualize descriptor without 
 		nextSteps,
 		outputs,
 		sessionInsights,
+		webAccess,
 	]);
-	expect(typeof MermaidView).toBe("function");
 	for (let i = 0; i < 2; i++) {
 		registerWebExtensions();
 		expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
@@ -116,12 +118,14 @@ test("the switch decides which global contributions mount; tool renderers stay r
 		nextSteps,
 		outputs,
 		sessionInsights,
+		webAccess,
 	]);
 	expect(enabledWebExtensions(["hint-mode", "visualize"])).toEqual([
 		askUserQuestion,
 		nextSteps,
 		outputs,
 		sessionInsights,
+		webAccess,
 	]);
 	registerWebExtensions();
 	expect(getToolRenderer("visualize")).toBe(visualize.toolRenderers.visualize.renderer);
@@ -382,4 +386,16 @@ test("session insights declares its project-scoped Sessions panel, a per-session
 		const loaded = await declaration?.load();
 		expect(typeof loaded?.default).toBe("function");
 	}
+});
+
+test("two panels never share a key, whatever dots their packages and panels have", () => {
+	const keys = [
+		{ extension: "tools", panel: "git.log" },
+		{ extension: "tools.git", panel: "log" },
+		{ extension: "tools", panel: "git%2Elog" },
+	].map(panelKey);
+	expect(new Set(keys).size).toBe(3);
+	expect(panelKey({ extension: "session-insights", panel: "sessions" })).toBe(
+		"session-insights.sessions",
+	);
 });

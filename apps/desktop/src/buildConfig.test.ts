@@ -8,7 +8,12 @@ import manifest from "../package.json";
 
 const desktopDir = resolve(import.meta.dir, "..");
 
-test("selects real Bun and preserves the physical runtime resources without retired v1 fields", () => {
+function loadConfig(
+	os: string,
+	channel: string,
+	signing = "",
+	settings: Record<string, string> = {},
+) {
 	const result = Bun.spawnSync(
 		[
 			process.execPath,
@@ -17,13 +22,23 @@ test("selects real Bun and preserves the physical runtime resources without reti
 		],
 		{
 			cwd: desktopDir,
-			env: process.env,
+			env: {
+				...process.env,
+				ELECTROBUN_OS: os,
+				ELECTROBUN_BUILD_ENV: channel,
+				THINKRAIL_RELEASE_SIGNING: signing,
+				...settings,
+			},
 			stdout: "pipe",
 			stderr: "pipe",
 		},
 	);
-	expect(result.exitCode).toBe(0);
-	const config = JSON.parse(result.stdout.toString());
+	if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+	return JSON.parse(result.stdout.toString());
+}
+
+test("selects real Bun and preserves the physical runtime resources without retired v1 fields", () => {
+	const config = loadConfig("macos", "dev");
 	expect(config.app).toEqual({
 		name: "ThinkRail",
 		identifier: "ai.thinkrail.app",
@@ -31,6 +46,7 @@ test("selects real Bun and preserves the physical runtime resources without reti
 		urlSchemes: ["thinkrail"],
 	});
 	expect(config.runtime).toEqual({ exitOnLastWindowClosed: true });
+	expect(config.release).toEqual({ baseUrl: "https://updates.thinkrail.ai", generatePatch: false });
 	expect(config.build).toMatchObject({
 		mainProcess: "bun",
 		bun: { entrypoint: "src/entry.ts", version: rootManifest.packageManager.replace(/^bun@/, "") },
@@ -43,6 +59,63 @@ test("selects real Bun and preserves the physical runtime resources without reti
 	expect(config.scripts).toEqual({ preBuild: "preBuild.ts", postBuild: "postBuild.ts" });
 	expect(config.build).not.toHaveProperty("bunVersion");
 	expect(config.build).not.toHaveProperty("useAsar");
+});
+
+test("only native channel builds explicitly opted into release signing use signing settings", () => {
+	for (const config of [
+		loadConfig("macos", "stable"),
+		loadConfig("win", "canary", "true"),
+		loadConfig("macos", "dev", "1"),
+		loadConfig("win", "dev", "1"),
+		loadConfig("linux", "stable", "1"),
+	]) {
+		expect(config.build.mac.codesign).not.toBe(true);
+		expect(config.build.mac.notarize).not.toBe(true);
+		expect(config.build.mac.bundleMode).not.toBe("expanded");
+		expect(config.build.win.codesign).not.toBe(true);
+		expect(config.build.win.signing).toBeUndefined();
+	}
+});
+
+test("macOS signs the expanded app with a boolean microphone entitlement", () => {
+	const config = loadConfig("macos", "canary", "1");
+	expect(config.build.mac).toMatchObject({
+		bundleMode: "expanded",
+		codesign: true,
+		notarize: true,
+		createDmg: true,
+		entitlements: { "com.apple.security.device.audio-input": true },
+	});
+	expect(config.build.win.signing).toBeUndefined();
+	expect(config.scripts.postBuild).toBe("postBuild.ts");
+	expect(config.scripts.postWrap).toBeUndefined();
+	expect(loadConfig("macos", "canary").scripts.postWrap).toBe("postBuild.ts");
+});
+
+test("Windows signing requires the Azure account, profile, endpoint and SignTool plugin", () => {
+	const settings = {
+		ELECTROBUN_AZURE_SIGNING_ENDPOINT: "https://example.com",
+		ELECTROBUN_AZURE_SIGNING_ACCOUNT: "account",
+		ELECTROBUN_AZURE_SIGNING_PROFILE: "profile",
+		ELECTROBUN_WINDOWS_SIGNING_DLIB: "C:/signing/plugin.dll",
+	};
+	const config = loadConfig("win", "stable", "1", settings);
+	expect(config.build.mac.codesign).not.toBe(true);
+	expect(config.build.win).toMatchObject({
+		codesign: true,
+		signing: {
+			provider: "azure",
+			endpoint: settings.ELECTROBUN_AZURE_SIGNING_ENDPOINT,
+			accountName: settings.ELECTROBUN_AZURE_SIGNING_ACCOUNT,
+			certificateProfileName: settings.ELECTROBUN_AZURE_SIGNING_PROFILE,
+			dlibPath: settings.ELECTROBUN_WINDOWS_SIGNING_DLIB,
+		},
+	});
+	for (const key of Object.keys(settings)) {
+		expect(() => loadConfig("win", "stable", "1", { ...settings, [key]: "" })).toThrow(
+			`Windows release signing requires ${key}`,
+		);
+	}
 });
 
 test("generated server runtime threads the opener and desktop proxies explicit readiness", () => {

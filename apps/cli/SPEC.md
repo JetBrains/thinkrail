@@ -57,8 +57,8 @@ deliberately **not** parsed here — the host's analytics module is its single r
 A compiled `stable`/`nightly` binary in the supported `<prefix>/bin/thinkrail[.exe]` layout supplies `bootHost`
 with one optional periodic update-notice producer; source and `dev` identities and manually placed binaries do
 not expose the capability. After the host is ready it performs a bounded lookup
-immediately and every six hours on the baked channel with the same GitHub rules as the installers: stable reads
-`releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
+immediately and every six hours on the baked channel with the same GitHub rules as the installers, reading the
+release list through `https://install.thinkrail.ai/releases`: stable reads `releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
 strictly newer version produces `{ currentVersion, availableVersion, channel }` state; discovery failure and
 no-update are silent. A different newer release may replace available or failed state, but successful execution
 latches until host restart so the still-running old process can neither rediscover nor install another release.
@@ -102,8 +102,9 @@ layout—including a directly run release asset such as `thinkrail-linux-x64`—
 rather than installing under `.local`; that preflight also withholds the host update capability. Version/channel
 combinations are validated after resolution. The planning functions remain pure and unit-tested; only installer
 fetch and execution touch IO.
-`THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL` override the installer URLs (testing /
-forks). See `module-ci-release` for the installers themselves.
+Every update address in the binary is on `install.thinkrail.ai`, so a repository move cannot strand an installed
+CLI ([[module-ci-release]] § CLI installation). `THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL`
+override the installer URLs (testing / forks). See `module-ci-release` for the installers themselves.
 
 ## Uninstall (`thinkrail uninstall`)
 

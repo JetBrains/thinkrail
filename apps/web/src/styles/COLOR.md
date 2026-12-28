@@ -255,7 +255,7 @@ the remainder comes from its own built-in palette:
 | Monaco | desktop file canvas/foreground/gutter; active + inactive line numbers; cursor + both selection colours; current-line fill/border; indent guides; bracket match + six bracket-pair colours; word/selection/find highlights; sticky-scroll canvas/shadow; fold/whitespace paint; editor + hover widgets; menu, quick-input and input surfaces/states; focus border; widget/scrollbar shadows + slider states; every Pierre token rule | `vs` / `vs-dark` / `hc-black` / `hc-light` via `inherit: true` — suggest/peek/debug, minimap and other unlisted specialist surfaces |
 | Pierre | file/diff canvas and gutter, foreground/line numbers/selection, syntax variables, success additions, error deletions, separator/annotation surfaces, code family/size | Pierre core layout/effects for properties not bridged; no `@pierre/theme` preset is applied |
 | xterm | background, foreground, cursor, both selection colours, all 16 ANSI | xterm defaults for `cursorAccent` and `selectionInactiveBackground` |
-| mermaid | the `themeVariables` map in `thinkrail-extensions/visualize/web/mermaid.ts` | mermaid's `base` theme for anything absent from that map |
+| mermaid | the `themeVariables` map in `packages/resource-renderers/src/mermaid/mermaid.ts` | mermaid's `base` theme for anything absent from that map |
 | session-insights trace canvas | every colour it paints, from the roles in `trace/palette.ts` | nothing — it draws no colour of its own |
 
 This is a bounded, accepted gap, not an oversight. Monaco alone exposes ~200 colour keys; enumerating

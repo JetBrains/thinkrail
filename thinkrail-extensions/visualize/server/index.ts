@@ -1,9 +1,9 @@
-import { defineServerExtension } from "@thinkrail/extension-api/server";
+import type { ServerExtension } from "@thinkrail/extension-sdk/server";
 import { createVisualizeExtension, visualizedPaths } from "@thinkrail/pi-visualize";
 import { strictMermaidValidator } from "./mermaid";
 import { visualizationSaver } from "./save";
 
-export default defineServerExtension({
+export default {
 	name: "visualize",
 	title: "Visualize",
 	description:
@@ -25,4 +25,4 @@ export default defineServerExtension({
 		}),
 	],
 	artifactTools: { visualize: { presented: visualizedPaths } },
-});
+} satisfies ServerExtension;

@@ -199,8 +199,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   turn ends ([[submodule-server-agent-packages]], [[submodule-web-panels]]).
 - **ThinkRail extensions** — install an extension by npm name, git URL or folder from Settings, or from
   the in-app Discover tab of the community catalog; it adds agent tools, skills, boolean settings, interactive
-  tools and its own chat cards, is installed for the user in every project, and is switched off or
-  removed in Settings. Anyone can build and publish one with the extension SDK, and a published one is
+  tools, chat cards, overlays, keyboard commands and panels backed by local queries. It is installed for the user in every project, and is switched off or
+  removed in Settings. Every feature shipped as an extension must build outside
+  the repository, without a fork or private host APIs. Anyone can build and publish one with the extension SDK, and a published one is
   listed on thinkrail.ai/extensions automatically; asked to, the agent writes one and installs it itself
   ([[module-thinkrail-extensions]], [[submodule-server-extensions-installed]],
   [[submodule-web-extensions]], [[submodule-web-panels]], [[module-extension-sdk]], [[module-website]]).

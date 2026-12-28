@@ -7,7 +7,7 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { cn } from "@thinkrail/ui/utils";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
-import { enabledWebExtensions } from "../extensions";
+import { enabledWebExtensions, useWebExtensions } from "../extensions";
 import {
 	matchKeybinding,
 	SHORTCUT_SURFACE_TITLES,
@@ -41,7 +41,7 @@ function useShortcutRows(desktop: boolean): {
 } {
 	const keybindings = useResolvedKeybindings();
 	const disabled = useAppStore((state) => state.disabledExtensions);
-	const extensions = enabledWebExtensions(disabled);
+	const extensions = enabledWebExtensions(disabled, useWebExtensions());
 	const extra = extensions.flatMap(({ name, shortcuts = [] }) =>
 		shortcuts.map((shortcut) => ({ ...shortcut, surface: "general" as const, extension: name })),
 	);

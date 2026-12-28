@@ -785,13 +785,9 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		const c = item.candidate;
 		const before = value.slice(0, start);
 		const after = value.slice(caret);
-		const shadowed = start === 0 && invocationOf(`@${c.path}`) !== null;
-		const insert = c.kind === "dir" ? `@${c.path}/` : shadowed ? `@./${c.path}` : `@${c.path}`;
-		const suffix = c.kind === "dir" ? "" : " ";
-		replaceDraft(
-			`${before}${insert}${suffix}${after}`,
-			before.length + insert.length + suffix.length,
-		);
+		const file = /^\s/.test(c.path) ? `./${c.path}` : c.path;
+		const insert = c.kind === "dir" ? `@${c.path}/` : `${file} `;
+		replaceDraft(`${before}${insert}${after}`, before.length + insert.length);
 	};
 
 	const slashCompletion = useSlashCommandCompletion({
@@ -998,14 +994,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 		if (local !== null) return;
 		const recallAt = recallIdxRef.current;
 		const recallKey = fixed && !e.shiftKey && !uploading;
+		const field = e.currentTarget;
 		if (
 			recallKey &&
 			e.key === "ArrowUp" &&
 			(value === "" || recallAt !== null) &&
+			!field.value.slice(0, field.selectionStart).includes("\n") &&
 			recentPrompts.length > 0
 		) {
 			e.preventDefault();
 			setSlotSession(null);
+			if (recallAt === recentPrompts.length - 1) return;
 			const next = recallAt === null ? 0 : Math.min(recallAt + 1, recentPrompts.length - 1);
 			const text = recentPrompts[next] ?? "";
 			recallIdxRef.current = next;
@@ -1013,7 +1012,12 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			focusSelection(text.length);
 			return;
 		}
-		if (recallKey && e.key === "ArrowDown" && recallAt !== null) {
+		if (
+			recallKey &&
+			e.key === "ArrowDown" &&
+			recallAt !== null &&
+			!field.value.slice(field.selectionEnd).includes("\n")
+		) {
 			e.preventDefault();
 			setSlotSession(null);
 			if (recallAt === 0) {

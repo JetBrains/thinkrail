@@ -1,6 +1,5 @@
-import type { ToolStatus } from "@thinkrail/extension-api/web";
-import { Markdown } from "../../Markdown";
-import { Collapsible, countLines } from "../Collapsible";
+import { Collapsible, useOptionalResourceHost } from "@thinkrail/extension-sdk/resources";
+import type { ToolStatus } from "@thinkrail/extension-sdk/web";
 
 export function WebResultBody({
 	id,
@@ -15,6 +14,7 @@ export function WebResultBody({
 	runningLabel: string;
 	emptyLabel: string;
 }) {
+	const Markdown = useOptionalResourceHost()?.markdown;
 	if (status === "running") {
 		return <span className="text-text-muted tr-text-metadata">{runningLabel}</span>;
 	}
@@ -25,8 +25,12 @@ export function WebResultBody({
 		return <span className="text-text-muted tr-text-metadata italic">{emptyLabel}</span>;
 	}
 	return (
-		<Collapsible id={id} lines={countLines(output)}>
-			<Markdown text={output} />
+		<Collapsible id={id} text={output}>
+			{Markdown ? (
+				<Markdown text={output} />
+			) : (
+				<pre className="whitespace-pre-wrap tr-text-ui text-text-default">{output}</pre>
+			)}
 		</Collapsible>
 	);
 }

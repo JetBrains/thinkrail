@@ -21,6 +21,7 @@ export {
 	clampToCodePoints,
 	compareProjectRank,
 	compareResourceHistory,
+	confirmedEditPath,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	DEFAULT_PULL_REQUEST_FILTER,

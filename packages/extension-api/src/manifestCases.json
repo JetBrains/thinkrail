@@ -10,7 +10,7 @@
 			},
 			"keywords": ["thinkrail-extension"],
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "./server/index.ts",
 				"web": "./dist/web.js",
 				"styles": "./dist/web.css",
@@ -25,7 +25,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts"
 			}
 		},
@@ -36,7 +36,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "./dist/web.mjs"
 			}
 		},
@@ -47,7 +47,7 @@
 		"packageJson": {
 			"name": "@jane/thinkrail-weather",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web.js"
 			}
 		},
@@ -58,7 +58,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "./server/index.mjs"
 			}
 		},
@@ -69,7 +69,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.1",
+				"api": "1.0",
 				"server": "server/index.ts"
 			}
 		},
@@ -102,7 +102,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "./dist//./web.js"
 			}
 		},
@@ -113,7 +113,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web.js/"
 			}
 		},
@@ -124,7 +124,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"tools": ["x"]
 			}
@@ -136,7 +136,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"title": " Weather "
 			}
@@ -148,7 +148,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"image": " https://example.com/preview.png "
 			}
@@ -169,7 +169,7 @@
 		"label": "no package name",
 		"packageJson": {
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts"
 			}
 		},
@@ -180,7 +180,7 @@
 		"packageJson": {
 			"name": "",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts"
 			}
 		},
@@ -191,7 +191,7 @@
 		"packageJson": {
 			"name": "Bad Name",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts"
 			}
 		},
@@ -290,7 +290,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0"
+				"api": "1.1"
 			}
 		},
 		"valid": false
@@ -300,7 +300,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"title": "Only a title"
 			}
 		},
@@ -311,7 +311,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"styles": "dist/web.css"
 			}
@@ -323,7 +323,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "/etc/x.ts"
 			}
 		},
@@ -334,7 +334,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "../x.ts"
 			}
 		},
@@ -345,7 +345,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/../dist/web.js"
 			}
 		},
@@ -356,7 +356,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist\\web.js"
 			}
 		},
@@ -367,7 +367,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "C:/dist/web.js"
 			}
 		},
@@ -378,7 +378,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "file:///dist/web.js"
 			}
 		},
@@ -389,7 +389,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web.js",
 				"styles": "https://cdn.example/web.css"
 			}
@@ -401,7 +401,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web\u0000.js"
 			}
 		},
@@ -412,7 +412,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": ""
 			}
 		},
@@ -423,7 +423,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "./"
 			}
 		},
@@ -434,7 +434,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": 1
 			}
 		},
@@ -445,7 +445,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web.css"
 			}
 		},
@@ -456,7 +456,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "web/index.ts"
 			}
 		},
@@ -467,7 +467,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"web": "dist/web.js",
 				"styles": "dist/web.scss"
 			}
@@ -479,7 +479,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.json"
 			}
 		},
@@ -490,7 +490,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index"
 			}
 		},
@@ -501,7 +501,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"title": ""
 			}
@@ -513,7 +513,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"title": "  "
 			}
@@ -525,7 +525,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"title": 5
 			}
@@ -537,7 +537,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"image": {}
 			}
@@ -549,7 +549,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"image": ""
 			}
@@ -561,7 +561,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"image": "http://example.com/preview.png"
 			}
@@ -573,7 +573,7 @@
 		"packageJson": {
 			"name": "thinkrail-ext-x",
 			"thinkrail": {
-				"api": "1.0",
+				"api": "1.1",
 				"server": "server/index.ts",
 				"image": "preview.png"
 			}

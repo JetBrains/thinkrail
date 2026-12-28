@@ -7,8 +7,12 @@ import {
 	RiListCheck2,
 	RiRobot2Line,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	MetricId,
 	SessionAnalysis,
@@ -18,10 +22,6 @@ import type {
 	TurnBadges,
 	TurnSummary,
 } from "@thinkrail/pi-session-insights/core";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { Toolbar } from "@thinkrail/ui/toolbar";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { isBadged } from "../copy";
 import { DetailsSplit } from "../DetailsSplit";

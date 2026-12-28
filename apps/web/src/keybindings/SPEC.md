@@ -36,7 +36,7 @@ binding does.
   `actsIn`, `resolveKeybindings`, `ResolvedKeybindings`, `ResolvedCommand`, `ResolvedChord`,
   `KeybindingConflict`, `ExtensionCommandSet`, `matchKeybinding`, `pressesChord`, `keybindingShortcut`,
   `keybindingShortcuts`, `keybindingKeys`, `keybindingLabel`, `keybindingLabels`, `keybindingAria`,
-  `SHORTCUT_CATALOG`,
+  `localIds`, `SHORTCUT_CATALOG`,
   `SHORTCUT_SURFACES`, `SHORTCUT_SURFACE_TITLES`, `ShortcutSurface`, `ShortcutRow`,
   `ShortcutConflictView`, `shortcutRows`, `shortcutKeyCaps`, `DESKTOP_KEYS`.
 - **Allowed deps:** `contracts` (the shared chord shape check `isKeybindingChord`, `isModifierKeyCode`,
@@ -293,7 +293,7 @@ binding does.
 - **Each command reports its defaults on this platform** (`ResolvedCommand.defaults`), which the editor
   compares a recording with and the file exports.
 - **Readers are reactive.** The app never reads `KEYBINDINGS` to show or match a chord: `shell` resolves
-  once per change of the overrides or the switched-off extensions (`keybindingState.ts`,
+  once per change of the overrides, the switched-off extensions or the live web registry (`keybindingState.ts`,
   [[submodule-web-shell]]) and every tooltip, palette row, cheatsheet row and the binder reads that
   result, so a rebind shows everywhere at once.
 

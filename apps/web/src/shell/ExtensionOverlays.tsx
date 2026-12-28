@@ -1,14 +1,14 @@
 import type { GlobalOverlayProps } from "@thinkrail/extension-api/web";
 import { browserPlatform } from "@thinkrail/ui/keyboard";
-import { type ComponentType, useEffect, useState } from "react";
-import { enabledWebExtensions } from "../extensions";
+import { type ComponentType, useLayoutEffect, useState } from "react";
+import {
+	ExtensionContributionBoundary,
+	enabledWebExtensions,
+	useWebExtensions,
+} from "../extensions";
 import { isTextEntryTarget } from "../lib";
 import { useAppStore } from "../store";
-import {
-	claimKeyboard,
-	matchExtensionCommand,
-	subscribeExtensionCommands,
-} from "./extensionCommands";
+import { createOverlayCommands, matchExtensionCommand } from "./extensionCommands";
 import { activeLayer } from "./shortcutLayers";
 
 function ExtensionOverlay({
@@ -20,15 +20,16 @@ function ExtensionOverlay({
 	Overlay: ComponentType<GlobalOverlayProps>;
 	platform: string;
 }) {
-	useEffect(() => () => claimKeyboard(name, false), [name]);
+	const [commands] = useState(() => createOverlayCommands(name));
+	useLayoutEffect(commands.mount, [commands]);
 	return (
 		<Overlay
 			isTextEntry={isTextEntryTarget}
 			activeLayer={activeLayer}
 			platform={platform}
-			onCommand={(listener) => subscribeExtensionCommands(name, listener)}
+			onCommand={commands.onCommand}
 			matchCommand={(event) => matchExtensionCommand(name, event)}
-			claimKeyboard={(active) => claimKeyboard(name, active)}
+			claimKeyboard={commands.claimKeyboard}
 		/>
 	);
 }
@@ -36,9 +37,15 @@ function ExtensionOverlay({
 export function ExtensionOverlays() {
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const [platform] = useState(browserPlatform);
-	return enabledWebExtensions(disabled).map(({ name, globalOverlay }) =>
-		globalOverlay ? (
-			<ExtensionOverlay key={name} name={name} Overlay={globalOverlay} platform={platform} />
-		) : null,
+	return enabledWebExtensions(disabled, useWebExtensions()).map(
+		({ name, globalOverlay, generation }) =>
+			globalOverlay ? (
+				<ExtensionContributionBoundary
+					key={`${name}:${generation ?? 0}`}
+					reportId="extension-overlay"
+				>
+					<ExtensionOverlay name={name} Overlay={globalOverlay} platform={platform} />
+				</ExtensionContributionBoundary>
+			) : null,
 	);
 }

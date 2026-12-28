@@ -1,4 +1,5 @@
 import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page, test, type WebSocketRoute } from "@playwright/test";
 import {
 	type PiEvent,
@@ -19,7 +20,7 @@ import {
 	revealWorkbenchTool,
 	settingsDialog,
 } from "./fixtures/app";
-import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { E2E_FIXTURE_REPO, E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
@@ -153,22 +154,16 @@ test("an @ that starts the draft lists agents above files; a pick inserts a tint
 	const composerBox = await page.getByTestId("chat-composer").boundingBox();
 	if (menuBox && composerBox) {
 		const top = Math.min(menuBox.y, composerBox.y) - 8;
-		await shot(
-			{
-				screenshot: (options) =>
-					page.screenshot({
-						...options,
-						clip: {
-							x: composerBox.x,
-							y: top,
-							width: composerBox.width,
-							height: composerBox.y + composerBox.height - top,
-						},
-					}),
+		await page.screenshot({
+			path: join(E2E_SCREENSHOT_DIR, "agent-invoke", "picker.png"),
+			animations: "disabled",
+			clip: {
+				x: composerBox.x,
+				y: top,
+				width: composerBox.width,
+				height: composerBox.y + composerBox.height - top,
 			},
-			"agent-invoke",
-			"picker",
-		);
+		});
 	}
 	await input(page).pressSequentially("rev");
 	await input(page).press("Enter");

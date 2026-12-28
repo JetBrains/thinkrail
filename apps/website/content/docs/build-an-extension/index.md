@@ -25,19 +25,18 @@ A ThinkRail extension is an npm package with a **server half**, a **web half**, 
 
 - The **server half** runs in the ThinkRail host process, next to the agent. It contributes **agent
   tools**, **skills**, **boolean settings** and **interactive tools** (tools whose call waits for the
-  person to answer in chat).
+  person to answer in chat). It can also answer queries from the web half.
 - The **web half** runs in the app window. It contributes **chat cards**: how a tool call is shown in
-  the transcript.
+  the transcript. It can also add panels, commands, keyboard shortcuts and a global overlay.
 
 The agent inside ThinkRail is [pi](https://github.com/earendil-works/pi). Tools are pi extensions, and a
 pi package is an optional dependency of the server half: it can compose one, but does not have to, and
 an extension that only changes how something looks in chat has no server half at all. In the plain pi
 command line a ThinkRail extension does nothing by itself.
 
-An extension contributes what ThinkRail's built-in extensions contribute through their tools, with the
-same descriptors. Panels, commands, keyboard shortcuts and settings other than on/off switches are not
-available; see [Current limits](#current-limits). A plain pi package, with a `pi` manifest and no
-`thinkrail` one, still installs from the same dialog exactly as before; this guide is not about those.
+API 1.1 uses the same descriptors as ThinkRail's built-in extensions. Palette needs just one tool,
+one boolean setting and one card. A plain pi package, with a `pi` manifest and no `thinkrail` one,
+still installs from the same dialog; this guide is not about those.
 
 ## The package
 
@@ -119,7 +118,7 @@ and `bugs` with your own.
 		"LICENSE"
 	],
 	"thinkrail": {
-		"api": "1.0",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",
@@ -139,9 +138,9 @@ and `bugs` with your own.
 		"typebox": "*"
 	},
 	"devDependencies": {
-		"@earendil-works/pi-coding-agent": "1.10.0",
+		"@earendil-works/pi-coding-agent": "1.11.0",
 		"@remixicon/react": "4.9.0",
-		"@thinkrail/extension-sdk": "~1.0.0",
+		"@thinkrail/extension-sdk": "~1.1.0",
 		"@types/bun": "1.4.4",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
@@ -156,8 +155,8 @@ and `bugs` with your own.
 The `thinkrail` manifest:
 
 - `api` is the extension API version the extension was built for, as `major.minor`. The SDK you build
-  with decides it: `@thinkrail/extension-sdk` 1.0 builds only `"api": "1.0"`, which is why the SDK
-  range is `~1.0.0` and never a caret range. See [Versions](#versions).
+  with decides it: `@thinkrail/extension-sdk` 1.1 builds only `"api": "1.1"`, which is why the SDK
+  range is `~1.1.0` and never a caret range. See [Versions](#versions).
 - `server` is the server half's entry, `web` the built web half (a `.js` or `.mjs` file) and `styles` its
   built stylesheet (a `.css` file). At least one of `server` and `web` is required; `styles` is allowed
   only with `web`. Each path is relative to the package root and must stay inside the package.
@@ -284,8 +283,8 @@ calling ThinkRail's tool, and your extension's other tools work as usual. For th
 knows up front (its built-in extensions' tools and its own fixed tools), Settings leaves the name out
 of your extension's tools and `status.json` lists it under `shadowed`. Tools that exist only inside a
 chat (the subagent tool, MCP tools, tool search) cannot be checked that way and are still listed, so
-check your names against the tools a chat already has. A user's own pi package that registers a name your extension also registers
-keeps it too, and between two installed extensions the one listed first in `extensions.json` keeps it.
+check your names against the tools a chat already has. A user's pi package keeps a shared name
+unless explicitly superseded. Between two installed extensions the first in `extensions.json` wins.
 The [reference](/docs/extension-reference/#names-thinkrail-keeps) has the rules.
 
 ### pi and typebox are peer dependencies
@@ -331,9 +330,8 @@ export default defineWebExtension({
 ```
 
 Set `name` to the package name, as on the server half; ThinkRail registers the cards under the package
-name. `name` and `toolRenderers` are the whole descriptor: another field is a type error in
-`defineWebExtension`, and since the build does not type-check, ThinkRail ignores it at runtime without
-a warning.
+name. Only `name` is required in API 1.1. For a panel instead of a card, declare `panels` and use
+its `host.query` to call a method on your server half. See the [web descriptor](/docs/extension-reference/#web-descriptor).
 
 <!-- guard: card-precedence -->
 A card can be registered for any tool name: also a tool from a pi package or an MCP server
@@ -346,8 +344,7 @@ a name Settings leaves out of your tools, and an `mcp__` name your server half r
 The registration `options`
 (the [reference](/docs/extension-reference/#web-descriptor) lists all eight):
 
-- `summary` is the text of the call's collapsed row. It receives the render props and the app's own
-  translation function, which knows nothing of your text.
+- `summary(props, t)` returns the text of the call's collapsed row. `t` is the app's translator.
 - `prominence: "primary"` shows the call as its own card in the transcript; the default, `"routine"`,
   folds it into the turn's activity group with the other routine calls.
 - `defaultExpanded` shows the card open once the call completes. `chrome` and `interactive` are in the
@@ -413,6 +410,11 @@ returned, `details` included) and `status` (`"running"`, `"done"` or `"error"`),
 `details.ts` reads `result.details` defensively: a card also renders failed calls and calls in
 transcripts written by an older version of your tool.
 
+From API 1.1, every renderer also receives `props.t`, the same translator as `summary`. Call it during
+render to follow the user's language and translation overrides. For example,
+`props.t?.("nextSteps.list.empty")` looks up the message the Next Steps card shows when its list is
+empty. Host keys can change, so supply your own text for labels specific to your card, as Palette does.
+
 If a renderer throws while rendering, ThinkRail shows its default row for that one call and the rest of
 the chat keeps working. Errors thrown in effects or event handlers are not caught that way; handle them
 in your code, as `useCopy` does for the clipboard.
@@ -427,16 +429,17 @@ makes it.
 - `react`, `react/jsx-runtime`, `react-dom`
 - `@thinkrail/extension-sdk/web`: `defineWebExtension`, the render types and the helpers `strArg`,
   `numArg` and `resultText`
-- `@thinkrail/extension-sdk/resources`: the app's file and diff previews
-- `@thinkrail/extension-sdk/ui/<module>` for `button` (`Button`, `IconButton`), `theme` and `utils`
-  (`cn`)
+- `@thinkrail/extension-sdk/resources`: file and diff previews, `MermaidView` and chat helpers
+- `@thinkrail/extension-sdk/i18n`: `useT` and `localeOf`
+- `@thinkrail/extension-sdk/ui/<module>` for `attention-line`, `button`, `dialog`, `diff-stat-badge`,
+  `dropdown-menu`, `focus`, `fonts`, `input`, `keyboard`, `keycaps`, `local-keys`, `popover`,
+  `skeleton`, `textarea`, `theme`, `toggle-segment`, `toolbar`, `tooltip` and `utils`
 
-That is the whole of extension API 1.0, and only the names the
+That is the full list of shared modules in extension API 1.1, and only the names the
 [reference](/docs/extension-reference/#shared-modules) lists exist at runtime, even where React's
 own type declarations show more. Importing any other name fails the build, whether by name or by
 reading it from `import * as React` in your own code. Read from a default import, it builds and is
-`undefined` when the card runs. There is no dialog, text field or keyboard module: draw a
-`<textarea>` or a panel inside your card rather than opening a dialog. Palette uses the app's
+`undefined` when the card runs. Palette uses the app's
 `Button`, `IconButton` and `cn`. Anything else you import is bundled into `dist/web.js`: Palette
 bundles its two icons from `@remixicon/react`, and its whole bundle is about 6 KB.
 
@@ -446,8 +449,8 @@ The build fails on an import the app cannot provide, and the message names the i
 - `react/compiler-runtime`: the React Compiler is not supported, so do not compile the web half with it;
 - any other `react` or `react-dom` subpath, which would load a second React;
 - `@thinkrail/extension-sdk/server`, or an SDK subpath that is not in the list above;
-- `@thinkrail/ui`, `@thinkrail/extension-api` and `@thinkrail/resource-renderers`, the app's private
-  packages; the message names the matching SDK path, which exists only for the modules above;
+- the private packages `@thinkrail/ui`, `@thinkrail/extension-api`, `@thinkrail/resource-renderers`,
+  `@thinkrail/contracts` and `@thinkrail/locales`; use the shared SDK modules above;
 - a CSS file imported from JavaScript; pass it to the build with `--css` instead;
 - a package that is not installed, and a Node built-in the bundle uses. The bundle may not import
   anything: the app loads it as one file, so whatever is left as an import fails the build.
@@ -550,8 +553,8 @@ not have this limit: every update installs into a fresh folder.
 <!-- guard: load-failures -->
 If the server half fails to load (a syntax error, a throw at the top level, a missing dependency, a
 default export that is not a descriptor, which the row reports starting with "its default export is
-not a defineServerExtension descriptor", a descriptor `name` other than the package name, a descriptor field
-only ThinkRail's built-in extensions declare, or a top level still running after 10 seconds, which the
+not a defineServerExtension descriptor", a descriptor `name` other than the package name, a server hook
+that requires a newer manifest API, or a top level still running after 10 seconds, which the
 row reports as "the server entry did not finish loading within 10 s"), the row says **Failed to load**
 with the error, and nothing of the extension is added to chats or the app. The rest of the app is unaffected.
 
@@ -611,13 +614,14 @@ A card names which halves exist, not the tools: those are declared in code the s
 ## Versions
 
 `api` in the manifest is the extension API version you built against, and `@thinkrail/extension-sdk`
-releases follow it: SDK 1.0.x builds API `1.0`. Depend on the SDK as `~1.0.0`, never with a caret
-range: `^1.0.0` would let npm install a later 1.x, which builds a newer API minor that a ThinkRail
-supporting only `1.0` refuses to load. ThinkRail loads an extension when the major part equals
-its own and the minor part is not newer than its own. A ThinkRail that supports `1.2` loads extensions
-built for `1.0`, `1.1` and `1.2`; it does not load `1.3` or `2.0`.
+releases follow it: SDK 1.1.x builds API `1.1`. Depend on the SDK as `~1.1.0`, never with a caret
+range: `^1.1.0` would let npm install a later 1.x that requires a newer ThinkRail. ThinkRail loads
+an extension when the major part equals its own and the minor part is not newer than its own.
+A 1.1 host still loads 1.0 extensions without a rebuild. For those manifests it ignores
+extra web fields and rejects 1.1 server hooks. To use them, update the SDK and manifest together
+and rebuild.
 
-On a mismatch the extension stays installed and is not loaded: neither half runs, and its row in
+On a mismatch neither half runs. The extension stays installed, and its row in
 Settings → Extensions says which API it was built for and which one this ThinkRail supports. An
 extension built for a newer minor loads after the user updates ThinkRail; one built for another major
 needs a new release built with the matching SDK. ThinkRail decides this from the manifest before any of
@@ -636,8 +640,8 @@ An installed extension runs code on the user's machine: its server half runs in 
 the user's permissions, like any pi package, and its web half runs in the app window with the same
 access as the app's own interface. There is no sandbox and no permission prompt: **installing is the
 consent**. An extension is installed for the user and is on in every project; a repository cannot
-install an extension for the people who open it. Switching an extension off withholds its tools and
-skills from chats while past transcripts keep its cards; after it is removed, its past calls show as
+install an extension for the people who open it. Switching an extension off removes its tools, skills,
+queries and shell entry points while past transcripts keep its cards; after it is removed, its past calls show as
 default rows.
 
 An installed extension cannot take over anything of ThinkRail's: a tool, command or flag name it shares
@@ -657,16 +661,11 @@ code you install; to share it, publish the folder as described above.
 
 ## Current limits
 
-- **Text is not translated.** Titles, descriptions, setting labels, summaries and card text are shown
-  as you wrote them, in every app language. Translations for extensions are tracked in
+- **No extension translation catalogs.** Web descriptor labels use existing host message keys.
+  Supply your own setting labels. Support for extension catalogs is tracked in
   [issue #1423](https://github.com/JetBrains/thinkrail/issues/1423).
-- **Contributions are agent tools, skills, boolean settings, interactive tools, artifact tools and chat
-  cards.** Panels,
-  palette commands, keyboard shortcuts, overlays and settings other than on/off switches are not
-  available.
-- **The shared UI is small.** A card gets the app's buttons, `cn`, the theme-swap hook and the resource
-  previews; everything else it draws itself or bundles. Modules are added in later API minors as
-  authors need them.
+- **Settings are boolean** (on/off switches).
+- **Only the listed UI exports are shared.** Bundle anything else yourself.
 - **The React Compiler is not supported** in a web half.
 - **No reload on save.** A rebuilt folder extension loads when it is updated or ThinkRail restarts, as
   described in [Try it from a folder](#try-it-from-a-folder).

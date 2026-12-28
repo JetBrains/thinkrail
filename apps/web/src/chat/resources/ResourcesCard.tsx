@@ -210,6 +210,7 @@ export function ResourcesCard(props: ResourcesCardProps) {
 						subject={subject}
 						target={target}
 						side={props.previewSide ?? "top"}
+						onEscape={props.placement === "floating" ? props.onClose : undefined}
 						now={props.now}
 					>
 						{trigger}

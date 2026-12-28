@@ -29,6 +29,7 @@ const PALETTE: ExtensionCatalogEntry = {
 	web: {
 		url: "/extensions/x/0.0.0-abc/dist/web.js",
 		styles: "/extensions/x/0.0.0-abc/dist/web.css",
+		api: "1.1",
 		shadowed: ["set_title"],
 	},
 };
@@ -72,6 +73,7 @@ describe("extension catalog selectors", () => {
 				name: PALETTE.name,
 				url: PALETTE.web?.url ?? "",
 				styles: PALETTE.web?.styles ?? "",
+				api: "1.1",
 				shadowed: ["set_title"],
 				serverTools: ["color_palette"],
 			},
