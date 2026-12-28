@@ -151,19 +151,18 @@ function callBash(): { ran: () => boolean; result: () => string } {
 	return { ran: () => existsSync(marker), result: () => result };
 }
 
-test.each([{ extensions: true }, {}, { tools: ["bash"] }])(
-	"the user's guard blocks bash in a child with %p",
-	async (session) => {
-		writeExtension(agentDir, "guard", GUARD);
-		await withParent(async (parent) => {
-			const bash = callBash();
-			const child = await spawn(parent, session);
-			expect((await child.runQueued("Go.")).finalText).toBe("DONE");
-			expect(bash.ran()).toBe(false);
-			expect(bash.result()).toContain("the guard says no");
-		});
-	},
-);
+const sessions: SessionOptions[] = [{ extensions: true }, {}, { tools: ["bash"] }];
+
+test.each(sessions)("the user's guard blocks bash in a child with %p", async (session) => {
+	writeExtension(agentDir, "guard", GUARD);
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, session);
+		expect((await child.runQueued("Go.")).finalText).toBe("DONE");
+		expect(bash.ran()).toBe(false);
+		expect(bash.result()).toContain("the guard says no");
+	});
+});
 
 test("the user's guard blocks bash in the review child", async () => {
 	writeExtension(agentDir, "guard", GUARD);

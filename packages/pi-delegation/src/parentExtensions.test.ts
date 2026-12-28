@@ -98,6 +98,8 @@ test("a parent extension replaces the child's own tools and adds only the ones i
 		`pi.registerTool(${tool("bash")});
 	pi.registerTool(${tool("grep")});
 	pi.registerTool(${tool("code_search")});
+	pi.registerTool(${tool("mcp__x__y")});
+	pi.registerTool(${tool("list_mcp_resources")});
 	pi.on("session_start", () => { pi.registerTool(${tool("late_search")}); });`,
 	);
 
@@ -110,6 +112,10 @@ test("a parent extension replaces the child's own tools and adds only the ones i
 
 	const named = await childTools([path], { tools: ["read", "code_search", "late_search"] });
 	expect(named.active.sort()).toEqual(["code_search", "late_search", "read"]);
+	expect(named.all.sort()).toEqual(["code_search", "late_search", "read"]);
+
+	const matched = await childTools([path], { tools: ["read", "*_search", "mcp__x__*"] });
+	expect(matched.all.sort()).toEqual(["code_search", "late_search", "mcp__x__y", "read"]);
 
 	const modified = await childTools([path], { tools: ["-bash", "+late_search"] });
 	expect(modified.active.sort()).toEqual(["edit", "late_search", "read", "write"]);
