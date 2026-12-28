@@ -891,7 +891,18 @@ a project picker, the prompt hero, and the reused
   a turn** raise a `store.toast.error`: a failed create (the creation row stays) and a failed chat start (the
   workspace exists — the toast is the only place left
   to report the dropped kick-off). (`gh` status lives in `SettingsDialog`, not the
-  create dialog.) **`SettingsDialog`** is the app-settings surface the shell's topbar gear opens — a
+  create dialog.) **`SettingsDialog`** is the app-settings surface the shell's topbar gear opens. The phone shell
+  passes `presentation="sheet"`: the same frame as a bottom `Drawer` (`@thinkrail/ui/drawer`, drag handle,
+  swipe down on the handle closes it, `handleOnly` so a scrolling section never drags it) that starts on
+  the section **list** (`SettingsTabs list`: one tall row per section, grouped, with a chevron) under the
+  search field; a tap opens that section with a Back button in the header, and a search result does the same
+  (Back returns to the results). An open that names a section or setting (`settingsSectionOpen` in the store, e.g.
+  the Resources card's MCP link or People & devices from Share, or **Review** on an access request while the
+  list is open) shows that section instead. The store owns whether a section is open: Back and Escape clear
+  it (Escape on the list closes the sheet), and `useAccessRequestNotice(true)` counts People as on screen
+  only while that section is open, so a list does not hide the next request's toast. The sheet
+  never focuses the search field on open, since that would raise the keyboard. The desktop dialog is the
+  following two-pane frame, unchanged — a
   **store-driven two-pane frame**: a nav column (title, search field, section tabs) beside one scrollable
   content pane. It stands near full height (the window less a `--space-24` margin) but grows no wider than
   the 220px nav plus the content column (`max-w-760`), since a wider page only stretches rows (user,

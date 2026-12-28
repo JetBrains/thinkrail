@@ -118,6 +118,12 @@ const SUPPRESSION_DRAWN_ELSEWHERE: Record<string, { match: string; reason: strin
 			reason: "dialog content: programmatic focus target",
 		},
 	],
+	"packages/ui/drawer.tsx": [
+		{
+			match: "fixed inset-x-0 bottom-0 z-50 flex max-h-[96dvh]",
+			reason: "sheet content: programmatic focus target",
+		},
+	],
 	"packages/ui/popover.tsx": [
 		{
 			match: "z-50 max-h-(--radix-popover-content-available-height)",

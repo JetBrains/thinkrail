@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { mentionLookup, workspaceFileTarget } from "./fileTargets";
+import { mentionLookup, revealRoute, workspaceFileTarget } from "./fileTargets";
 
 describe("mentionLookup", () => {
 	it("splits a typed @-path into the folder to list and the name prefix, either separator", () => {
@@ -27,5 +27,19 @@ describe("workspaceFileTarget", () => {
 		] as const) {
 			expect(workspaceFileTarget(path, root)).toBe(expected);
 		}
+	});
+});
+
+describe("revealRoute", () => {
+	it("a host with side panels reveals each tool's panel", () => {
+		expect(revealRoute("changes", false)).toBe("changes-panel");
+		expect(revealRoute("specs", false)).toBe("tool-panel");
+		expect(revealRoute("artifacts", false)).toBe("tool-panel");
+	});
+
+	it("a host with only a Changes screen opens that screen and nothing for specs or artifacts", () => {
+		expect(revealRoute("changes", true)).toBe("changes-screen");
+		expect(revealRoute("specs", true)).toBe("none");
+		expect(revealRoute("artifacts", true)).toBe("none");
 	});
 });

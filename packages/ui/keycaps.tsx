@@ -9,7 +9,7 @@ function keyedCaps(keys: readonly string[]): { id: string; key: string }[] {
 
 export function Keycaps({ keys, className }: { keys: readonly string[]; className?: string }) {
 	return (
-		<span className={cn("flex shrink-0 items-center gap-2", className)}>
+		<span className={cn("flex shrink-0 items-center gap-2 pointer-coarse:hidden", className)}>
 			{keyedCaps(keys).map(({ id, key }) => (
 				<kbd
 					key={id}

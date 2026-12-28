@@ -14,6 +14,7 @@ import { badgedName } from "../../components/CountBadge";
 import { WaitingCount } from "../../components/WaitingCount";
 import type { ActionBadge } from "../../lib";
 import type { MobileTabPress } from "./screens";
+import { KEYBOARD_UP_HIDDEN } from "./viewport";
 
 const TABS: readonly {
 	id: MobileTabPress;
@@ -50,7 +51,10 @@ export function MobileTabBar({
 		<nav
 			data-testid="mobile-tab-bar"
 			aria-label={t("shell.mobile.tabs")}
-			className="flex shrink-0 flex-col border-t border-border-default bg-container-header-bg"
+			className={cn(
+				"flex shrink-0 flex-col border-t border-border-default bg-container-header-bg",
+				KEYBOARD_UP_HIDDEN,
+			)}
 		>
 			<div className="flex">
 				<div aria-hidden className="w-safe-area-left shrink-0" />
