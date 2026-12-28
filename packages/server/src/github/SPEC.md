@@ -30,7 +30,7 @@ Read-only local GitHub CLI (`gh`) auth status for the New-Workspace dialog's "Co
   after a failed pull-request listing, so the New Workspace picker can point at Settings › Integrations.
 - **Public surface (barrel):** `githubAuthStatus`, `githubRefresh`, `ghSetupProblem`.
 - **Allowed deps:** `contracts` (`GithubAuthStatus`); `subprocess` (`runBounded`, the bounded child the
-  probe spawns under). No `git`/`projects` reach — it's a pure `gh` probe.
+  probe spawns under); `pi-schema` and `shared/checkedJson` for the private schema of `gh auth status --json`. No `git`/`projects` reach — it's a pure `gh` probe.
 - **Forbidden:** `host`; sibling features; being bundled into the browser (`gh` is shelled, never bundled).
 
 ## Get right

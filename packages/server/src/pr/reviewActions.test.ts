@@ -57,6 +57,8 @@ type FakePr = {
 	queued?: boolean;
 	openHeads?: string[];
 	listFails?: boolean;
+	viewReply?: string;
+	listReply?: string;
 };
 
 function fakeGh(
@@ -67,6 +69,7 @@ function fakeGh(
 	const run: PrCommandRunner = async (_cwd, command, timeoutMs) => {
 		calls.push({ command, timeoutMs });
 		if (command[2] === "view") {
+			if (pr.viewReply !== undefined) return { ok: true, out: pr.viewReply };
 			return {
 				ok: true,
 				out: JSON.stringify({
@@ -79,6 +82,7 @@ function fakeGh(
 		}
 		if (command[2] === "list") {
 			if (pr.listFails) return { ok: false, out: "" };
+			if (pr.listReply !== undefined) return { ok: true, out: pr.listReply };
 			const rows = (pr.openHeads ?? []).map((owner, index) => ({
 				number: 40 + index,
 				headRepositoryOwner: { login: owner },
@@ -123,6 +127,41 @@ afterEach(() => {
 
 const params = { workspaceId: "w1", branch: "feature", number: 12 };
 const closed: FakePr = { headRefName: "feature", state: "CLOSED" };
+
+describe("what gh answers", () => {
+	test("a head repository gh leaves out never matches this repository", async () => {
+		const viewReply = JSON.stringify({
+			headRefName: "feature",
+			state: "OPEN",
+			headRepositoryOwner: null,
+		});
+		const { run, calls } = fakeGh({ headRefName: "feature", state: "OPEN", viewReply });
+		await expect(readyPr(params, run)).rejects.toThrow(/not the pull request/);
+		expect(calls).toHaveLength(1);
+	});
+
+	test.each([
+		["not JSON", "<html>"],
+		["not an object", "[]"],
+		["without a state", JSON.stringify({ headRefName: "feature" })],
+	])("a view reply that is %s changes nothing", async (_name, viewReply) => {
+		const { run, calls } = fakeGh({ headRefName: "feature", state: "OPEN", viewReply });
+		await expect(readyPr(params, run)).rejects.toThrow(
+			"Couldn't read PR #12: gh answered something unexpected.",
+		);
+		expect(calls).toHaveLength(1);
+	});
+
+	test("an open-PR list that is not a list deletes nothing", async () => {
+		const { run } = fakeGh({ ...closed, listReply: "{}" });
+		await expect(deleteRemoteBranch({ workspaceId: "w1", branch: "feature" }, run)).rejects.toThrow(
+			/Couldn't confirm/,
+		);
+		expect(sh(remote, "for-each-ref", "--format=%(refname)", "refs/heads/feature")).toBe(
+			"refs/heads/feature",
+		);
+	});
+});
 
 describe("readyPr / reopenPr", () => {
 	test("Ready checks the number still heads the branch, then mutates under the long timeout", async () => {
@@ -242,6 +281,19 @@ describe("mergePr", () => {
 			"refs/heads/feature",
 		);
 		expect(sh(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feature");
+	});
+
+	test("a merged state alone confirms the merge", async () => {
+		const gh = fakeGh({ headRefName: "feature", state: "OPEN" });
+		const run: PrCommandRunner = async (...args) => {
+			const result = await gh.run(...args);
+			const confirms = args[1][2] === "view" && gh.calls.length > 1;
+			return confirms ? { ok: true, out: '{"state":"MERGED"}' } : result;
+		};
+		expect(await mergePr({ ...params, method: "squash", deleteBranch: true }, run)).toEqual({
+			merged: true,
+			branchDeleted: true,
+		});
 	});
 
 	test("deleting the branch removes only origin's copy; an already-deleted one counts as deleted", async () => {

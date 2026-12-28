@@ -1,4 +1,11 @@
 import type {
+	CheckConclusionState,
+	CheckStatusState,
+	MergeStateStatus,
+	PullRequestReviewDecision,
+	StatusState,
+} from "@octokit/graphql-schema";
+import type {
 	BranchReviewState,
 	MergeMethod,
 	OpenBranchReview,
@@ -10,6 +17,19 @@ import type {
 } from "@thinkrail/contracts";
 import { gitAsync, nonInteractiveGitEnv } from "../git";
 import { runBounded } from "../subprocess";
+import {
+	type CheckItem,
+	headRepositorySlug,
+	type LatestReview,
+	OPEN_REVIEW_FIELDS,
+	REPO_SETTINGS_FIELDS,
+	type ReviewListRow,
+	readCheckItems,
+	readLatestReviews,
+	readRepoSettings,
+	readReviewListRows,
+	SETTLED_REVIEW_FIELDS,
+} from "./providerReply";
 
 export const LOOKUP_TIMEOUT_MS = 8_000;
 export const OPEN_BRANCH_REVIEW_CACHE_TTL_MS = 60_000;
@@ -36,9 +56,6 @@ type ReviewRow = {
 type RepoMergeSettings = Pick<ReviewDetails, "mergeMethods" | "deleteBranchOnMerge">;
 type ParsedReviewRows = { valid: true; rows: ReviewRow[] } | { valid: false };
 const SETTLED_REVIEW_ROW_LIMIT = "5";
-const GITHUB_ROW_FIELDS = "number,url,state,mergedAt,closedAt,createdAt";
-const GITHUB_DETAIL_FIELDS =
-	"isDraft,baseRefName,reviewDecision,mergeStateStatus,statusCheckRollup,latestReviews,headRepositoryOwner,headRepository";
 const FAILING_NAMES_LIMIT = 10;
 const REVIEWERS_LIMIT = 5;
 
@@ -207,9 +224,7 @@ function reviewListCommand(
 			"--state",
 			scope === "open" ? "open" : "all",
 			"--json",
-			scope === "open"
-				? `${GITHUB_ROW_FIELDS},${GITHUB_DETAIL_FIELDS}`
-				: `${GITHUB_ROW_FIELDS},headRepositoryOwner,headRepository`,
+			scope === "open" ? OPEN_REVIEW_FIELDS : SETTLED_REVIEW_FIELDS,
 			"--limit",
 			scope === "open" ? "1" : SETTLED_REVIEW_ROW_LIMIT,
 		];
@@ -292,18 +307,14 @@ async function lookupOpenBranchReview(
 	}
 }
 
-function reviewRowUrl(row: Record<string, unknown>): string | undefined {
-	for (const key of ["url", "web_url", "webUrl"]) {
-		const value = row[key];
-		if (typeof value === "string" && /^https:\/\/\S+$/.test(value)) return value;
-	}
-	return undefined;
+function reviewRowUrl(row: ReviewListRow): string | undefined {
+	return [row.url, row.web_url, row.webUrl].find(
+		(value) => value !== undefined && /^https:\/\/\S+$/.test(value),
+	);
 }
 
-function reviewRowState(row: Record<string, unknown>): BranchReviewState | undefined {
-	const raw = row.state;
-	if (typeof raw !== "string") return undefined;
-	switch (raw.toLowerCase()) {
+function reviewRowState(row: ReviewListRow): BranchReviewState | undefined {
+	switch (row.state?.toLowerCase()) {
 		case "open":
 		case "opened":
 		case "locked":
@@ -317,86 +328,78 @@ function reviewRowState(row: Record<string, unknown>): BranchReviewState | undef
 	}
 }
 
-function reviewRowTime(row: Record<string, unknown>, keys: string[]): number | undefined {
-	for (const key of keys) {
-		const value = row[key];
-		if (typeof value !== "string") continue;
-		const parsed = Date.parse(value);
-		if (Number.isFinite(parsed)) return parsed;
-	}
-	return undefined;
+function reviewRowTime(...values: (string | undefined)[]): number | undefined {
+	return values.map((value) => Date.parse(value ?? "")).find(Number.isFinite);
 }
 
 const REVIEW_DECISIONS: Record<string, ReviewDecision> = {
 	APPROVED: "approved",
 	CHANGES_REQUESTED: "changes_requested",
 	REVIEW_REQUIRED: "review_required",
-};
+} satisfies Record<PullRequestReviewDecision, ReviewDecision>;
 
-const MERGE_STATES = new Set<ReviewMergeState>([
-	"clean",
-	"unstable",
-	"has_hooks",
-	"blocked",
-	"behind",
-	"dirty",
-	"draft",
-	"unknown",
-]);
-
-const PASSING_CONCLUSIONS = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
-const FAILING_CONCLUSIONS = new Set([
-	"FAILURE",
-	"TIMED_OUT",
-	"CANCELLED",
-	"ACTION_REQUIRED",
-	"STARTUP_FAILURE",
-]);
+const MERGE_STATES: Record<string, ReviewMergeState> = {
+	CLEAN: "clean",
+	UNSTABLE: "unstable",
+	HAS_HOOKS: "has_hooks",
+	BLOCKED: "blocked",
+	BEHIND: "behind",
+	DIRTY: "dirty",
+	DRAFT: "draft",
+	UNKNOWN: "unknown",
+} satisfies Record<MergeStateStatus, ReviewMergeState>;
 
 type CheckVerdict = "passing" | "pending" | "failing";
 
-function text(value: unknown): string {
-	return typeof value === "string" ? value : "";
-}
+const CONCLUSION_VERDICTS: Record<string, CheckVerdict | null> = {
+	SUCCESS: "passing",
+	NEUTRAL: "passing",
+	SKIPPED: "passing",
+	FAILURE: "failing",
+	TIMED_OUT: "failing",
+	CANCELLED: "failing",
+	ACTION_REQUIRED: "failing",
+	STARTUP_FAILURE: "failing",
+	STALE: null,
+} satisfies Record<CheckConclusionState, CheckVerdict | null>;
+const CONTEXT_VERDICTS: Record<string, CheckVerdict> = {
+	SUCCESS: "passing",
+	FAILURE: "failing",
+	ERROR: "failing",
+	PENDING: "pending",
+	EXPECTED: "pending",
+} satisfies Record<StatusState, CheckVerdict>;
+const COMPLETED: CheckStatusState = "COMPLETED";
 
-function checkVerdict(check: Record<string, unknown>): CheckVerdict | null {
+function checkVerdict(check: CheckItem): CheckVerdict | null {
 	if (check.__typename === "StatusContext") {
-		const state = text(check.state).toUpperCase();
-		if (state === "SUCCESS") return "passing";
-		if (state === "FAILURE" || state === "ERROR") return "failing";
-		return "pending";
+		return CONTEXT_VERDICTS[check.state?.toUpperCase() ?? ""] ?? "pending";
 	}
-	if (text(check.status).toUpperCase() !== "COMPLETED") return "pending";
-	const conclusion = text(check.conclusion).toUpperCase();
-	if (PASSING_CONCLUSIONS.has(conclusion)) return "passing";
-	if (FAILING_CONCLUSIONS.has(conclusion)) return "failing";
-	return null;
+	if (check.status?.toUpperCase() !== COMPLETED) return "pending";
+	return CONCLUSION_VERDICTS[check.conclusion?.toUpperCase() ?? ""] ?? null;
 }
 
-function checkName(check: Record<string, unknown>): string {
-	return text(check.name) || text(check.context);
+function checkName(check: CheckItem): string {
+	return check.name || check.context || "";
 }
 
-function checkStartedAt(check: Record<string, unknown>): string {
-	return text(check.startedAt) || text(check.completedAt) || text(check.createdAt);
+function checkStartedAt(check: CheckItem): string {
+	return check.startedAt || check.completedAt || check.createdAt || "";
 }
 
-function latestChecks(rollup: unknown[]): Record<string, unknown>[] {
-	const byName = new Map<string, Record<string, unknown>>();
-	for (const item of rollup) {
-		if (typeof item !== "object" || item === null) continue;
-		const check = item as Record<string, unknown>;
+function latestChecks(rollup: readonly CheckItem[]): CheckItem[] {
+	const byName = new Map<string, CheckItem>();
+	for (const check of rollup) {
 		const name = checkName(check);
 		if (!name) continue;
-		const key = `${text(check.workflowName)}\u0000${name}`;
+		const key = `${check.workflowName ?? ""}\u0000${name}`;
 		const seen = byName.get(key);
 		if (!seen || checkStartedAt(check) >= checkStartedAt(seen)) byName.set(key, check);
 	}
 	return [...byName.values()];
 }
 
-function reviewChecks(rollup: unknown): ReviewChecks | undefined {
-	if (!Array.isArray(rollup)) return undefined;
+function reviewChecks(rollup: readonly CheckItem[]): ReviewChecks | undefined {
 	const checks: ReviewChecks = { passing: 0, pending: 0, failing: 0, failingNames: [] };
 	for (const check of latestChecks(rollup)) {
 		const verdict = checkVerdict(check);
@@ -409,48 +412,32 @@ function reviewChecks(rollup: unknown): ReviewChecks | undefined {
 	return checks.passing + checks.pending + checks.failing > 0 ? checks : undefined;
 }
 
-function reviewers(latest: unknown): ReviewDetails["reviewers"] {
-	if (!Array.isArray(latest)) return [];
+function reviewers(latest: readonly LatestReview[]): ReviewDetails["reviewers"] {
 	const found: ReviewDetails["reviewers"] = [];
-	for (const item of latest) {
+	for (const { author, state } of latest) {
 		if (found.length >= REVIEWERS_LIMIT) break;
-		if (typeof item !== "object" || item === null) continue;
-		const review = item as Record<string, unknown>;
-		const author = review.author as Record<string, unknown> | null | undefined;
-		const login = text(author?.login);
-		const state = text(review.state).toUpperCase();
+		const { login } = author;
 		if (!login) continue;
-		if (state === "APPROVED") found.push({ login, state: "approved" });
-		else if (state === "CHANGES_REQUESTED") found.push({ login, state: "changes_requested" });
+		if (state.toUpperCase() === "APPROVED") found.push({ login, state: "approved" });
+		else if (state.toUpperCase() === "CHANGES_REQUESTED") {
+			found.push({ login, state: "changes_requested" });
+		}
 	}
 	return found;
 }
 
-function headRepositorySlug(row: Record<string, unknown>): string | null {
-	const owner = row.headRepositoryOwner as Record<string, unknown> | null | undefined;
-	const repo = row.headRepository as Record<string, unknown> | null | undefined;
-	const login = text(owner?.login);
-	const name = text(repo?.name);
-	return login && name ? `${login}/${name}`.toLowerCase() : null;
-}
-
-function reviewRowDetails(
-	row: Record<string, unknown>,
-	ownSlug: string | null,
-): ReviewDetails | undefined {
-	if (typeof row.isDraft !== "boolean") return undefined;
+function reviewRowDetails(row: ReviewListRow, ownSlug: string | null): ReviewDetails | undefined {
+	if (row.isDraft === undefined) return undefined;
 	if (!ownSlug || headRepositorySlug(row) !== ownSlug.toLowerCase()) return undefined;
-	const mergeState = text(row.mergeStateStatus).toLowerCase() as ReviewMergeState;
-	const checks = reviewChecks(row.statusCheckRollup);
-	const decision = REVIEW_DECISIONS[text(row.reviewDecision).toUpperCase()];
-	const base = text(row.baseRefName);
+	const checks = reviewChecks(readCheckItems(row.statusCheckRollup ?? []));
+	const decision = REVIEW_DECISIONS[row.reviewDecision?.toUpperCase() ?? ""];
 	return {
 		draft: row.isDraft,
-		...(base ? { base } : {}),
+		...(row.baseRefName ? { base: row.baseRefName } : {}),
 		...(checks ? { checks } : {}),
 		...(decision ? { reviewDecision: decision } : {}),
-		reviewers: reviewers(row.latestReviews),
-		mergeState: MERGE_STATES.has(mergeState) ? mergeState : "unknown",
+		reviewers: reviewers(readLatestReviews(row.latestReviews ?? [])),
+		mergeState: MERGE_STATES[row.mergeStateStatus?.toUpperCase() ?? ""] ?? "unknown",
 	};
 }
 
@@ -463,34 +450,24 @@ async function repoMergeSettings(
 ): Promise<RepoMergeSettings | null> {
 	const hit = repoSettingsCache.get(remoteUrl);
 	if (hit && Date.now() - hit.at < REPO_MERGE_SETTINGS_TTL_MS) return hit.value;
-	const result = await run(cwd, [
-		"gh",
-		"repo",
-		"view",
-		"--json",
-		"mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed,deleteBranchOnMerge",
-	]).catch(() => null);
+	const result = await run(cwd, ["gh", "repo", "view", "--json", REPO_SETTINGS_FIELDS]).catch(
+		() => null,
+	);
 	if (!result?.ok) return null;
-	try {
-		const repo: unknown = JSON.parse(result.out);
-		if (typeof repo !== "object" || repo === null) return null;
-		const fields = repo as Record<string, unknown>;
-		const allowed: [MergeMethod, unknown][] = [
-			["squash", fields.squashMergeAllowed],
-			["merge", fields.mergeCommitAllowed],
-			["rebase", fields.rebaseMergeAllowed],
-		];
-		const value: RepoMergeSettings = {
-			mergeMethods: allowed.filter(([, on]) => on === true).map(([method]) => method),
-			...(typeof fields.deleteBranchOnMerge === "boolean"
-				? { deleteBranchOnMerge: fields.deleteBranchOnMerge }
-				: {}),
-		};
-		repoSettingsCache.set(remoteUrl, { at: Date.now(), value });
-		return value;
-	} catch {
-		return null;
-	}
+	const repo = readRepoSettings(result.out);
+	if (!repo) return null;
+	const allowed: [MergeMethod, boolean | undefined][] = [
+		["squash", repo.squashMergeAllowed],
+		["merge", repo.mergeCommitAllowed],
+		["rebase", repo.rebaseMergeAllowed],
+	];
+	const { deleteBranchOnMerge } = repo;
+	const value: RepoMergeSettings = {
+		mergeMethods: allowed.filter(([, on]) => on).map(([method]) => method),
+		...(deleteBranchOnMerge !== undefined ? { deleteBranchOnMerge } : {}),
+	};
+	repoSettingsCache.set(remoteUrl, { at: Date.now(), value });
+	return value;
 }
 
 function parseReviewRows(
@@ -498,44 +475,37 @@ function parseReviewRows(
 	field: "number" | "iid",
 	ownSlug: string | null = null,
 ): ParsedReviewRows {
-	try {
-		const rows: unknown = JSON.parse(output);
-		if (!Array.isArray(rows)) return { valid: false };
-		const parsed: ReviewRow[] = [];
-		for (const item of rows) {
-			if (typeof item !== "object" || item === null) return { valid: false };
-			const row = item as Record<string, unknown>;
-			const value = row[field];
-			if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
-				return { valid: false };
-			const url = reviewRowUrl(row);
-			const state = reviewRowState(row);
-			const changedAt =
-				state === "merged"
-					? reviewRowTime(row, ["mergedAt", "merged_at"])
-					: state === "closed"
-						? reviewRowTime(row, ["closedAt", "closed_at"])
-						: undefined;
-			if ((state === "merged" || state === "closed") && changedAt === undefined) {
-				return { valid: false };
-			}
-			const createdAt = reviewRowTime(row, ["createdAt", "created_at"]);
-			const details = state === "open" ? reviewRowDetails(row, ownSlug) : undefined;
-			const head = headRepositorySlug(row);
-			parsed.push({
-				...(head ? { head } : {}),
-				number: value,
-				...(url ? { url } : {}),
-				...(state ? { state } : {}),
-				...(changedAt !== undefined ? { changedAt } : {}),
-				...(createdAt !== undefined ? { createdAt } : {}),
-				...(details ? { details } : {}),
-			});
+	const rows = readReviewListRows(output);
+	if (!rows) return { valid: false };
+	const parsed: ReviewRow[] = [];
+	for (const row of rows) {
+		const number = row[field];
+		if (number === undefined) return { valid: false };
+		const url = reviewRowUrl(row);
+		const state = reviewRowState(row);
+		const changedAt =
+			state === "merged"
+				? reviewRowTime(row.mergedAt, row.merged_at)
+				: state === "closed"
+					? reviewRowTime(row.closedAt, row.closed_at)
+					: undefined;
+		if ((state === "merged" || state === "closed") && changedAt === undefined) {
+			return { valid: false };
 		}
-		return { valid: true, rows: parsed };
-	} catch {
-		return { valid: false };
+		const createdAt = reviewRowTime(row.createdAt, row.created_at);
+		const details = state === "open" ? reviewRowDetails(row, ownSlug) : undefined;
+		const head = headRepositorySlug(row);
+		parsed.push({
+			...(head ? { head } : {}),
+			number,
+			...(url ? { url } : {}),
+			...(state ? { state } : {}),
+			...(changedAt !== undefined ? { changedAt } : {}),
+			...(createdAt !== undefined ? { createdAt } : {}),
+			...(details ? { details } : {}),
+		});
 	}
+	return { valid: true, rows: parsed };
 }
 
 /** An open review wins; otherwise the most recently merged/closed one (newest-created on a tie). */

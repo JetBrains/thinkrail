@@ -121,7 +121,15 @@ test("ghAuthFromJson: a refused token refresh signs out; gh's timeout, a 5xx, a 
 		),
 	).toEqual(UNVERIFIED);
 	expect(ghAuthFromJson(hostEntry({ state: "success", active: false }))).toEqual(UNVERIFIED);
-	expect(ghAuthFromJson("not json")).toEqual(UNVERIFIED);
+	for (const reply of ["not json", "null", "[]", "{}", '{"hosts":null}']) {
+		expect(ghAuthFromJson(reply)).toEqual(UNVERIFIED);
+	}
+});
+
+test("ghAuthFromJson drops a refused login or scope list and stays signed in", () => {
+	expect(ghAuthFromJson(hostEntry({ state: "success", login: null, scopes: ["repo"] }))).toEqual({
+		connected: true,
+	});
 });
 
 test("ghAuthFromText reads every gh wording of 'no github.com account' as signed out", () => {
