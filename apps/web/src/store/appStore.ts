@@ -124,6 +124,7 @@ import {
 	defaultTerminalTitle,
 	isPreviewCompatibleTabKind,
 	type LayoutAttention,
+	lastNonNoticeTurn,
 	layoutResourceIdentity,
 	matchesSkillInvocationCommand,
 	nullProto,
@@ -907,9 +908,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				const message = event.message;
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
-				const last = rt.turns.findLast(
-					(turn) => turn.kind !== "system" || turn.label === undefined,
-				);
+				const last = lastNonNoticeTurn(rt.turns);
 				if (last?.kind === "user") {
 					const optimisticText = userText(last.message.content);
 					const invocation = parseSkillInvocation(text);

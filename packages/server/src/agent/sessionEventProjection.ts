@@ -1,5 +1,5 @@
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import type { AgentSettlement, PiEvent } from "@thinkrail/contracts";
+import type { AgentSessionEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
+import { type AgentSettlement, isExtensionNoticeMessage, type PiEvent } from "@thinkrail/contracts";
 import { stripAnsi } from "@thinkrail/shared/stripAnsi";
 import { projectImages } from "../images";
 
@@ -14,7 +14,7 @@ export function projectSessionEvent(
 function allowlistedEvent(event: AgentSessionEvent, terminal: AgentSettlement | null): PiEvent {
 	if (event.type === "agent_settled") return { type: "agent_settled", terminal };
 	if (event.type === "entry_appended")
-		return { type: "entry_appended", entryType: event.entry.type };
+		return appendedNotice(event.entry) ?? { type: "entry_appended", entryType: event.entry.type };
 	if (event.type === "compaction_end") {
 		return {
 			type: "compaction_end",
@@ -44,6 +44,18 @@ function allowlistedEvent(event: AgentSessionEvent, terminal: AgentSettlement | 
 		};
 	}
 	return event;
+}
+
+function appendedNotice(entry: SessionEntry): PiEvent | null {
+	if (entry.type !== "custom_message") return null;
+	const message = {
+		role: "custom",
+		customType: entry.customType,
+		content: entry.content,
+		display: entry.display,
+		timestamp: Date.parse(entry.timestamp),
+	};
+	return isExtensionNoticeMessage(message) ? { type: "message_end", message } : null;
 }
 
 function withoutStructured(result: unknown): unknown {

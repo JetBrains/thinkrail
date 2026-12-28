@@ -1049,7 +1049,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   present `thinkingLevel` as one of pi's closed levels, never just "an object is present" (PR #303 review finding). That validator is the one home for the
   shape check — the web's Agent-card reader
   narrows through it too — plus **`customMessageText`** — the one text extraction over
-  `WireCustomMessage.content` (string | blocks), shared by the web's event reducer and hydration so the
+  `WireCustomMessage.content` (string | blocks; a malformed block reads as empty), shared by the web's event reducer and hydration so the
   background result row's report text derives once.
   **User runs (v152, `SUBAGENT_USER_RUN_PROTOCOL_VERSION`).** `subagent.start({workspaceId, sessionId,
   agent, task}) → {childSessionId}` starts a detached child of the chat for the user with no turn by the
@@ -2099,7 +2099,8 @@ so an already-loaded old client clears retired markers after reconnect. No activ
   Node-only carries *what* it mirrors, never *which pi version it was last checked against*: those
   markers had to be hand-edited across several files on every bump and nothing verified them. A
   UI-relevant lifecycle member must be explicit here (especially the host-enriched `agent_settled`, and
-  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats);
+  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats, or to a
+  `message_end` for an extension notice);
   UI-irrelevant session events may remain unmodelled and ignored. Re-audit a
   mirror when a bump's changelog touches it, not because a comment names a version.
 - **Type-only, from the package roots, always** (type-only imports are erased by

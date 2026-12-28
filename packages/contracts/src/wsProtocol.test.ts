@@ -88,6 +88,7 @@ import {
 	isBackgroundCommandCompletionMessage,
 	isCacheWarmingMode,
 	isCustomEndpointId,
+	isExtensionNoticeMessage,
 	isModelContextWindow,
 	isPeerReportMessage,
 	isPeerTaskMessage,
@@ -860,6 +861,18 @@ describe("customMessageText", () => {
 				{ type: "text", text: "b" },
 			]),
 		).toBe("ab");
+	});
+
+	test("skips malformed blocks an extension can post", () => {
+		const message: unknown = {
+			role: "custom",
+			customType: "someone-elses-extension",
+			content: [{ type: "text", text: "ok" }, null, { type: "text" }, "loose"],
+			display: true,
+			timestamp: 1,
+		};
+		if (!isExtensionNoticeMessage(message)) throw new Error("not a notice");
+		expect(customMessageText(message.content)).toBe("ok");
 	});
 });
 

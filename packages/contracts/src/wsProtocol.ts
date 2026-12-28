@@ -1118,11 +1118,7 @@ export function isExtensionNoticeMessage(message: unknown): message is WireCusto
 }
 
 export function customMessageText(content: WireCustomMessage["content"]): string {
-	if (typeof content === "string") return content;
-	return content
-		.filter((c): c is Extract<typeof c, { type: "text" }> => c.type === "text")
-		.map((c) => c.text)
-		.join("");
+	return plainText(content);
 }
 
 export type ClientErrorKind = "render" | "window" | "rejection";

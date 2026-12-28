@@ -435,6 +435,17 @@ describe("deriveRows dividers", () => {
 		expect(divider.id).toBe("s1:divider");
 	});
 
+	test("a notice after a settled round keeps the divider id", () => {
+		const round = [user("u1"), assistant("a1", [text("ok")]), done("s1")];
+		const notice: ChatTurn = { kind: "system", id: "n1", text: "Heads up", label: "ext" };
+		const dividerIds = (turns: ChatTurn[]) =>
+			deriveRows(turns, {}, false)
+				.filter((row) => row.kind === "divider")
+				.map((row) => row.id);
+		expect(dividerIds(round)).toEqual(["s1:divider"]);
+		expect(dividerIds([...round, notice])).toEqual(["s1:divider"]);
+	});
+
 	test("an extension notice with text keeps its own system row", () => {
 		const notice: ChatTurn = { kind: "system", id: "n1", text: "Heads up" };
 		const rows = deriveRows(

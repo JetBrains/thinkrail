@@ -113,6 +113,28 @@ test("a failed round keeps its error before a later user-stopped result that wok
 		"backgroundCommandCompletion",
 	]);
 
+	const notice = {
+		role: "custom",
+		customType: "someone-elses-extension",
+		content: "job log saved",
+		display: true,
+		timestamp: 4,
+	};
+	const noted = messagesToRuntime([user, failed, stopped, notice] as unknown as Message[]);
+	expect(deriveRows(noted.turns, noted.toolResults, false).map((r) => r.kind)).toEqual([
+		"user",
+		"error",
+		"divider",
+		"backgroundCommandCompletion",
+		"system",
+	]);
+
+	const unanswered = messagesToRuntime([user, notice] as unknown as Message[]);
+	expect(deriveRows(unanswered.turns, unanswered.toolResults, false).map((r) => r.kind)).toEqual([
+		"user",
+		"system",
+	]);
+
 	const woke = { ...stopped, details: { ...stopped.details, status: "completed", exitCode: 0 } };
 	expect(messagesToRuntime([user, failed, woke] as unknown as Message[]).turns.at(-1)?.kind).toBe(
 		"error",

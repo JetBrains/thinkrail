@@ -403,7 +403,10 @@ re-opened transcripts provider-valid.
     result: pi's value for programmatic callers (bash puts up to 1 MiB of raw output there), never
     persisted and never rendered, so forwarding it would only grow every live frame and the browser
     store. `entry_appended` is projected to `{ entryType }` only: extension and pi-internal entry payloads
-    never cross the wire. **Image bytes never cross it either.** Every image is projected to a reference
+    never cross the wire. One exception: a displayed extension notice (`isExtensionNoticeMessage`) that an
+    extension commits from `turn_end` or `agent_before_settle` leaves as a `message_end` without its
+    `details`, because pi announces it only as an appended entry. Pi emits no `entry_appended` for a
+    custom message it announces by `message_end`, so a notice never crosses twice. **Image bytes never cross it either.** Every image is projected to a reference
     through `images.projectImages(…, sessionId)` ([[submodule-server-images]]) at each of agent's wire seams:
     - `projectSessionEvent`, which covers every event, `turn_end.toolResults` and `agent_end.messages`;
     - `getSessionMessages`;

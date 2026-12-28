@@ -1,4 +1,5 @@
 import { completionDelivery } from "@thinkrail/contracts";
+import { isNoticeTurn } from "../lib";
 import type { ChatTurn } from "./types";
 
 function isUnansweredResult(turn: ChatTurn | undefined): boolean {
@@ -20,12 +21,16 @@ export function isAsideTurn(turn: ChatTurn): boolean {
 }
 
 export function lastRoundTurn(turns: readonly ChatTurn[]): ChatTurn | undefined {
-	return turns.findLast((turn) => !isAsideTurn(turn));
+	return turns.findLast((turn) => !isAsideTurn(turn) && !isNoticeTurn(turn));
 }
 
 export function insertRoundCloser(turns: readonly ChatTurn[], closer: ChatTurn): ChatTurn[] {
 	let at = turns.length;
-	while (at > 0 && isUnansweredResult(turns[at - 1])) at--;
+	for (let i = turns.length - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (isUnansweredResult(turn)) at = i;
+		else if (!turn || !isNoticeTurn(turn)) break;
+	}
 	return [...turns.slice(0, at), closer, ...turns.slice(at)];
 }
 

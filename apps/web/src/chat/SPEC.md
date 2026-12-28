@@ -405,7 +405,9 @@ with **Open compare**. The compact card (user-run card) shows the state without 
 - `system` with a `label` — a custom message of a type ThinkRail does not know (an extension's
   `pi.sendMessage`), so a run it starts has a visible reason. The plain extension-notice row shows its
   text, unformatted, under the `customType`; only for `display: true` (`isExtensionNoticeMessage`). It does
-  not open a round: the message does not say whether it woke the agent.
+  not open a round: the message does not say whether it woke the agent. It does not close one either: an
+  opener followed only by notices gets no divider. The body has no height cap: the transcript's reading keys
+  scroll the feed only, so text inside a nested scroller would be out of keyboard reach.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
   delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn), and the
   user's override of a review loop finding (`override` in its details; the summary reads "Fix this reviewer
@@ -432,7 +434,8 @@ with **Open compare**. The compact card (user-run card) shows the state without 
   going — the common case since results arrive at the agent's next step) stays inside its round and
   does not end the narration before it as a final answer; `wake` and a result without a marker (older
   transcripts) open one; `appended` (shown without waking — a stopped result, or one held when the
-  user stopped the parent) is unanswered, so the round closer goes before it.
+  user stopped the parent) is unanswered, so the round closer goes before it, also when extension notices
+  follow it.
 - `divider` — the round-end summary (`TurnDivider` + pure `turnDivider` deriver), anchored the instant a
   round ends. It is **one footer line centered between two thin rules**, led by the outcome and time —
   “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips, each an `InlineButton` set in the line's own type
