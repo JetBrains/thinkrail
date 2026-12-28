@@ -47,6 +47,13 @@ keeps no domain state of its own.
   requests, batched `{ ack }` for every reply, `{ resume }` then the replay of every unanswered request on
   each welcome), so a request in flight across a reconnect is answered once. It reconnects with doubling
   waits (0.5 s to 10 s) until a connection ends `final`.
+- **A frozen connection** ends by itself in 20 to 25 s (`LIVENESS`, both connections): a ping every 5 s, dead
+  when its answer, or the opening of the socket, is missing for 20 s. The local one uses WebSocket pings, the
+  paired one the channel's. The next connection then replays what is unanswered. The limit is not shorter
+  because a WebSocket's pong waits behind the message being received: on a slow line a large transcript
+  must fit in it.
+- **A request without an answer in 60 s** fails as `WireTimeoutError`. `reached` tells whether it ever went
+  out: such a message may still run on the host, and the composer says so instead of just giving it back.
 
 ## Device and pairing
 
@@ -73,16 +80,20 @@ unit-tested without a terminal.
 - **Lists.** Projects (the welcome's open ones, `compareProjectRank`), a project's workspaces
   (`workspace.list`), a workspace's chats (`session.list`, newest first, plus *New chat*). Each row shows
   its most urgent chat state from `session.stateList` and `session.state` pushes: *needs input* (any
-  `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion), else *done* (with
-  *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
+  `needsInput`), *working* (`isSessionWorking`), *failed* (a failed completion),
+  *interrupted* (a run the host or its crash cut off), else *done* (with *unread*). Titles fall back to the first prompt. A reply for a screen already left is dropped.
 - **Transcript.** `session.getMessages` hydrates the chat (and re-opens a disk-only one); until it
-  answers the chat's `pi.event`s are dropped and the composer is off. Then `message_end` appends each
+  answers the chat's `pi.event`s are dropped and the composer sends nothing. Then `message_end` appends each
   transcript message and the streamed reply renders from each `message_update` snapshot, never from
   deltas ([[module-contracts]] § `SessionEventPayload`). Shown: user prompts (control messages hidden),
   assistant text, one dim line per tool call, failed tool results, displayed custom messages, a
-  compaction marker. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
+  compaction marker, and one line after the last message while the chat is *interrupted*. Host text passes through `replaceControlCharacters`, so no escape sequence it holds
   reaches the terminal.
-- **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`.
+- **Composer.** Enter sends `session.steer` while the chat works, else `session.prompt`. Each chat has its
+  own editor, so text typed in one never goes to another. Text the client could not send (the chat is still
+  loading, the host refused it, it timed out) comes back to that chat's editor, before anything typed
+  since. Why stays in the footer until the next accepted send or another screen: the header scrolls away
+  in a long chat, so in a chat the footer carries the notice and the lost connection.
 - **Question card.** When the chat's `needsInput` is a `tool-response` whose call in the transcript is
   `ask_user_question`, the card shows each question in turn: its options, *Other…* (type an answer; Esc
   goes back to the options) and, for a multi-select question, ticks and *Done*. The last answer sends

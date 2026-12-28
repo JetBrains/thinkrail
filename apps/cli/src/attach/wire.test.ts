@@ -111,3 +111,16 @@ test("a final close fails what is pending and stops reconnecting", async () => {
 	expect(host.connections).toHaveLength(1);
 	await expect(wire.request("project.list", {})).rejects.toThrow("closed");
 });
+
+test("a request without an answer tells whether the host may still carry it out", async () => {
+	const host = fakeHost();
+	const wire = createWireClient(host.connect, { reconnect: { initialMs: 1, maxMs: 1 } });
+	const failure = (request: Promise<unknown>) => request.catch((error: unknown) => error);
+	const prompt = () => failure(wire.request("session.prompt", { sessionId: "s", text: "x" }, 20));
+	expect(await prompt()).toMatchObject({ name: "WireTimeoutError", reached: false });
+	host.welcome();
+	const sent = prompt();
+	host.last().events.close("frozen");
+	expect(await sent).toMatchObject({ name: "WireTimeoutError", reached: true });
+	wire.close();
+});

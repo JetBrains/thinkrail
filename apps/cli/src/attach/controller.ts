@@ -24,7 +24,7 @@ import {
 	withEvent,
 	withRecord,
 } from "./model";
-import type { WireClient } from "./wire";
+import { type WireClient, WireTimeoutError } from "./wire";
 
 /** The attach client without its terminal: what the TUI shows and the gestures it can make. */
 export interface AttachController {
@@ -35,8 +35,11 @@ export interface AttachController {
 	openChat(sessionId: string): Promise<void>;
 	newChat(): Promise<void>;
 	back(): void;
-	/** Prompts the attached chat, or steers it while it works; while typing an answer, answers. */
-	send(text: string): Promise<void>;
+	/**
+	 * Prompts the attached chat, or steers it while it works; while typing an answer, answers.
+	 * False when the text was not taken: the caller gives it back.
+	 */
+	send(text: string): Promise<boolean>;
 	/** Answers the current question with an option (a multi-select question ticks it instead). */
 	chooseOption(index: number): Promise<void>;
 	/** Answers a multi-select question with the ticked options. */
@@ -48,6 +51,15 @@ export interface AttachController {
 
 const messageOf = (error: unknown): string =>
 	error instanceof Error ? error.message : String(error);
+
+const sendFailure = (error: unknown): string => {
+	if (!(error instanceof WireTimeoutError)) return messageOf(error);
+	return error.reached
+		? "No answer from the host. Your message may still run: check the chat before you send it again."
+		: "Not sent: the host could not be reached.";
+};
+
+const STILL_READING = "Not sent: the chat is still loading. Press Enter again when it is there.";
 
 const isRecord = (value: unknown): value is SessionStateRecord =>
 	typeof (value as SessionStateRecord | null)?.sessionId === "string" &&
@@ -102,6 +114,7 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			...state,
 			transcript: { messages, streaming: null },
 			hydrated: true,
+			notice: state.notice === STILL_READING ? null : state.notice,
 		};
 		if (!summary.state || screen.kind !== "chat") return syncFlow(next);
 		const known = state.states.get(summary.sessionId);
@@ -140,12 +153,11 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			set({
 				...state,
 				connection: "open",
-				notice: null,
 				projects: status.welcome.projects.filter((project) => !project.closed),
 			});
 			void refresh();
 		} else if (status.kind === "closed") {
-			set({ ...state, connection: "closed", notice: status.final ? status.reason : null });
+			set({ ...state, connection: "closed", notice: status.final ? status.reason : state.notice });
 		} else set({ ...state, connection: "connecting" });
 	});
 
@@ -189,14 +201,14 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		await loadChat(screen.workspace.id, sessionId);
 	}
 
-	async function answer(choice: AnswerChoice): Promise<void> {
+	async function answer(choice: AnswerChoice): Promise<boolean> {
 		const sessionId = attachedSessionId(state);
-		if (!state.flow || !sessionId) return;
+		if (!state.flow || !sessionId) return false;
 		const flow = answerQuestion(state.flow, choice);
 		const result = flowResult(flow);
 		if (!result) {
 			setFlow(flow);
-			return;
+			return true;
 		}
 		setFlow({ ...flow, sent: true });
 		try {
@@ -205,10 +217,15 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 				toolCallId: flow.pending.toolCallId,
 				response: result,
 			});
+			return true;
 		} catch (error) {
-			if (state.flow?.pending.toolCallId === flow.pending.toolCallId) {
-				set({ ...state, flow: startFlow(flow.pending), notice: messageOf(error) });
-			}
+			const asking = state.flow?.pending.toolCallId === flow.pending.toolCallId;
+			set({
+				...state,
+				...(asking ? { flow: startFlow(flow.pending) } : {}),
+				notice: sendFailure(error),
+			});
+			return false;
 		}
 	}
 
@@ -268,17 +285,20 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 		async send(text) {
 			const sessionId = attachedSessionId(state);
 			const message = text.trim();
-			if (!sessionId || !message || !state.hydrated) return;
-			if (state.flow?.typing) {
-				await answer({ kind: "other", text: message });
-				return;
+			if (!sessionId || !message) return false;
+			if (!state.hydrated) {
+				set({ ...state, notice: STILL_READING });
+				return false;
 			}
+			if (state.flow?.typing) return answer({ kind: "other", text: message });
 			const method = attachedVerb(state) === "steer" ? "session.steer" : "session.prompt";
 			try {
 				await wire.request(method, { sessionId, text: message });
 				set({ ...state, notice: null });
+				return true;
 			} catch (error) {
-				fail(error);
+				set({ ...state, notice: sendFailure(error) });
+				return false;
 			}
 		},
 		async chooseOption(index) {
@@ -288,7 +308,9 @@ export function createAttachController(wire: WireClient, host: string): AttachCo
 			if (question.multiSelect) setFlow(toggleTick(flow, index));
 			else await answer({ kind: "option", index });
 		},
-		finishTicked: () => answer({ kind: "ticked" }),
+		async finishTicked() {
+			await answer({ kind: "ticked" });
+		},
 		typeOther(typing) {
 			if (state.flow && !state.flow.sent) setFlow(setTyping(state.flow, typing));
 		},
