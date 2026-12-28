@@ -1097,11 +1097,11 @@ a project picker, the prompt hero, and the reused
   host returns no raw user entry, so Settings could only rebuild it lossily — users edit
   `~/.pi/agent/mcp.json` directly, and the switch and exposure keep writing this project's record
   override (with no workspace, the user entry itself). **Add** has three tiers: presets from
-  `mcpPresets.ts` — five, verified and pinned (no `@latest`): Context7 and DeepWiki (`direct`, authless),
-  Linear through its vendor read-only endpoint (`/mcp/readonly`) and Sentry (both OAuth — sign in after
+  `mcpPresets.ts` — six, verified and pinned (no `@latest`): Context7 and DeepWiki (`direct`, authless),
+  Linear through its vendor read-only endpoint (`/mcp/readonly`), Sentry and Atomic Mail (OAuth — sign in after
   adding), and Playwright (`npx -y @playwright/mcp@<pinned>`), which is added as a disabled user entry plus
   this project's record override (`optInPerProject`), so it runs only where the user opted in and never
-  touches the repository; `modifiesData` (Sentry, Playwright) adds the "this server can modify data in
+  touches the repository; `modifiesData` (Sentry, Atomic Mail, Playwright) adds the "this server can modify data in
   <service>" acknowledgement, and a preset whose name is already configured reads **Added**. GitHub stays a
   recipe, not a preset (`gh auth token` scopes are unverified): below the presets, *Use recipe* fills the
   Paste JSON tier with `GITHUB_MCP_RECIPE_JSON` — GitHub's read-only endpoint (`/mcp/readonly`) and an

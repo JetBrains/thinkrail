@@ -48,6 +48,15 @@ export const MCP_PRESETS: readonly McpPreset[] = [
 		modifiesData: "mcp.preset.sentry.modifiesData",
 	},
 	{
+		id: "atomicmail",
+		name: "atomicmail",
+		title: "mcp.preset.atomicmail.title",
+		description: "mcp.preset.atomicmail.description",
+		entry: { url: "https://mcp.atomicmail.ai/mcp" },
+		scope: "user",
+		modifiesData: "mcp.preset.atomicmail.modifiesData",
+	},
+	{
 		id: "playwright",
 		name: "playwright",
 		title: "mcp.preset.playwright.title",
