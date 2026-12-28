@@ -659,8 +659,7 @@ function SystemTurn({ text, label }: { text: string; label?: string | undefined 
 			{label ? <div className="break-words text-text-subtle">{label}</div> : null}
 			<div
 				className={cn(
-					label &&
-						"mx-auto max-h-[60vh] w-fit max-w-full overflow-y-auto overscroll-contain whitespace-pre-wrap break-words text-left",
+					label && "mx-auto w-fit max-w-full whitespace-pre-wrap break-words text-left",
 				)}
 			>
 				{text}

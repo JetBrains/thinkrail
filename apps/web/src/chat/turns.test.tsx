@@ -191,6 +191,7 @@ describe("system and failure notices", () => {
 		);
 		expect(custom).toContain(">my-ext<");
 		expect(custom).toContain("&lt;b&gt;Hi&lt;/b&gt;");
+		expect(custom).not.toContain("overflow-y-auto");
 		expect(footerText({ outcome: "done", elapsedMs: 3_000 })).toBe("Done in 3s");
 		await applyLocale("de", {
 			de: {

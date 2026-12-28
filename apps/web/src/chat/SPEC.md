@@ -319,7 +319,9 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 - `system` with a `label` — a custom message of a type ThinkRail does not know (an extension's
   `pi.sendMessage`), so a run it starts has a visible reason. The plain extension-notice row shows its
   text, unformatted, under the `customType`; only for `display: true` (`isExtensionNoticeMessage`). It does
-  not open a round: the message does not say whether it woke the agent.
+  not open a round: the message does not say whether it woke the agent. It does not close one either: an
+  opener followed only by notices gets no divider. The body has no height cap: the transcript's reading keys
+  scroll the feed only, so text inside a nested scroller would be out of keyboard reach.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
   delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn). Rendered as
   a compact `ReviewFixCard` (`turns.tsx`, `data-testid="review-fix-card"`) — a one-line summary
