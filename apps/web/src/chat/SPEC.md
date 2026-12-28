@@ -344,7 +344,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   going — the common case since results arrive at the agent's next step) stays inside its round and
   does not end the narration before it as a final answer; `wake` and a result without a marker (older
   transcripts) open one; `appended` (shown without waking — a stopped result, or one held when the
-  user stopped the parent) is unanswered, so the round closer goes before it.
+  user stopped the parent) is unanswered, so the round closer goes before it, also when extension notices
+  follow it.
 - `divider` — the round-end summary (`TurnDivider` + pure `turnDivider` deriver), anchored the instant a
   round ends. It is **one footer line centered between two thin rules**, led by the outcome and time —
   “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips, each an `InlineButton` set in the line's own type

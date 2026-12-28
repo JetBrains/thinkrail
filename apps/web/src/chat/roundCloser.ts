@@ -11,9 +11,17 @@ function isUnansweredResult(turn: ChatTurn | undefined): boolean {
 		: turn.details.abortReason === "user";
 }
 
+export function isNoticeTurn(turn: ChatTurn): boolean {
+	return turn.kind === "system" && turn.label !== undefined;
+}
+
 export function insertRoundCloser(turns: readonly ChatTurn[], closer: ChatTurn): ChatTurn[] {
 	let at = turns.length;
-	while (at > 0 && isUnansweredResult(turns[at - 1])) at--;
+	for (let i = turns.length - 1; i >= 0; i--) {
+		const turn = turns[i];
+		if (isUnansweredResult(turn)) at = i;
+		else if (!turn || !isNoticeTurn(turn)) break;
+	}
 	return [...turns.slice(0, at), closer, ...turns.slice(at)];
 }
 

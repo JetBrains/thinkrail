@@ -22,6 +22,7 @@ import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
 import { editFilePath } from "./fileTargets";
 import { pulledResult, resultKey } from "./pulledResults";
+import { isNoticeTurn } from "./roundCloser";
 import { currentToolRegistry, resolveProminence, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, CompactionState, FailureRecovery, ToolResultState } from "./types";
 
@@ -298,9 +299,11 @@ export function deriveRows(
 		run = [];
 	};
 
+	let latest: ChatTurn | undefined;
 	for (let i = 0; i < turns.length; i++) {
 		const turn = turns[i];
 		if (!turn) continue;
+		if (!isNoticeTurn(turn)) latest = turn;
 		if (turn.kind === "assistant") {
 			const { message } = turn;
 			const dead = !assistantToolCallsAreExecutable(message.stopReason);
@@ -411,7 +414,8 @@ export function deriveRows(
 			}
 		}
 		const next = turns[i + 1];
-		const roundEnded = !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
+		const roundEnded =
+			latest !== undefined && !opensRound(latest) && (next ? opensRound(next) : !isStreaming);
 		if (roundEnded) {
 			flushRun();
 			const data = turnDivider(
