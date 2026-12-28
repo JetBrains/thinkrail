@@ -6,8 +6,11 @@ import {
 	type CommandRunner,
 	describeFailure,
 	envEntries,
+	GATEWAY_SECRET_NAME,
+	gatewaySecretDirFor,
 	heldSocketFor,
 	holdSocket,
+	installGatewaySecret,
 	isCanonicalAbsolute,
 	nodeSpawnerFs,
 	OS_USER_PATTERN,
@@ -54,8 +57,8 @@ export const CONTAINER_HOME = "/home/thinkrail";
 /** Where the person's socket directory is mounted inside the container. */
 export const CONTAINER_SOCKET_DIR = "/run/thinkrail";
 export const CONTAINER_LABEL = "ai.thinkrail.host";
-/** The person's gateway link, installed beside their socket, so the host reads it at the mount. */
-const GATEWAY_SECRET_NAME = "gateway-secret";
+/** Where the root-owned directory with the person's gateway link is mounted, read-only. */
+const CONTAINER_GATEWAY_DIR = "/run/thinkrail-gateway";
 
 const ENGINES: ReadonlySet<string> = new Set(["docker", "podman"]);
 const IMAGE =
@@ -254,6 +257,8 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			`${volumeNameFor(user)}:${CONTAINER_HOME}${idmap}`,
 			"--volume",
 			`${dirname(spec.socketPath)}:${CONTAINER_SOCKET_DIR}${idmap}`,
+			"--volume",
+			`${gatewaySecretDirFor(dirname(spec.socketPath))}:${CONTAINER_GATEWAY_DIR}:ro${userNamespace ? ",idmap" : ""}`,
 			...envEntries(spec).flatMap((entry) => ["--env", entry]),
 			image,
 			"serve",
@@ -262,7 +267,7 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 			"--socket",
 			`${CONTAINER_SOCKET_DIR}/${basename(spec.socketPath)}`,
 			"--gateway-secret-file",
-			`${CONTAINER_SOCKET_DIR}/${GATEWAY_SECRET_NAME}`,
+			`${CONTAINER_GATEWAY_DIR}/${GATEWAY_SECRET_NAME}`,
 		];
 	}
 
@@ -282,17 +287,13 @@ export function createContainerSpawner(options: ContainerSpawnerOptions): HostSp
 		const uid = String(hostUid);
 		await must(["install", "-d", "-m", "0700", socketRoot]);
 		await must(["install", "-d", "-m", "0700", "-o", uid, "-g", uid, dirname(spec.socketPath)]);
-		await must([
-			"install",
-			"-m",
-			"0600",
-			"-o",
-			uid,
-			"-g",
-			uid,
+		for (const argv of installGatewaySecret(
 			spec.gatewaySecretFile,
-			`${dirname(spec.socketPath)}/${GATEWAY_SECRET_NAME}`,
-		]);
+			dirname(spec.socketPath),
+			uid,
+		)) {
+			await must(argv);
+		}
 		if (!(await volumeExists(user))) {
 			await must([
 				engine,

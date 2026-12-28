@@ -48,6 +48,7 @@ export interface UpstreamProvider {
 	readonly kind: GatewayProviderKind;
 	readonly baseUrl: string;
 	readonly apiKey: string;
+	readonly models: readonly string[];
 }
 
 /** An admin input the store refuses; the admin surface shows it as an invalid request. */
@@ -184,6 +185,7 @@ export class GatewayStore {
 				kind: provider.kind,
 				baseUrl: provider.baseUrl,
 				apiKey: provider.apiKey,
+				models: provider.models,
 			}
 		);
 	}

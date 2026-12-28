@@ -12,7 +12,12 @@ import {
 	openHost,
 	postGateway,
 } from "./api";
-import { type GatewayAct, GatewayAdminView } from "./GatewayAdmin";
+import {
+	type CreatedInvite,
+	type GatewayAct,
+	GatewayAdminView,
+	type GatewayAdminViewProps,
+} from "./GatewayAdmin";
 
 const POLL_MS = 5_000;
 
@@ -40,7 +45,7 @@ export function GatewayApp() {
 	const [state, setState] = useState<GatewayState | null>(null);
 	const [failed, setFailed] = useState(false);
 	const [error, setError] = useState<MessageKey | null>(null);
-	const [link, setLink] = useState<string | null>(null);
+	const [link, setLink] = useState<CreatedInvite | null>(null);
 
 	useEffect(() => {
 		let stopped = false;
@@ -73,14 +78,20 @@ export function GatewayApp() {
 		setError(null);
 		openHost().catch(() => setError("gateway.openFailed"));
 	};
-	const invite = (admin: boolean) => {
+	const invite: GatewayAdminViewProps["invite"] = (params) => {
 		setError(null);
-		postGateway("invite", { admin })
+		postGateway("invite", params)
 			.then((result) => {
 				setState(result.state);
-				setLink(
-					inviteLink(location.origin, result.invite.token, result.state.access.linkFingerprint),
-				);
+				setLink({
+					link: inviteLink(
+						location.origin,
+						result.invite.token,
+						result.state.access.linkFingerprint,
+						{ forPerson: params.forPersonId !== undefined },
+					),
+					...(params.forPersonId ? { forPersonId: params.forPersonId } : {}),
+				});
 			})
 			.catch((err: unknown) => setError(gatewayErrorKey(err)));
 	};

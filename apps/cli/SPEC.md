@@ -167,7 +167,9 @@ like `serve` (`parseGatewayArgs` reuses `parseServeArgs` and `servePlan`): local
 each, as their own origins on the same certificate (open them in the firewall; behind a proxy, the proxy
 serves each as itself), `--llm-port` (24241) is the loopback model proxy people's hosts call, and
 `--binary` the thinkrail executable their hosts run (the running binary when compiled, required from
-source). `--spawner os-user|container` (with `--container-image <ref>`, and `--container-engine
+source). Under OS users it must be open to every user of the machine, which the installer's default `~/.local`
+usually is not: the gateway refuses to start otherwise and names the closed file or folder
+([[submodule-server-gateway]] § Runtime), and the README installs it with `--prefix /opt/thinkrail`. `--spawner os-user|container` (with `--container-image <ref>`, and `--container-engine
 docker|podman` (docker) and `--container-network <name>`, which need it) replaces the stored Spawner setting
 for this and every later start, once its backend builds (a refused one exits 1); without it the stored one
 counts. It refuses to run unless it is root (the gateway's SPEC § Runtime says why), prints the startup

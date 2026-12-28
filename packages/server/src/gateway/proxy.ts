@@ -1,7 +1,8 @@
 import { GATEWAY_PRINCIPAL_HEADER } from "@thinkrail/contracts";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { logger } from "../log";
-import { signGatewayPrincipal } from "../people";
+import { type Revoked, signGatewayPrincipal } from "../people";
+import type { HostVisitor } from "./handoff";
 import type { ReachedHost } from "./hosts";
 
 const log = logger("gateway");
@@ -109,6 +110,7 @@ const HostWebSocket = WebSocket as unknown as new (
 /** A browser WebSocket the gateway relays to the same route on the person's host. */
 export interface RelayedSocket {
 	readonly personId: string;
+	readonly deviceId?: string;
 	readonly host: ReachedHost;
 	readonly target: string;
 	readonly headers: Headers;
@@ -119,7 +121,7 @@ export interface RelayedSocket {
 const sendableCode = (code: number): number =>
 	code === 1000 || (code >= 3000 && code <= 4999) ? code : 1001;
 
-/** Relays upgraded sockets and remembers them per person, so removing a person ends theirs at once. */
+/** Relays upgraded sockets and remembers them per person, so removing a person or revoking a device ends theirs at once. */
 export class SocketRelay {
 	readonly #open = new Map<string, Set<ServerWebSocket<RelayedSocket>>>();
 	readonly #onHostLost: (host: ReachedHost) => void;
@@ -128,9 +130,11 @@ export class SocketRelay {
 		this.#onHostLost = onHostLost;
 	}
 
-	data(req: Request, url: URL, host: ReachedHost, personId: string): RelayedSocket {
+	data(req: Request, url: URL, host: ReachedHost, visitor: HostVisitor): RelayedSocket {
+		const { personId, deviceId } = visitor;
 		return {
 			personId,
+			...(deviceId ? { deviceId } : {}),
 			host,
 			target: targetOf(url),
 			headers: upstreamHeaders(req.headers, true),
@@ -138,8 +142,15 @@ export class SocketRelay {
 		};
 	}
 
-	closeFor(personId: string): void {
-		for (const ws of this.#open.get(personId) ?? []) ws.close(1001, "removed");
+	closeFor(revoked: Revoked): void {
+		if ("personId" in revoked) {
+			for (const ws of this.#open.get(revoked.personId) ?? []) ws.close(1001, "removed");
+		}
+		if ("deviceId" in revoked) {
+			for (const ws of [...this.#open.values()].flatMap((sockets) => [...sockets])) {
+				if (ws.data.deviceId === revoked.deviceId) ws.close(1001, "removed");
+			}
+		}
 	}
 
 	closeAll(): void {

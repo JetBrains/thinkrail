@@ -529,6 +529,8 @@ Options:
                      (default ${DEFAULT_GATEWAY_HOST_PORTS.first}-${DEFAULT_GATEWAY_HOST_PORTS.last}). Behind a proxy, forward each as itself.
   --llm-port <n>     Loopback port of the model proxy people's hosts call (default ${DEFAULT_LLM_PORT}).
   --binary <path>    The thinkrail executable people's hosts run (default: this binary).
+                     Every user of this machine must be able to run it, so install it
+                     outside your home, such as with --prefix /opt/thinkrail.
   --spawner <kind>   How people's hosts run, kept for later starts: os-user (each
                      under their own Linux user) or container (each in their own
                      Docker or Podman container). Default: the stored setting, else os-user.

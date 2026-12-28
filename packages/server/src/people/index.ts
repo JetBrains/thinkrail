@@ -57,6 +57,7 @@ export {
 	rotateOwnerToken,
 	setRole,
 	setTailscale,
+	signOutPerson,
 } from "./manage";
 export { OWNER_TOKEN_ENV } from "./ownerToken";
 export { readSecretFile, writeSecretFile } from "./secretFile";

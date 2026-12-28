@@ -167,10 +167,11 @@ describe("ensure", () => {
 		expect(
 			await spawner.ensure(spec({ env: { ZED: "z", API_URL: "https://gw.example/llm" } })),
 		).toEqual({ socketPath: HELD });
-		expect(calls.slice(0, 7)).toEqual([
+		expect(calls.slice(0, 8)).toEqual([
 			["docker", "version"],
 			["install", "-d", "-m", "0700", ROOT],
 			["install", "-d", "-m", "0700", "-o", "1000", "-g", "1000", `${ROOT}/${USER}`],
+			["install", "-d", "-m", "0755", `${ROOT}/${USER}.gateway`],
 			[
 				"install",
 				"-m",
@@ -180,7 +181,7 @@ describe("ensure", () => {
 				"-g",
 				"1000",
 				`/var/lib/thinkrail/gateway/links/${USER}.json`,
-				`${ROOT}/${USER}/gateway-secret`,
+				`${ROOT}/${USER}.gateway/gateway-secret`,
 			],
 			["docker", "volume", "inspect", "--format", "{{.Name}}", VOLUME],
 			["docker", "volume", "create", "--label", `ai.thinkrail.host=${USER}`, VOLUME],
@@ -215,6 +216,8 @@ describe("ensure", () => {
 			`${VOLUME}:${CONTAINER_HOME}`,
 			"--volume",
 			`${ROOT}/${USER}:/run/thinkrail`,
+			"--volume",
+			`${ROOT}/${USER}.gateway:/run/thinkrail-gateway:ro`,
 			"--env",
 			"API_URL=https://gw.example/llm",
 			"--env",
@@ -228,7 +231,7 @@ describe("ensure", () => {
 			"--socket",
 			"/run/thinkrail/host.sock",
 			"--gateway-secret-file",
-			"/run/thinkrail/gateway-secret",
+			"/run/thinkrail-gateway/gateway-secret",
 		]);
 		expect(calls.flat()).not.toContain("--network=host");
 		expect(calls.flat()).not.toContain("--privileged");
@@ -241,6 +244,7 @@ describe("ensure", () => {
 		expect(argv).toContain("--userns=auto");
 		expect(argv).toContain(`${VOLUME}:${CONTAINER_HOME}:idmap`);
 		expect(argv).toContain(`${ROOT}/${USER}:/run/thinkrail:idmap`);
+		expect(argv).toContain(`${ROOT}/${USER}.gateway:/run/thinkrail-gateway:ro,idmap`);
 
 		const plain = world({ engine: "podman", options: { userNamespace: false } });
 		await plain.spawner.ensure(spec());

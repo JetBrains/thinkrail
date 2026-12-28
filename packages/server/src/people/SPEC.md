@@ -206,7 +206,7 @@ public URLs the host hands it, as `whoami` takes them, and the `linkFingerprint`
 `createInvite`, `cancelInvite`, `approvePendingJoin` / `denyPendingJoin`, `renamePerson`, `renameDevice`,
 `setRole`, `revokeGrant` (ends one scoped grant; a person left with no grant at all is removed, so a
 guest whose share is revoked is anonymous again, devices and sessions gone), `revokeDevice`,
-`removePerson`, `rotateOwnerToken` (which drops every owner session) and
+`signOutPerson` (all of their access, the person stays listed), `removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
 person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
