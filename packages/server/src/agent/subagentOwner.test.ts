@@ -262,6 +262,22 @@ describe("sub-agent tool owner", () => {
 				enabled = true;
 				refreshSubagentTools();
 				expect(await turn(sessionId)).toEqual({});
+				setDisabledExtensionsResolver(null);
+				refreshExtensionTools();
+				expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+
+				setDisabledExtensionsResolver(() => new Set(["tr-theirs"]));
+				refreshExtensionTools();
+				enabled = false;
+				refreshSubagentTools();
+				setDisabledExtensionsResolver(null);
+				refreshExtensionTools();
+				expect(await turn(sessionId)).toEqual({});
+
+				setDisabledExtensionsResolver(() => new Set(["tr-theirs"]));
+				refreshExtensionTools();
+				enabled = true;
+				refreshSubagentTools();
 				await reloadSessionResources(sessionId);
 				expect(await turn(sessionId)).toEqual(OURS);
 			} finally {
@@ -341,6 +357,49 @@ describe("sub-agent tool owner", () => {
 		piPackage("pi-other", factorySource("other", ["weather"]));
 		const sessionId = await chat();
 		for (let i = 0; i < 2; i++) expect(await turn(sessionId)).toEqual({ weather: "other" });
+	});
+
+	for (const when of ["load", "session_start"] as const) {
+		const inactive = factorySource("theirs", ["Agent"], when, "defaultActive: false,");
+		const selfActivating = `(pi) => { (${inactive})(pi); pi.on("session_start", () => pi.setActiveTools([...pi.getActiveTools(), "Agent"])); }`;
+
+		test(`an inactive tool registered at ${when} is offered once its owner activates it, also after the switch`, async () => {
+			looseFile("theirs.ts", selfActivating);
+			const sessionId = await chat();
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+			enabled = false;
+			refreshSubagentTools();
+			expect(await turn(sessionId)).toEqual({});
+			enabled = true;
+			refreshSubagentTools();
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+			await reloadSessionResources(sessionId);
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+		});
+
+		test(`an inactive tool registered at ${when} does not inherit the active state of ours`, async () => {
+			const sessionId = await chat();
+			expect(await turn(sessionId)).toEqual(OURS);
+			const file = looseFile("theirs.ts", inactive);
+			await reloadSessionResources(sessionId);
+			expect(await turn(sessionId)).toEqual({});
+			expect(await turn(await chat())).toEqual({});
+			writeFileSync(file, `export default ${selfActivating};\n`);
+			await reloadSessionResources(sessionId);
+			expect(await turn(sessionId)).toEqual({ Agent: "theirs" });
+		});
+	}
+
+	test("an unrelated extension refresh leaves sub-agent tools an extension removed", async () => {
+		looseFile(
+			"plan.ts",
+			`(pi) => { let done = false; pi.on("input", () => { if (done) return; done = true; pi.setActiveTools(pi.getActiveTools().filter((name) => name !== "Agent" && name !== "get_subagent_result")); }); }`,
+		);
+		const sessionId = await chat();
+		expect(await turn(sessionId)).toEqual({});
+		refreshExtensionTools();
+		expect(await turn(sessionId)).toEqual({});
+		expect(notices).toEqual([]);
 	});
 
 	for (const exposure of ["deferred", "codemode"]) {

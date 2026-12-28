@@ -160,10 +160,11 @@ import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import {
 	announceSubagentOwner,
-	availableSubagentTools,
 	foreignSubagentOwner,
 	guardSubagentTools,
 	isSubagentTool,
+	offeredSubagentTools,
+	subagentOwnerChanged,
 	subagentSwitchGuard,
 } from "./subagentOwner";
 import {
@@ -969,9 +970,10 @@ function applySubagentTools(entry: Entry): void {
 		.getActiveToolNames()
 		.filter((name) => !isSubagentTool(name));
 	const enabled = subagentsEnabled(entry.workspaceId);
-	entry.session.setActiveToolsByName(
-		enabled ? [...withoutSubagents, ...availableSubagentTools(entry.session)] : withoutSubagents,
-	);
+	entry.session.setActiveToolsByName([
+		...withoutSubagents,
+		...offeredSubagentTools(entry.session, enabled),
+	]);
 	entry.subagentToolsRefreshPending = false;
 	if (enabled) announceSubagentOwner(entry.session);
 }
@@ -1052,7 +1054,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
-	applySubagentTools(entry);
+	if (subagentOwnerChanged(session)) applySubagentTools(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
 		enabledExtensionMissing(session, disabled) ||
@@ -1078,6 +1080,7 @@ function activateRegistryTools(entry: Entry): void {
 			return (
 				owner !== undefined &&
 				!disabled.has(owner) &&
+				!isSubagentTool(tool.name) &&
 				!active.has(tool.name) &&
 				(tool.exposure === "direct" || tool.exposure === "model-only") &&
 				session.getToolDefinition(tool.name)?.defaultActive !== false

@@ -331,7 +331,8 @@ restart and toggle-reload regressions on upgrades.
 - **Sub-agent tool owner** — [[submodule-server-agent]], `subagentOwner.ts`. pi gives each shared tool
   name to its first registration and has no unregister, so one group of names cannot follow one owner. The
   host replaces `set` on every loaded `Extension.tools` map before `session_start`. It relies on
-  `registerTool` writing through that property and then calling `refreshTools()`, on the runner using the
+  `registerTool` writing through that property and then calling `refreshTools()`, on that refresh dropping
+  an unregistered name from the active tools (so a new owner's tool starts from its own default), on the runner using the
   loader's own `Extension` objects, and on `reload({ beforeSessionStart })` running after the new load.
   Remove it when pi offers unregistering or a tool-registration hook. Run `subagentOwner.test.ts` on every
   upgrade.

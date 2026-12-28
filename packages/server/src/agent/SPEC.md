@@ -1214,9 +1214,11 @@ re-opened transcripts provider-valid.
     then registration order, decides who is first. A claim during a run takes effect in that run. Ownership
     lasts until the next resource load, so a removed or disabled source gives ours back at the next reload
     or new chat. The policy switch covers the owner's tools whoever it is:
-    on activates only the tools their owner makes active by default, off also blocks execution of a foreign
+    on activates only the tools their owner makes active by default or has activated itself (a new owner's
+    tool does not inherit the active state of the name it takes), off also blocks execution of a foreign
     owner's tools (`subagentSwitchGuard`), since pi lets other tools call inactive `deferred` and `codemode`
-    ones. Our extension stays loaded, so
+    ones. An extension refresh (`applyExtensionTools`) touches the group only when the owner was switched on
+    or off since the last apply, so a tool an extension deactivated stays inactive. Our extension stays loaded, so
     running ThinkRail children still deliver, and `request_review` never used the tools. While the switch
     is on, a `notifyExtUi` line names the owner once per live chat and owner (reopening a chat after a
     host restart says it again); `SessionState.subagentOwner` carries the name to Settings.

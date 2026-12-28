@@ -81,9 +81,28 @@ function foreignHolder(extensions: readonly LoadedExtension[]): LoadedExtension 
 	);
 }
 
+/** The foreign owner each session's active tools were last set for. */
+const servedOwner = new WeakMap<AgentSession, string>();
+/** Active sub-agent tools the switch took away, so that it can give back ones their owner activated itself. */
+const hiddenTools = new WeakMap<AgentSession, string[]>();
+
+function workingHolder(session: AgentSession): LoadedExtension | undefined {
+	const holder = foreignHolder(session.resourceLoader.getExtensions().extensions);
+	return holder && !isSwitchedOff(holder.path) ? holder : undefined;
+}
+
+function workingOwnerKey(session: AgentSession): string | undefined {
+	const holder = workingHolder(session);
+	return holder && sourceOf(holder).key;
+}
+
+export function subagentOwnerChanged(session: AgentSession): boolean {
+	return servedOwner.get(session) !== workingOwnerKey(session);
+}
+
 /** Runs before `session_start`; `onClaim` fires whenever a foreign source adds a sub-agent tool name. */
 export function guardSubagentTools(session: AgentSession, onClaim: () => void): void {
-	const { extensions } = session.resourceLoader.getExtensions();
+	const { extensions, runtime } = session.resourceLoader.getExtensions();
 	const registered = extensions.map(({ tools }) =>
 		[...tools].filter(([name]) => isSubagentTool(name)),
 	);
@@ -100,15 +119,37 @@ export function guardSubagentTools(session: AgentSession, onClaim: () => void): 
 			if (holder && sourceOf(holder).key !== sourceOf(extension).key) return tools;
 			if (isForeign(extension) && !tools.has(name)) {
 				extensions.filter((other) => !isForeign(other)).forEach(dropGroup);
+				if (servedOwner.get(session) !== sourceOf(extension).key) {
+					hiddenTools.delete(session);
+					// pi carries an active name over to a new tool, on a reload only once it is registered.
+					set(name, tool);
+					runtime.refreshTools();
+					tools.delete(name);
+					runtime.refreshTools();
+				}
 				onClaim();
 			}
 			return set(name, tool);
 		};
 		for (const [name, tool] of registered[index] ?? []) tools.set(name, tool);
 	}
+	if (foreignHolder(extensions)) runtime.refreshTools();
 }
 
-export function availableSubagentTools(session: AgentSession): string[] {
+/** The sub-agent tools to keep active: those active by default plus those their owner activated. */
+export function offeredSubagentTools(session: AgentSession, enabled: boolean): string[] {
+	const owner = workingOwnerKey(session);
+	if (owner === undefined) servedOwner.delete(session);
+	else servedOwner.set(session, owner);
+	const activated = new Set([
+		...session.getActiveToolNames().filter(isSubagentTool),
+		...(hiddenTools.get(session) ?? []),
+	]);
+	if (!enabled) {
+		hiddenTools.set(session, [...activated]);
+		return [];
+	}
+	hiddenTools.delete(session);
 	return session
 		.getAllTools()
 		.filter(
@@ -116,7 +157,7 @@ export function availableSubagentTools(session: AgentSession): string[] {
 				isSubagentTool(tool.name) &&
 				!isSwitchedOff(tool.sourceInfo.path) &&
 				(tool.exposure === "direct" || tool.exposure === "model-only") &&
-				session.getToolDefinition(tool.name)?.defaultActive !== false,
+				(activated.has(tool.name) || session.getToolDefinition(tool.name)?.defaultActive !== false),
 		)
 		.map((tool) => tool.name);
 }
@@ -134,8 +175,8 @@ export function subagentSwitchGuard(isEnabled: () => boolean): ExtensionFactory 
 }
 
 export function foreignSubagentOwner(session: AgentSession): string | undefined {
-	const holder = foreignHolder(session.resourceLoader.getExtensions().extensions);
-	return holder && !isSwitchedOff(holder.path) ? sourceOf(holder).name : undefined;
+	const holder = workingHolder(session);
+	return holder && sourceOf(holder).name;
 }
 
 const announced = new WeakMap<AgentSession, Set<string>>();
