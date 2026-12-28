@@ -117,7 +117,6 @@ async function openInsightsPanel(
 	return panel;
 }
 
-/** Seeds the default workspace, opens its chat, then the hub's Sessions list at 1920 by 1080. */
 async function openSeededInsights(
 	page: Page,
 	seed: (workspace: Workspace) => void,
