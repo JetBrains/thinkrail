@@ -1456,7 +1456,8 @@ re-opened transcripts provider-valid.
     child's hook open the normal extension dialog of the **parent** chat, titled `Subagent "<role>": …`.
     The result is `false` / `undefined` when the child stops or is still being created (its `session_start`
     hooks), the parent is gone, or no connected client can show the chat; `ctx.hasUI` is then false too. An open question survives a short
-    disconnect: the host calls `settleUnreachableChildQuestions` when it forgets a client. What cancels
+    disconnect: the host calls `trackChildQuestionReach` when a client connects or closes, and a question no
+    client could show for 60 s on end is answered, whichever client left last. What cancels
     the parent's own dialogs (a new message there, an interrupt) cancels these too. Notifications,
     statuses and widgets of a child stay silent, and `editor` answers `undefined`, since pi gives it no
     signal to close it with.
@@ -1668,7 +1669,7 @@ re-opened transcripts provider-valid.
   (their shared `provider.changed` seam); `piLoginOptions` (pi login options
   carrying the lazily created installation device id, for `auth`);
   `completeOnce`/`pickModel` +
-  `OneShotRequest`/`OneShotResult`/`ModelTier`; `settleUnreachableChildQuestions`; the `webUiContext` seams (including `publishSessionNotice`);
+  `OneShotRequest`/`OneShotResult`/`ModelTier`; `trackChildQuestionReach`; the `webUiContext` seams (including `publishSessionNotice`);
   `recheckAnthropicExtraUsage` / `disableAnthropicExtraUsageWarning` / `globalProviderWarnings` (see
   Billing warnings); the `toolResponses` mailbox
   and pure helpers (`createToolResponseWaiters`/`toolResponseSessionServices`/`assessRespondability`/

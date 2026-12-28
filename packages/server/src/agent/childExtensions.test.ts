@@ -20,7 +20,7 @@ import {
 	setSessionManagerFactory,
 	setSkillAdmissionResolver,
 } from "./agentSessionManager";
-import { settleUnreachableChildQuestions } from "./childQuestions";
+import { trackChildQuestionReach } from "./childQuestions";
 import { delegationServiceFor, runReviewSubagent } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
 import { resolveExtUi, setExtUiPublisher, setExtUiReach } from "./webUiContext";
@@ -467,16 +467,49 @@ test("a child asks nobody while no client is connected", async () => {
 	});
 });
 
-test("a child's open question is answered no once the last client is gone", async () => {
+test("a child that aborts itself while it asks closes the dialog and ends its run", async () => {
+	writeExtension(
+		agentDir,
+		"deadline",
+		`export default function deadline(pi) {
+	pi.on("tool_call", async (_event, ctx) => {
+		setTimeout(() => ctx.abort(), 20);
+		const ok = await ctx.ui.confirm("Run bash?", "x");
+		if (!ok) return { block: true, reason: "no answer" };
+	});
+}
+`,
+	);
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		const run = child.runQueued("Go.");
+		const { id } = await question();
+		expect((await run).status).toBe("aborted");
+		expect(bash.ran()).toBe(false);
+		expect(requests).toContainEqual({ id, sessionId: parent, kind: "dismiss" });
+	});
+});
+
+test("a child's open question is answered no only after its own time without a client", async () => {
 	writeExtension(agentDir, "asking", ASKING_GUARD);
 	await withParent(async (parent) => {
 		const bash = callBash();
 		const child = await spawn(parent, {});
 		const run = child.runQueued("Go.");
 		await question();
+		const dismissed = () => requests.some(({ kind }) => kind === "dismiss");
 		connected = false;
-		settleUnreachableChildQuestions();
+		trackChildQuestionReach(40);
+		await Bun.sleep(20);
+		connected = true;
+		trackChildQuestionReach(40);
+		connected = false;
+		trackChildQuestionReach(40);
+		await Bun.sleep(25);
+		expect(dismissed()).toBe(false);
 		expect((await run).finalText).toBe("DONE");
+		expect(dismissed()).toBe(true);
 		expect(bash.ran()).toBe(false);
 	});
 });

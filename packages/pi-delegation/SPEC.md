@@ -587,7 +587,7 @@ run-scoped signal. Non-user paths retain their behavior.
 33. **A child's hooks may ask through the embedder** (issue #545). A guard that asks before `bash` needs
     an answer, or it blocks everything in a child. `DelegationBindings.childUi` gives each child of a
     session parent a UI context; the child is then bound `mode: "rpc"`, like an embedder's own chat.
-    - `signal()` aborts when the current run is cancelled or the child ends, before `session_shutdown`,
+    - `signal()` aborts when the current run is cancelled, also by the child's own `ctx.abort()`, or the child ends, before `session_shutdown`,
       so no question outlives its child. The embedder turns an abort into pi's cancelled result.
     - Until the child is registered, so in its `session_start` hooks, `signal()` is already aborted and
       nobody is asked: creation has no handle to stop it by, so an open question there would hang the

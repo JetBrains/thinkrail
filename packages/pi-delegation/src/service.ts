@@ -1023,8 +1023,9 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const ended = new AbortController();
 		const signal = () => {
 			if (!registered) return AbortSignal.abort();
-			const run = registered.activeRun?.controller.signal;
-			return run ? AbortSignal.any([run, ended.signal]) : ended.signal;
+			const { activeRun, session } = registered;
+			const running = [activeRun?.controller.signal, session.agent.signal];
+			return AbortSignal.any([ended.signal, ...running.filter((run) => run !== undefined)]);
 		};
 		const session = await assemble(
 			options,

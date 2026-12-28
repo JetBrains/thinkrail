@@ -99,8 +99,8 @@ import {
 	setTitleToolHost,
 	settleCredentialWritesForShutdown,
 	settleSessionsForShutdown,
-	settleUnreachableChildQuestions,
 	setWorkspaceToolsHost,
+	trackChildQuestionReach,
 	watchUserMcpConfig,
 } from "../agent";
 import {
@@ -468,7 +468,6 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				releaseInvitation(clientKey);
 				cancelMcpProbesOwnedBy(clientKey);
 				hostSearch().forgetClient(clientKey);
-				settleUnreachableChildQuestions();
 			}, CLIENT_REPLAY_RETENTION_MS),
 		);
 	};
@@ -552,6 +551,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 				}
 				ws.subscribe(WS_CHANNELS.piEvent);
 				ws.subscribe(WS_CHANNELS.piExtensionUi);
+				trackChildQuestionReach();
 				ws.subscribe(WS_CHANNELS.sessionCreated);
 				ws.subscribe(WS_CHANNELS.sessionDeleted);
 				ws.subscribe(WS_CHANNELS.sessionResourcesChanged);
@@ -721,6 +721,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 					sockets.delete(clientKey);
 					terminalBackpressured.delete(clientKey);
 					hostSearch().cancelText(clientKey);
+					trackChildQuestionReach();
 				}
 				if (sockets.has(clientKey) || reapTimers.has(clientKey)) return;
 				armClientReap(clientKey);
