@@ -66,7 +66,7 @@ export function pasteMayHideFiles(types: readonly string[], text: string): boole
 }
 
 export function pasteLosesFiles(types: readonly string[], text: string): boolean {
-	return text.trim() === "" && !types.includes("text/html") && pasteMayHideFiles(types, text);
+	return text === "" && !types.includes("text/html") && pasteMayHideFiles(types, text);
 }
 
 export function dragMayCarryFiles(types: readonly string[]): boolean {

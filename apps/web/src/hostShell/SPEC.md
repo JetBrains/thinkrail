@@ -34,7 +34,11 @@ project or workspace also sends the surface `navigate` with that route. A host t
 surface shows a status card; `needs update` carries the update action (the host's own update, or the
 desktop's own update check when the desktop is the older side). The card is the only place to start it, because it
 says first that the host restarts and its agents stop. While the update runs the card says so; afterwards it says
-what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). Removing a host asks first. For assistive technology the selected host, project and workspace carry
+what went wrong, or gives the command to run on a host that cannot restart itself (`updateOutcome`). A port below 1024 needs
+`setcap` on the program that runs the host, and the host cannot say which one that is or how it was started: the card
+gives that command with a path to fill in, and separate steps to find the path and restart for a host started by hand
+and for the user service. It never picks a program or a service itself. Check again keeps
+that command in view while it reconnects. Removing a host asks first. For assistive technology the selected host, project and workspace carry
 `aria-current`, the open project `aria-expanded`, and Add server's progress and pairing code sit in a
 `role="status"` region.
 
@@ -45,18 +49,23 @@ layout survive a switch. In the desktop it is Electrobun's nested native webview
 a remote host's is `sandbox`ed, so it reaches no native bridge, and the local host's is not (it is this
 machine's own host); its preload comes from the bridge (`surfacePreload`). Without that element (the
 browser suite) it is a frame. The preload carries the host's saved preferences, so it is read once per
-surface URL: a later read differs and would make the open page anew. A surface that has told the shell nothing
+surface URL and kept with that surface alone: a later read differs and would make the open page anew. A surface that has told the shell nothing
 when its host drops never loaded, so it is made again when the host is connected again. A native view lies above the page, so every surface is hidden while a shell
-dialog is open; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
+dialog is open. The shell tells the desktop which surface is shown (`surfaceShown`, null behind a dialog or a status
+card), so a menu command never reaches a page nobody sees; a view's visibility is applied once Electrobun has created it. Surface messages are accepted only through `readSurfaceEnvelope` from that host's origin
 (a frame's `event.origin`, the native view's current URL); `navigate` goes out addressed to it
 (`postMessage` with that target origin, or `executeJavascript` into that view). A surface made anew — its
 entry point changed after a host update — opens on the route it last reported.
 
 ## Add server
 
-The dialog shows each step and, for a join that waits, the six digits. `update-needed` turns its button into
-"Update and add", which repeats the SSH add with `update`. A result with `keepRunning` ends on that command
-instead of closing.
+The dialog asks for the person's name for every link that makes a new person: a claim, and an invite that is not for
+another device of somebody (`device=1`), filled with the name the invite proposes. It shows each step and, for a join
+that waits, the six digits. `update-needed` turns its button into
+"Update and add", which repeats the SSH add with `update`. A name typed for one link is never sent with another:
+a changed link starts again from the name it proposes. A dialog that was closed
+ignores its late result: a claim already sent still ends ([[submodule-desktop-hosts]] § Add server), and the next dialog may be
+open by then. Only `keepRunning` is shown even so: the shell opens that command in a dialog of its own.
 
 ## Browsers
 

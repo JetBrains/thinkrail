@@ -188,7 +188,7 @@ export function installCommand(version: string): string[] {
 	if (!isInstallableVersion(version)) throw new Error(`not a release version: ${version}`);
 	const channel = version.includes("-nightly.") ? "nightly" : "stable";
 	return shScript(
-		`curl -fsSL ${INSTALL_SCRIPT_URL} | bash -s -- --channel ${channel} --version ${version} --no-modify-path`,
+		`script=$(curl -fsSL ${INSTALL_SCRIPT_URL}) && printf %s "$script" | bash -s -- --channel ${channel} --version ${version} --no-modify-path`,
 	);
 }
 
@@ -198,6 +198,17 @@ const FIND_SERVICE = [
 	`agent="$HOME/Library/LaunchAgents/ai.thinkrail.serve.plist"`,
 ].join("; ");
 const HAS_SERVICE = `{ [ -e "$unit" ] || [ -e "$agent" ]; }`;
+const TRACES = [`"$unit"`, `"$agent"`, INSTALL_RECORD, REMOTE_BINARY]
+	.map((path) => `[ -e ${path} ] || [ -L ${path} ]`)
+	.join(" || ");
+
+/** The data directory a service file names, decoded from the escapes that file's format needs. */
+const dataDirIn = (file: string, decode: string): string =>
+	`sed -nE "s/.*THINKRAIL_DATA_DIR(=|<.key><string>)([^\\"<]*).*/\\2/p" "${file}" 2>/dev/null | sed "${decode}"`;
+const SERVICE_DATA_DIR = [
+	dataDirIn("$unit", "s/%%/%/g"),
+	dataDirIn("$agent", "s/&lt;/</g; s/&gt;/>/g; s/&amp;/\\&/g"),
+].join("; ");
 
 /** Reads, and changes nothing: whether the server is bare, the installed version, the service, and a running host with its owner token. */
 export const lookCommand = (): string[] =>
@@ -206,8 +217,8 @@ export const lookCommand = (): string[] =>
 			`[ -x ${REMOTE_BINARY} ] && echo "version=$(${REMOTE_BINARY} --version)"`,
 			FIND_SERVICE,
 			`${HAS_SERVICE} && echo service=yes`,
-			`${HAS_SERVICE} || [ -e ${REMOTE_BINARY} ] || [ -L ${REMOTE_BINARY} ] || [ -e ${INSTALL_RECORD} ] || command -v thinkrail >/dev/null || echo bare=yes`,
-			`data=$(sed -nE "s/.*THINKRAIL_DATA_DIR(=|<.key><string>)([^\\"<]*).*/\\2/p" "$unit" "$agent" 2>/dev/null | head -n 1)`,
+			`${TRACES} || command -v thinkrail >/dev/null || echo bare=yes`,
+			`data=$({ ${SERVICE_DATA_DIR}; } | head -n 1)`,
 			`data="\${data:-\${THINKRAIL_DATA_DIR:-$HOME/.thinkrail}}"`,
 			`pid=$(sed -nE "s/.*pid.:([0-9]+).*/\\1/p" "$data/serve.json" 2>/dev/null)`,
 			`[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && echo "host=$(cat "$data/serve.json")" && echo "token=$(cat "$data/access/owner-token")"`,
@@ -244,9 +255,8 @@ export const undoCommand = (served: boolean): string[] =>
 			FIND_SERVICE,
 			...(served
 				? [
-						"systemctl --user disable --now thinkrail >/dev/null 2>&1",
-						`launchctl bootout "gui/$(id -u)/ai.thinkrail.serve" >/dev/null 2>&1`,
-						`rm -f "$unit" "$agent"`,
+						`[ -e "$unit" ] && systemctl --user disable --now thinkrail >/dev/null 2>&1 && rm -f "$unit"`,
+						`[ -e "$agent" ] && launchctl bootout "gui/$(id -u)/ai.thinkrail.serve" >/dev/null 2>&1 && rm -f "$agent"`,
 						"systemctl --user daemon-reload >/dev/null 2>&1",
 					]
 				: []),
@@ -353,19 +363,25 @@ async function runRemote(
 	{ runner, alias, signal }: SshBootstrapOptions,
 	command: readonly string[],
 	timeoutMs: number,
+	onSuccess?: () => void,
 ): Promise<SshResult> {
 	signal?.throwIfAborted();
 	const result = await runner.run(remoteArgv(alias, command), timeoutMs, signal);
+	if (result.code === 0) onSuccess?.();
 	signal?.throwIfAborted();
 	return result;
 }
 
 /** Runs to its end even when cancelled: an undo beside it could miss the service it still writes. */
-async function installService(options: SshBootstrapOptions): Promise<SshResult> {
+async function installService(
+	options: SshBootstrapOptions,
+	onSuccess: () => void,
+): Promise<SshResult> {
 	const { runner, alias, signal } = options;
 	signal?.throwIfAborted();
 	const argv = remoteArgv(alias, serveCommand(REMOTE_HOST_PORT));
 	const result = await runner.run(argv, CONNECT_TIMEOUT_MS);
+	if (result.code === 0) onSuccess();
 	signal?.throwIfAborted();
 	return result;
 }
@@ -384,15 +400,19 @@ async function bootstrap(
 	options.onStep?.("connecting");
 	const found = await look();
 	if (found.host) return found.host;
-	made.install = found.bare;
-	if (!found.service) await installRelease(options, found.version);
+	if (!found.service) {
+		await installRelease(options, found.version, () => {
+			made.install = found.bare;
+		});
+	}
 	options.onStep?.("starting");
-	made.service = found.bare;
+	const keepRunning = found.service ? undefined : await linger(options);
 	const started = found.service
 		? await runRemote(options, startCommand(), CONNECT_TIMEOUT_MS)
-		: await installService(options);
+		: await installService(options, () => {
+				made.service = found.bare;
+			});
 	if (started.code !== 0) throw failure("install-failed", "the service did not start", started);
-	const keepRunning = found.service ? undefined : await linger(options);
 	const attempts = options.startAttempts ?? 30;
 	for (let attempt = 0; attempt < attempts; attempt += 1) {
 		const { host } = await look();
@@ -404,13 +424,17 @@ async function bootstrap(
 }
 
 async function linger(options: SshBootstrapOptions): Promise<string | undefined> {
-	const { stdout } = await runRemote(options, lingerCommand(), CONNECT_TIMEOUT_MS);
-	return /^sudo loginctl enable-linger \S+$/m.exec(stdout)?.[0];
+	const result = await runRemote(options, lingerCommand(), CONNECT_TIMEOUT_MS);
+	if (result.code !== 0) {
+		throw failure("ssh-failed", "could not check that the host keeps running after logout", result);
+	}
+	return /^sudo loginctl enable-linger \S+$/m.exec(result.stdout)?.[0];
 }
 
 async function installRelease(
 	options: SshBootstrapOptions,
 	installed: string | null,
+	onInstalled: () => void,
 ): Promise<void> {
 	const { release, update, onStep } = options;
 	const { version } = release;
@@ -425,7 +449,7 @@ async function installRelease(
 		);
 	}
 	onStep?.("installing");
-	const result = await runRemote(options, installCommand(version), INSTALL_TIMEOUT_MS);
+	const result = await runRemote(options, installCommand(version), INSTALL_TIMEOUT_MS, onInstalled);
 	if (result.code !== 0) throw failure("install-failed", "install.sh failed", result);
 }
 

@@ -13,6 +13,7 @@ const METHODS = [
 	"update",
 	"remove",
 	"surfacePreload",
+	"surfaceShown",
 ] as const;
 
 /** The desktop's host-list bridge, or null: a plain browser never runs the shell. */

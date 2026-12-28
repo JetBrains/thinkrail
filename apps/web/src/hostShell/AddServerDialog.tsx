@@ -1,6 +1,10 @@
 import { RiAlertLine } from "@remixicon/react";
 import {
+	ACCESS_LINK_DEVICE_KEY,
+	ACCESS_LINK_NAME_KEY,
+	ACCESS_LINK_TOKEN_KEY,
 	CLAIM_PATH,
+	JOIN_PATH,
 	type NativeHostShellBridge,
 	normalizeAccessName,
 	type ShellAddError,
@@ -20,7 +24,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { inputClass } from "@thinkrail/ui/input";
 import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { type FormEvent, useEffect, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 const ERROR_KEY = {
 	"invalid-link": "hostShell.add.error.invalidLink",
@@ -45,7 +49,7 @@ const STEP_KEY = {
 	pending: "hostShell.add.step.pending",
 } satisfies Record<ShellAdding["step"], MessageKey>;
 
-function KeepRunningDialog({ command, onClose }: { command: string; onClose: () => void }) {
+export function KeepRunningDialog({ command, onClose }: { command: string; onClose: () => void }) {
 	const t = useT();
 	return (
 		<Dialog open onOpenChange={onClose}>
@@ -72,11 +76,17 @@ function KeepRunningDialog({ command, onClose }: { command: string; onClose: () 
 
 type Failure = Extract<ShellAddResult, { ok: false }>;
 
-function isClaimLink(link: string): boolean {
+export function newPersonName(link: string): string | null {
 	try {
-		return new URL(link.trim()).pathname === CLAIM_PATH;
+		const { pathname, hash } = new URL(link.trim());
+		const fragment = new URLSearchParams(hash.slice(1));
+		if (!fragment.get(ACCESS_LINK_TOKEN_KEY)) return null;
+		if (pathname === CLAIM_PATH) return "";
+		return pathname === JOIN_PATH && fragment.get(ACCESS_LINK_DEVICE_KEY) !== "1"
+			? (fragment.get(ACCESS_LINK_NAME_KEY) ?? "")
+			: null;
 	} catch {
-		return false;
+		return null;
 	}
 }
 
@@ -132,25 +142,28 @@ export function Progress({ adding }: { adding: ShellAdding }) {
 export function AddServerDialog({
 	bridge,
 	adding,
+	onKeepRunning,
 	onClose,
 }: {
 	bridge: NativeHostShellBridge;
 	adding: ShellAdding | undefined;
+	onKeepRunning: (command: string) => void;
 	onClose: () => void;
 }) {
 	const t = useT();
 	const [mode, setMode] = useState<"link" | "ssh">("link");
 	const [link, setLink] = useState("");
-	const [personName, setPersonName] = useState("");
+	const [typedName, setTypedName] = useState<string | null>(null);
 	const [deviceName, setDeviceName] = useState(() => t("hostShell.add.deviceDefault"));
 	const [aliases, setAliases] = useState<string[] | null>(null);
 	const [alias, setAlias] = useState<string | null>(null);
 	const [failure, setFailure] = useState<Failure | null>(null);
 	const [busy, setBusy] = useState(false);
-	const [keepRunning, setKeepRunning] = useState<string | null>(null);
+	const mountedRef = useRef(false);
 	const updateNeeded = mode === "ssh" && failure?.error === "update-needed";
-	const claim = isClaimLink(link);
-	const person = claim ? normalizeAccessName(personName) : "";
+	const proposedName = newPersonName(link);
+	const personName = typedName ?? proposedName ?? "";
+	const person = proposedName === null ? "" : normalizeAccessName(personName);
 	const device = normalizeAccessName(deviceName);
 
 	useEffect(() => {
@@ -161,11 +174,24 @@ export function AddServerDialog({
 			.catch(() => setAliases([]));
 	}, [aliases, bridge, mode]);
 
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
+
+	const changeLink = (next: string) => {
+		if (next.trim() !== link.trim()) setTypedName(null);
+		setLink(next);
+	};
+
 	const finish = (result: ShellAddResult) => {
+		if (result.ok && result.keepRunning) onKeepRunning(result.keepRunning);
+		if (!mountedRef.current) return;
 		setBusy(false);
-		if (!result.ok) setFailure(result);
-		else if (result.keepRunning) setKeepRunning(result.keepRunning);
-		else onClose();
+		if (result.ok) onClose();
+		else setFailure(result);
 	};
 	const fail = () => finish({ ok: false, error: "failed" });
 
@@ -204,7 +230,6 @@ export function AddServerDialog({
 	const ready =
 		mode === "link" ? Boolean(link.trim()) && person !== null && Boolean(device) : alias !== null;
 
-	if (keepRunning) return <KeepRunningDialog command={keepRunning} onClose={onClose} />;
 	return (
 		<Dialog open onOpenChange={close}>
 			<DialogContent data-testid="add-server-dialog" size="md" className="gap-12">
@@ -234,15 +259,15 @@ export function AddServerDialog({
 							<Field
 								label={t("hostShell.add.link")}
 								value={link}
-								onChange={setLink}
+								onChange={changeLink}
 								testId="add-server-link"
 								placeholder={t("hostShell.add.linkPlaceholder")}
 							/>
-							{claim ? (
+							{proposedName !== null ? (
 								<Field
 									label={t("hostShell.add.personName")}
 									value={personName}
-									onChange={setPersonName}
+									onChange={setTypedName}
 									testId="add-server-person"
 								/>
 							) : null}

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, type Page, test } from "@playwright/test";
 import type { ShellSshOptions, SurfaceEnvelope } from "@thinkrail/contracts";
-import { resetApp } from "./fixtures/app";
+import { openFixtureProject, resetApp } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
 import { E2E_FIXTURE_REPO, E2E_OWNER_TOKEN } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
@@ -19,6 +19,7 @@ function laneOrigin(): string {
 interface Harness {
 	readonly api: string;
 	readonly secondHostId: string;
+	readonly staleHostId: string;
 	readonly child: ChildProcess;
 }
 
@@ -44,10 +45,15 @@ async function startHarness(mode: "servers" | "alone"): Promise<Harness> {
 		);
 		child.stdout?.on("data", (chunk: Buffer) => {
 			text += chunk.toString();
-			const match = /^ready (\d+) (\S+)$/m.exec(text);
-			if (match?.[1] && match[2]) {
+			const match = /^ready (\d+) (\S+) (\S+)$/m.exec(text);
+			if (match?.[1] && match[2] && match[3]) {
 				clearTimeout(timer);
-				resolve({ api: `http://127.0.0.1:${match[1]}`, secondHostId: match[2], child });
+				resolve({
+					api: `http://127.0.0.1:${match[1]}`,
+					secondHostId: match[2],
+					staleHostId: match[3],
+					child,
+				});
 			}
 		});
 		child.on("exit", (code) => {
@@ -103,6 +109,7 @@ async function installBridges(page: Page, harness: Harness): Promise<void> {
 				update: (hostId: string) => call("update", hostId),
 				remove: (hostId: string) => call("remove", hostId),
 				surfacePreload: async () => `preload ${++preloads}`,
+				surfaceShown: () => {},
 			});
 			return;
 		}
@@ -161,7 +168,9 @@ test.describe("the desktop shell over several hosts", () => {
 		const second = tree.locator(
 			`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`,
 		);
-		const stale = tree.locator('[data-testid="host-section"][data-host-id="staleserveraaaaa"]');
+		const stale = tree.locator(
+			`[data-testid="host-section"][data-host-id="${harness.staleHostId}"]`,
+		);
 		await expect(local).toHaveAttribute("data-status", "connected");
 		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
 		await expect(stale).toHaveAttribute("data-status", "needs-update");
@@ -257,9 +266,9 @@ test.describe("the desktop shell over several hosts", () => {
 		await section("local").getByTestId("host-select").click();
 		await expect(section("local")).toHaveAttribute("data-active", "true");
 		await second.getByTestId("host-select").click();
-		await section("staleserveraaaaa").getByTestId("host-remove").click();
+		await section(harness.staleHostId).getByTestId("host-remove").click();
 		await page.getByTestId("remove-host-confirm").click();
-		await expect(section("staleserveraaaaa")).toHaveCount(0);
+		await expect(section(harness.staleHostId)).toHaveCount(0);
 		await expect(second).toHaveAttribute("data-active", "true");
 		expect(
 			await surface
@@ -289,7 +298,9 @@ test.describe("the desktop shell over several hosts", () => {
 		);
 		await expect(local).toHaveCount(1);
 		await local.evaluate((element) => element.setAttribute("data-kept", ""));
-		const stale = page.locator('[data-testid="host-section"][data-host-id="staleserveraaaaa"]');
+		const stale = page.locator(
+			`[data-testid="host-section"][data-host-id="${harness.staleHostId}"]`,
+		);
 		await expect(stale).toHaveAttribute("data-status", "needs-update");
 		await page
 			.locator(`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`)
@@ -504,4 +515,37 @@ test.describe("the desktop shell over several hosts", () => {
 		await expect(project).toHaveAttribute("data-active", "true");
 		await expect(second.getByTestId("host-workspace").first()).toBeVisible({ timeout: 30_000 });
 	});
+});
+
+test("in the desktop, Projects hidden on Home stays hidden at the next start, where the page has another origin", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		const key = (name: string) => `stable:${name}`;
+		Object.defineProperty(globalThis, "__THINKRAIL_STABLE_PREFERENCES__", {
+			value: {
+				getItem: (name: string) => sessionStorage.getItem(key(name)),
+				setItem: (name: string, value: string) => sessionStorage.setItem(key(name), value),
+				removeItem: (name: string) => sessionStorage.removeItem(key(name)),
+			},
+		});
+		localStorage.clear();
+	});
+	await openFixtureProject(page);
+	const projects = page.getByTestId("left-nav");
+	await expect(projects).toBeVisible();
+	await page.getByTestId("tool-rail-projects").click();
+	await expect(projects).toBeHidden();
+	await expect
+		.poll(() =>
+			page.evaluate(() =>
+				sessionStorage.getItem("stable:react-resizable-panels:thinkrail-shell-welcome"),
+			),
+		)
+		.toContain('"layout":[0,');
+	await page.reload();
+	await expect(page.getByTestId("welcome-shell-layout")).toBeVisible();
+	await expect(projects).toBeHidden();
+	await page.getByTestId("tool-rail-projects").click();
+	await expect(projects).toBeVisible();
 });

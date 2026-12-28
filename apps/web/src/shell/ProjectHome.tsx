@@ -1,6 +1,7 @@
 import { useT } from "@thinkrail/locales/react";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@thinkrail/ui/resizable";
 import { type ReactNode, useState } from "react";
+import { getStablePreferenceAdapter } from "../clientPreferences";
 import { QuietScrollArea } from "../components/QuietScrollArea";
 import { ProjectTree } from "../panels/ProjectTree";
 import { WelcomePanel } from "../panels/WelcomePanel";
@@ -51,6 +52,7 @@ export function ProjectHome({
 	const navigation = !onboarding;
 	const toggleShortcut = useKeybindingKeys("view.toggleLeft");
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
+	const [stablePreferences] = useState(getStablePreferenceAdapter);
 	const newWorkspaceShortcut = useKeybindingKeys("workspace.new", { browser: !nativeShortcuts });
 	const railItems = useLeftRailItems();
 	const chatActions = useChatActions();
@@ -91,6 +93,7 @@ export function ProjectHome({
 			<ResizablePanelGroup
 				direction="horizontal"
 				autoSaveId={PROJECT_HOME_AUTOSAVE_ID}
+				{...(stablePreferences ? { storage: stablePreferences } : {})}
 				className="min-h-0 min-w-0 flex-1"
 			>
 				{navigation ? (

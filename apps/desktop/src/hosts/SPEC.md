@@ -50,11 +50,11 @@ followed the saved route would reload the surface on the next state push after e
 For `update: "host"` the desktop calls `requestHostUpdate` ([[submodule-channel-link]] § Host update): the
 host keeps a mismatched channel open for that one request, so the device never signs in over HTTP. It answers
 when its install ended. When it restarts itself, or the channel closed before the answer, the link is reopened every
-5 s (a host that is down is left to the link's own retry), at most 24 times, until the host answers with this
+5 s (a host that is down is left to the link's own retry, and one that came back meanwhile keeps its link and page), at most 24 times, until the host answers with this
 release or stops differently. Any other end is the host's `updateOutcome`, which the shell explains: `failed` (also a
 host still on the old release after that wait), `unavailable` (no release it can install, or this person may not
-ask), `restart` and `restart-port` (installed, but a person must start it there). Asking again then only
-reconnects to a host that was restarted. For `update: "client"` it asks the desktop's own
+ask), `restart` and `restart-port` (installed, but a person must start it there). Asking again after either of these only
+reconnects: the outcome stays until the host answers with another release than the old one. For `update: "client"` it asks the desktop's own
 update controller to check.
 
 ## Add server
@@ -62,14 +62,17 @@ update controller to check.
 - **Link.** A pasted claim or join link. Its `fp` gives the `hostId` (`hostIdOfDigest`), so a host that is
   already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
-  join that waits for approval shows its six digits.
+  join that waits for approval shows its six digits. Cancel works until the host is saved, except that a claim once
+  sent is finished and its host listed: the host gives its owner's seat only once, so dropping the key would lock
+  the owner out. A finished add switches the window to its host; a cancelled one leaves the window where it is.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out), read as OpenSSH reads them: quoted names work, a `#`
   starts a comment, and an `Include` of a missing file or folder is ignored. The system
   `ssh` runs with argv arrays only and never prompts (`BatchMode`). Every call opens a connection of its own
   (`ControlMaster=no`, `ControlPath=none`): with a shared one the tunnel's `ssh` would hand its port to the
   person's master and exit at once, and the master stays theirs. It looks first (`lookCommand`, which
   changes nothing): the installed version, the `serve --install` service, and a running host from its
-  `serve.json` with its owner token, in the data directory the service names. The server may serve other
+  `serve.json` with its owner token, in the data directory the service names (decoded from the escapes of a systemd
+  unit or a launchd plist). The server may serve other
   people, so what is there decides:
 
   | On the server | What happens |
@@ -80,21 +83,23 @@ update controller to check.
   | an older ThinkRail, no service | `update-needed`: replaced only when the person agrees, then as above |
   | nothing | `install.sh` pinned to this release, then `serve --install` |
 
-  A user service ends with its user's last session, and the tunnel's session ends with the desktop. So after
+  A user service ends with its user's last session, and the tunnel's session ends with the desktop. So before
   `serve --install` on a systemd server `lingerCommand` turns lingering on (`loginctl enable-linger`, which
   often needs no administrator for one's own user); where it stays off the result carries the exact `sudo`
-  command (`keepRunning`), which the dialog shows. A host that was already there is not touched.
+  command (`keepRunning`), which the dialog shows. A check that did not run fails the add before there is a service,
+  so the next attempt checks again. A host that was already there is not touched.
 
   Cancel works until the host is saved, pairing included: the attempt's abort signal kills the running `ssh`
   child, is checked before each step and once more before the save, so a cancelled host is never listed. Only
   `serve --install` runs to its end (at most 30 s), so the undo never works beside it. When the attempt began
   on a bare server, `undoCommand` then removes what it made: the service, `~/.local/bin/thinkrail` and
-  `install.json`. It never runs `thinkrail uninstall`, which also cleans up after other installs. Bare is what
-  the look reports only when it finds no service, nothing at the binary's path (a broken program counts), no
+  `install.json`. Only a command of this attempt that reported success (`install.sh`, `serve --install`) makes
+  something its own; what else is there may be another person's install. It never runs `thinkrail uninstall`, which also cleans up after other installs. Bare is what
+  the look reports only when it finds no service, nothing at the binary's path (a broken program or a dangling link counts, for each of these files), no
   `install.json` (written for an install in any folder) and no `thinkrail` on the `PATH`; any other server is
   never undone. When in doubt something is left behind: the data directory and lingering stay, a cancel during
-  the install leaves everything when a service appeared meanwhile, and an `install.sh` whose `ssh` was killed
-  as it moved the binary into place may still leave that binary. While the attempt unwinds, another Add server
+  the install leaves whatever `install.sh` already wrote, a service that appeared meanwhile keeps everything, and
+  a service that could not be stopped keeps its files, the binary and the record. While the attempt unwinds, another Add server
   answers `busy`, not `failed`.
 
   `install.sh` gets `--channel`, `--version` and `--no-modify-path`; a development build has no release to
