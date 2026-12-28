@@ -5,8 +5,10 @@ export {
 	canReach,
 	canSee,
 	hasHostAccess,
+	hasLapsed,
 	holdsGrant,
 	hostRoleOf,
+	liveGrants,
 	type ResourceLocator,
 } from "./authorize";
 export {

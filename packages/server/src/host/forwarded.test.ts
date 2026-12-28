@@ -44,6 +44,15 @@ describe("forwarded requests", () => {
 		expect(forwardedRequest(gopher, "127.0.0.1", true).url.protocol).toBe("http:");
 	});
 
+	test("a path that looks like another host stays a path", () => {
+		const req = new Request("http://127.0.0.1:24242//elsewhere.example/x?y=1", {
+			headers: { "X-Forwarded-Proto": "https", "X-Forwarded-Host": "host.example.com" },
+		});
+		expect(forwardedRequest(req, "127.0.0.1", true).url.href).toBe(
+			"https://host.example.com//elsewhere.example/x?y=1",
+		);
+	});
+
 	test("forwarded headers are ignored unless trusted and from loopback", () => {
 		const req = proxied({ "X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example" });
 		for (const [peer, trust] of [

@@ -119,6 +119,7 @@ export class RequestReplayCache<T> {
 		fingerprint: string,
 		execute: () => Promise<T> | T,
 		label = "unknown method",
+		admit: () => void = () => {},
 	): Promise<T> {
 		let namespace = this.clients.get(clientKey);
 		if (!namespace) {
@@ -133,6 +134,7 @@ export class RequestReplayCache<T> {
 			if (existing.result === null) throw new RequestReplayUnretainedError(requestId);
 			return existing.result;
 		}
+		admit();
 
 		const live = requests.size - namespace.abandoned;
 		if (live >= this.maxRequestsPerClient || requests.size >= this.maxTrackedPerClient) {

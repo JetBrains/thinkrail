@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { connect } from "node:net";
+import { text } from "node:stream/consumers";
 import {
 	bytesToBase64Url,
 	type ChannelRelease,
@@ -126,6 +128,17 @@ test("a request waits 12 s for the host, past the usual idle timeout of a server
 	});
 	expect(page.status).toBe(502);
 }, 20_000);
+
+test("the landing redirect stays on this origin, whatever the path looks like", async () => {
+	const client = connect(entry.port, "127.0.0.1");
+	const { search } = new URL(entry.url);
+	client.write(
+		`GET //elsewhere.example/x${search} HTTP/1.1\r\nHost: ${authority}\r\nConnection: close\r\n\r\n`,
+	);
+	const answer = await text(client);
+	expect(answer).toStartWith("HTTP/1.1 302");
+	expect(answer).toMatch(/^location: \/elsewhere\.example\/x\r$/im);
+});
 
 describe("a credentialed request that never reaches the host", () => {
 	const refused: [string, () => Record<string, string>][] = [

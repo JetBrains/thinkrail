@@ -75,13 +75,14 @@ test("a handoff token is redeemed once, at its own port, before it expires", () 
 	expect(sessions.redeem("never-minted", 8443)).toBeNull();
 });
 
-test("an alias lives as long as the gateway session it stands for", () => {
+test("an alias lives as long as the gateway session it stands for, whatever another device does", () => {
 	const alias = sessions.redeem(sessions.mint(session, 8443).token, 8443);
 	const newer = sessions.redeem(sessions.mint(session, 8443).token, 8443);
 	expect(sessions.aliasAt(alias, 8443)?.personId ?? null).toBeNull();
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBe(personId);
 
-	const other = signedIn();
+	const phone = state.store.addDevice(personId, { name: "Phone", publicKey: "phone-key" });
+	const other = state.sessions.create(personId, phone.id).value;
 	const otherAlias = sessions.redeem(sessions.mint(other, 8443).token, 8443);
 	signOut(state, { session, ownerSession: null });
 	expect(sessions.aliasAt(newer, 8443)?.personId ?? null).toBeNull();

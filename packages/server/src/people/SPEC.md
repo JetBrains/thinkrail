@@ -101,8 +101,10 @@ outcome, never reported to Error Tracking.
   key on the channel. A browser follows its claim or join with `POST /access/session`.
 - **Sessions** (`sessions.ts`): 32 random bytes per sign-in, 14 days, the expiry moved on by every use, at
   most 32 per device. In memory: a restart drops them and clients sign in again with their device key.
+  Sign-out ends all sessions of its device: a device key is one browser, which holds several sessions once it
+  signed in again, and never another person's.
 - **Owner sessions** (`OwnerSessions`): what `ownerSignIn` exchanges a matching owner token for (the
-  launcher's `?owner=` link), 32 random bytes, at most 64 live (the oldest dropped), with no expiry of
+  launcher's `?owner=` link; a browser that still holds a live one keeps it), 32 random bytes, at most 64 live (the oldest dropped), with no expiry of
   their own: they end with the process, `rotateOwnerToken` or sign-out. The persistent token never goes
   into a cookie, so a cookie leaked to another service on the same hostname
   ([[submodule-server-host]] § Access, residual risk) stops working when the host restarts or the owner
@@ -114,7 +116,8 @@ outcome, never reported to Error Tracking.
   root-level page), for 15 minutes, at most 1024 live (the oldest dropped). `viewPrincipal(token,
   workspaceId, path)` answers the owner or the device's current person principal when the token is live
   and its folder holds that normalized path in that workspace, else `ANONYMOUS`; revoking the device,
-  removing the person or rotating the owner token drops the holder's tokens. So a page that leaks its
+  removing the person, rotating the owner token or signing out of the session that asked for it drops the
+  holder's tokens. So a page that leaks its
   own token by navigation lends nothing but its folder, and only until the token expires.
 - **`summaryOf(principal)`** also lists the principal's live scoped grants (`scopedGrantsOf`), so a client
   knows which chats a guest may read or write.
@@ -124,7 +127,9 @@ outcome, never reported to Error Tracking.
   `setRole`, `revokeDevice` (for the device's person) and `removePerson`; the owner token keeps one moved
   on by `rotate`. A resolved principal carries its counter (`generation`), and `isCurrentPrincipal` tells
   whether it still matches: a principal resolved before such a change is stale even when its session
-  survived it (a role change keeps sessions). The counters need no persistence: a restart drops every
+  survived it (a role change keeps sessions), and so is one holding a grant that has run out since (a
+  principal is built with its live grants only) or whose cookie session was signed out. A principal resolved
+  from a cookie names that session by an id (`signInId`), never by the cookie's value. The counters need no persistence: a restart drops every
   principal with them. `summaryOf` names the
   owner-token holder by the owner person when one exists, without creating it.
 - **Channel devices:** `devicePrincipal(devicePublicKey)` is the person principal of the device holding
@@ -211,8 +216,9 @@ guest whose share is revoked is anonymous again, devices and sessions gone), `re
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
 person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
-returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change too, since a connection carries the
-grants it was admitted with —, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
+returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change and a share given to someone already here
+(`approvePendingJoin`, `Joined.revoked`) too, since a connection carries the grants it was admitted
+with —, `{ signInIds }` from `signOut`, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
 owner's logins change), by which `host` closes the live connections it carried.
 `peopleDevices` lists each person as a principal of their grants, whether they are the owner person, and
 the ids their connections carry as `deviceId` (devices and tailnet keys), for what the host sends on its

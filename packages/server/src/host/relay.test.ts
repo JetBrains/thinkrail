@@ -105,7 +105,7 @@ function relayListen(certificates: CertificateManager | null): RelayListen {
 }
 
 async function hostPorts(count: number): Promise<{ first: number; last: number }> {
-	const first = await findFreePort(41_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
+	const first = await findFreePort(21_000 + Math.floor(Math.random() * 10_000), "127.0.0.1");
 	return { first, last: first + count - 1 };
 }
 

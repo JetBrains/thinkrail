@@ -5,7 +5,7 @@ import {
 	normalizeTailnetLogin,
 	TAILNET_APPROVED_ROLE,
 } from "@thinkrail/contracts";
-import { ANONYMOUS, type Principal } from "../access";
+import { ANONYMOUS, liveGrants, type Principal } from "../access";
 import type { PeopleState } from "./flows";
 import type { TailnetJoinRecord } from "./joins";
 import type { StoredPerson } from "./store";
@@ -37,7 +37,7 @@ function tailnetPrincipal(state: PeopleState, person: StoredPerson, key: string)
 	return {
 		id: person.id,
 		kind: "person",
-		grants: person.grants,
+		grants: liveGrants(person.grants, state.now()),
 		personId: person.id,
 		deviceId: key,
 		generation: state.store.generation(person.id),

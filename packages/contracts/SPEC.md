@@ -356,7 +356,7 @@ or a path that is not in that method's params fails to compile.
   `AccessErrorBody` with a closed `AccessErrorCode` (`ACCESS_ERROR_CODES`, `isAccessErrorCode`). The names
   the launchers and harness share: `OWNER_TOKEN_PARAM` (`owner`), `accessCookieNames(port)` (the
   owner-session and device-session cookies `tr_owner_<port>` / `tr_session_<port>` of the host listening
-  on `port`), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`) and
+  on `port`), `sameOriginPath(url)` (a redirect target no browser reads as another host), `CLAIM_PATH` / `JOIN_PATH` and the fragment keys `ACCESS_LINK_TOKEN_KEY` (`k`) and
   `ACCESS_LINK_FINGERPRINT_KEY` (`fp`: base64url SHA-256 of the raw host key, which a client checks
   against the host it reaches before it signs or pins anything).
 - **`access.viewToken`** (`AccessViewTokenParams { workspaceId, path }` → `AccessViewToken { token,
@@ -380,7 +380,8 @@ or a path that is not in that method's params fails to compile.
   person's logins, and a tailnet `PendingJoin` carries `tailnetLogin` instead of `code`.
   `access.setTailscale` (`AccessTailscaleParams { enabled?, newPeople?, serve?, ownerLogins? }`) → `Ack`
   and `access.tailscaleStatus` → `AccessTailscaleStatus { available, selfDnsName?, tailnet? }`, both host
-  `admin`. `AccessWhoami.tailnet?` (`AccessTailnetWait { loginName, status: "pending" | "denied" }`) tells
+  `admin`. `AccessState.behindProxy?` says another proxy stands in front of the host, where `serve` reads false
+  and turning it on is refused. `AccessWhoami.tailnet?` (`AccessTailnetWait { loginName, status: "pending" | "denied" }`) tells
   an anonymous tailnet page that its login waits for an owner. `normalizeTailnetLogin` (trimmed,
   lowercased, no spaces or control characters, at most `TAILNET_LOGIN_MAX_LENGTH`) is the login as the
   host keys it, shared with the UI.

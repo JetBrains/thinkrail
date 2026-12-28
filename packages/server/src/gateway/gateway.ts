@@ -31,6 +31,7 @@ import {
 	forwardedRequest,
 	type HostTls,
 	listen,
+	plainFailures,
 	refusalResponse,
 } from "../host";
 import { logger } from "../log";
@@ -222,6 +223,7 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 	const sessions = new HostSessions(people);
 	const accessRoutes = createAccessRoutes({
 		onChanged: () => {},
+		onRevoked: (revoked) => relay.closeFor(revoked),
 		publicUrls: () => publicUrls,
 		state: people,
 	});
@@ -254,12 +256,12 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 			port: llmPort,
 			hostname,
 			idleTimeout: 0,
-			fetch(req) {
+			...plainFailures((req) => {
 				const url = new URL(req.url);
 				return url.pathname.startsWith(GATEWAY_LLM_ROUTE)
 					? modelProxy(req, url)
 					: new Response("not found", { status: 404 });
-			},
+			}),
 		});
 	const llm = serveModels(LOOPBACK);
 	llmPort = llm.port ?? llmPort;
@@ -300,6 +302,9 @@ export async function createGateway(options: GatewayOptions): Promise<RunningGat
 				host = await hosts.reach(owner);
 			} catch {
 				return text("Your ThinkRail host could not be started. Ask your admin.", 503);
+			}
+			if (visitor.signInId !== undefined && !state.sessions.has(visitor.signInId)) {
+				return text("unauthorized", 401);
 			}
 			if (isUpgrade(req)) {
 				return srv.upgrade(req, { data: relay.data(req, url, host, visitor) })

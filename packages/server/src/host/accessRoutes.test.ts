@@ -18,11 +18,21 @@ import { ANONYMOUS } from "../access";
 import { configurePiRuntime } from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
-import { OWNER_TOKEN_ENV, peopleState, rotateOwnerToken, tokenIdOf, tokenMac } from "../people";
+import {
+	mintViewToken,
+	OWNER_TOKEN_ENV,
+	peopleState,
+	principalFor,
+	rotateOwnerToken,
+	tokenIdOf,
+	tokenMac,
+	viewPrincipal,
+} from "../people";
 import { resetConfigCache } from "../settings";
+import { ownerRedirect } from "./accessAuth";
 import { createAccessRoutes, MAX_ACCESS_BODY_BYTES } from "./accessRoutes";
 import { createServer, type RunningServer } from "./server";
-import { rawSocketClient, serverFrames, until } from "./testFixtures";
+import { CLOSE_OPCODE, rawSocketClient, serverFrames, until } from "./testFixtures";
 
 const saved = {
 	agent: process.env.PI_CODING_AGENT_DIR,
@@ -99,8 +109,11 @@ async function welcomeOf(path: string, headers: Record<string, string>): Promise
 	}
 }
 
-async function ownerSessionCookie(): Promise<string> {
-	const response = await fetch(`${origin}/?owner=${server.ownerToken}`, { redirect: "manual" });
+async function ownerSessionCookie(held = ""): Promise<string> {
+	const response = await fetch(`${origin}/?owner=${server.ownerToken}`, {
+		redirect: "manual",
+		headers: { Cookie: held },
+	});
 	return cookiePair(response);
 }
 
@@ -136,6 +149,29 @@ describe("owner credentials", () => {
 			`${cookieNames.session}=${value}`,
 		]) {
 			expect((await whoami({ Cookie: cookie })).principal.kind).toBe("anonymous");
+		}
+	});
+
+	test("the redirect stays on this origin, whatever the path looks like", async () => {
+		for (const path of [
+			"//elsewhere.example/x",
+			"///elsewhere.example/x",
+			"/\\elsewhere.example/x",
+			"\\\\elsewhere.example/x",
+			"/.//elsewhere.example/x",
+			"/%2F%2Felsewhere.example/x",
+			"/%5Celsewhere.example/x",
+		]) {
+			for (const token of ["wrong", server.ownerToken]) {
+				const url = new URL(origin);
+				const response = ownerRedirect(
+					new Request(origin),
+					new URL(`${origin}${path}?owner=${token}`),
+					cookieNames,
+				);
+				const location = response?.headers.get("location") ?? "";
+				expect([path, new URL(location, url).origin]).toEqual([path, origin]);
+			}
 		}
 	});
 
@@ -284,6 +320,82 @@ describe("device sessions", () => {
 	});
 });
 
+describe("signing out", () => {
+	const open = async (client: string, headers: Record<string, string>) => {
+		const raw = rawSocketClient(
+			server.port,
+			`/ws?client=${client}&protocol=${PROTOCOL_VERSION}`,
+			headers,
+		);
+		const saw = (opcode: number) =>
+			serverFrames(raw.received()).some((frame) => frame.opcode === opcode);
+		await until(() => saw(1), `${client}'s welcome`);
+		return { closed: () => saw(CLOSE_OPCODE), destroy: () => raw.socket.destroy() };
+	};
+
+	test("closes what that browser had open, and nothing another browser has", async () => {
+		const state = peopleState();
+		const person = state.store.addPerson({ name: "Olya", role: "full" });
+		const signIn = (name: string, key: number) => {
+			const device = state.store.addDevice(person.id, {
+				name,
+				publicKey: Buffer.alloc(32, key).toString("base64url"),
+			});
+			return `${cookieNames.session}=${state.sessions.create(person.id, device.id).value}`;
+		};
+		for (const [who, cookie, elsewhere] of [
+			["person", signIn("Laptop", 7), signIn("Phone", 8)],
+			["owner", await ownerSessionCookie(), await ownerSessionCookie()],
+		] as const) {
+			const here = await open(`${who}-here`, { Cookie: cookie });
+			const there = await open(`${who}-there`, { Cookie: elsewhere });
+			try {
+				expect((await post("/access/sign-out", {}, { Cookie: cookie })).status).toBe(200);
+				await until(() => here.closed(), `the signed-out ${who}'s socket to close`);
+				expect(there.closed()).toBe(false);
+			} finally {
+				here.destroy();
+				there.destroy();
+			}
+		}
+	});
+
+	test("closes what that browser opened under an earlier sign-in too", async () => {
+		const state = peopleState();
+		const person = state.store.addPerson({ name: "Rita", role: "full" });
+		const device = state.store.addDevice(person.id, {
+			name: "Laptop",
+			publicKey: Buffer.alloc(32, 9).toString("base64url"),
+		});
+		const signIn = () =>
+			`${cookieNames.session}=${state.sessions.create(person.id, device.id).value}`;
+		const ownerCookie = await ownerSessionCookie();
+		for (const [who, earlier, current] of [
+			["person", signIn(), signIn()],
+			["owner", ownerCookie, await ownerSessionCookie(ownerCookie)],
+		] as const) {
+			const tab = await open(`${who}-earlier`, { Cookie: earlier });
+			try {
+				await post("/access/sign-out", {}, { Cookie: current });
+				await until(() => tab.closed(), `the earlier ${who} tab to close`);
+				expect((await whoami({ Cookie: earlier })).principal.kind).toBe("anonymous");
+			} finally {
+				tab.destroy();
+			}
+		}
+	});
+
+	test("ends the page previews that browser opened", async () => {
+		const cookie = await ownerSessionCookie();
+		const principal = principalFor(peopleState(), { ownerSession: cookie.split("=")[1] ?? "" });
+		const { token } = mintViewToken(peopleState(), principal, "w1", "site/index.html");
+		const reader = () => viewPrincipal(peopleState(), token, "w1", "site/index.html").kind;
+		expect(reader()).toBe("owner");
+		await post("/access/sign-out", {}, { Cookie: cookie });
+		expect(reader()).toBe("anonymous");
+	});
+});
+
 describe("request limits", () => {
 	const accessRequest = (path: string, body: BodyInit, headers: Record<string, string> = {}) =>
 		new Request(`${origin}/access/${path}`, {
@@ -293,7 +405,7 @@ describe("request limits", () => {
 		});
 
 	function routesAt(address: string) {
-		const routes = createAccessRoutes({ onChanged: () => {} });
+		const routes = createAccessRoutes({ onChanged: () => {}, onRevoked: () => {} });
 		return async (request: Request) => {
 			const response = await routes.serve(request, new URL(request.url), {
 				address,

@@ -337,6 +337,7 @@ describe("share invites", () => {
 		]);
 		expect(state.store.person(person.id)?.devices).toHaveLength(1);
 		expect(state.store.generation(person.id)).toBeGreaterThan(before);
+		expect(joined.revoked).toEqual({ personId: person.id });
 	});
 });
 
