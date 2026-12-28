@@ -112,13 +112,13 @@ import {
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
 import {
 	buildResourceLoader,
+	childExtensionPaths,
 	disabledExtensions,
 	extensionSettingsKey,
 	isLoaderPolicyStale,
 	listSkillCatalog,
 	loadsDisabledExtensionSkills,
 	packagePolicyKey,
-	providerExtensionPaths,
 	SPEC_TOOL_PREFIX,
 	specsEnabledFor,
 	toSkillCommands,
@@ -3972,8 +3972,7 @@ export function liveParentContext(sessionId: string): ParentContext | undefined 
 		thinkingLevel: session.thinkingLevel,
 		modelRuntime: session.modelRuntime,
 		isProjectTrusted,
-		providerExtensionPaths: (provider) =>
-			providerExtensionPaths(session.resourceLoader, provider, isProjectTrusted()),
+		extensionPaths: childExtensionPaths(session.resourceLoader, isProjectTrusted()),
 	};
 }
 

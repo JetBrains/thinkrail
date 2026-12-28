@@ -332,42 +332,15 @@ export function extensionSettingsKey(values = extensionSettings()): string {
 	);
 }
 
-const providerOwners = new Map<string, Set<string>>();
-
-function recordProviderOwners(result: LoadExtensionsResult): void {
-	const resolvedPaths = new Map(
-		result.extensions.map((extension) => [extension.path, extension.resolvedPath]),
-	);
-	const { pendingProviderRegistrations, pendingNativeProviderRegistrations } = result.runtime;
-	const registrations = [
-		...pendingProviderRegistrations,
-		...pendingNativeProviderRegistrations.map(({ provider, extensionPath }) => ({
-			name: provider.id,
-			extensionPath,
-		})),
-	];
-	for (const { name, extensionPath } of registrations) {
-		const path = resolvedPaths.get(extensionPath);
-		if (path === undefined || !isAbsolute(path)) continue;
-		const owners = providerOwners.get(name) ?? new Set<string>();
-		owners.add(path);
-		providerOwners.set(name, owners);
-	}
-}
-
-export function providerExtensionPaths(
-	loader: ResourceLoader,
-	provider: string,
-	projectTrusted: boolean,
-): string[] {
-	const owners = providerOwners.get(provider);
-	if (!owners) return [];
+export function childExtensionPaths(loader: ResourceLoader, projectTrusted: boolean): string[] {
+	const hostPaths = devExtensionPathsNow();
 	return loader
 		.getExtensions()
-		.extensions.flatMap((extension) =>
-			owners.has(extension.resolvedPath) &&
-			(projectTrusted || extension.sourceInfo.scope !== "project")
-				? [extension.resolvedPath]
+		.extensions.flatMap(({ resolvedPath, sourceInfo }) =>
+			isAbsolute(resolvedPath) &&
+			!hostPaths.includes(resolvedPath) &&
+			(projectTrusted || sourceInfo.scope !== "project")
+				? [resolvedPath]
 				: [],
 		);
 }
@@ -710,7 +683,6 @@ function createRegistryLoader(
 		...skillInputs,
 		extensionFactories,
 		extensionsOverride: (result: LoadExtensionsResult) => {
-			recordProviderOwners(result);
 			recordLoadedExtensions(result);
 			superseded.present = new Set([
 				...leftOut,

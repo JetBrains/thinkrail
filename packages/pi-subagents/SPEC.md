@@ -200,7 +200,9 @@ Child system prompt = definition body → subagent bridge → env block (cwd, gi
 **stable material first** for KV-cache prefix reuse. The
 recursion guard (`excludeTools: ["Agent", "get_subagent_result"]`) is unconditional.
 `extensions: true` passes through to the core's curated-set opt-in (core decision #25) — which
-extensions that set holds is the **embedder's** choice, never this package's.
+extensions that set holds is the **embedder's** choice, never this package's. The user's own extensions
+load in every child of a host that projects them, whatever `extensions` says; `tools` is then how a
+definition asks for a new tool of theirs (core decision #32).
 
 ## Boundary
 

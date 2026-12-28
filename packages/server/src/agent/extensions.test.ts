@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
 import {
@@ -18,6 +18,7 @@ import {
 	DefaultPackageManager,
 	type InlineExtension,
 	ModelRuntime,
+	type ResourceLoader,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -38,6 +39,7 @@ import {
 	bumpPackagesRevision,
 	childBaseExtensionFactories,
 	childExtensionFactories,
+	childExtensionPaths,
 	childInstalledExtensionFactories,
 	disabledExtensions,
 	extensionSettings,
@@ -46,7 +48,6 @@ import {
 	listProjectAliasSkillNames,
 	listSkillCatalog,
 	listSkillCommands,
-	providerExtensionPaths,
 	setDisabledExtensionsResolver,
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
@@ -421,7 +422,7 @@ describe("buildResourceLoader", () => {
 		});
 	}
 
-	it("projects provider owners the loader loaded: never an excluded generation artifact, never a project owner when untrusted", async () => {
+	it("projects the user extensions the loader loaded: never a host or excluded one, never a project one when untrusted", async () => {
 		const root = mkdtempSync(join(tmpdir(), "thinkrail-provider-owners-"));
 		const project = join(root, "project");
 		const home = join(root, "home");
@@ -445,12 +446,12 @@ describe("buildResourceLoader", () => {
 				);
 			const plain = await load([]);
 			const excluding = await load([generationArtifact]);
-			expect(providerExtensionPaths(plain, "generation-owned", true)).toHaveLength(1);
-			expect(providerExtensionPaths(excluding, "generation-owned", true)).toEqual([]);
-			for (const loader of [plain, excluding]) {
-				expect(providerExtensionPaths(loader, "project-owned", true)).toHaveLength(1);
-				expect(providerExtensionPaths(loader, "project-owned", false)).toEqual([]);
-			}
+			const names = (loader: ResourceLoader, trusted: boolean) =>
+				childExtensionPaths(loader, trusted).map((path) => basename(path));
+			expect(names(plain, true).sort()).toEqual(["generation.ts", "repo.ts"]);
+			expect(names(plain, false)).toEqual(["generation.ts"]);
+			expect(names(excluding, true)).toEqual(["repo.ts"]);
+			expect(names(excluding, false)).toEqual([]);
 		} finally {
 			restore();
 			rmSync(root, { recursive: true, force: true });

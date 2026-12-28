@@ -267,7 +267,7 @@ test("a child derives no more trust than its parent has loaded or the project re
 	expect(await applyPiResourceTrust([busy.workspaceId])).toEqual({ [busy.sessionId]: "reloaded" });
 });
 
-test("a revoke deferred on a busy parent keeps its project provider extension out of new children", async () => {
+test("a revoke deferred on a busy parent keeps its project extension out of new children", async () => {
 	const hook = globalThis as typeof globalThis & {
 		__trustOwnerLoads?: number;
 		__trustOwnerFaux?: typeof faux;
@@ -293,13 +293,13 @@ test("a revoke deferred on a busy parent keeps its project provider extension ou
 	const runtime = liveParentContext(sessionId)?.modelRuntime;
 	try {
 		expect(hook.__trustOwnerLoads).toBe(1);
-		expect(liveParentContext(sessionId)?.providerExtensionPaths?.("trust-owned")).toHaveLength(1);
+		expect(liveParentContext(sessionId)?.extensionPaths).toHaveLength(1);
 		faux.setResponses([fauxAssistantMessage("word ".repeat(60))]);
 		const turn = promptSession(sessionId, "Say many words.");
 		await waitFor(() => getSessionState(sessionId).execution === "running");
 		trustedWorkspaces.delete(workspaceId);
 		expect(await applyPiResourceTrust([workspaceId])).toEqual({ [sessionId]: "deferred" });
-		expect(liveParentContext(sessionId)?.providerExtensionPaths?.("trust-owned")).toEqual([]);
+		expect(liveParentContext(sessionId)?.extensionPaths).toEqual([]);
 		const child = await delegationServiceFor(workspaceId).createChild({
 			parent: sessionId,
 			visibility: "hidden",

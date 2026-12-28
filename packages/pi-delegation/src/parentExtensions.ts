@@ -1,4 +1,26 @@
-import type { ExtensionRuntime, LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionRuntime,
+	LoadExtensionsResult,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import { Semaphore } from "./semaphore";
+
+const PI_DEFAULT_TOOLS = ["read", "bash", "edit", "write"];
+const LOAD_TURN_MS = 10_000;
+
+const loads = new Semaphore(1);
+
+/** One load at a time in the process, with other work between two: an uncached import blocks the event loop. */
+export async function loadInTurn(load: () => Promise<void>): Promise<void> {
+	const release = await loads.acquire();
+	const overdue = setTimeout(release, LOAD_TURN_MS);
+	try {
+		await load();
+	} finally {
+		clearTimeout(overdue);
+		setImmediate(release);
+	}
+}
 
 export function parentExtensionOwners(
 	result: LoadExtensionsResult,
@@ -11,6 +33,35 @@ export function parentExtensionOwners(
 				: [],
 		),
 	);
+}
+
+/** Whether pi's own allowlist does not decide already: a plain `tools` list does, the default selection does not. */
+export function namesTool(
+	tools: readonly string[] | undefined,
+	settings: SettingsManager,
+): (name: string) => boolean {
+	const modifiers = tools ?? [];
+	if (tools && !modifiers.some((entry) => /^[+-]/.test(entry))) return () => true;
+	const defaults = settings.getDefaultTools() ?? PI_DEFAULT_TOOLS;
+	return (name) =>
+		!modifiers.includes(`-${name}`) && (defaults.includes(name) || modifiers.includes(`+${name}`));
+}
+
+/** Keeps a parent extension to the tools the child names, at load and later; an embedder tool keeps its name. */
+export function limitParentTools(
+	result: LoadExtensionsResult,
+	owners: ReadonlySet<string>,
+	isNamed: (name: string) => boolean,
+): void {
+	const own = result.extensions.filter((extension) => !owners.has(extension.path));
+	const admits = (name: string) =>
+		isNamed(name) && !own.some((extension) => extension.tools.has(name));
+	for (const { path, tools } of result.extensions) {
+		if (!owners.has(path)) continue;
+		for (const name of [...tools.keys()]) if (!admits(name)) tools.delete(name);
+		const register = tools.set.bind(tools);
+		tools.set = (name, tool) => (admits(name) ? register(name, tool) : tools);
+	}
 }
 
 export function ignoreProviderChanges(

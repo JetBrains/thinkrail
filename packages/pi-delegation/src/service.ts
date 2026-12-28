@@ -3,6 +3,7 @@ import {
 	type AgentSession,
 	createAgentSession,
 	DefaultResourceLoader,
+	type ExtensionError,
 	getAgentDir,
 	type InlineExtension,
 	type LoadExtensionsResult,
@@ -11,7 +12,13 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { captureBranch, captureSession, forkCaptured } from "./history";
-import { ignoreProviderChanges, parentExtensionOwners } from "./parentExtensions";
+import {
+	ignoreProviderChanges,
+	limitParentTools,
+	loadInTurn,
+	namesTool,
+	parentExtensionOwners,
+} from "./parentExtensions";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
 import { shutDownSession } from "./shutdown";
@@ -80,6 +87,11 @@ interface PreparedContext {
 	thinkingLevel?: SessionOptions["thinkingLevel"];
 	isProjectTrusted?: () => boolean;
 	unsupportedProviders: Set<string>;
+}
+
+interface ParentLink {
+	extensionPaths: readonly string[];
+	onExtensionError?: (error: ExtensionError) => void;
 }
 
 interface ChildEntry {
@@ -801,8 +813,9 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		thinkingLevel: SessionOptions["thinkingLevel"],
 		factories: InlineExtension[],
 		manager: SessionManager,
-		providerExtensionPaths: readonly string[] = [],
+		link: ParentLink = { extensionPaths: [] },
 	): Promise<AgentSession> {
+		const parentExtensionPaths = link.extensionPaths;
 		const settingsManager =
 			bindings.buildChildSettings?.(cwd, projectTrusted) ??
 			SettingsManager.create(cwd, undefined, { projectTrusted });
@@ -820,15 +833,12 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			agentDir: getAgentDir(),
 			settingsManager,
 			noExtensions: true,
-			additionalExtensionPaths: [...providerExtensionPaths],
-			...(providerExtensionPaths.length > 0
-				? {
-						extensionsOverride: (result: LoadExtensionsResult) => {
-							parentOwners = parentExtensionOwners(result, providerExtensionPaths);
-							return withoutRegistrationsOf(result, parentOwners);
-						},
-					}
-				: {}),
+			additionalExtensionPaths: [...parentExtensionPaths],
+			extensionsOverride: (result) => {
+				parentOwners = parentExtensionOwners(result, parentExtensionPaths);
+				limitParentTools(result, parentOwners, namesTool(options.tools, settingsManager));
+				return withoutRegistrationsOf(result, parentOwners);
+			},
 			extensionFactories: childFactories,
 			noPromptTemplates: true,
 			noThemes: true,
@@ -839,7 +849,14 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				diagnostics: current.diagnostics,
 			}),
 		});
-		await resourceLoader.reload();
+		if (parentExtensionPaths.length === 0) await resourceLoader.reload();
+		else await loadInTurn(() => resourceLoader.reload());
+		const loaded = resourceLoader.getExtensions();
+		for (const path of parentExtensionPaths) {
+			if (loaded.extensions.some((extension) => extension.resolvedPath === path)) continue;
+			const error = loaded.errors.find((failure) => failure.path === path)?.error;
+			link.onExtensionError?.({ extensionPath: path, event: "load", error: error ?? "not loaded" });
+		}
 
 		const { session } = await createAgentSession({
 			cwd,
@@ -863,8 +880,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			...(options.tools !== undefined ? { tools: options.tools } : {}),
 			...(options.excludeTools !== undefined ? { excludeTools: options.excludeTools } : {}),
 		});
-		if (parentOwners.size > 0)
-			ignoreProviderChanges(resourceLoader.getExtensions().runtime, parentOwners);
+		if (parentOwners.size > 0) ignoreProviderChanges(loaded.runtime, parentOwners);
 		try {
 			const effectiveModel = session.model;
 			if (effectiveModel && !isModelAllowed(effectiveModel))
@@ -881,7 +897,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				manager.appendModelChange(effectiveModel.provider, effectiveModel.id);
 			if (savedContext.thinkingLevel !== session.thinkingLevel)
 				manager.appendThinkingLevelChange(session.thinkingLevel);
-			if (childFactories.length > 0) await session.bindExtensions({ mode: "print" });
+			await session.bindExtensions({
+				mode: "print",
+				...(link.onExtensionError ? { onError: link.onExtensionError } : {}),
+			});
 			return session;
 		} catch (error) {
 			await shutDownSession(session);
@@ -955,6 +974,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			parent.cwd,
 			delegationSessionDir(delegationRoot, scope, parentSessionId),
 		);
+		let registered: ChildEntry | undefined;
 		const session = await assemble(
 			options,
 			parent.cwd,
@@ -964,7 +984,12 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			options.thinkingLevel ?? parent.thinkingLevel,
 			bindings.childExtensionFactories ?? [],
 			manager,
-			model ? (parent.providerExtensionPaths?.(model.provider) ?? []) : [],
+			{
+				extensionPaths: parent.extensionPaths ?? [],
+				onExtensionError: (error) => {
+					if (!registered?.disposed) bindings.onExtensionError?.(parentSessionId, error);
+				},
+			},
 		);
 		const current = bindings.resolveParent?.(parentSessionId);
 		const parentClosed = parentLifetimes.get(parentSessionId) !== parentLifetime || !current;
@@ -990,6 +1015,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			listeners: new Set(),
 			disposed: false,
 		};
+		registered = entry;
 		const handle = makeHandle(entry);
 		entry.handle = handle;
 		children.set(record.sessionId, entry);
