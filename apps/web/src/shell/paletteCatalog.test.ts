@@ -86,6 +86,8 @@ function deps(overrides: Partial<PaletteCatalogDeps> = {}): PaletteCatalogDeps {
 		t: currentTranslator(),
 		contextProjectId: "p1",
 		canStartChat: false,
+		canCreateWorkspace: true,
+		canChatInWorkspace: true,
 		reviewAvailable: false,
 		activeWorkspace: workspace,
 		terminalsAvailable: true,
@@ -193,6 +195,13 @@ describe("palette project and Settings commands", () => {
 		);
 		expect(row("workspace.new", deps({ contextProjectId: null }))).toBeUndefined();
 		expect(row("workspace.openDefault", deps({ contextProjectId: null }))).toBeUndefined();
+	});
+
+	test("a role that cannot write is not offered New chat or New workspace", () => {
+		expect(row("chat.new", deps())).toBeDefined();
+		expect(row("workspace.new", deps())).toBeDefined();
+		expect(row("chat.new", deps({ canChatInWorkspace: false }))).toBeUndefined();
+		expect(row("workspace.new", deps({ canCreateWorkspace: false }))).toBeUndefined();
 	});
 
 	test("ThinkRail setup and about commands are offered only where a projectless chat can start and require being online", () => {

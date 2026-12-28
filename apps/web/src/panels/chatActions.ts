@@ -7,7 +7,13 @@ import {
 import { t } from "@thinkrail/locales/react";
 import { requestContinuation } from "../chat/continuations";
 import type { ChatAttachment } from "../chat/types";
-import { selectWorkspaceTick, supportsProjectlessChats, toast, useAppStore } from "../store";
+import {
+	selectAllows,
+	selectWorkspaceTick,
+	supportsProjectlessChats,
+	toast,
+	useAppStore,
+} from "../store";
 import { errorText, getTransport, prewarmWorkspaceSkillLoad } from "../transport";
 import { loadProjectWorkspaces } from "./workspaceActions";
 
@@ -17,9 +23,9 @@ export interface ProjectlessChatStart {
 	readonly model?: { readonly model: WireModel; readonly thinkingLevel: ThinkingLevel };
 }
 
-/** The host of this protocol holds chats without a project, in the built-in container it ensures at boot. */
-export function canStartProjectlessChat(state: { protocolVersion: number | null }): boolean {
-	return supportsProjectlessChats(state.protocolVersion);
+/** The host of this protocol holds chats without a project, in the built-in container it ensures at boot, and this connection's role may start one. */
+export function canStartProjectlessChat(state: Parameters<typeof selectAllows>[0]): boolean {
+	return supportsProjectlessChats(state.protocolVersion) && selectAllows(state, "chat.create");
 }
 
 let starting: Promise<Workspace | null> | null = null;

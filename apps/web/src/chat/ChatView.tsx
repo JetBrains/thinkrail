@@ -1,5 +1,4 @@
 import {
-	type PresenceViewer,
 	type PromptHit,
 	type QueueLane,
 	type SessionQueueContent,
@@ -39,6 +38,7 @@ import {
 	selectCatalogModel,
 	selectChatPersisted,
 	selectComposerFocusRequested,
+	selectOtherViewers,
 	selectPickerModels,
 	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
@@ -145,8 +145,6 @@ function finishedAt({
 	);
 }
 
-const NO_VIEWERS: readonly PresenceViewer[] = [];
-
 export default function ChatView({
 	sessionId,
 	workspaceId,
@@ -181,11 +179,7 @@ export default function ChatView({
 	);
 	const selfPersonId = useAppStore(selectSelfPersonId);
 	const scopedGuest = useAppStore(selectScopedGuest);
-	const viewers = useAppStore(
-		useShallow((s) =>
-			(s.presence[sessionId] ?? NO_VIEWERS).filter((viewer) => viewer.id !== selfPersonId),
-		),
-	);
+	const viewers = useAppStore(useShallow((s) => selectOtherViewers(s, sessionId)));
 	const awaitingOther = useAppStore(
 		(s) => s.sessions[sessionId]?.hostState?.awaitingOther === true,
 	);

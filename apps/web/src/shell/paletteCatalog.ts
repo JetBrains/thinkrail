@@ -93,6 +93,8 @@ export interface PaletteCatalogDeps {
 	readonly t: Translator;
 	readonly contextProjectId: string | null;
 	readonly canStartChat: boolean;
+	readonly canCreateWorkspace: boolean;
+	readonly canChatInWorkspace: boolean;
 	readonly reviewAvailable: boolean;
 	readonly activeWorkspace: Workspace | null;
 	/** Whether this connection may run a terminal in the active workspace (`terminal.attach`). */
@@ -172,7 +174,7 @@ function shortcutOf(
 function workCommands(deps: PaletteCatalogDeps): Command[] {
 	const { t, actions, activeWorkspace, contextProjectId } = deps;
 	const commands: Command[] = [];
-	if (contextProjectId !== null) {
+	if (contextProjectId !== null && deps.canCreateWorkspace) {
 		commands.push({
 			id: "workspace.new",
 			title: t("commands.workspace.new"),
@@ -193,7 +195,7 @@ function workCommands(deps: PaletteCatalogDeps): Command[] {
 			});
 		}
 	}
-	if (activeWorkspace) {
+	if (activeWorkspace && deps.canChatInWorkspace) {
 		commands.push({
 			id: "chat.new",
 			title: t("commands.chat.new"),

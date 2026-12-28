@@ -497,7 +497,8 @@ export function AskUserQuestionCard({
 								state={pageState}
 								keys={keys}
 								pageKeys={multipleQuestions}
-								discussAvailable={discussAvailable}
+								discussAvailable={discussAvailable && !!interaction}
+								readOnly={!interaction}
 								primaryEnabled={page < lastPage || canSubmit}
 								claimFocus={active && canRespond && !collapsed}
 								onFocusFoot={focusFoot}
@@ -704,7 +705,13 @@ export function AskUserQuestionCard({
 				{tabs}
 				<div className="flex flex-col gap-12 p-12">
 					{pages}
-					{interaction ? footer : null}
+					{interaction ? (
+						footer
+					) : (
+						<p data-testid="ask-read-only" className="text-text-muted tr-text-metadata">
+							{t("tools.ask.readOnly")}
+						</p>
+					)}
 				</div>
 			</section>
 		</div>

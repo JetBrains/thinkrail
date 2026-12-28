@@ -42,7 +42,7 @@ export function createPushTriggers(): PushTriggers {
 			const { needsInput, completion, completionUnread, backgroundWork } = record.state;
 			const waiting = needsInput !== null;
 			const unread = unreadCompletionOf(record);
-			const title = record.title ?? record.firstPrompt ?? null;
+			const title = record.title || record.firstPrompt || null;
 			const before = seen.get(record.sessionId);
 			if (!before) {
 				seen.set(record.sessionId, {

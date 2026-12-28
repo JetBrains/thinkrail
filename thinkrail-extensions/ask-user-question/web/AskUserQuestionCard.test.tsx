@@ -206,4 +206,26 @@ describe("a read-only card", () => {
 		expect(html).not.toContain('data-testid="ask-submit"');
 		expect(render([question(1, 2)])).toContain('data-testid="ask-submit"');
 	});
+
+	it("can be read and compared but not answered, and says why in one line", () => {
+		const readOnly = renderToStaticMarkup(
+			<AskUserQuestionCard
+				toolCallId="call-read-only-line"
+				toolName="ask_user_question"
+				args={{ questions: [question(1, 2)] }}
+				result={undefined}
+				status="running"
+				streaming={false}
+			/>,
+		);
+		expect(readOnly).toContain('data-ask-active="true"');
+		expect(readOnly).not.toMatch(/<div data-ask-active="true"[^>]*inert=""/);
+		expect(readOnly).toContain('aria-disabled="true"');
+		expect(readOnly).not.toContain('data-testid="ask-custom-row"');
+		expect(readOnly).toContain('data-testid="ask-read-only"');
+		const live = render([question(1, 2)]);
+		expect(live).not.toMatch(/<div data-ask-active="true"[^>]*inert=""/);
+		expect(live).not.toContain('aria-disabled="true"');
+		expect(live).not.toContain('data-testid="ask-read-only"');
+	});
 });

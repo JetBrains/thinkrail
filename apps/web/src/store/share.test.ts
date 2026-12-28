@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
 	ACCESS_PROTOCOL_VERSION,
+	type AccessPerson,
 	type AccessPrincipalSummary,
 	type AccessRole,
+	type AccessState,
 	PROTOCOL_VERSION,
 	type Workspace,
 	type WsMethodName,
@@ -12,6 +14,7 @@ import {
 	type AccessTarget,
 	selectAllows,
 	selectAnswersDialog,
+	selectOtherViewers,
 	selectScopedGuest,
 	selectSelfPersonId,
 } from "./selectors";
@@ -130,7 +133,49 @@ describe("who a connection is", () => {
 		expect(selectScopedGuest({ accessPrincipal: guest })).toBe(true);
 		expect(selectScopedGuest({ accessPrincipal: { ...guest, role: "viewer" } })).toBe(false);
 		expect(selectSelfPersonId({ accessPrincipal: guest })).toBe("p_misha");
-		expect(selectSelfPersonId({ accessPrincipal: { kind: "owner", role: "owner" } })).toBe("owner");
+		expect(selectSelfPersonId({ accessPrincipal: { kind: "owner", role: "owner" } })).toBeNull();
+	});
+
+	test("an owner whose person the host made after the welcome is still not somebody else", () => {
+		const store = useAppStore.getState();
+		const others = () => selectOtherViewers(useAppStore.getState(), "s1");
+		const person = { id: "p_owner", name: "Owner", owner: true } as AccessPerson;
+		const unnamed = { id: "owner", name: "", owner: true, typing: false };
+		const named = { id: person.id, name: person.name, owner: true, typing: true };
+		const misha = { id: "p_misha", name: "Misha", owner: false, typing: true };
+		store.installWelcomeSnapshot(
+			PROTOCOL_VERSION,
+			[],
+			[],
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			{ principal: { kind: "owner", role: "owner" } },
+		);
+		store.applyPresence({ sessionId: "s1", viewers: [unnamed, misha] });
+		expect(others()).toEqual([misha]);
+		store.applyPresence({ sessionId: "s1", viewers: [named, misha] });
+		expect(others()).toEqual([misha]);
+		store.installAccessState({ people: [person] } as AccessState);
+		expect(selectSelfPersonId(useAppStore.getState())).toBe(person.id);
+		store.applyPresence({ sessionId: "s1", viewers: [unnamed, misha] });
+		expect(others()).toEqual([misha]);
+		useAppStore.setState(useAppStore.getInitialState(), true);
+	});
+
+	test("a guest sees the owner among the others", () => {
+		const accessPrincipal: AccessPrincipalSummary = {
+			kind: "person",
+			personId: "p_misha",
+			role: null,
+		};
+		const owner = { id: "p_owner", name: "Owner", owner: true, typing: true };
+		const misha = { id: "p_misha", name: "Misha", owner: false, typing: true };
+		expect(selectOtherViewers({ accessPrincipal, presence: { s1: [owner, misha] } }, "s1")).toEqual(
+			[owner],
+		);
 	});
 });
 

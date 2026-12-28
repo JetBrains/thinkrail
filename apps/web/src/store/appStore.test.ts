@@ -514,6 +514,20 @@ test("a host-fired USER message folds into the transcript; the composer's optimi
 	expect(rt("a").turns.filter((t) => t.kind === "user")).toHaveLength(2);
 });
 
+test("a message sent at the same moment as someone else's shows once, after theirs", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "together", null, "medium");
+	store.appendUserMessage("together", "mine");
+
+	store.handlePiEvent(userStart("theirs"), "together");
+	store.handlePiEvent(userStart("mine"), "together");
+
+	const texts = rt("together").turns.flatMap((turn) =>
+		turn.kind === "user" ? [userText(turn.message.content)] : [],
+	);
+	expect(texts).toEqual(["theirs", "mine"]);
+});
+
 test("sending a message works where crypto.randomUUID is unavailable (plain-http origin)", () => {
 	const original = crypto.randomUUID;
 	Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
@@ -541,7 +555,9 @@ test("a matching user echo adopts the host clock while retaining optimistic iden
 		timestamp: 1_000,
 	};
 	store.handlePiEvent({ type: "message_start", message }, "clock");
-	expect(rt("clock").turns).toEqual([{ ...optimistic, message }]);
+	expect(rt("clock").turns).toEqual([
+		{ kind: "user", id: optimistic.id, attachmentNames: ["screen.png"], message },
+	]);
 	expect(rt("clock").turns[0]).toMatchObject({ attachmentNames: ["screen.png"] });
 });
 

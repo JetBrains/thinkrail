@@ -122,15 +122,17 @@ export const CenterGroupView = memo(function CenterGroupView({
 								className="shrink-0 self-center"
 							/>
 						) : null}
-						<IconButton
-							variant="ghost"
-							size="m"
-							icon={MessageSquarePlus}
-							label={t("workbench.center.newChat")}
-							data-testid="new-chat"
-							onClick={() => onNewChat(group.id)}
-							className="shrink-0 self-center"
-						/>
+						{onNewChat ? (
+							<IconButton
+								variant="ghost"
+								size="m"
+								icon={MessageSquarePlus}
+								label={t("workbench.center.newChat")}
+								data-testid="new-chat"
+								onClick={() => onNewChat(group.id)}
+								className="shrink-0 self-center"
+							/>
+						) : null}
 					</>
 				}
 			/>

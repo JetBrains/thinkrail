@@ -44,18 +44,20 @@ export function createPresence(options: PresenceOptions): Presence {
 	const looking = new Map<string, Looking>();
 
 	const viewers = (sessionId: string): PresenceViewer[] => {
-		const byId = new Map<string, PresenceViewer>();
+		const byPerson = new Map<string, PresenceViewer>();
 		for (const entry of looking.values()) {
 			if (entry.sessionId !== sessionId) continue;
-			const seen = byId.get(entry.viewer.id);
-			byId.set(entry.viewer.id, {
-				id: entry.viewer.id,
-				name: entry.viewer.name,
-				owner: entry.viewer.owner,
+			const key = entry.viewer.owner ? "owner" : entry.viewer.id;
+			const seen = byPerson.get(key);
+			const { id, name, owner } = entry.viewer.name || !seen ? entry.viewer : seen;
+			byPerson.set(key, {
+				id,
+				name,
+				owner,
 				typing: entry.typing || (seen?.typing ?? false),
 			});
 		}
-		return [...byId.values()];
+		return [...byPerson.values()];
 	};
 	const changed = (sessionId: string) => options.changed(sessionId, viewers(sessionId));
 	const stopTyping = (entry: Looking) => {

@@ -110,7 +110,7 @@ function sendTestPush(device: WebPushDevice, failed: string, sent: string): void
 		.catch((err: unknown) => toast.error(errorText(err, failed)));
 }
 
-function PushToThisDevice() {
+function PushToThisDevice({ onChanged }: { onChanged: () => void }) {
 	const t = useT();
 	const isDevice = useAppStore((s) => s.accessPrincipal?.kind === "person");
 	const [device] = useState(thisDevicePush);
@@ -141,7 +141,10 @@ function PushToThisDevice() {
 		(on ? device.subscribe() : device.unsubscribe())
 			.then(setState)
 			.catch((err: unknown) => toast.error(errorText(err, failed), failed))
-			.finally(() => setBusy(false));
+			.finally(() => {
+				setBusy(false);
+				onChanged();
+			});
 	};
 
 	const description = !device
@@ -200,6 +203,14 @@ export function NotificationsSettings() {
 		selectNotificationChannel().permission(),
 	);
 
+	const refreshPermission = () => setPermission(selectNotificationChannel().permission());
+
+	useEffect(() => {
+		const refresh = () => setPermission(selectNotificationChannel().permission());
+		window.addEventListener("focus", refresh);
+		return () => window.removeEventListener("focus", refresh);
+	}, []);
+
 	const requestPermission = () => {
 		void selectNotificationChannel()
 			.requestPermission()
@@ -253,7 +264,7 @@ export function NotificationsSettings() {
 					}
 				/>
 				<NotificationPermissionNotice permission={browserPermission} onAllow={requestPermission} />
-				{pushAvailable ? <PushToThisDevice /> : null}
+				{pushAvailable ? <PushToThisDevice onChanged={refreshPermission} /> : null}
 			</div>
 		</SettingsPage>
 	);
