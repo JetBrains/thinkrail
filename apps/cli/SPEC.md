@@ -117,7 +117,8 @@ journald or a log file. Modes (`parseServeArgs`, `servePlan`, both pure):
   The token is needed until the relay first admits the host; after that the host returns to the
   remembered link on every start. When the link opens, `serve` prints `through the relay → <browser
   URL>`, the installed clients' URL and, while the host has no owner, a claim link on the relay's
-  origin; a refusal or a relay that is not the pinned one is said on stderr.
+  origin; a refusal, a relay that is not the pinned one, or another ThinkRail with this data folder that took
+  the link over is said on stderr.
 - **`--gateway-secret-file <path>`** (needs `--socket`) makes it a team gateway's person host
   ([[submodule-server-host]] § Gateway): the file's person is its owner from boot and the gateway's signed
   principal counts on the socket only. The gateway's spawner runs it as `serve --port 0 --socket …

@@ -213,6 +213,11 @@ function reportRelayLink(server: BootedHost["server"]): void {
 		} else if (link.status === "mismatch") {
 			reported = link.status;
 			console.error("The relay is not the one its URL names: check the --relay-url.");
+		} else if (link.status === "replaced") {
+			reported = link.status;
+			console.error(
+				"Another ThinkRail with this data folder took over the relay link. This one takes it back when the other closes; to take it back now, use Settings → People & devices or restart this one.",
+			);
 		}
 	};
 	report(server.relayLink());

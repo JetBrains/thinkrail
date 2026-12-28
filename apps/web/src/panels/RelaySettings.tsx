@@ -21,6 +21,7 @@ const STATUS_COPY: { readonly [K in AccessRelayStatus]: MessageKey } = {
 	retrying: "settings.people.relay.status.retrying",
 	refused: "settings.people.relay.status.refused",
 	mismatch: "settings.people.relay.status.mismatch",
+	replaced: "settings.people.relay.status.replaced",
 };
 
 function RelayForm({
@@ -107,6 +108,18 @@ export function RelayPanel({ relay, onLink, onUnlink, onUnpair }: RelayPanelProp
 							<p className="wrap-anywhere tr-text-metadata text-text-muted">
 								{t("settings.people.relay.clients", { url: relay.clientUrl })}
 							</p>
+						) : null}
+						{relay.status === "replaced" ? (
+							<Button
+								variant="outline"
+								size="m"
+								tabIndex={0}
+								className="self-start"
+								data-testid="access-relay-take-back"
+								onClick={() => onLink({ url: relay.url })}
+							>
+								{t("settings.people.relay.takeBack")}
+							</Button>
 						) : null}
 					</div>
 				</SettingsLine>

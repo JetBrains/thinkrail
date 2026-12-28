@@ -20,6 +20,7 @@ export interface RelayHostingOptions {
 	readonly onChange: () => void;
 	readonly dir?: string;
 	readonly connect?: (url: string) => ChannelTransport;
+	readonly standbyMs?: number;
 }
 
 /** The host's side of its relay: one link at a time, kept up and remembered once admitted. */
@@ -60,6 +61,8 @@ function statusOf(state: RelayLinkState, opened: boolean): AccessRelayStatus {
 			return state.attempt === 0 && !opened ? "connecting" : "retrying";
 		case "waiting":
 			return "retrying";
+		case "replaced":
+			return "replaced";
 		case "stopped":
 			return state.reason === "identity_mismatch" ? "mismatch" : "refused";
 	}
@@ -85,6 +88,7 @@ export function createRelayHosting(options: RelayHostingOptions): RelayHosting {
 			...(token ? { token } : {}),
 			onStream: options.onStream,
 			...(options.connect ? { connect: options.connect } : {}),
+			...(options.standbyMs ? { standbyMs: options.standbyMs } : {}),
 		});
 		link = current;
 		current.onState((state) => {

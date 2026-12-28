@@ -249,7 +249,13 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "../workspaces";
 import { AbandonmentReporter } from "./abandonmentReporter";
-import { ownerRedirect, type RequestAccess, requestAccess, viewTokenPrincipal } from "./accessAuth";
+import {
+	isSignedIn,
+	ownerRedirect,
+	type RequestAccess,
+	requestAccess,
+	viewTokenPrincipal,
+} from "./accessAuth";
 import {
 	authorizeDialogReply,
 	canAnswerDialog,
@@ -1059,6 +1065,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		channel: channelServing,
 		guard: relayGuard,
 		admitChannel: (address) => channelHandshakes.hit(address),
+		signedIn: isSignedIn,
 		route,
 	};
 	relayHosting = createRelayHosting({

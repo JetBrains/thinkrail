@@ -66,6 +66,14 @@ export function viewTokenPrincipal(url: URL): Principal | null {
 		: ANONYMOUS;
 }
 
+export function isSignedIn(req: Request, url: URL, cookies: AccessCookieNames): boolean {
+	const view = viewTokenPrincipal(url);
+	return (
+		(view !== null && view.kind !== "anonymous") ||
+		credentialPrincipal(req, url, cookies).kind !== "anonymous"
+	);
+}
+
 export interface RequestAccess {
 	readonly principal: Principal;
 	/** An anonymous tailnet login waiting for an owner, or refused, which whoami tells the page. */
