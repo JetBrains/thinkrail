@@ -169,7 +169,7 @@ export function subagentSwitchGuard(isEnabled: () => boolean): ExtensionFactory 
 			if (!isSubagentTool(toolName) || isEnabled()) return undefined;
 			const tool = pi.getAllTools().find(({ name }) => name === toolName);
 			if (!tool || !isForeign(tool.sourceInfo)) return undefined;
-			return { block: true, reason: "Sub-agents are turned off in ThinkRail's settings." };
+			return { block: true, reason: "Subagents are turned off in ThinkRail's settings." };
 		});
 	};
 }
@@ -188,7 +188,7 @@ export function announceSubagentOwner(session: AgentSession): void {
 	announced.set(session, known.add(owner));
 	notifyExtUi(
 		session.sessionId,
-		`${owner} now provides sub-agents in this chat. ThinkRail's Resources and Stop may not cover its agents.`,
+		`${owner} now provides subagents in this chat. ThinkRail's Resources and Stop may not cover its agents.`,
 		"info",
 	);
 }

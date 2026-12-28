@@ -224,7 +224,7 @@ describe("sub-agent tool owner", () => {
 				await reloadSessionResources(sessionId);
 				expect(await turn(sessionId)).toEqual({ get_subagent_result: "theirs" });
 				expect(notices).toEqual([
-					`${owner} now provides sub-agents in this chat. ThinkRail's Resources and Stop may not cover its agents.`,
+					`${owner} now provides subagents in this chat. ThinkRail's Resources and Stop may not cover its agents.`,
 				]);
 				expect(getSessionState(sessionId).subagentOwner).toBe(owner);
 			});
@@ -427,7 +427,7 @@ describe("sub-agent tool owner", () => {
 			enabled = false;
 			refreshSubagentTools();
 			const blocked = await callThrough();
-			expect(blocked).toContain("Sub-agents are turned off");
+			expect(blocked).toContain("Subagents are turned off");
 			expect(blocked).not.toContain("ran theirs");
 		});
 	}
