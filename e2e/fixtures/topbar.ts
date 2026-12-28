@@ -16,7 +16,6 @@ export async function attachTopbarShot(
 	});
 }
 
-/** Two workspaces with workspace-2 active after workspace-1, so browser Back returns to workspace-1. */
 export async function openTwoWorkspaces(page: Page) {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);

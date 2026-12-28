@@ -77,7 +77,6 @@ export function packageRows(page: Page): Locator {
 	return page.locator('[data-testid="extension-list-row"][data-kind="package"]');
 }
 
-/** Switches one extension on or off from Settings → Extensions and closes Settings. */
 export async function setExtension(page: Page, name: string, enabled: boolean): Promise<void> {
 	await closeSettings(page);
 	await openExtensionsSettings(page);

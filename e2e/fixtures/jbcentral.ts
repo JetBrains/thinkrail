@@ -79,7 +79,6 @@ export async function connectCentral(page: Page): Promise<void> {
 	await connect.click();
 }
 
-/** Opens Settings → Providers, connects the stub Central and leaves Settings open. */
 export async function connectFixtureProvider(page: Page): Promise<void> {
 	await openProviders(page);
 	await waitForCentralState(page, "supported");

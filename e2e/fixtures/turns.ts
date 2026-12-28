@@ -4,7 +4,6 @@ import type { Workspace } from "@thinkrail/contracts";
 import { E2E_DATA_DIR } from "./paths";
 import { seedWorkspaceSession } from "./sessions";
 
-/** A finished chat turn that added `feature.ts`, recorded the way the host persists turn snapshots. */
 export function seedFinishedTurn(
 	workspace: Workspace,
 	turn: { name: string; baseTree: string; headTree: string },

@@ -11,7 +11,6 @@ export async function nextFrames(page: Page, count = 2): Promise<void> {
 	}, count);
 }
 
-/** Attaches the render profiler around every test of the calling file. */
 export function profileEveryTest(subtreeRoots: Record<string, string[]> = {}): void {
 	test.beforeEach(async ({ page, baseURL }) => {
 		if (!baseURL) throw new Error("render profiling needs a baseURL");

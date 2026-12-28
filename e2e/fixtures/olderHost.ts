@@ -6,7 +6,6 @@ interface ClientRequest {
 	params?: Record<string, unknown>;
 }
 
-/** Makes the host's welcome announce `protocolVersion`, and shows `onRequest` every request the page sends. */
 export async function serveOlderHost(
 	page: Page,
 	protocolVersion: number,

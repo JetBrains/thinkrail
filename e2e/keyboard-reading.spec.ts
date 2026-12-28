@@ -459,7 +459,6 @@ async function openCode(page: Page, name: string): Promise<Locator> {
 	return editor;
 }
 
-/** Reads until two reads 150 ms apart agree, so a scroll that is still moving has stopped. */
 async function settled<T>(page: Page, read: () => Promise<T>): Promise<T> {
 	let last = await read();
 	for (let round = 0; round < 20; round += 1) {

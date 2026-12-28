@@ -57,7 +57,6 @@ export function writePiPackageFixture(
 	return dir;
 }
 
-/** Removes every declared package and extension switch from the lane's pi settings. */
 export function clearPackageSettings(): void {
 	const path = join(E2E_PI_AGENT_DIR, "settings.json");
 	if (!existsSync(path)) return;

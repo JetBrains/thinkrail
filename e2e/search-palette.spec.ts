@@ -118,7 +118,6 @@ function searchGroups(query: SearchQuery, { names, state = "ready", tier, cut }:
 	);
 }
 
-/** Answers the page's `search.query` for `text` in the host's place; `answer` decides what and when. */
 async function answerSearch(
 	page: Page,
 	text: string,

@@ -476,7 +476,6 @@ export async function expandActivityStep(page: Page, tool: string): Promise<Loca
 	return step;
 }
 
-/** Waits for the agent to settle, then expands its first step that used `tool`. */
 export async function expandToolStep(page: Page, tool: string): Promise<Locator> {
 	await waitForAgentSettled(page);
 	return expandActivityStep(page, tool);

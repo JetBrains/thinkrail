@@ -4,7 +4,6 @@ interface SentFrame<Params> {
 	params?: Params;
 }
 
-/** Collects the page's outgoing wire requests of one method as they are sent. */
 export function recordSentFrames<Params = Record<string, unknown>>(
 	page: Page,
 	method: string,

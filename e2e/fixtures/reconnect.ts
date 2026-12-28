@@ -1,6 +1,5 @@
 import { expect, type Page, type WebSocketRoute } from "@playwright/test";
 
-/** Lets the first socket connect, then keeps every reconnect pending until `restore()`. */
 export async function holdReconnect(page: Page) {
 	let firstSocket: WebSocketRoute | undefined;
 	let socketsOpened = 0;

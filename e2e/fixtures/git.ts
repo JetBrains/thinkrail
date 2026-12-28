@@ -22,7 +22,6 @@ export function gitAs(cwd: string, ...args: string[]): string {
 	).trim();
 }
 
-/** A repository on `main` with its own identity and one commit that holds README.md. */
 export function initRepo(dir: string, readme: string): void {
 	mkdirSync(dir, { recursive: true });
 	git(dir, "init", "-b", "main");
