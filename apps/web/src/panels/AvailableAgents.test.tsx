@@ -194,6 +194,28 @@ const page = (protocolVersion: number) =>
 		</TooltipProvider>,
 	);
 
+test("the page names another source of the sub-agent tools only when there is one", () => {
+	const markup = (toolOwner?: string, globalEnabled = true) =>
+		renderToStaticMarkup(
+			<TooltipProvider>
+				<SubagentSettings
+					protocolVersion={SUBAGENT_CATALOG_PROTOCOL_VERSION}
+					globalEnabled={globalEnabled}
+					globalLimit={4}
+					workspace={null}
+					toolOwner={toolOwner}
+					onGlobalEnabledChange={() => {}}
+					onWorkspaceEnabledChange={() => {}}
+					onGlobalLimitChange={() => undefined}
+					onWorkspaceLimitChange={() => {}}
+				/>
+			</TooltipProvider>,
+		);
+	expect(markup("pi-theirs")).toContain("pi-theirs provides subagents in open chats");
+	expect(markup()).not.toContain("subagents-tool-owner");
+	expect(markup("pi-theirs", false)).not.toContain("subagents-tool-owner");
+});
+
 test("the Subagents page ends with a Manage agents row on hosts with the roster, which lives in Agents", () => {
 	const older = page(SUBAGENT_CATALOG_PROTOCOL_VERSION - 1);
 	expect(older).toContain('data-testid="subagents-global"');

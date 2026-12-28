@@ -95,6 +95,8 @@ the tool's text, a superseded one that the user replied in chat.
   (`subagent_type`, `task`) before the first update lands.
 - A `relation: "peer"` call's result carries `details.peer` (`sessionId`, `title`, …) instead of run details:
   the card shows the result text and an **Open peer chat** action through `ChatActions.openChat`.
+- A user's package may own these tool names. Its result has no `DelegationRunDetails`, so the card shows
+  its text as is, with no counters and no transcript action.
 - `partialResult` is **REPLACE** — every snapshot is complete; nothing accumulates renderer-side.
 - Tool names `Agent` / `get_subagent_result` must match the `pi-subagents` capability exactly {D} the
   name is the join key.

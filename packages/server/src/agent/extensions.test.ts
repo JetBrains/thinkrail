@@ -972,7 +972,6 @@ describe("registry extensions", () => {
 		const names = [
 			"ask_user_question",
 			"set_title",
-			"Agent",
 			"tool_search",
 			"mcp__docs__search",
 			"weather",
@@ -1012,7 +1011,6 @@ describe("registry extensions", () => {
 				() => ctx(true),
 				[],
 				[
-					stub("Agent"),
 					stub("mcp__docs__search"),
 					...createMcpEngine({ loadConfig: () => ({ servers: [], errors: [] }) }).extensions,
 				],
@@ -1025,7 +1023,7 @@ describe("registry extensions", () => {
 			expect(paths).toContain("builtin:mcp");
 			expect(paths).toContain("builtin:tool-search");
 			expect(owner("ask_user_question")).toBe("<inline:ask-user-question>");
-			for (const name of ["set_title", "Agent", "mcp__docs__search"]) {
+			for (const name of ["set_title", "mcp__docs__search"]) {
 				expect(owner(name)).toMatch(/^<inline:\d+>$/);
 			}
 			expect(owner("tool_search")).toBe("builtin:tool-search");
@@ -1036,7 +1034,7 @@ describe("registry extensions", () => {
 			const status = JSON.parse(readFileSync(join(dataDir, "extensions", "status.json"), "utf8"));
 			expect(status.extensions[0]).toMatchObject({
 				state: "loaded",
-				tools: ["Agent", "tool_search", "mcp__docs__search", "weather", "shadow_own"],
+				tools: ["tool_search", "mcp__docs__search", "weather", "shadow_own"],
 				shadowed: ["ask_user_question", "set_title"],
 			});
 		} finally {

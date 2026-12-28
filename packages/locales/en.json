@@ -5313,6 +5313,7 @@
 	"settings.subagents.tierFast": "Fast model",
 	"settings.subagents.tierStrongest": "Strongest model",
 	"settings.subagents.tierStrongestOther": "Strongest model, other provider",
+	"settings.subagents.toolOwner": "{{name}} provides subagents in open chats of this workspace. ThinkRail's Resources and Stop may not cover them. To use ThinkRail's own, turn {{name}} off and start a new chat.",
 	"settings.subagents.treeCost": "Cost cap per request",
 	"settings.subagents.treeCostDescription": "Dollars all subagents of one request may spend together, with the same wrap-up and stop as the budget. A chat can't raise it. Empty means no cap.",
 	"settings.subagents.treeCostLabel": "Global subagent cost cap per request",

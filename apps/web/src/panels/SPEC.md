@@ -1519,6 +1519,8 @@ a project picker, the prompt hero, and the reused
   value; an override says it applies even when it allows more. Each is Changed while set, Resets to global
   (`null`) and is disabled while the workspace's subagents are off. Global mutations converge through
   `settings.changed`, workspace ones through `workspace.updated`; none is optimistic.
+  While sub-agents are allowed there and a live chat of the active workspace reports
+  `SessionState.subagentOwner`, the page opens with a notice naming the package that provides sub-agents instead of ThinkRail (`selectActiveSubagentOwner`).
   From `SUBAGENT_PRESETS_PROTOCOL_VERSION` two more groups render through `SubagentSettings`' gated slots.
   **Models** (`SubagentModelSettings.tsx`, after Global, global only) holds **Strongest model**, **Fast
   model** and **Advisor model**, each a `SubagentModelPicker` — a searchable popover with the automatic

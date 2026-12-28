@@ -107,7 +107,7 @@ export function publishSessionNotice(sessionId: string, notice: ProviderWarning)
 const MAX_EXTENSION_ERROR_CHARS = 500;
 const ANONYMOUS_ENTRYPOINTS = new Set(["SKILL.md", "index.ts", "index.js"]);
 
-function extensionName(extensionPath: string): string {
+export function extensionName(extensionPath: string): string {
 	const file = basename(extensionPath);
 	if (!ANONYMOUS_ENTRYPOINTS.has(file)) return file || extensionPath;
 	return basename(dirname(extensionPath)) || file;

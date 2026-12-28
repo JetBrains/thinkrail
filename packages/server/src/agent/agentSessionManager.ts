@@ -72,14 +72,12 @@ import {
 } from "pi-background-commands";
 import type { ParentContext } from "pi-delegation";
 import {
-	ANSWER_SUBAGENT_TOOL,
 	APPLY_CHANGES_TOOL,
 	armTimeLimit,
 	createProfileBashGuard,
 	DELEGATE_PARALLEL_TOOL,
 	type NodeProfile,
 	parallelAvailable,
-	SUBAGENT_TOOLS,
 	type Subagents,
 } from "pi-subagents";
 import {
@@ -198,6 +196,15 @@ import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { SKILL_SEARCH_TOOL } from "./skillCatalog";
 import { pendingSubagentQuestion } from "./subagentQuestions";
+import {
+	announceSubagentOwner,
+	foreignSubagentOwner,
+	guardSubagentTools,
+	isSubagentTool,
+	offeredSubagentTools,
+	subagentOwnerChanged,
+	subagentSwitchGuard,
+} from "./subagentOwner";
 import {
 	assessRespondability,
 	breakdownApprover,
@@ -601,6 +608,8 @@ function stateFromEntry(entry: Entry): SessionState {
 	) {
 		input.blocksTurn = true;
 	}
+	const subagentOwner = foreignSubagentOwner(entry.session);
+	if (subagentOwner !== undefined) state.subagentOwner = subagentOwner;
 	return state;
 }
 
@@ -1018,38 +1027,30 @@ export function subagentsEnabled(workspaceId: string): boolean {
 	}
 }
 
-const PARENT_SUBAGENT_TOOLS = [...SUBAGENT_TOOLS, ANSWER_SUBAGENT_TOOL];
-
-function isSubagentTool(name: string): boolean {
-	return PARENT_SUBAGENT_TOOLS.some((toolName) => toolName === name);
+function guardEntrySubagentTools(entry: Entry): void {
+	guardSubagentTools(entry.session, () =>
+		queueMicrotask(() => {
+			if (sessions.get(entry.session.sessionId) === entry && !entry.reloadRunning)
+				applySubagentTools(entry);
+		}),
+	);
 }
 
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
-		.filter(
-			(name) =>
-				!isSubagentTool(name) && name !== APPLY_CHANGES_TOOL && name !== DELEGATE_PARALLEL_TOOL,
-		);
+		.filter((name) => !isSubagentTool(name));
 	const enabled = subagentsEnabled(entry.workspaceId);
-	const offered = (name: string) => entry.session.getToolDefinition(name) !== undefined;
-	const applies = enabled && isolatedAgentApply(entry.workspaceId) && offered(APPLY_CHANGES_TOOL);
-	const parallel =
-		enabled &&
-		offered(DELEGATE_PARALLEL_TOOL) &&
-		parallelAvailable(subagentCeilingFor(entry.workspaceId));
-	entry.session.setActiveToolsByName(
-		enabled
-			? [
-					...withoutSubagents,
-					...PARENT_SUBAGENT_TOOLS,
-					...(applies ? [APPLY_CHANGES_TOOL] : []),
-					...(parallel ? [DELEGATE_PARALLEL_TOOL] : []),
-				]
-			: withoutSubagents,
-	);
+	const fits = (name: string) =>
+		(name !== APPLY_CHANGES_TOOL || isolatedAgentApply(entry.workspaceId)) &&
+		(name !== DELEGATE_PARALLEL_TOOL || parallelAvailable(subagentCeilingFor(entry.workspaceId)));
+	entry.session.setActiveToolsByName([
+		...withoutSubagents,
+		...offeredSubagentTools(entry.session, enabled).filter(fits),
+	]);
 	entry.subagentToolsRefreshPending = false;
 	applyPeerTools(entry);
+	if (enabled) announceSubagentOwner(entry.session);
 }
 
 function effectivePeerProfile(workspaceId: string, link: PeerLinkRecord): NodeProfile {
@@ -1167,6 +1168,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
+	if (subagentOwnerChanged(session)) applySubagentTools(entry);
 	applyPeerTools(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
@@ -1193,6 +1195,7 @@ function activateRegistryTools(entry: Entry): void {
 			return (
 				owner !== undefined &&
 				!disabled.has(owner) &&
+				!isSubagentTool(tool.name) &&
 				!active.has(tool.name) &&
 				(tool.exposure === "direct" || tool.exposure === "model-only") &&
 				session.getToolDefinition(tool.name)?.defaultActive !== false
@@ -1392,7 +1395,12 @@ function runGatedReload(entry: Entry): Promise<void> {
 				runner.createContext(),
 			);
 			beforeSessionStart();
-			await entry.session.reload({ beforeSessionStart });
+			await entry.session.reload({
+				beforeSessionStart: () => {
+					beforeSessionStart();
+					guardEntrySubagentTools(entry);
+				},
+			});
 			beforeSessionStart();
 			reloaded = true;
 		} catch (error) {
@@ -1772,6 +1780,7 @@ async function prepareSessionEntry(
 
 	try {
 		watchMcpStatus(sessionId);
+		guardEntrySubagentTools(entry);
 		await session.bindExtensions({
 			mode: "rpc",
 			uiContext: createWebUiContext(sessionId, () => soleRunningToolCall(session)),
@@ -2053,6 +2062,7 @@ async function createParentSessionInternal(
 				generation.excludedSessionExtensionPaths,
 				[
 					subagents.extension,
+					subagentSwitchGuard(() => subagentsEnabled(workspaceId)),
 					createBackgroundCommandsExtension({ service: commands }),
 					resourceInterruptionExtension(() =>
 						interruptedSessionResources(workspaceId, sessionId, commands),

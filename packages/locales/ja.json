@@ -2230,6 +2230,7 @@
 	"settings.subagents.perChat": "チャットごとの同時実行数",
 	"settings.subagents.perChatDescription": "超過分は待機します。",
 	"settings.subagents.source.useGlobal": "グローバルを使用",
+	"settings.subagents.toolOwner": "このワークスペースで開いているチャットでは、{{name}} がサブエージェントを提供しています。ThinkRail の「リソース」と「停止」の対象にならない場合があります。ThinkRail のサブエージェントを使うには、{{name}} をオフにして新しいチャットを開始してください。",
 	"settings.subagents.workspaceDescription": "値を変更するまで、{{name}} はグローバル設定に従います。",
 	"settings.subagents.workspaceLimitLabel": "{{name}} のチャットごとのサブエージェント数",
 	"settings.templates.addStarters": "スターターテンプレートを追加",

@@ -113,6 +113,7 @@ export interface SessionState {
 	queuedCount: number;
 	backgroundWork: boolean;
 	settleBusy?: true;
+	subagentOwner?: string;
 }
 
 export function isSessionWorking(state: SessionState): boolean {

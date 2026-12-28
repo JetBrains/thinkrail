@@ -1330,6 +1330,13 @@ export function selectActiveRepoProject(state: ProjectContextState): Project | n
 	return selectActiveRepoWorkspaceId(state) ? selectContextProject(state) : null;
 }
 
+export function selectActiveSubagentOwner(
+	state: SessionStateProjection & Pick<ActiveWorkspaceState, "activeWorkspaceId">,
+): string | undefined {
+	const records = state.sessionStateByWorkspace[state.activeWorkspaceId ?? ""] ?? {};
+	return Object.values(records).find((record) => record.state.subagentOwner)?.state.subagentOwner;
+}
+
 export function selectContextProject(state: ProjectContextState): Project | null {
 	const projectId = selectActiveWorkspace(state)?.projectId ?? state.selectedProjectId;
 	return state.projects.find((project) => project.id === projectId) ?? null;

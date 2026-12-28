@@ -24,6 +24,7 @@ import {
 	SETTINGS_ROW_INSET,
 	SettingsChoice,
 	SettingsGroup,
+	SettingsNotice,
 	SettingsNumberField,
 	SettingsPage,
 	type SettingsReset,
@@ -84,6 +85,7 @@ export function SubagentSettings({
 	globalLimit,
 	globalAccess,
 	workspace,
+	toolOwner,
 	globalEnabledReset,
 	globalLimitReset,
 	globalAccessReset,
@@ -105,6 +107,7 @@ export function SubagentSettings({
 	globalLimit: number;
 	globalAccess: SubagentAccess;
 	workspace: Workspace | null;
+	toolOwner?: string | undefined;
 	globalEnabledReset?: SettingsReset | undefined;
 	globalLimitReset?: SettingsReset | undefined;
 	globalAccessReset?: SettingsReset | undefined;
@@ -161,6 +164,11 @@ export function SubagentSettings({
 			title={t("settings.nav.subagents")}
 			description={t("settings.subagents.description")}
 		>
+			{toolOwner && workspaceEnabled ? (
+				<SettingsNotice variant="info" testId="subagents-tool-owner">
+					{t("settings.subagents.toolOwner", { name: toolOwner })}
+				</SettingsNotice>
+			) : null}
 			<SettingsGroup testId="subagents-global" title={t("settings.subagents.globalHeading")}>
 				<SettingsRow
 					{...settingProps(t, SETTING.subagentsAllow)}

@@ -12,6 +12,7 @@ import { useSettingsDialogContainer } from "@/settingsKit";
 import {
 	SettingsSection,
 	selectActiveRepoProject,
+	selectActiveSubagentOwner,
 	selectActiveWorkspace,
 	selectPickerModels,
 	toast,
@@ -65,6 +66,7 @@ export function SubagentsSettings() {
 		subagentFastModel: useConfigReset("subagentFastModel", "settings.subagents.modelsFailed"),
 		subagentAdvisorModel: useConfigReset("subagentAdvisorModel", "settings.subagents.modelsFailed"),
 	};
+	const toolOwner = useAppStore(selectActiveSubagentOwner);
 	const enabledReset = useConfigReset("subagentsEnabled", "settings.chat.globalSubagentsFailed");
 	const limitReset = useConfigReset("subagentMaxConcurrent", "settings.chat.subagentLimitFailed");
 	const accessReset = useConfigReset("subagentAccess", "settings.subagents.accessFailed");
@@ -171,6 +173,7 @@ export function SubagentsSettings() {
 			globalLimit={subagentMaxConcurrent}
 			globalAccess={subagentAccess}
 			workspace={activeWorkspace}
+			toolOwner={toolOwner}
 			globalEnabledReset={enabledReset}
 			globalLimitReset={limitReset}
 			globalAccessReset={accessReset}

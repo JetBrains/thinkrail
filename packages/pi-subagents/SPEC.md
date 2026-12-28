@@ -163,6 +163,9 @@ choice was settled: the decision log below.
 | `/agent <name> <task>` (command) | The pure-pi door to a user run (User runs below): starts the named agent detached and notifies its id or the refusal. Registered by a top-level owner only. |
 | `get_subagent_result({ session_id })` | **Lineage-checked**: a child whose `record.parentSessionId` is not the calling session takes the unknown-id error path — with a shared (workspace-scoped) service, one tab must not read or mark-collected another parent's child (PR #302 review finding). Reads the core registry via `findChild` + `collectResult`: terminal → final text + details through the **same reason-first, 50k-bounded shaping** as a foreground result (marks collected, which suppresses the pending push — Result delivery; an errored run reports its `errorMessage` first — core decision #24 — and an aborted one its status and reason, so the pull never hides what the push would have said); running → status snapshot whose text says the report arrives on its own; unknown id → error naming the restart-loss case + the derived transcript path. |
 
+In ThinkRail a user's package that registers either name replaces both tools
+([[submodule-server-agent]] § Sub-agent tool owner); this package does not know about it.
+
 Both tools register inside `session_start` (emitted by `bindExtensions`). `Agent` additionally
 re-registers in `before_agent_start` for the first provider turn and at each `turn_end` for the next
 one; pi replaces the same-name tool immediately, so each turn receives one definition snapshot for

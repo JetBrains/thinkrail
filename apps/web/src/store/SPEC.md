@@ -92,7 +92,8 @@ re-read while a server starts. The state vocabulary and the attention/active pre
 `disabledSubagents` mirrors `AppConfig.disabledSubagents` through the welcome/`applyConfig` fold (`[]` from
 an older host); the roster's switches render only it. `selectActiveSubagentProjectTrust` is the active
 repository workspace's project `piResourceTrust` (undefined for a chat or no workspace), which keys the
-roster's catalog reads ([[submodule-web-panels]]).
+roster's catalog reads ([[submodule-web-panels]]). `selectActiveSubagentOwner` reads the first
+`SessionState.subagentOwner` among the active workspace's chats.
 
 ## Boundary
 

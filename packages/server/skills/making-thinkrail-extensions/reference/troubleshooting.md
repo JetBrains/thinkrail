@@ -50,8 +50,11 @@ manifests ignore shell contributions. Verify host message keys and package-prefi
 extension's (`visualize`, `ask_user_question`, …) or the host's own (`set_title`, `skill_search`, …). The
 host's tool always wins, so yours never runs, and it is left out of `tools` and Settings. Rename it (keep
 the card's `toolRenderers` key in step), rebuild if the web half changed, reload. A name a pi package,
-an MCP server or a per-chat host tool (`Agent`, `tool_search`) owns is not detected: it stays in `tools`
+an MCP server or a per-chat host tool (`tool_search`) owns is not detected: it stays in `tools`
 but loses the same way — if the agent calls a different tool than yours, pick a more specific name.
+
+`Agent`, `get_subagent_result` and `steer_subagent` are the exception: registering any of them replaces
+ThinkRail's own sub-agents in every chat. Do it only when the user wants that.
 
 ## `fileError` at the top of the status
 

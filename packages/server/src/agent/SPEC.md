@@ -1273,6 +1273,26 @@ re-opened transcripts provider-valid.
     creation is published, so a policy mutation cannot fall into the bind-before-registry gap. Policy changes never replace the retained
     owner, so already-running detached children finish and retain completion delivery; a disabled launch is still rejected immediately by the live
     predicate even before a streaming parent's tool set can be refreshed.
+    **Sub-agent tool owner (user, 2026-12).** ThinkRail's sub-agent tools are the default, but the first
+    user package or extension (pi package, loose file, trusted project extension, installed ThinkRail
+    extension) that registers `Agent`, `get_subagent_result`, `steer_subagent`, `answer_subagent`,
+    `apply_subagent_changes` or `delegate_parallel` owns the whole group, so
+    the model never gets a mix of two owners. This is the one exception to "host-owned tools always win".
+    `subagentOwner.ts` guards every loaded extension's `tools` map from just before `session_start`, at
+    creation and at each reload: a foreign claim drops ours, and any later registration of a group name by
+    another source, ours included, is ignored. All files of one package count as one source,
+    and so do the entries of a loose folder whose `package.json` lists them in `pi.extensions`; load order,
+    then registration order, decides who is first. A claim during a run takes effect in that run. Ownership
+    lasts until the next resource load, so a removed or disabled source gives ours back at the next reload
+    or new chat. The policy switch covers the owner's tools whoever it is:
+    on activates only the tools their owner makes active by default or has activated itself (a new owner's
+    tool does not inherit the active state of the name it takes), off also blocks execution of a foreign
+    owner's tools (`subagentSwitchGuard`), since pi lets other tools call inactive `deferred` and `codemode`
+    ones. An extension refresh (`applyExtensionTools`) touches the group only when the owner was switched on
+    or off since the last apply, so a tool an extension deactivated stays inactive. Our extension stays loaded, so
+    running ThinkRail children still deliver, and `request_review` never used the tools. While the switch
+    is on, a `notifyExtUi` line names the owner once per live chat and owner (reopening a chat after a
+    host restart says it again); `SessionState.subagentOwner` carries the name to Settings.
     The plan-review `request_review` tool follows the same live-toggle shape: it is always registered, but
     `setAgentReviewEnabledResolver` (host-injected, per workspace — no `agent` → settings edge; the host
     answers the global setting, and `false` for a chat without a project) decides whether it stays in a
@@ -1294,7 +1314,7 @@ re-opened transcripts provider-valid.
     extensions calls `refreshInstalledExtensions()` (`bumpPackagesRevision` + `refreshExtensionTools`),
     so every chat's loader is stale and rebuilds when its turn ends, exactly as a pi package change.
     `enabledExtensionMissing`, owner lookup and skill roots read the same getter; skill roots are memoised
-    per registry entry. **Composition order — host-owned tools always win.** A parent's inline factories
+    per registry entry. **Composition order — host-owned tools always win** (except the sub-agent tools, § Sub-agent tool owner). A parent's inline factories
     are the bundled factories (bundled mode), the built-in registry extensions, the host's own factories
     (`HOST_INLINE_FACTORIES`, headless-search policy through `skillCarryover`; `host` also hands the list to
     `startInstalledExtensions`, so an installed extension's same-named tools are listed as shadowed), the caller's `extraFactories` (subagents, background

@@ -5174,6 +5174,7 @@
 	"settings.subagents.source.personal": "Osobisty",
 	"settings.subagents.source.project": "Projektowy",
 	"settings.subagents.source.useGlobal": "Użyj globalnego",
+	"settings.subagents.toolOwner": "W otwartych czatach tego obszaru roboczego podagenty zapewnia {{name}}. Zasoby i Zatrzymaj w ThinkRail mogą ich nie obejmować. Aby używać podagentów ThinkRail, wyłącz {{name}} i rozpocznij nowy czat.",
 	"settings.subagents.workspaceDescription": "{{name}} stosuje ustawienia globalne, dopóki nie zmienisz wartości.",
 	"settings.subagents.workspaceGroup": "Nadpisanie obszaru roboczego",
 	"settings.subagents.workspaceHint": "Nadpisania obszaru roboczego pojawiają się, gdy obszar roboczy jest otwarty.",
