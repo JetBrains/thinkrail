@@ -13,6 +13,7 @@ import {
 	attachedVerb,
 	chatEntries,
 	chatStatus,
+	compactDraft,
 	EMPTY_TRANSCRIPT,
 	flowResult,
 	initialState,
@@ -23,6 +24,7 @@ import {
 	toggleTick,
 	withEvent,
 	withRecord,
+	withReturned,
 } from "./model";
 
 const idle: SessionState = {
@@ -213,6 +215,46 @@ describe("questions", () => {
 		});
 	});
 
+	test("an option's answer names the preview it was shown with", () => {
+		const option = (label: string, fields: Record<string, Json>) => ({
+			label,
+			description: "",
+			...fields,
+		});
+		const question = {
+			question: "Which layout?",
+			header: "Layout",
+			options: [
+				option("File", { previewFile: "a.html", previewBefore: "old.html", preview: "text" }),
+				option("Text", { preview: "+--+" }),
+				option("None", { previewFile: 3 }),
+			],
+		};
+		const pending = pendingQuestion(asking(), { messages: [askCall([question])], streaming: null });
+		if (!pending) throw new Error("no card");
+		const answers = [0, 1, 2].map(
+			(index) => answerQuestion(startFlow(pending), { kind: "option", index }).answers[0],
+		);
+		const base = { questionIndex: 0, question: "Which layout?", kind: "option" as const };
+		expect(answers).toEqual([
+			{ ...base, answer: "File", previewFile: "a.html", previewBefore: "old.html" },
+			{ ...base, answer: "Text", preview: "+--+" },
+			{ ...base, answer: "None" },
+		]);
+	});
+
+	test("Other on a multi-select question keeps the ticked options", () => {
+		const pending = pendingQuestion(asking(), {
+			messages: [askCall(QUESTIONS.slice(1))],
+			streaming: null,
+		});
+		if (!pending) throw new Error("no card");
+		const flow = setTyping(toggleTick(startFlow(pending), 0), true);
+		expect(flowResult(answerQuestion(flow, { kind: "other", text: "XL" }))?.answers).toEqual([
+			{ questionIndex: 0, question: "Which sizes?", kind: "multi", answer: "XL", selected: ["S"] },
+		]);
+	});
+
 	test("Other takes typed text; a blank one or a missing option changes nothing", () => {
 		const pending = pendingQuestion(asking(), {
 			messages: [askCall(QUESTIONS.slice(0, 1))],
@@ -225,6 +267,55 @@ describe("questions", () => {
 		expect(flowResult(answerQuestion(flow, { kind: "other", text: " Teal " }))?.answers).toEqual([
 			{ questionIndex: 0, question: "Which colour?", kind: "custom", answer: "Teal" },
 		]);
+	});
+});
+
+describe("texts given back to the composer", () => {
+	const first = { order: 0, text: "first" };
+	const second = { order: 1, text: "second" };
+
+	test("they stand in the order they were sent, before what was typed since", () => {
+		for (const [one, other] of [
+			[first, second],
+			[second, first],
+		] as const) {
+			const once = withReturned("third", [], one);
+			expect(once.draft).toBe(`${one.text}\nthird`);
+			expect(withReturned(once.draft, once.returned, other).draft).toBe("first\nsecond\nthird");
+		}
+		expect(withReturned("", [], first).draft).toBe("first");
+		expect(withReturned("first", [first], second).draft).toBe("first\nsecond");
+	});
+
+	test("a returned text edited since is kept as typed", () => {
+		expect(withReturned("first, better", [first], second)).toEqual({
+			draft: "second\nfirst, better",
+			returned: [second],
+		});
+	});
+});
+
+describe("a long draft", () => {
+	const rejoined = (draft: string): string | undefined => {
+		const parts = compactDraft(draft);
+		return parts?.start.concat(parts.pasted, parts.end);
+	};
+
+	test("keeps its ends as text and its middle as one paste", () => {
+		expect(compactDraft("x".repeat(50_000))).toBeNull();
+		const draft = `see this: ${"x".repeat(60_000)} thanks`;
+		const parts = compactDraft(draft);
+		expect(parts?.start).toStartWith("see this: ");
+		expect(parts?.end).toEndWith(" thanks");
+		expect(rejoined(draft)).toBe(draft);
+	});
+
+	test("is never cut inside a character, or where an editor would add a space to a path", () => {
+		const emoji = `x${"😀".repeat(30_000)}`;
+		expect(compactDraft(`${emoji}x`)?.pasted).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/);
+		const path = `${"x".repeat(500)}/${"y".repeat(60_000)}`;
+		expect(compactDraft(path)?.pasted[0]).toBe("y");
+		expect([emoji, path].map(rejoined)).toEqual([emoji, path]);
 	});
 });
 

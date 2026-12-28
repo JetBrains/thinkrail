@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PairedHost } from "@thinkrail/channel/link";
 import { bytesToBase64Url } from "@thinkrail/contracts";
-import { readHosts, saveHost } from "./store";
+import { findHost, readHosts, saveHost } from "./store";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -48,4 +48,28 @@ test("a host with another key never replaces a saved one", () => {
 	});
 	expect(() => saveHost(dir, other, 2)).toThrow("another key");
 	expect(readHosts(dir)).toEqual([saved]);
+});
+
+test("a saved name wins over another host's address, and a shared address names no host", () => {
+	const dir = storeDir();
+	const save = (hostName: string, origin: string, fill: number) =>
+		saveHost(
+			dir,
+			paired({
+				hostName,
+				origin,
+				hostId: String(fill).repeat(16),
+				pins: { signingPublicKey: key(fill), channelPublicKey: key(fill) },
+			}),
+			fill,
+		);
+	const first = save("first", "http://box:24242", 1);
+	const box = save("box", "http://other:24242", 2);
+	const hosts = readHosts(dir);
+	expect(findHost(hosts, "box")).toEqual(box);
+	expect(findHost(hosts, "OTHER")).toEqual(box);
+	expect(findHost(hosts, first.hostId)).toEqual(first);
+	expect(findHost(hosts, "http://box:24242/")).toEqual(first);
+	save("second", "http://other:24243", 3);
+	expect(findHost(readHosts(dir), "other")).toBeUndefined();
 });
