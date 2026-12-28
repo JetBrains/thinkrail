@@ -13,6 +13,7 @@ import {
 import { captureBranch, captureSession, forkCaptured } from "./history";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
+import { shutDownSession } from "./shutdown";
 import {
 	assertSegment,
 	DEFAULT_SCOPE,
@@ -723,10 +724,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			entry.snapshot = { ...entry.snapshot, finalText };
 		}
 		try {
-			if (entry.resource)
-				await entry.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+			await shutDownSession(entry.session);
 		} finally {
-			entry.session.dispose();
 			if ("parentSessionId" in entry.record) {
 				children.delete(entry.record.sessionId);
 				byParent.get(entry.record.parentSessionId)?.delete(entry.record.sessionId);
@@ -886,11 +885,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			if (childFactories.length > 0) await session.bindExtensions({ mode: "print" });
 			return session;
 		} catch (error) {
-			try {
-				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-			} finally {
-				session.dispose();
-			}
+			await shutDownSession(session);
 			throw error;
 		}
 	}
@@ -977,11 +972,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const trustChanged =
 			current !== undefined && session.settingsManager.isProjectTrusted() !== trustOf(current);
 		if (parentClosed || trustChanged) {
-			try {
-				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-			} finally {
-				session.dispose();
-			}
+			await shutDownSession(session);
 			throw new DelegationError(
 				"unknown-parent",
 				parentClosed
@@ -1204,7 +1195,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		);
 		const semaphore = resource.semaphore;
 		if (!semaphore) {
-			session.dispose();
+			await shutDownSession(session);
 			throw new DelegationError("disposed", "Resource pacing was released");
 		}
 		const entry: ChildEntry = {
