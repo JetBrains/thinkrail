@@ -1,5 +1,11 @@
+import { compile, int, obj } from "@earendil-works/pi-schema";
+
 const REPO_API_URL = "https://api.github.com/repos/JetBrains/thinkrail";
 const STARS_TIMEOUT_MS = 2_000;
+
+const repoReply = compile(
+	obj({ stargazers_count: int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) }, { open: true }),
+);
 
 let fetchOverride: typeof fetch | null = null;
 
@@ -15,9 +21,7 @@ export async function fetchGithubStars(): Promise<number | null> {
 		});
 		if (!response.ok) return null;
 		const body: unknown = await response.json();
-		const stars =
-			typeof body === "object" && body !== null ? Reflect.get(body, "stargazers_count") : null;
-		return Number.isSafeInteger(stars) && (stars as number) >= 0 ? (stars as number) : null;
+		return repoReply.check(body) ? body.stargazers_count : null;
 	} catch {
 		return null;
 	}

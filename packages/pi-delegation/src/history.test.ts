@@ -4,6 +4,7 @@ import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai"
 import { fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { createDelegationService, DelegationError, type DelegationErrorCode } from "../index";
+import { parseTranscript } from "./history";
 
 const core = createDelegationService({});
 function assistant(
@@ -253,4 +254,187 @@ test("compaction closure uses pi replay, preserves label first-kept references a
 	manager.branch(dangling);
 	manager.appendCompaction("invalid", offPath, 100);
 	await code(capture(manager), "invalid-history");
+});
+
+test("a transcript keeps unknown fields and refuses a wrong-type known field", () => {
+	const manager = SessionManager.inMemory("/synthetic");
+	manager.appendMessage({ role: "user", content: "hi", timestamp: 1 });
+	manager.appendMessage(assistant());
+	const lines = [manager.getHeader(), ...manager.getEntries()].map((entry) => ({ ...entry }));
+	const text = (rows: unknown[]) => `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`;
+	const id = manager.getSessionId();
+	const extended = lines.map((row) => ({ ...row, added: { deep: [1] } }));
+	expect(parseTranscript(text(extended), id).entries.at(0)).toHaveProperty("added");
+	const broken = (change: (row: Record<string, unknown>) => void, at: number) =>
+		lines.map((row, index) => {
+			const copy: Record<string, unknown> = structuredClone(row);
+			if (index === at) change(copy);
+			return copy;
+		});
+	for (const rows of [
+		broken((row) => Object.assign(row, { version: 2 }), 0),
+		broken((row) => Object.assign(row, { parentSession: 5 }), 0),
+		broken((row) => Object.assign(row, { id: "" }), 1),
+		broken((row) => Object.assign(row, { timestamp: "not a date" }), 1),
+		broken((row) => Object.assign(row, { message: { role: "user", timestamp: 1, content: 5 } }), 1),
+		broken((row) => Object.assign(row, { type: "unknown" }), 2),
+		broken((row) => Object.assign(row, { parentId: "missing" }), 2),
+	]) {
+		expect(() => parseTranscript(text(rows), id)).toThrow(DelegationError);
+	}
+	expect(() => parseTranscript(`${text(lines)}\n`, id)).toThrow("Malformed transcript JSONL");
+});
+
+test("a transcript refuses each bad field, for every entry type and message role", () => {
+	const usage = {
+		input: 1,
+		output: 1,
+		cacheRead: 0,
+		cacheWrite: 0,
+		totalTokens: 2,
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+	};
+	const content = [{ type: "text", text: "a" }];
+	const message = (fields: Record<string, unknown>) => ({
+		type: "message",
+		message: { timestamp: 1, ...fields },
+	});
+	const reply = {
+		role: "assistant",
+		content,
+		api: "a",
+		provider: "p",
+		model: "m",
+		stopReason: "stop",
+		usage,
+	};
+	const toolResult = {
+		role: "toolResult",
+		toolCallId: "c",
+		toolName: "read",
+		content,
+		isError: false,
+	};
+	const bash = {
+		role: "bashExecution",
+		command: "",
+		output: "",
+		cancelled: false,
+		truncated: false,
+	};
+	const compaction = { type: "compaction", summary: "", firstKeptEntryId: "e1", tokensBefore: 1 };
+	const cases: [Record<string, unknown>, Record<string, unknown>[]][] = [
+		[
+			message(reply),
+			[
+				message({ ...reply, usage: { ...usage, input: "1" } }),
+				message({ ...reply, usage: { ...usage, cost: { ...usage.cost, total: null } } }),
+				message({ ...reply, stopReason: "done" }),
+				message({ ...reply, model: "" }),
+				message({ ...reply, content: "text" }),
+				message({ ...reply, content: [{ type: "image", data: "", mimeType: "image/png" }] }),
+				message({ ...reply, content: [{ type: "toolCall", id: "", name: "n", arguments: {} }] }),
+				message({ ...reply, content: [{ type: "toolCall", id: "i", name: "n", arguments: [] }] }),
+				message({ ...reply, errorMessage: null }),
+				message({ ...reply, deferred: { provider: "p" } }),
+				message({ ...reply, timestamp: "1" }),
+			],
+		],
+		[
+			message(toolResult),
+			[
+				message({ ...toolResult, isError: "no" }),
+				message({ ...toolResult, toolCallId: "" }),
+				message({ ...toolResult, content: "text" }),
+			],
+		],
+		[message(bash), [message({ ...bash, cancelled: 0 }), message({ ...bash, exitCode: null })]],
+		[
+			message({
+				role: "system",
+				content: "",
+				sections: { a: null },
+				toolsRemoved: [{ name: "t" }],
+			}),
+			[
+				message({ role: "system", content: "", sections: { a: 1 } }),
+				message({ role: "system", content: "", toolsRemoved: [{ name: "" }] }),
+				message({ role: "system", content: "", toolsAdded: [{ name: "t" }] }),
+			],
+		],
+		[
+			message({ role: "custom", customType: "c", content: "", display: true }),
+			[message({ role: "custom", customType: "c", content: "" })],
+		],
+		[
+			message({ role: "branchSummary", summary: "", fromId: "x" }),
+			[message({ role: "branchSummary", summary: "", fromId: "" })],
+		],
+		[
+			message({ role: "compactionSummary", summary: "", tokensBefore: 1 }),
+			[message({ role: "compactionSummary", summary: "" })],
+		],
+		[
+			compaction,
+			[
+				{ ...compaction, tokensBefore: "1" },
+				{ ...compaction, summary: null },
+				{ ...compaction, fromHook: 1 },
+				{ ...compaction, systemMessage: { role: "system" } },
+				{ ...compaction, systemMessage: { role: "user", content: "hi", timestamp: 1 } },
+			],
+		],
+		[
+			{ type: "model_change", provider: "p", modelId: "m" },
+			[{ type: "model_change", provider: "p", modelId: "" }],
+		],
+		[
+			{ type: "thinking_level_change", thinkingLevel: "low" },
+			[{ type: "thinking_level_change", thinkingLevel: "huge" }],
+		],
+		[
+			{ type: "usage", kind: "k", provider: "p", model: "m", usage },
+			[{ type: "usage", kind: "k", provider: "p", model: "m" }],
+		],
+		[
+			{ type: "branch_summary", summary: "", fromId: "x" },
+			[{ type: "branch_summary", summary: "", fromId: "x", usage: {} }],
+		],
+		[{ type: "label", targetId: "e1" }, [{ type: "label", targetId: "e1", label: null }]],
+		[{ type: "session_info" }, [{ type: "session_info", name: 1 }]],
+		[{ type: "custom", customType: "c" }, [{ type: "custom", customType: "" }]],
+		[
+			{ type: "custom_message", customType: "c", content, display: false },
+			[{ type: "custom_message", customType: "c", content: [{ type: "text" }], display: false }],
+		],
+		[
+			{ type: "context_edit", targetId: "e1", replacement: null },
+			[
+				{ type: "context_edit", targetId: "e1" },
+				{ type: "context_edit", targetId: "e1", replacement: [] },
+			],
+		],
+	];
+	const at = "2026-01-01T00:00:00.000Z";
+	const parse = (entry: Record<string, unknown>) =>
+		parseTranscript(
+			[
+				{ type: "session", version: 3, id: "s", cwd: "/", timestamp: at },
+				{
+					id: "e1",
+					parentId: null,
+					timestamp: at,
+					type: "message",
+					message: { role: "user", content: "hi", timestamp: 1 },
+				},
+				{ id: "e2", parentId: "e1", timestamp: at, ...entry },
+			]
+				.map((row) => `${JSON.stringify(row)}\n`)
+				.join(""),
+			"s",
+		);
+	for (const [valid, refused] of cases) {
+		expect(parse(valid).entries).toHaveLength(2);
+		for (const entry of refused) expect(() => parse(entry)).toThrow("Invalid entry");
+	}
 });

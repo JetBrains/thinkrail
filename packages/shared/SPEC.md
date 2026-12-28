@@ -62,7 +62,7 @@ paste into the folder, and extensions
   executable (`resolveJbcentralBin`, `readJbcentralVersion`)/version/status probing; the minimum supported version (`MINIMUM_AIR_VERSION`) and the global
   opaque PI-extension path; a one-directional auth verdict; an artifact-location watcher; `agents add pi` /
   `agents remove pi` / `login` / `update --install` / `gateway start` actions; and the per-OS official
-  install plan. It never edits PI model or credential configuration.
+  install plan. It checks the `limit --json` reply once with a private schema; a reply that fails it is `invalid-output`. It never edits PI model or credential configuration.
 - **/spawn** — `spawnSyncCaptured()` (sync capture → `{ launched, exitCode, timedOut, stdout, stderr }`;
   `timeoutMs` runs the child in its own process group (POSIX), sends the child `SIGTERM` at the deadline
   and, once it exits, `SIGKILL`s the whole group, so grandchildren holding a hang (a hook, an ssh helper)

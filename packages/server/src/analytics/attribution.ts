@@ -1,15 +1,24 @@
 import { createHash, randomBytes } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { compile, int, lit, obj, str } from "@earendil-works/pi-schema";
 import {
 	ATTRIBUTION_MAX_POLLS,
 	ATTRIBUTION_ORIGIN,
 	ATTRIBUTION_POLL_INTERVAL_MS,
 	claimIdPattern,
-	hasExactKeys,
-	isRecord,
 	parseRedeemedAttribution,
 	type RedeemedAttribution,
 } from "../persistence";
+
+const createdReply = compile(
+	obj({
+		claim_id: str(),
+		claim_url: str(),
+		expires_at: int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+	}),
+);
+const pendingReply = compile(obj({ error: lit("pending") }));
+const boundReply = compile(obj({ status: lit("bound") }));
 
 export const ATTRIBUTION_REQUEST_TIMEOUT_MS = 5_000;
 export const ATTRIBUTION_DEADLINE_MS = 9 * 60 * 1_000;
@@ -107,7 +116,7 @@ async function strictJson(response: Response, signal: AbortSignal): Promise<unkn
 
 async function postJson(
 	url: string,
-	body: unknown,
+	body: { challenge: string } | { verifier: string },
 	fetchImpl: typeof fetch,
 	parentSignal: AbortSignal,
 	timeoutMs: number,
@@ -138,8 +147,8 @@ async function postJson(
 	}
 }
 
-function claimUrl(endpoint: URL, claimId: string, value: unknown): string | undefined {
-	if (typeof value !== "string" || value !== `/attribution/claim/?id=${claimId}`) return undefined;
+function claimUrl(endpoint: URL, claimId: string, value: string): string | undefined {
+	if (value !== `/attribution/claim/?id=${claimId}`) return undefined;
 	const resolved = new URL(value, endpoint);
 	return resolved.origin === endpoint.origin ? resolved.href : undefined;
 }
@@ -175,14 +184,11 @@ export async function runAttributionClaim(
 			requestTimeoutMs,
 		);
 		const { response: createdResponse, value: created } = createdResult;
-		if (!dependencies.active() || createdResponse.status !== 201 || !isRecord(created)) return;
-		if (!hasExactKeys(created, ["claim_id", "claim_url", "expires_at"])) return;
+		if (!dependencies.active() || createdResponse.status !== 201 || !createdReply.check(created))
+			return;
 		const now = Date.now();
 		if (
-			typeof created.claim_id !== "string" ||
 			!claimIdPattern.test(created.claim_id) ||
-			typeof created.expires_at !== "number" ||
-			!Number.isSafeInteger(created.expires_at) ||
 			created.expires_at <= now ||
 			created.expires_at > now + 11 * 60 * 1_000
 		) {
@@ -214,21 +220,9 @@ export async function runAttributionClaim(
 				requestTimeoutMs,
 			);
 			const { response: statusResponse, value: status } = statusResult;
-			if (!dependencies.active() || !isRecord(status)) return;
-			if (
-				statusResponse.status === 409 &&
-				hasExactKeys(status, ["error"]) &&
-				status.error === "pending"
-			) {
-				continue;
-			}
-			if (
-				statusResponse.status !== 200 ||
-				!hasExactKeys(status, ["status"]) ||
-				status.status !== "bound"
-			) {
-				return;
-			}
+			if (!dependencies.active()) return;
+			if (statusResponse.status === 409 && pendingReply.check(status)) continue;
+			if (statusResponse.status !== 200 || !boundReply.check(status)) return;
 
 			const redeemResult = await postJson(
 				new URL(`/api/attribution/claims/${created.claim_id}/redeem`, endpoint).href,

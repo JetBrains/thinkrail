@@ -68,3 +68,27 @@ test("the doctor report names the accelerated backend", () => {
 	expect(backendFromDoctor('{"features":{}}')).toBe("cpu");
 	expect(backendFromDoctor("not json")).toBe("cpu");
 });
+
+test("a manifest pin keeps unknown fields and refuses a wrong-type or unsafe field", () => {
+	const good = loadManifest({});
+	const linux = good.runtimes["linux-x64"];
+	if (!linux) throw new Error("expected a linux pin");
+	const withExtra = parseManifest({
+		...good,
+		runtimes: { "linux-x64": { ...linux, added: { note: 1 } } },
+	});
+	expect(withExtra.runtimes["linux-x64"]).toHaveProperty("added");
+	for (const change of [
+		{ root: ".hidden" },
+		{ bytes: 0 },
+		{ bytes: 1.5 },
+		{ backend: 3 },
+		{ url: null },
+	]) {
+		expect(() =>
+			parseManifest({ ...good, runtimes: { "linux-x64": { ...linux, ...change } } }),
+		).toThrow();
+	}
+	expect(() => parseManifest([])).toThrow();
+	expect(() => parseManifest({ ...good, runtimeVersion: "" })).toThrow();
+});

@@ -1,3 +1,6 @@
+import { compile, map, obj, oneOf, opt, str, unknown } from "@earendil-works/pi-schema";
+import type { ClientErrorReport } from "@thinkrail/contracts";
+import { fieldsOf, keepValidFields } from "@thinkrail/shared/checkedJson";
 import { logger } from "../log";
 import {
 	type AcquisitionRecord,
@@ -209,14 +212,6 @@ export interface ErrorReport {
 	chunkIds?: Record<string, string>;
 }
 
-export interface ClientErrorInput {
-	kind?: unknown;
-	type?: unknown;
-	stack?: unknown;
-	boundary?: unknown;
-	chunkIds?: unknown;
-}
-
 const MAX_ERROR_REPORTS = 100;
 const MAX_ERROR_REPORTS_PER_SOURCE = 50;
 const ERROR_DEDUPE_MS = 60_000;
@@ -318,24 +313,33 @@ export async function reportFatalError(error: unknown, kind?: FatalErrorKind): P
 	}
 }
 
-const CLIENT_ERROR_KINDS = new Set(["render", "window", "rejection"]);
+const optText = opt(str());
+const clientReport = compile(
+	obj(
+		fieldsOf<ClientErrorReport>()({
+			kind: opt(oneOf(["render", "window", "rejection"])),
+			type: optText,
+			stack: optText,
+			boundary: optText,
+			chunkIds: opt(map(unknown())),
+		}),
+		{ open: true },
+	),
+);
 
-function boundedString(value: unknown, max: number): string {
-	return typeof value === "string" ? value.slice(0, max) : "";
-}
-
-function clientError(input: ClientErrorInput): Error {
+function clientError({ type, stack }: { type?: string; stack?: string }): Error {
 	const error = new Error();
-	error.name = boundedString(input.type, 128) || "Error";
-	error.stack = toV8Stack(boundedString(input.stack, 16_000));
+	error.name = (type ?? "").slice(0, 128) || "Error";
+	error.stack = toV8Stack((stack ?? "").slice(0, 16_000));
 	return error;
 }
 
 const MAX_CLIENT_CHUNK_IDS = 20;
 
-function clientChunkIds(value: unknown): Record<string, string> | undefined {
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-	const entries = Object.entries(value)
+function clientChunkIds(
+	value: Record<string, unknown> | undefined,
+): Record<string, string> | undefined {
+	const entries = Object.entries(value ?? {})
 		.filter(
 			(entry): entry is [string, string] =>
 				entry[0].length <= 2_048 && typeof entry[1] === "string" && entry[1].length <= 64,
@@ -344,12 +348,12 @@ function clientChunkIds(value: unknown): Record<string, string> | undefined {
 	return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-export function reportClientError(input: ClientErrorInput): void {
-	const kind =
-		typeof input.kind === "string" && CLIENT_ERROR_KINDS.has(input.kind) ? input.kind : "window";
-	const boundary = boundedString(input.boundary, 64).trim().replace(/\s+/g, "_");
-	const chunkIds = clientChunkIds(input.chunkIds);
-	reportError(clientError(input), {
+export function reportClientError(input: unknown): void {
+	const report = keepValidFields(input, clientReport) ?? {};
+	const kind = report.kind ?? "window";
+	const boundary = (report.boundary ?? "").slice(0, 64).trim().replace(/\s+/g, "_");
+	const chunkIds = clientChunkIds(report.chunkIds);
+	reportError(clientError(report), {
 		source: "ui",
 		handled: kind === "render",
 		scope: boundary ? `${kind}:${boundary}` : kind,

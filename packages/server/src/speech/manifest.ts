@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { compile, int, map, obj, type Static, str, unknown } from "@earendil-works/pi-schema";
 import { isSpeechModel, type SpeechModel } from "@thinkrail/contracts";
 
 export type SpeechTarget =
@@ -8,21 +9,23 @@ export type SpeechTarget =
 	| "linux-arm64"
 	| "win32-x64";
 
-export interface SpeechArtifact {
-	url: string;
-	sha256: string;
-	bytes: number;
-}
+const open = { open: true } as const;
+const SafeName = str({ pattern: "^[A-Za-z0-9_-][A-Za-z0-9._-]*$" });
+const safeName = compile(SafeName);
 
-export interface RuntimePin extends SpeechArtifact {
-	root: string;
-	backend: string;
-}
-
-export interface ModelPin extends SpeechArtifact {
-	fileName: string;
-	language: string;
-}
+const artifact = {
+	url: str(),
+	sha256: str({ pattern: "^[0-9a-f]{64}$" }),
+	bytes: int({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+};
+const RuntimePin = obj({ ...artifact, root: SafeName, backend: str() }, open);
+const ModelPin = obj({ ...artifact, fileName: SafeName, language: str() }, open);
+export type RuntimePin = Static<typeof RuntimePin>;
+export type ModelPin = Static<typeof ModelPin>;
+export type SpeechArtifact = Pick<RuntimePin, keyof typeof artifact>;
+const runtimePin = compile(RuntimePin);
+const modelPin = compile(ModelPin);
+const jsonObject = compile(map(unknown()));
 
 export interface SpeechManifest {
 	runtimeVersion: string;
@@ -113,40 +116,6 @@ export function hostTarget(
 	return null;
 }
 
-function isArtifact(value: unknown): value is SpeechArtifact {
-	if (typeof value !== "object" || value === null) return false;
-	const sha256 = Reflect.get(value, "sha256");
-	const bytes = Reflect.get(value, "bytes");
-	return (
-		typeof Reflect.get(value, "url") === "string" &&
-		typeof sha256 === "string" &&
-		/^[0-9a-f]{64}$/.test(sha256) &&
-		typeof bytes === "number" &&
-		Number.isSafeInteger(bytes) &&
-		bytes > 0
-	);
-}
-
-function isSafeName(value: unknown): value is string {
-	return typeof value === "string" && /^[A-Za-z0-9._-]+$/.test(value) && !value.startsWith(".");
-}
-
-function isRuntimePin(value: unknown): value is RuntimePin {
-	return (
-		isArtifact(value) &&
-		isSafeName(Reflect.get(value, "root")) &&
-		typeof Reflect.get(value, "backend") === "string"
-	);
-}
-
-function isModelPin(value: unknown): value is ModelPin {
-	return (
-		isArtifact(value) &&
-		isSafeName(Reflect.get(value, "fileName")) &&
-		typeof Reflect.get(value, "language") === "string"
-	);
-}
-
 const SPEECH_TARGETS: readonly SpeechTarget[] = [
 	"darwin-arm64",
 	"darwin-x64",
@@ -159,25 +128,21 @@ function isSpeechTarget(value: string): value is SpeechTarget {
 	return SPEECH_TARGETS.some((target) => target === value);
 }
 
-function modelPin(models: object, model: SpeechModel): ModelPin {
-	const pin = Reflect.get(models, model);
-	if (!isModelPin(pin)) throw new Error(`speech manifest: bad model ${model}`);
+function pinFor(models: Record<string, unknown>, model: SpeechModel): ModelPin {
+	const pin = models[model];
+	if (!modelPin.check(pin)) throw new Error(`speech manifest: bad model ${model}`);
 	return pin;
 }
 
 export function parseManifest(value: unknown): SpeechManifest {
-	if (typeof value !== "object" || value === null)
-		throw new Error("speech manifest: not an object");
-	const runtimeVersion = Reflect.get(value, "runtimeVersion");
-	const runtimes = Reflect.get(value, "runtimes");
-	const models = Reflect.get(value, "models");
-	if (!isSafeName(runtimeVersion)) throw new Error("speech manifest: bad runtimeVersion");
-	if (typeof runtimes !== "object" || runtimes === null)
-		throw new Error("speech manifest: runtimes");
-	if (typeof models !== "object" || models === null) throw new Error("speech manifest: models");
+	if (!jsonObject.check(value)) throw new Error("speech manifest: not an object");
+	const { runtimeVersion, runtimes, models } = value;
+	if (!safeName.check(runtimeVersion)) throw new Error("speech manifest: bad runtimeVersion");
+	if (!jsonObject.check(runtimes)) throw new Error("speech manifest: runtimes");
+	if (!jsonObject.check(models)) throw new Error("speech manifest: models");
 	const parsedRuntimes: Partial<Record<SpeechTarget, RuntimePin>> = {};
 	for (const [target, pin] of Object.entries(runtimes)) {
-		if (!isSpeechTarget(target) || !isRuntimePin(pin)) {
+		if (!isSpeechTarget(target) || !runtimePin.check(pin)) {
 			throw new Error(`speech manifest: bad runtime ${target}`);
 		}
 		parsedRuntimes[target] = pin;
@@ -189,8 +154,8 @@ export function parseManifest(value: unknown): SpeechManifest {
 		runtimeVersion,
 		runtimes: parsedRuntimes,
 		models: {
-			multilingual: modelPin(models, "multilingual"),
-			english: modelPin(models, "english"),
+			multilingual: pinFor(models, "multilingual"),
+			english: pinFor(models, "english"),
 		},
 	};
 }
