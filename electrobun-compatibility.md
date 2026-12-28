@@ -211,6 +211,19 @@ stays the list of what it re-checks.
   made and the app never became ready. In that mode only, the shell preload runs frames on a timer.
   **Removal gate:** `<electrobun-webview>` creates its view without an animation frame. Verify the desktop
   smoke with the helper removed.
+- **A surface's size.** Owner [[submodule-web-host-shell]], `SurfaceFrame.tsx`. Electrobun adds an unlayered
+  `electrobun-webview { width: 800px; height: 300px }` to the page's head, first so that app styles win. Tailwind's
+  utilities are in a cascade layer, and an unlayered rule beats every layer, so a surface covered only
+  800x300 of its window. The tag's `size-full!` is important for that reason alone. **Removal gate:** the default
+  size is in a cascade layer, or gone. Verify the "fills the window" case of
+  `e2e/host-shell.spec.ts` against the rule the new SDK injects (`api/preload/webviewTag.ts`).
+- **A surface resized while hidden (Linux).** Owner [[submodule-web-host-shell]], `SurfaceFrame.tsx`. On Linux a
+  hidden view's new size never reaches its page, and asking again for the same size after it is shown changes
+  nothing. So after the first server was added, the Hosts column appeared and this computer's page stayed as wide as
+  the window, its right side cut off. A view whose area changed while hidden is made one pixel shorter for 100 ms
+  once shown, which is a real size change. Seen and fixed in the real app on Debian 13 (Electrobun 2.0.8).
+  **Removal gate:** a view resized while hidden has its new size when shown. Verify in the Linux app: add a
+  first server, then go back to this computer.
 - **The shell page's `viewsRoot`.** Owner [[module-desktop]], `index.ts`. Electrobun 2.0.5 resolves
   `views://` against the process cwd, which startup leaves for the user's home (§ Leaving the bundle
   directory), so the shell window passes `viewsRoot: PATHS.VIEWS_FOLDER`; without it `views://web/shell.html`

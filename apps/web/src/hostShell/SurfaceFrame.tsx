@@ -22,6 +22,9 @@ interface WebviewTag extends HTMLElement {
 }
 
 const WEBVIEW_TAG = "electrobun-webview";
+const FILLS_AREA = "block size-full!";
+const ONE_PIXEL_SHORT = "block h-[calc(100%-1px)]! w-full!";
+const NATIVE_RESIZE_MS = 100;
 
 /** Electrobun's nested native webview: present in the desktop's shell window only. */
 export function hasNativeWebviews(): boolean {
@@ -68,7 +71,7 @@ function mountWebview(
 	tag.setAttribute("src", url);
 	if (preload) tag.setAttribute("preload", preload);
 	if (host.kind !== "local") tag.setAttribute("sandbox", "");
-	tag.className = "block size-full";
+	tag.className = FILLS_AREA;
 	let current = host.surfaceOrigin;
 	const follow = (event: CustomEvent) => {
 		current = originOf(event.detail) ?? current;
@@ -77,8 +80,23 @@ function mountWebview(
 	tag.on("dom-ready", follow);
 	tag.on("host-message", (event) => accept(event.detail, current));
 	let visible = true;
+	let hiddenAt: string | null = null;
+	let refit: ReturnType<typeof setTimeout> | undefined;
+	const area = () => `${container.clientWidth}x${container.clientHeight}`;
+	const settle = () => {
+		tag.className = FILLS_AREA;
+		hiddenAt = null;
+	};
 	const apply = () => {
-		if (tag.webviewId !== null) tag.toggleHidden(!visible);
+		if (tag.webviewId === null) return;
+		clearTimeout(refit);
+		tag.toggleHidden(!visible);
+		if (!visible) hiddenAt ??= area();
+		else if (hiddenAt === null || hiddenAt === area()) settle();
+		else {
+			tag.className = ONE_PIXEL_SHORT;
+			refit = setTimeout(settle, NATIVE_RESIZE_MS);
+		}
 	};
 	const initialized = new MutationObserver(apply);
 	initialized.observe(tag, { attributes: true, attributeFilter: ["id"] });
@@ -94,6 +112,7 @@ function mountWebview(
 		},
 		dispose: () => {
 			initialized.disconnect();
+			clearTimeout(refit);
 			tag.remove();
 		},
 	};
