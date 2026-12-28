@@ -471,7 +471,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     `WireCustomMessage.customType` itself stays
     `string` — the namespace is open (any pi extension can mint custom messages and they all cross the
     wire), so strictness lives at the producer + the guard, which validates the details *shape* (wire
-    data is untrusted — another process, possibly another protocol version). The first interactive tool
+    data is untrusted — another process, possibly another protocol version). **`isExtensionNoticeMessage`**
+    matches a displayed message of a type no guard here owns, which the chat shows as a plain notice. The first interactive tool
     is the ask-user-question extension's ([[module-ext-ask-user-question]]), answered through the host's
     mailbox (server `agent/toolResponses` — see its SPEC for the design rationale); the chat renders the
     card **inline** and replies via `session.respondToTool` (correlated by the tool call id; the value is

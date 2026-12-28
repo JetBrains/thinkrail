@@ -51,7 +51,7 @@ export type ActivityStep = RoutineToolStep | ThinkingStep;
 
 export type ChatRow =
 	| { kind: "user"; id: string; message: WireUserMessage; attachmentNames?: string[] }
-	| { kind: "system"; id: string; text: string }
+	| { kind: "system"; id: string; text: string; label?: string }
 	| {
 			kind: "error";
 			id: string;
@@ -358,7 +358,13 @@ export function deriveRows(
 					});
 					break;
 				case "system":
-					if (turn.text !== undefined) rows.push({ kind: "system", id: turn.id, text: turn.text });
+					if (turn.text !== undefined)
+						rows.push({
+							kind: "system",
+							id: turn.id,
+							text: turn.text,
+							...(turn.label ? { label: turn.label } : {}),
+						});
 					break;
 				case "error":
 					rows.push({

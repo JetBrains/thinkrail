@@ -5,6 +5,7 @@ import {
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isExtensionNoticeMessage,
 	isRetriedAttempt,
 	isSubagentCompletionMessage,
 	isTodoReviewFixMessage,
@@ -115,6 +116,14 @@ export function messagesToRuntime(
 				id: turnId,
 				details: message.details,
 				timestamp: message.timestamp,
+			});
+		} else if (isExtensionNoticeMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "system",
+				id: turnId,
+				text: customMessageText(message.content),
+				label: message.customType,
 			});
 		}
 		turnIdByMessageIndex.push(turnId);

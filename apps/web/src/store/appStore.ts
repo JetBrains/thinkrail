@@ -62,6 +62,7 @@ import {
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isExtensionNoticeMessage,
 	isLineWidth,
 	isLocalePreference,
 	isProjectsFolder,
@@ -996,6 +997,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							id: randomUuid(),
 							details: event.message.details,
 							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isExtensionNoticeMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "system",
+							id: randomUuid(),
+							text: customMessageText(event.message.content),
+							label: event.message.customType,
 						},
 					],
 				};
