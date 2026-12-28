@@ -100,6 +100,23 @@ test("a trailing running compaction outranks assistant fallbacks — the footer 
 	expect(streamStatus(settled, null)).toEqual({ phase: "working" });
 });
 
+test("an extension notice does not hide a running compaction, a retry or a tool call", () => {
+	const notice: ChatTurn = { kind: "system", id: "n1", text: "Heads up", label: "ext" };
+	const retry: ChatTurn = {
+		kind: "retry",
+		id: "r1",
+		source: "turn",
+		attempt: 2,
+		maxAttempts: 3,
+		delayMs: 4000,
+	};
+	const call = assistant("a1", [{ type: "toolCall", id: "t1", name: "bash", arguments: {} }]);
+	const phase = (turn: ChatTurn) => streamStatus([turn, notice], null).phase;
+	expect(phase({ kind: "compaction", id: "c1", status: "running" })).toBe("compacting");
+	expect(phase(retry)).toBe("retrying");
+	expect(phase(call)).toBe("running-tool");
+});
+
 test("a trailing retry, an awaited answer and a subagent call each name their own beat", () => {
 	const retry: ChatTurn = {
 		kind: "retry",

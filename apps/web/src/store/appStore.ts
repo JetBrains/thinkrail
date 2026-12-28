@@ -89,7 +89,7 @@ import type { LoginState } from "../auth";
 import { assistantFailure } from "../chat/assistantFailure";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
 import type { HydratedRuntime } from "../chat/hydrate";
-import { insertRoundCloser, isNoticeTurn, settledRunSlice } from "../chat/roundCloser";
+import { insertRoundCloser, lastNonNoticeTurn, settledRunSlice } from "../chat/roundCloser";
 import type {
 	ChatAttachment,
 	ChatTurn,
@@ -879,7 +879,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				const message = event.message;
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
-				const last = rt.turns.findLast((turn) => !isNoticeTurn(turn));
+				const last = lastNonNoticeTurn(rt.turns);
 				if (last?.kind === "user") {
 					const optimisticText = userText(last.message.content);
 					const invocation = parseSkillInvocation(text);
