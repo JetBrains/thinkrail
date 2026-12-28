@@ -1,6 +1,12 @@
 import { RiFileEditLine, RiFlowChart, RiRepeatLine } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	FileCell,
 	FileDetail,
@@ -10,12 +16,6 @@ import type {
 	SessionFiles,
 	SessionOverview,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { Toolbar } from "@thinkrail/ui/toolbar";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { FigureBadge, FigureDetails, type Sources } from "../FigureCell";
 import { formatClock, formatCount, formatDateTime } from "../format";
@@ -230,7 +230,7 @@ function Matrix({
 								data-path={row.path}
 								data-rework={row.rework ? "true" : undefined}
 								className={cn(
-									"h-24 border-border-default border-b",
+									"h-panel-row border-border-default border-b",
 									row.path === selected && "bg-control-bg-selected",
 								)}
 							>
@@ -248,7 +248,7 @@ function Matrix({
 										tabIndex={row.path === active ? 0 : -1}
 										onClick={() => onSelect(row.path)}
 										className={cn(
-											"flex h-24 w-full min-w-0 items-center px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
+											"flex h-panel-row w-full min-w-0 items-center px-8 text-left hover:bg-control-bg-hovered focus-visible:focus-ring-inset",
 											row.path === selected && "bg-control-bg-selected",
 										)}
 									>

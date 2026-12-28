@@ -1,4 +1,5 @@
 import type { SessionAnalysis } from "@thinkrail/pi-session-insights/core";
+import { AXIS_HEIGHT, OVERVIEW_HEIGHT } from "../chartBands";
 import {
 	type BandPick,
 	bandSteps,
@@ -8,7 +9,7 @@ import {
 	hitSkillRow,
 	strokeDashedRect,
 } from "./bands";
-import { type Frame, hitTest, layoutFrame, mergePixels, type PixelSpan, ROW_HEIGHT } from "./frame";
+import { type Frame, hitTest, layoutFrame, mergePixels, type PixelSpan } from "./frame";
 import { isFailure, runStart, seriesOf, type TraceModel } from "./model";
 import type { Palette } from "./palette";
 import { type AxisBreak, type TimeScale, tickMemo, type View } from "./scale";
@@ -19,8 +20,8 @@ export interface HeaderBand {
 	height: number;
 }
 
-const OVERVIEW_BAND: HeaderBand = { key: "overview", height: 28 };
-const AXIS_BAND: HeaderBand = { key: "axis", height: 22 };
+const OVERVIEW_BAND: HeaderBand = { key: "overview", height: OVERVIEW_HEIGHT };
+const AXIS_BAND: HeaderBand = { key: "axis", height: AXIS_HEIGHT };
 export const BAND_HEIGHT = 18;
 export const HEADER_BANDS: readonly HeaderBand[] = [OVERVIEW_BAND, AXIS_BAND];
 
@@ -83,6 +84,8 @@ export interface GanttState {
 	/** Focus mode: rows outside are dimmed. */
 	keep: Uint8Array | null;
 	flows: readonly Flow[];
+	/** The tree's row height: the body's rows, hit testing and the overlay share it. */
+	rowHeight: number;
 }
 
 interface Size {
@@ -198,7 +201,8 @@ export class GanttEngine {
 	}
 
 	hitAt(x: number, y: number) {
-		return this.frame ? hitTest(this.frame, this.scrollTop, x, y) : null;
+		const { frame, state } = this;
+		return frame && state ? hitTest(frame, state.rowHeight, this.scrollTop, x, y) : null;
 	}
 
 	/** The plan step or skill under a point of the header, if a band is there. */
@@ -244,6 +248,7 @@ export class GanttEngine {
 		const context = sizeCanvas(this.body, this.size);
 		if (!context || !state || !palette || !text) return;
 		const { width, height } = this.size;
+		const { rowHeight } = state;
 		context.clearRect(0, 0, width, height);
 		this.frame = layoutFrame({ ...state, width, height, scrollTop: this.scrollTop });
 		const frame = this.frame;
@@ -260,37 +265,37 @@ export class GanttEngine {
 			context.fillRect(Math.round(tick.x), 0, 1, height);
 		context.font = text.font;
 		context.textBaseline = "middle";
-		const first = Math.max(0, Math.floor(this.scrollTop / ROW_HEIGHT));
-		const last = Math.min(state.rows.length, Math.ceil((this.scrollTop + height) / ROW_HEIGHT) + 1);
+		const first = Math.max(0, Math.floor(this.scrollTop / rowHeight));
+		const last = Math.min(state.rows.length, Math.ceil((this.scrollTop + height) / rowHeight) + 1);
 		for (let row = first; row < last; row++) {
 			const value = state.rows[row];
 			if (value === undefined || value >= 0) continue;
-			const y = row * ROW_HEIGHT - this.scrollTop;
+			const y = row * rowHeight - this.scrollTop;
 			context.fillStyle = palette.grid;
 			context.globalAlpha = 0.4;
-			context.fillRect(0, y + 2, width, ROW_HEIGHT - 4);
+			context.fillRect(0, y + 2, width, rowHeight - 4);
 			context.globalAlpha = 1;
 			context.fillStyle = palette.subtle;
 			clipText(
 				context,
 				text.hidden(state.runs.get(runStart(value)) ?? 0),
 				8,
-				y + ROW_HEIGHT / 2,
+				y + rowHeight / 2,
 				width - 16,
 			);
 		}
 		for (const bar of frame.bars) {
-			const y = bar.row * ROW_HEIGHT - this.scrollTop;
+			const y = bar.row * rowHeight - this.scrollTop;
 			context.globalAlpha = 0.6;
 			context.fillStyle = palette.grid;
-			context.fillRect(0, y + ROW_HEIGHT - 1, width, 1);
+			context.fillRect(0, y + rowHeight - 1, width, 1);
 			context.globalAlpha = 1;
 			const fade = state.keep !== null && !state.keep[bar.event] ? 0.28 : 1;
 			context.globalAlpha = fade;
 			if (state.hits.has(bar.event)) {
 				context.globalAlpha = 0.18 * fade;
 				context.fillStyle = palette.warning;
-				context.fillRect(0, y, width, ROW_HEIGHT);
+				context.fillRect(0, y, width, rowHeight);
 				context.globalAlpha = fade;
 			}
 			const color = bar.error
@@ -299,20 +304,19 @@ export class GanttEngine {
 					? palette.series[bar.series]
 					: palette.muted;
 			const top = y + 6;
-			const tall = ROW_HEIGHT - 12;
-			const middle = y + ROW_HEIGHT / 2;
+			const tall = rowHeight - 12;
+			const middle = y + rowHeight / 2;
 			switch (bar.shape) {
 				case "extent": {
 					const event = state.model.at(bar.event);
 					const fill = event?.kind === "turn" ? palette.series.primary : color;
 					context.fillStyle = fill;
 					context.globalAlpha = 0.14 * fade;
-					context.fillRect(bar.x0, y + 4, Math.max(2, bar.x1 - bar.x0), ROW_HEIGHT - 8);
+					context.fillRect(bar.x0, y + 4, Math.max(2, bar.x1 - bar.x0), rowHeight - 8);
 					context.globalAlpha = 0.8 * fade;
 					context.fillRect(bar.x0, y + 4, Math.max(2, bar.x1 - bar.x0), 2);
 					context.globalAlpha = fade;
-					if (event?.kind === "turn")
-						context.fillRect(Math.round(bar.x0), y + 3, 2, ROW_HEIGHT - 6);
+					if (event?.kind === "turn") context.fillRect(Math.round(bar.x0), y + 3, 2, rowHeight - 6);
 					break;
 				}
 				case "point": {
@@ -320,7 +324,7 @@ export class GanttEngine {
 					context.beginPath();
 					context.moveTo(bar.x0, y + 6);
 					context.lineTo(bar.x0 + 4, middle);
-					context.lineTo(bar.x0, y + ROW_HEIGHT - 6);
+					context.lineTo(bar.x0, y + rowHeight - 6);
 					context.lineTo(bar.x0 - 4, middle);
 					context.closePath();
 					context.fill();
@@ -371,9 +375,9 @@ export class GanttEngine {
 			context.globalAlpha = 1;
 		}
 		for (const tick of frame.ticks) {
-			const y = tick.row * ROW_HEIGHT - this.scrollTop;
+			const y = tick.row * rowHeight - this.scrollTop;
 			context.fillStyle = tick.error ? palette.error : palette.series[tick.series];
-			context.fillRect(tick.x, y + 9, tick.width, ROW_HEIGHT - 16);
+			context.fillRect(tick.x, y + 9, tick.width, rowHeight - 16);
 		}
 	}
 
@@ -382,27 +386,28 @@ export class GanttEngine {
 		const context = sizeCanvas(this.overlay, this.size);
 		if (!context || !state || !palette || !text) return;
 		const { width, height } = this.size;
+		const { rowHeight } = state;
 		context.clearRect(0, 0, width, height);
 		const hoverRow = this.hover?.row ?? -1;
 		if (hoverRow >= 0) {
 			context.globalAlpha = 0.5;
 			context.fillStyle = palette.selected;
-			context.fillRect(0, hoverRow * ROW_HEIGHT - this.scrollTop, width, ROW_HEIGHT);
+			context.fillRect(0, hoverRow * rowHeight - this.scrollTop, width, rowHeight);
 			context.globalAlpha = 1;
 		}
 		const selectedRow = state.rows.indexOf(state.selected);
 		const event = state.model.at(state.selected);
 		if (selectedRow >= 0 && event) {
-			const y = selectedRow * ROW_HEIGHT - this.scrollTop;
+			const y = selectedRow * rowHeight - this.scrollTop;
 			context.globalAlpha = 0.6;
 			context.fillStyle = palette.selected;
-			context.fillRect(0, y, width, ROW_HEIGHT);
+			context.fillRect(0, y, width, rowHeight);
 			context.globalAlpha = 1;
 			const x0 = this.x(state.scale.toUnit(event.t0));
 			const x1 = Math.max(x0, this.x(state.scale.toUnit(event.t1)));
 			context.strokeStyle = palette.focus;
 			context.lineWidth = 1.5;
-			context.strokeRect(x0 - 2.5, y + 2.5, Math.max(4, x1 - x0) + 5, ROW_HEIGHT - 5);
+			context.strokeRect(x0 - 2.5, y + 2.5, Math.max(4, x1 - x0) + 5, rowHeight - 5);
 			context.lineWidth = 1;
 		}
 		this.drawFlows(context, state, palette);
@@ -434,7 +439,7 @@ export class GanttEngine {
 				const w = context.measureText(label).width + 12;
 				const top = Math.min(
 					height - 22,
-					this.hover.row * ROW_HEIGHT - this.scrollTop + ROW_HEIGHT + 2,
+					this.hover.row * rowHeight - this.scrollTop + rowHeight + 2,
 				);
 				const left = Math.min(width - w - 2, Math.max(2, this.hover.x + 8));
 				context.fillStyle = palette.canvas;
@@ -457,8 +462,8 @@ export class GanttEngine {
 			if (fromRow < 0 || toRow < 0) continue;
 			const x0 = this.x(state.scale.toUnit(flow.from.t));
 			const x1 = this.x(state.scale.toUnit(flow.to.t));
-			const y0 = fromRow * ROW_HEIGHT - this.scrollTop + ROW_HEIGHT / 2;
-			const y1 = toRow * ROW_HEIGHT - this.scrollTop + ROW_HEIGHT / 2;
+			const y0 = (fromRow + 0.5) * state.rowHeight - this.scrollTop;
+			const y1 = (toRow + 0.5) * state.rowHeight - this.scrollTop;
 			context.strokeStyle = flow.tone === "spawn" ? palette.series["series-6"] : palette.success;
 			context.fillStyle = context.strokeStyle;
 			context.lineWidth = 1.5;

@@ -1,0 +1,35 @@
+name: Stable release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: How to derive the new version
+        required: true
+        type: choice
+        options: [patch, minor, major, explicit]
+      version:
+        description: Explicit version X.Y.Z (only when bump=explicit)
+        type: string
+        default: ""
+
+permissions: {}
+
+jobs:
+  release:
+    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main' && vars.RELEASES_ENABLED == 'true'
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/_release.yml
+    secrets:
+      POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
+      POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+    with:
+      channel: stable
+      bump: ${{ inputs.bump }}
+      version: ${{ inputs.version }}
+      publish: true

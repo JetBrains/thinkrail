@@ -77,7 +77,7 @@ export function findGlobalCentralArtifact(): string {
 	const source = jbcentralExtensionPath();
 	if (!existsSync(source) || !statSync(source).isFile()) {
 		throw new Error(
-			"Real-Central E2E requires a global Central extension. Run `central add pi` outside the suite, then retry.",
+			"Real-Central E2E requires a global Central extension. Run `air agents add pi` outside the suite, then retry.",
 		);
 	}
 	return source;

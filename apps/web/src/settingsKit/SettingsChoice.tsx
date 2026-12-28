@@ -28,6 +28,7 @@ export interface SettingsChoiceProps<T extends string> {
 	layout?: SettingsChoiceLayout;
 	cost?: SettingsChoiceCost;
 	disabled?: boolean;
+	density?: boolean;
 	testId?: string;
 }
 
@@ -79,7 +80,7 @@ const GROUP_CLASS: Record<SettingsChoiceLayout, string> = {
 	cards: "flex flex-col gap-4 rounded-md",
 };
 
-function optionClass(layout: SettingsChoiceLayout, selected: boolean): string {
+function optionClass(layout: SettingsChoiceLayout, selected: boolean, density: boolean): string {
 	if (layout === "segmented") {
 		return cn(
 			"flex h-32 items-center gap-4 px-12 tr-text-ui transition-colors focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:text-text-default",
@@ -90,7 +91,8 @@ function optionClass(layout: SettingsChoiceLayout, selected: boolean): string {
 	}
 	if (layout === "list") {
 		return cn(
-			"flex w-full items-center gap-8 rounded-sm px-8 py-6 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
+			"flex w-full items-center gap-8 rounded-sm px-8 text-left tr-text-ui transition-colors enabled:hover:bg-control-bg-hovered focus-visible:focus-ring-inset disabled:text-control-disabled-text disabled:[&_span]:text-inherit disabled:[&_svg]:text-inherit data-[pending=true]:bg-feedback-warning-subtle data-[pending=true]:hover:bg-feedback-warning-subtle",
+			density ? "min-h-menu-row" : "min-h-32",
 			selected ? "bg-control-bg-selected text-text-default" : "text-text-muted",
 		);
 	}
@@ -125,6 +127,7 @@ export function SettingsChoiceGroup<T extends string>({
 	layout = "segmented",
 	cost = "cheap",
 	disabled = false,
+	density = true,
 	testId,
 	waiting,
 	onApply,
@@ -165,7 +168,7 @@ export function SettingsChoiceGroup<T extends string>({
 							data-active={selected}
 							data-pending={isPending || undefined}
 							data-testid={option.testId}
-							className={optionClass(layout, selected)}
+							className={optionClass(layout, selected, density)}
 							onClick={() => onApply(option.id)}
 						>
 							{layout === "segmented" ? (
@@ -177,7 +180,12 @@ export function SettingsChoiceGroup<T extends string>({
 								</>
 							) : (
 								<>
-									<span className="flex min-w-0 flex-1 flex-col">
+									<span
+										className={cn(
+											"flex min-w-0 flex-1 flex-col",
+											layout === "list" && option.description && "py-2",
+										)}
+									>
 										<span
 											className={cn(
 												"flex flex-wrap items-center gap-4 wrap-anywhere",

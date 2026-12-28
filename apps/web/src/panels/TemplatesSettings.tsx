@@ -12,8 +12,10 @@ import { useEffect, useState } from "react";
 import { TemplateEditorDialog } from "@/chat/TemplateEditorDialog";
 import { assembleTemplate } from "@/prompt";
 import {
-	SETTINGS_LIST_PRIMARY,
+	SETTINGS_LIST_LINE_PRIMARY,
+	SETTINGS_LIST_LINE_ROW,
 	SETTINGS_LIST_ROW,
+	SETTINGS_LIST_ROW_PRIMARY,
 	SettingsGroup,
 	type SettingsGroupAction,
 	SettingsLine,
@@ -466,13 +468,13 @@ function TemplateRow({
 			data-testid="template-row"
 			data-name={template.name}
 			data-scope={template.scope}
-			className={SETTINGS_LIST_ROW}
+			className={template.description ? SETTINGS_LIST_ROW : SETTINGS_LIST_LINE_ROW}
 		>
 			<button
 				type="button"
 				{...primaryProps}
 				data-testid="template-edit"
-				className={SETTINGS_LIST_PRIMARY}
+				className={template.description ? SETTINGS_LIST_ROW_PRIMARY : SETTINGS_LIST_LINE_PRIMARY}
 				onClick={onEdit}
 			>
 				<span className="wrap-anywhere tr-text-ui text-text-default">{template.name}</span>
@@ -485,6 +487,7 @@ function TemplateRow({
 			{onOpenFile ? (
 				<IconButton
 					icon={FileText}
+					size="s"
 					label={t("settings.templates.openAsFile")}
 					{...sideProps}
 					data-testid="template-open-file"
@@ -493,6 +496,7 @@ function TemplateRow({
 			) : null}
 			<IconButton
 				icon={Trash2}
+				size="s"
 				label={t("common.delete")}
 				{...sideProps}
 				data-testid="template-delete"

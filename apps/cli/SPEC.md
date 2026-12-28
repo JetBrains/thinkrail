@@ -57,8 +57,8 @@ deliberately **not** parsed here — the host's analytics module is its single r
 A compiled `stable`/`nightly` binary in the supported `<prefix>/bin/thinkrail[.exe]` layout supplies `bootHost`
 with one optional periodic update-notice producer; source and `dev` identities and manually placed binaries do
 not expose the capability. After the host is ready it performs a bounded lookup
-immediately and every six hours on the baked channel with the same GitHub rules as the installers: stable reads
-`releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
+immediately and every six hours on the baked channel with the same GitHub rules as the installers, reading the
+release list through `https://install.thinkrail.ai/releases`: stable reads `releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
 strictly newer version produces `{ currentVersion, availableVersion, channel }` state; discovery failure and
 no-update are silent. A different newer release may replace available or failed state, but successful execution
 latches until host restart so the still-running old process can neither rediscover nor install another release.
@@ -102,8 +102,9 @@ layout—including a directly run release asset such as `thinkrail-linux-x64`—
 rather than installing under `.local`; that preflight also withholds the host update capability. Version/channel
 combinations are validated after resolution. The planning functions remain pure and unit-tested; only installer
 fetch and execution touch IO.
-`THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL` override the installer URLs (testing /
-forks). See `module-ci-release` for the installers themselves.
+Every update address in the binary is on `install.thinkrail.ai`, so a repository move cannot strand an installed
+CLI ([[module-ci-release]] § CLI installation). `THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL`
+override the installer URLs (testing / forks). See `module-ci-release` for the installers themselves.
 
 ## Uninstall (`thinkrail uninstall`)
 
@@ -297,12 +298,12 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   allowlisting them by chunk name would churn on every pi release.
 - **The smoke's fixtures are host-OS-shaped, not POSIX-shaped.** Every one of them was a Windows failure
   in a green-on-Linux suite:
-  - The **fake Central CLI is compiled** (`bun build --compile` into `central`/`central.exe`), not written
+  - The **fake Air CLI is compiled** (`bun build --compile` into `air`/`air.exe`), not written
     as a `#!/bin/sh` script: the host only feeds the synthetic extension to PI when `inspectJbcentral`
-    resolves *and spawns* a `central` reporting a supported version, and Windows can neither resolve an
+    resolves *and spawns* an `air` reporting a supported version, and Windows can neither resolve an
     extensionless file as an executable nor `CreateProcess` a shell script. A `.cmd` shim was rejected —
     `Bun.spawn` cannot launch a batch file without a `cmd.exe` wrapper, and it splits the fixture per shell
-    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `central <semver>`,
+    dialect. Its argv surface stays the reviewed one: `--version` prints a synthetic `air <semver> (commit: …)` signature line,
     everything else exits non-zero (so the background `status` probe stays an `unknown` observation).
   - The **pi-free `PATH` is derived from the live `PATH`** by dropping the entries that hold a `pi`
     executable, then prepending the fake bin dir — never a hardcoded `/usr/bin:/bin` skeleton, which on
@@ -315,7 +316,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   - **Every spawned host's env is built by `hostEnv`, which drops the inherited case-variants of the keys
     it overrides.** Windows env names are case-insensitive and the runner's is spelled `Path`, so the
     familiar `{...process.env, PATH: x}` ships *both* keys and the child reads the inherited one — the host
-    then ran with the machine's real PATH, saw no fake `central`, reported `absent`, and never loaded the
+    then ran with the machine's real PATH, saw no fake `air`, reported `absent`, and never loaded the
     extension while the fixture itself was provably fine.
   - **Both legs require `provider.status`'s `jbcentral` to be `configured`**, not just the model to be
     present: the artifact sits inside the *default* agent dir, so a leg that only checks `model.list` could

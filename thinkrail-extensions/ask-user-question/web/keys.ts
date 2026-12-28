@@ -1,4 +1,4 @@
-import type { ExtensionCommand, ExtensionShortcut } from "@thinkrail/extension-api/web";
+import type { ExtensionCommand, ExtensionShortcut } from "@thinkrail/extension-sdk/web";
 
 export const CARD_SCOPE = "ask-user-question.card";
 

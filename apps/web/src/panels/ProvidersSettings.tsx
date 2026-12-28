@@ -318,7 +318,7 @@ function SignedInRow({
 			data-kind={provider.kind}
 			className={SETTINGS_LIST_ROW}
 		>
-			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4">
+			<span className="flex min-w-0 flex-1 flex-col gap-2 px-4 py-8">
 				<span className="tr-text-ui text-text-default">{provider.name}</span>
 				<span className="text-text-muted tr-text-metadata">
 					{provider.detail

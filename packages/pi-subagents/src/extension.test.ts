@@ -1980,3 +1980,77 @@ test("a rejected waking send keeps the wake for the retry instead of losing it",
 		await closeSession(session);
 	}
 });
+
+test("availableModels narrows Agent model resolution for invocation and pinned models while default keeps registry", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-subagents-avail-"));
+	mkdirSync(join(dir, ".pi", "agents"), { recursive: true });
+	writeFileSync(
+		join(dir, ".pi", "agents", "pinned-b.md"),
+		"---\nname: pinned-b\ndescription: Pinned to fauxb\nmodel: fauxb/fauxb\n---\nPinned.\n",
+	);
+	const settingsManager = SettingsManager.inMemory({});
+	const service = createDelegationService({
+		resolveParent: (id) =>
+			id === session.sessionId
+				? { cwd: dir, model: session.model, thinkingLevel: session.thinkingLevel }
+				: undefined,
+		delegationRoot: join(dir, "delegation"),
+		scope: "ws-available-models",
+		modelRuntime: runtime,
+	});
+	const owner = createSubagents({
+		service,
+		availableModels: (ctx) =>
+			ctx.modelRegistry.getAvailable().filter((model) => model.provider !== "fauxb"),
+	});
+	const loader = new DefaultResourceLoader({
+		cwd: dir,
+		agentDir: getAgentDir(),
+		settingsManager,
+		noExtensions: true,
+		extensionFactories: [owner.extension],
+		noSkills: true,
+		noPromptTemplates: true,
+		noThemes: true,
+		noContextFiles: true,
+	});
+	await loader.reload();
+	const model = runtime.getModel("fauxa", "fauxa");
+	if (!model) throw new Error("fauxa model missing");
+	const { session } = await createAgentSession({
+		cwd: dir,
+		modelRuntime: runtime,
+		model,
+		thinkingLevel: "off",
+		sessionManager: SessionManager.inMemory(dir),
+		settingsManager,
+		resourceLoader: loader,
+	});
+	await session.bindExtensions({ mode: "print" });
+	try {
+		const callsBefore = fauxB.state.callCount;
+		fauxA.setResponses([
+			fauxAssistantMessage([
+				fauxToolCall("Agent", { subagent_type: "scout", task: "Try B.", model: "fauxb/fauxb" }),
+				fauxToolCall("Agent", { subagent_type: "pinned-b", task: "Try pinned B." }),
+			]),
+			fauxAssistantMessage("BLOCKED"),
+		]);
+		await session.prompt("Delegate to B.");
+		expect(fauxB.state.callCount).toBe(callsBefore);
+		const results = session.messages.filter((m) => m.role === "toolResult");
+		expect(results).toHaveLength(2);
+		for (const result of results) {
+			expect(result.isError).toBe(true);
+			const text = JSON.stringify(result.content);
+			expect(text).toContain("fauxb/fauxb");
+			expect(text).not.toContain("Available models: fauxb/fauxb");
+			expect(text).toContain("fauxa/fauxa");
+		}
+	} finally {
+		owner.dispose();
+		await service.disposeChildrenOf(session.sessionId);
+		session.dispose();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

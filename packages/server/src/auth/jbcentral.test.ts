@@ -82,19 +82,19 @@ function centralArtifactRuns(): number {
 	);
 }
 
-const fakeCentral = `#!/bin/sh
+const fakeAir = `#!/bin/sh
 set -eu
 printf '%s\\n' "$*" >> "$THINKRAIL_CENTRAL_TEST_LOG"
 case "$1" in
   --version)
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/malformed" ]; then
-      printf 'synthetic-sensitive-version-output\\n'
+      printf 'air synthetic-sensitive-version-output (commit: 0000000, built: test)\\n'
     elif [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/outdated" ]; then
-      printf 'central 1.3.9 (independently-authored test metadata)\\n'
+      printf 'air 2.99.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     elif [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/newer" ]; then
-      printf 'central 1.7.0 (independently-authored test metadata)\\n'
+      printf 'air 3.4.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     else
-      printf 'central 1.6.2 (independently-authored test metadata)\\n'
+      printf 'air 3.2.0 (commit: 0000000, built: independently-authored test metadata)\\n'
     fi
     ;;
   status)
@@ -111,7 +111,7 @@ case "$1" in
     fi
     printf 'synthetic-sensitive-child-output\\n'
     ;;
-  quota)
+  limit)
     [ "$2" = "--json" ]
     quota_alt=0
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/quota-alt" ]; then quota_alt=1; fi
@@ -128,22 +128,30 @@ case "$1" in
       printf '{"email":"hidden@example.test","tariff_quota":{"available":"19.92","maximum":"20.00"},"top_up_quota":{"available":"99.00"},"diagnostic":"synthetic-sensitive-quota-output"}\\n'
     fi
     ;;
-  add)
-    if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/add-fail" ]; then
-      printf 'synthetic-sensitive-child-output\\n' >&2
-      exit 9
-    fi
-    while [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/add-wait" ]; do sleep 0.01; done
-    mkdir -p "$HOME/.pi/agent/extensions"
-    cp "$THINKRAIL_CENTRAL_TEST_EXTENSION_SOURCE" "$HOME/.pi/agent/extensions/jetbrains-central.ts"
-    ;;
-  remove)
-    rm -f "$HOME/.pi/agent/extensions/jetbrains-central.ts"
+  agents)
+    [ "$3" = "pi" ]
+    case "$2" in
+      add)
+        if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/add-fail" ]; then
+          printf 'synthetic-sensitive-child-output\\n' >&2
+          exit 9
+        fi
+        while [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/add-wait" ]; do sleep 0.01; done
+        mkdir -p "$HOME/.pi/agent/extensions"
+        cp "$THINKRAIL_CENTRAL_TEST_EXTENSION_SOURCE" "$HOME/.pi/agent/extensions/jetbrains-central.ts"
+        ;;
+      remove)
+        rm -f "$HOME/.pi/agent/extensions/jetbrains-central.ts"
+        ;;
+      *)
+        exit 8
+        ;;
+    esac
     ;;
   update)
     rm -f "$THINKRAIL_CENTRAL_TEST_CONTROL/outdated"
     ;;
-  proxy)
+  gateway)
     [ "$2" = "start" ]
     [ "$3" = "--ensure-updated" ]
     if [ -f "$THINKRAIL_CENTRAL_TEST_CONTROL/proxy-start-fail" ]; then exit 9; fi
@@ -227,7 +235,7 @@ beforeEach(async () => {
 	home = join(root, "home");
 	agentDir = join(root, "custom-agent");
 	controlDir = join(root, "control");
-	logPath = join(root, "central.log");
+	logPath = join(root, "air.log");
 	extensionSource = join(root, "synthetic-central.ts");
 	artifactPath = join(home, ".pi", "agent", "extensions", "jetbrains-central.ts");
 	const binDir = join(root, "bin");
@@ -237,8 +245,8 @@ beforeEach(async () => {
 	mkdirSync(agentDir, { recursive: true });
 	mkdirSync(controlDir, { recursive: true });
 	writeFileSync(extensionSource, syntheticExtension("central-model"));
-	writeFileSync(join(binDir, "central"), fakeCentral);
-	chmodSync(join(binDir, "central"), 0o755);
+	writeFileSync(join(binDir, "air"), fakeAir);
+	chmodSync(join(binDir, "air"), 0o755);
 
 	process.env.HOME = home;
 	process.env.PATH = `${binDir}:${priorEnv.PATH ?? ""}`;
@@ -291,18 +299,18 @@ describe("watched native Central runtime", () => {
 		);
 		expect(disconnectedAnthropic).toBeDefined();
 		expect(disconnectedAnthropic?.kind).not.toBe("central");
-		expect(commandLog()).toContain("add pi");
+		expect(commandLog()).toContain("agents add pi");
 	});
 
 	test("quota is hidden until Central is healthy, then exposes only recurring numbers", async () => {
 		expect(await getJbcentralQuota({ maxAgeMs: 30_000 })).toEqual({ state: "hidden" });
-		expect(commandLog()).not.toContain("quota --json");
+		expect(commandLog()).not.toContain("limit --json");
 
 		expect(await connectJbcentral()).toEqual({ outcome: "applied" });
 		const quota = await getJbcentralQuota({ maxAgeMs: 30_000 });
 		expect(quota).toMatchObject({ state: "available", remaining: 19.92, total: 20 });
 		expect(quota).toHaveProperty("observedAt");
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(1);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(1);
 		expect(JSON.stringify(quota)).not.toContain("hidden@example.test");
 		expect(JSON.stringify(quota)).not.toContain("synthetic-sensitive-quota-output");
 	});
@@ -312,21 +320,21 @@ describe("watched native Central runtime", () => {
 		control("quota-wait", true);
 		const first = getJbcentralQuota({ maxAgeMs: 30_000 });
 		const second = getJbcentralQuota({ maxAgeMs: 30_000 });
-		await waitFor(() => commandLog().includes("quota --json"));
+		await waitFor(() => commandLog().includes("limit --json"));
 		control("quota-wait", false);
 		const [firstResult, secondResult] = await Promise.all([first, second]);
 		expect(firstResult).toEqual(secondResult);
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(1);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(1);
 
 		expect(await getJbcentralQuota({ maxAgeMs: 30_000 })).toEqual(firstResult);
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(1);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(1);
 		control("quota-alt", true);
 		expect(await getJbcentralQuota({ maxAgeMs: 30_000, force: true })).toMatchObject({
 			state: "available",
 			remaining: 18.5,
 			total: 20,
 		});
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(2);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(2);
 	});
 
 	test("quota failure is unavailable before success and stale afterward", async () => {
@@ -359,9 +367,9 @@ describe("watched native Central runtime", () => {
 				const status = await getJbcentralStatus();
 				return status.state === "configured" && status.signedOut;
 			});
-			const beforeSignedOut = commandLog().filter((line) => line === "quota --json").length;
+			const beforeSignedOut = commandLog().filter((line) => line === "limit --json").length;
 			expect(await getJbcentralQuota({ maxAgeMs: 0, force: true })).toEqual({ state: "hidden" });
-			expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(beforeSignedOut);
+			expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(beforeSignedOut);
 
 			control("signed-out", false);
 			control("proxy-stopped", true);
@@ -370,9 +378,9 @@ describe("watched native Central runtime", () => {
 				const status = await getJbcentralStatus();
 				return status.state === "configured" && status.proxyStopped;
 			});
-			const beforeStopped = commandLog().filter((line) => line === "quota --json").length;
+			const beforeStopped = commandLog().filter((line) => line === "limit --json").length;
 			expect(await getJbcentralQuota({ maxAgeMs: 0, force: true })).toEqual({ state: "hidden" });
-			expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(beforeStopped);
+			expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(beforeStopped);
 		} finally {
 			clock.mockRestore();
 		}
@@ -389,14 +397,14 @@ describe("watched native Central runtime", () => {
 			state: "available",
 			remaining: 18.5,
 		});
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(2);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(2);
 	});
 
 	test("a post-lifecycle read never joins an in-flight quota from the previous generation", async () => {
 		expect(await connectJbcentral()).toEqual({ outcome: "applied" });
 		control("quota-wait", true);
 		const oldRead = getJbcentralQuota({ maxAgeMs: 30_000 });
-		await waitFor(() => commandLog().includes("quota --json"));
+		await waitFor(() => commandLog().includes("limit --json"));
 		expect(await disconnectJbcentral()).toEqual({ outcome: "applied" });
 		control("quota-alt", true);
 		expect(await connectJbcentral()).toEqual({ outcome: "applied" });
@@ -408,7 +416,7 @@ describe("watched native Central runtime", () => {
 
 		expect(await oldRead).toMatchObject({ state: "available", remaining: 19.92 });
 		expect(await newRead).toMatchObject({ state: "available", remaining: 18.5 });
-		expect(commandLog().filter((line) => line === "quota --json")).toHaveLength(2);
+		expect(commandLog().filter((line) => line === "limit --json")).toHaveLength(2);
 	});
 
 	test("a Central lifecycle change prevents an old account balance becoming stale fallback", async () => {
@@ -709,10 +717,10 @@ describe("watched native Central runtime", () => {
 		const first = connectJbcentral();
 		const second = connectJbcentral();
 		expect(first).toBe(second);
-		await waitFor(() => commandLog().includes("add pi"));
+		await waitFor(() => commandLog().includes("agents add pi"));
 		control("add-wait", false);
 		expect(await first).toEqual({ outcome: "applied" });
-		expect(commandLog().filter((line) => line === "add pi")).toHaveLength(1);
+		expect(commandLog().filter((line) => line === "agents add pi")).toHaveLength(1);
 		expect(invalidations).toBeGreaterThan(0);
 	});
 
@@ -721,7 +729,7 @@ describe("watched native Central runtime", () => {
 		control("outdated", true);
 		expect(await updateJbcentral()).toEqual({ outcome: "applied" });
 		const actions = commandLog().filter((invocation) => invocation !== "--version");
-		expect(actions.slice(-2)).toEqual(["update --install", "add pi"]);
+		expect(actions.slice(-2)).toEqual(["update --install", "agents add pi"]);
 		expect((await getJbcentralStatus()).state).toBe("configured");
 	});
 
@@ -729,7 +737,7 @@ describe("watched native Central runtime", () => {
 		control("signed-out", true);
 		expect(await getJbcentralStatus()).toEqual({
 			state: "supported",
-			version: "1.6.2",
+			version: "3.2.0",
 			signedOut: false,
 		});
 		await waitFor(async () => {
@@ -744,7 +752,7 @@ describe("watched native Central runtime", () => {
 		expect(await connectJbcentral()).toEqual({ outcome: "applied" });
 		expect(await getJbcentralStatus()).toEqual({
 			state: "configured",
-			version: "1.6.2",
+			version: "3.2.0",
 			signedOut: true,
 			proxyStopped: false,
 		});
@@ -760,10 +768,10 @@ describe("watched native Central runtime", () => {
 		const runtime = await usePiRuntime((current) => current);
 
 		expect(await startProxyJbcentral()).toEqual({ outcome: "applied" });
-		expect(commandLog()).toContain("proxy start --ensure-updated");
+		expect(commandLog()).toContain("gateway start --ensure-updated");
 		expect(await getJbcentralStatus()).toEqual({
 			state: "configured",
-			version: "1.6.2",
+			version: "3.2.0",
 			signedOut: false,
 			proxyStopped: false,
 		});
@@ -778,10 +786,12 @@ describe("watched native Central runtime", () => {
 		const first = startProxyJbcentral();
 		const second = startProxyJbcentral();
 		expect(first).toBe(second);
-		await waitFor(() => commandLog().includes("proxy start --ensure-updated"));
+		await waitFor(() => commandLog().includes("gateway start --ensure-updated"));
 		control("proxy-start-wait", false);
 		expect(await first).toEqual({ outcome: "failed", reason: "central-action-failed" });
-		expect(commandLog().filter((line) => line === "proxy start --ensure-updated")).toHaveLength(1);
+		expect(commandLog().filter((line) => line === "gateway start --ensure-updated")).toHaveLength(
+			1,
+		);
 		await waitFor(async () => {
 			const status = await getJbcentralStatus();
 			return status.state === "configured" && status.proxyStopped;
@@ -803,7 +813,7 @@ describe("watched native Central runtime", () => {
 
 		control("add-wait", true);
 		const connect = connectJbcentral();
-		await waitFor(() => commandLog().includes("add pi"));
+		await waitFor(() => commandLog().includes("agents add pi"));
 		const duringAction = probeCount();
 		for (let poll = 0; poll < 6; poll += 1) {
 			expect((await getJbcentralStatus()).state).toBe("configuring");

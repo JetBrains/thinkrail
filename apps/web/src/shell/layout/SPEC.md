@@ -78,8 +78,7 @@ took focus back to the tab from wherever it had gone, even from `body` in the fr
 composer's save disabled its field and before focus recovery ran, so the composer no longer returned
 focus to its block cursor. Outside the open paths, the legacy-selection Review reveal waits out what is left of a
 browse row's window. `showingAuxiliaryKey` reads which auxiliary tools are selected in an expanded pane,
-so the shell can tell whether the user changed tools since; whether one tool shows (Review for the shell,
-Resources for the chat's card) is the store's `selectLayoutToolShowing`, the same rule over the stored
+so the shell can tell whether the user changed tools since; whether one tool shows (Review for the shell) is the store's `selectLayoutToolShowing`, the same rule over the stored
 document and attention.
 Pointer/resize drafts and viewport compression remain runtime-only.
 
@@ -290,7 +289,8 @@ main area*).
 Center resource strips and auxiliary terminal-session strips have bounded readable tab widths and no fixed previous/next controls: wheel, trackpad, touch,
 roving-keyboard navigation, active reveal, and the searchable keyboard overflow list scroll the same list.
 Native scrollbars stay hidden; pointer-transparent edge fades appear only where clipped and update without
-changing the fixed 28 px strip. Strip actions are shared `IconButton ghost m` controls (24 px squares,
+changing the strip's height — `--panel-header-row-height`, 28 px at the default density, set per stop by the
+user's Density ([[web-spacing]]). Strip actions are shared `IconButton ghost m` controls (24 px squares,
 vertically centred in the strip) rather than full-height cells. A control renders only when it can
 act: overflow search only while clipped; every expanded auxiliary pane has a Hide action because its rail
 remains available for restoration. Singleton tool icons have no inline close glyph; explicit Remove tool

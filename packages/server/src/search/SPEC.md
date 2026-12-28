@@ -169,6 +169,11 @@ watched — and answers at once — `{ seq }` or
   Records are `path NUL line NUL text LF`: the path and line number end at a NUL (a path may hold a
   newline), the text at the newline, CRLF trimmed; a record is capped at `TEXT_SEARCH_BUDGET.recordBytes`
   (`fileBytes` plus framing — any longer line belongs to a file the size limit drops).
+  Every git field (an `ls-files` name, a grep path or line) and a chat folder's file is decoded with
+  `ignoreBOM`, as `fs` reads source: a default decoder eats a leading U+FEFF, renaming `\uFEFFa.txt` to
+  its unprefixed twin and shifting the line's columns. The one exception is a file's own BOM: a U+FEFF
+  opening line 1 is dropped before matching, because Monaco strips it from the model and its line 1
+  starts after it; a U+FEFF opening any later line stays and counts as column 1.
 - **Engine (a chat's folder):** a chat is never a repository, so no git runs there: each search walks the
   folder afresh through the file-list cache (`load(root, false)`, which also refreshes the palette's `file`
   list — no `.gitignore`, the hidden folders skipped, regular files only, a walk past `walkMaxFiles`

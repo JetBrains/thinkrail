@@ -337,7 +337,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 			<Toolbar
 				data-testid="changes-review-toolbar"
 				aria-label={t("changes.review.toolbar")}
-				className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
+				className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
 			>
 				<span
 					data-testid="changes-review-scope"
@@ -480,7 +480,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 						<>
 							<div
 								data-testid="changes-review-walk"
-								className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
+								className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12"
 							>
 								<HeaderIconButton
 									testid="changes-review-prev"
@@ -506,7 +506,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 								/>
 								<Button
 									variant="outline"
-									size="m"
+									size="s"
 									iconLeft={Check}
 									data-testid="changes-review-mark-viewed"
 									aria-pressed={viewedSet.has(current.path)}
@@ -623,7 +623,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 								/>
 								<div
 									data-testid="changes-review-triage"
-									className="absolute inset-x-0 bottom-0 flex h-32 items-center gap-8 overflow-hidden whitespace-nowrap border-border-default border-t bg-container-header-bg px-12"
+									className="absolute inset-x-0 bottom-0 flex h-panel-header-row items-center gap-8 overflow-hidden whitespace-nowrap border-border-default border-t bg-container-header-bg px-12"
 								>
 									<span className="shrink-0 tr-text-metadata text-text-muted">
 										{t("changes.review.progress", { viewed: viewedCount, total: files.length })}
@@ -638,7 +638,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 									<span className="ml-auto flex shrink-0 items-center gap-4">
 										<Button
 											variant="outline"
-											size="m"
+											size="s"
 											data-testid="changes-review-next-unreviewed"
 											disabled={viewedCount >= files.length}
 											onClick={() => nextUnreviewed()}
@@ -648,7 +648,7 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 										</Button>
 										<Button
 											variant="outline"
-											size="m"
+											size="s"
 											iconLeft={Check}
 											data-testid="changes-review-mark-all"
 											disabled={viewedCount >= files.length}

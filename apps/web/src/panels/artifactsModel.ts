@@ -310,5 +310,5 @@ export function artifactTimeLabel(t: Translator, changedAt: number): string {
 }
 
 export function mentionText(path: string): string {
-	return `@${path} `;
+	return `${path} `;
 }

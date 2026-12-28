@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ExtensionSessionServices } from "@thinkrail/extension-api/server";
+import type { ExtensionSessionServices } from "@thinkrail/extension-sdk/server";
 import extension from "./index";
 
 type ExecResult = { content: Array<{ type: string; text: string }>; details: unknown };

@@ -1,9 +1,9 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { PackageSource } from "@earendil-works/pi-coding-agent";
 import type { PiPackageScope, PiPackageSourceKind } from "@thinkrail/contracts";
+import { resolvePiPath } from "../../piPaths";
 
 export const BUILTIN_PREFIX = "builtin:";
 
@@ -22,11 +22,7 @@ export function npmPackageName(spec: string): string {
 
 /** pi's `resolvePath` rule for a local source: trim, expand `~`, decode a `file://` URL, resolve against the base. */
 export function resolveLocalSource(input: string, baseDir: string): string {
-	const trimmed = input.trim();
-	if (/^file:\/\//i.test(trimmed)) return resolve(fileURLToPath(trimmed));
-	if (trimmed === "~") return homedir();
-	if (trimmed.startsWith("~/")) return resolve(homedir(), trimmed.slice(2));
-	return resolve(baseDir, trimmed);
+	return resolvePiPath(input.trim(), baseDir, process.env.HOME || homedir());
 }
 
 /** pi's private `getResourcePathKey`: synthetic paths as-is, files by realpath (else as given), case-folded on Windows. */

@@ -1,11 +1,10 @@
-import "@xyflow/react/dist/base.css";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	ActivityNode,
 	SequenceCell,
 	StatsSequences,
 } from "@thinkrail/pi-session-insights/core";
-import { cn } from "@thinkrail/ui/utils";
 import {
 	type Edge,
 	type EdgeProps,
@@ -15,6 +14,7 @@ import {
 	Position,
 	ReactFlow,
 } from "@xyflow/react";
+import flowStyles from "@xyflow/react/dist/base.css?inline";
 import { formatCount, formatPercent } from "../format";
 import { ACTIVITY_BORDER, ACTIVITY_LOOK } from "./activityLook";
 import { ACTIVITY_LABEL } from "./copy";
@@ -239,6 +239,7 @@ export default function ProcessMap({
 			data-edges={edges.length}
 			className="h-480 w-full min-w-0 rounded-md border border-border-default bg-container-content-bg [&_.react-flow\_\_attribution]:rounded-tl-sm [&_.react-flow\_\_attribution]:bg-container-elevated-bg [&_.react-flow\_\_attribution_a]:text-text-subtle"
 		>
+			<style>{flowStyles}</style>
 			<ReactFlow
 				key={share}
 				nodes={nodes}

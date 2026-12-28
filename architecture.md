@@ -61,7 +61,7 @@ pi-extensions/*     portable pi packages published to npm as @thinkrail/pi-<name
 thinkrail-extensions/*  ThinkRail extensions: a pi capability + ./server and ./web halves, composed by one
                     registry file per side (Decision 21; visualize, ask-user-question, web-access and
                     session-insights shipped) ── depends on ─▶ pi-extensions/*,
-                    packages/extension-api, packages/ui, packages/locales (web half)
+                    packages/extension-sdk (server types and shared web entries)
 packages/extension-api  types + define* helpers for extension halves; ./installed: the installed-extension manifest
                     reader, API version and host-object constants ── depends on ─▶ packages/contracts, packages/locales (types)
 packages/extension-sdk  the published extension SDK (@thinkrail/extension-sdk): contracts, shared-module type
@@ -179,9 +179,11 @@ dependency. This keeps test process drivers outside both launchers and the serve
    failure/length, and interruption remain owner-globally unread until the exact result is seen: rendered in
    the focused, unobscured chat of a focused window, with the transcript at its latest edge. Explicit Stop is
    quiet, and an idle chat's completion becomes unread only once its background commands and subagents have
-   ended; meanwhile the host reports that background work, so the chat reads as working. The only explicit
-   read gestures are per workspace — *Mark as unread* relights its most recent result, *Mark as read* clears
-   every unread one — and they write the same host receipts, so seeing stays the default path. Every client
+   ended; meanwhile the host reports that background work, so the chat reads as working. The explicit
+   workspace-level read gestures are *Mark as unread* (relights its most recent result), *Mark as read*
+   (clears every unread one), and manual *Settle* (acknowledges the workspace's
+   observed unread completions only if no unseen result or question has appeared, leaving questions intact); all write the same host receipts, so seeing
+   stays the default path. Every client
    hydrates the same state and exact completion receipts from the host, while focus, attendance and scroll
    position remain frontend-local evidence of seeing.
 
@@ -312,13 +314,12 @@ dependency. This keeps test process drivers outside both launchers and the serve
     point at the same mutable data directory, cross-process consistency is intentionally not guaranteed.
     Desktop artifacts are additive; native WebKitGTK on Ubuntu 24.04+/glibc 2.38 is
     the supported Linux floor. The standard framework CLI/configuration owns bundling and installers;
-    a documented pre-build hook prepares ThinkRail's physical resources and PI runtime. Release workflows
-    in `JetBrains/thinkrail-signing` consume the public build recipes and coordinate build → JetBrains
-    service signing → publication for an explicit public source commit. Product code and ordinary CI stay
-    public; credentials and publication stay private. macOS service signing consumes the framework's
-    expanded app archive and finalizes the DMG through the documented JetBrains SRE flow, without a local
-    Apple credential flow or mutation of Electrobun's compressed wrapper. Exact handoff and release
-    verification contracts belong to [[module-ci-release]]. Detail: [[module-desktop]], [[module-ci-release]].
+    a documented pre-build hook prepares ThinkRail's physical resources and PI runtime. Nightly and
+    stable release workflows in this repository build the triggering main commit. The
+    main-only `release-signing` environment replaces the private JetBrains signing runners as the trust
+    boundary. Electrobun signs desktop packages natively through Apple and Azure Artifact Signing; CLI
+    signing uses the same identities directly. Publication has separate write permission and depends on
+    verification of the final bytes. Detail: [[module-desktop]], [[module-ci-release]].
 
 16. **Delegation is portable; ThinkRail is one embedder.** `packages/pi-delegation` owns the session
     fabric: one creation primitive with orthogonal axes, a run-owning handle, lineage, registry, and
@@ -388,6 +389,10 @@ dependency. This keeps test process drivers outside both launchers and the serve
     manifest and is never given a fake factory. Detail and the gate: [[module-pi-extensions]].
 
 21. **ThinkRail extensions are separate packages over a small host UI SDK, composed from registry files.**
+    **Bundling determines distribution, not capabilities.** Every built-in uses the public SDK. CI builds
+    the same sources against the packed SDK and compares them through real installed loaders without
+    bundled registrations. The host owns mechanisms, not feature code: expose narrow capabilities with
+    real consumers, never stores or transport. [[module-thinkrail-extensions]] owns the boundary.
     `thinkrail-extensions/<name>` composes a pi capability with a `./server` half (what the host bundles,
     as named inline factories; skill packages named by specifier and resolved from the extension, not the
     host) and a `./web` half (tool renderers keyed by tool name, plus named exports the host uses
@@ -415,7 +420,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     transcripts render. Per-extension boolean settings have shipped the same way: declared on the
     descriptor, stored in `AppConfig.extensionSettings`, read by an extension's session factories through
     its own `setting(key)` view, applied by a reload once the turn ends. Host-owned file checks reach
-    extensions through the session seam (`workspaceFiles`), so the SDK stays types + `define*`. **Panels
+    extensions through the session seam (`workspaceFiles`), not through private imports. **Panels
     and queries have shipped** with session insights (reads, and writes only to the extension's own data
     folder or the workspace's Artifacts): a server half's `queries(host)` is
     answered through the generic `extension.query` over per-extension `ExtensionHostServices` (host facts
@@ -447,8 +452,8 @@ dependency. This keeps test process drivers outside both launchers and the serve
     extension's manifest, a published SDK whose `major.minor` is that API, a frozen per-version snapshot
     of its surface, and all-or-nothing loading; a security story — installing is
     the consent, global scope only, no isolation, an unreviewed npm-keyword catalog, each an accepted
-    risk. Queries, panels and `supersedesPackages` stay with the built-ins: they are not in extension
-    API 1.0, and an installed server half that declares queries (with their `apiVersion`) or `supersedesPackages` does not load.
+    risk. API 1.1 admits queries, shell contributions and direct-dependency supersession. Local history
+    requires an explicit declaration. Earlier manifests retain their tool-only contract.
     The server half is imported through pi's public loader so its pi imports stay the host's single
     instance in every launcher. Rejected: a logical extension inside
     the apps (three physical homes, no boundary), generated factory lists derived from descriptors

@@ -29,7 +29,7 @@ export interface SettingsTabsProps {
 }
 
 const TAB =
-	"flex shrink-0 items-center gap-4 rounded-sm px-8 py-4 text-left tr-text-ui transition-colors focus-visible:focus-ring-inset md:min-h-28 md:w-full md:py-0";
+	"flex min-h-menu-row shrink-0 items-center gap-4 rounded-sm px-8 text-left tr-text-ui transition-colors focus-visible:focus-ring-inset md:w-full";
 
 export function SettingsTabs({
 	groups,

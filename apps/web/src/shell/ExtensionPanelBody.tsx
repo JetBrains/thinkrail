@@ -19,7 +19,7 @@ import {
 } from "react";
 import { ToolCallPreview } from "../chat/ToolCallPreview";
 import { ErrorBoundary } from "../components/ErrorBoundary";
-import { findExtensionPanel, type RegisteredPanel } from "../extensions";
+import { findExtensionPanel, type RegisteredPanel, useExtensionPanels } from "../extensions";
 import { layoutResourceIdentity } from "../lib";
 import { revealArtifactsListing } from "../panels/artifactActions";
 import { openFileAtLine, openFileInTab } from "../panels/openTabs";
@@ -55,7 +55,12 @@ export function extensionPanelState(input: {
 	if (!supportsExtensionQuery(protocolVersion)) return { kind: "unsupported" };
 	if (input.disabled.includes(panel.extension)) return { kind: "disabled" };
 	if (catalog === "loading" || catalog === "failed") return { kind: catalog };
-	const entry = catalog.find((candidate) => candidate.name === panel.extension);
+	const installed = panel.generation !== undefined;
+	const entry = catalog.find(
+		(candidate) =>
+			candidate.name === panel.extension &&
+			(!installed || (candidate.kind === "installed" && candidate.web !== undefined)),
+	);
 	return entry ? { kind: "ready", panel, entry } : { kind: "missing" };
 }
 
@@ -123,7 +128,11 @@ export function ExtensionPanelFrame({
 	const t = useT();
 	const Panel = lazyPanel(declaration);
 	return (
-		<ErrorBoundary label={t(declaration.title)} reportId="extension-panel" resetKeys={resetKeys}>
+		<ErrorBoundary
+			label={t(declaration.title)}
+			reportId="extension-panel"
+			resetKeys={[...resetKeys, declaration]}
+		>
 			<Suspense
 				fallback={
 					<LoadingRegion
@@ -258,7 +267,9 @@ function useExtensionPanelGate(
 	extension: string,
 	panelId: string,
 ): ExtensionPanelGate {
-	const panel = findExtensionPanel(extension, panelId);
+	const panel = useExtensionPanels().find(
+		(candidate) => candidate.extension === extension && candidate.panel === panelId,
+	);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const projectId = useAppStore(
@@ -293,6 +304,7 @@ export function GatedExtensionPanel({
 	if (state.kind === "ready" && projectId !== null) {
 		return (
 			<LoadedExtensionPanel
+				key={state.panel.generation}
 				workspaceId={workspaceId}
 				projectId={projectId}
 				panel={state.panel}

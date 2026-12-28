@@ -1,4 +1,4 @@
-import { opensChatRound, type PiEvent } from "@thinkrail/contracts";
+import { confirmedEditPath, opensChatRound, type PiEvent } from "@thinkrail/contracts";
 import type { ArtifactSessionEvent } from "../artifacts";
 import type { ArtifactTools } from "../extensions";
 import { logger } from "../log";
@@ -32,7 +32,11 @@ function extract(
 ): readonly string[] | undefined {
 	if (!run) return undefined;
 	try {
-		return run();
+		const paths: unknown = run();
+		if (paths instanceof Promise) void paths.catch(() => undefined);
+		return Array.isArray(paths) && paths.every((path) => typeof path === "string")
+			? paths
+			: undefined;
 	} catch (error) {
 		log.warn(`artifact paths of ${toolName} could not be read`, error);
 		return undefined;
@@ -69,10 +73,18 @@ export function createArtifactEventMapper(tools: () => ArtifactTools) {
 				const key = callKey(sessionId, event.toolCallId);
 				const args = argsByCall.get(key);
 				argsByCall.delete(key);
-				const end = { type: event.type, toolCallId: event.toolCallId, toolName: event.toolName };
+				const details = isRecord(event.result) ? event.result.details : undefined;
+				const edit = event.toolName === "edit";
+				const path = edit && !event.isError ? confirmedEditPath(details) : undefined;
+				const end = {
+					type: event.type,
+					toolCallId: event.toolCallId,
+					toolName: event.toolName,
+					...(path ? { confirmedEditPath: path } : {}),
+					...(edit && event.isError ? { editFailed: true as const } : {}),
+				};
 				const tool = event.isError ? undefined : tools().get(event.toolName);
 				if (!tool) return end;
-				const details = isRecord(event.result) ? event.result.details : undefined;
 				const presented = extract(
 					event.toolName,
 					tool.presented && (() => tool.presented?.(args, details)),

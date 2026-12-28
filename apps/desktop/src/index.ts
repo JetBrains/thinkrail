@@ -442,9 +442,6 @@ async function start(): Promise<void> {
 				: {
 						navigationRules: JSON.stringify(windowNavigationRules(origin)),
 						titleBarStyle: windowChrome.titleBarStyle,
-						...(windowChrome.trafficLightOffset
-							? { trafficLightOffset: windowChrome.trafficLightOffset }
-							: {}),
 					}),
 		},
 		process.platform,

@@ -1,6 +1,7 @@
 import { useT } from "@thinkrail/locales/react";
 import { AttentionLine } from "@thinkrail/ui/attention-line";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass, textareaClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import {
@@ -12,7 +13,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { ACTIVITY_BREADCRUMB_HEIGHT } from "./activityBreadcrumbs";
+import { activityBreadcrumbHeight } from "./activityBreadcrumbs";
 import { type ChatActions, useChatActions } from "./ChatActions";
 import { ToolArgList, toolArgEntries } from "./ToolArgList";
 import type { ExtUiDialogRequest } from "./types";
@@ -45,7 +46,7 @@ export function useArrivalReveal(
 				provenance: "automatic-attention",
 				runway: "release",
 				stability: "bounded",
-				topInset: ACTIVITY_BREADCRUMB_HEIGHT,
+				topInset: activityBreadcrumbHeight(),
 			});
 			onRevealed?.();
 		});
@@ -160,7 +161,7 @@ export function ExtUiPrompt({
 									answer(text);
 								}
 							}}
-							className="rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-text-ui text-text-default placeholder:text-text-muted focus-visible:focus-ring focus-visible:border-control-border-active"
+							className={inputClass()}
 						/>
 					) : null}
 
@@ -171,7 +172,7 @@ export function ExtUiPrompt({
 							value={text}
 							rows={6}
 							onChange={(e) => setText(e.target.value)}
-							className="max-h-[40cqh] min-h-[6lh] resize-y rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-code-text text-text-default focus-visible:focus-ring focus-visible:border-control-border-active"
+							className={textareaClass("max-h-[40cqh] min-h-[6lh] resize-y tr-code-text")}
 						/>
 					) : null}
 

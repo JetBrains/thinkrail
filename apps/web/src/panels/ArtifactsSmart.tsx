@@ -150,9 +150,9 @@ function WorkingFiles({
 			data-focus-row={id}
 			className={separated ? "mt-8 border-border-muted border-t pt-8" : undefined}
 		>
-			<div className="flex py-2 pl-4">
+			<div className="flex h-panel-row items-center pl-4">
 				<Button
-					variant="soft-primary"
+					variant="ghost"
 					size="s"
 					iconLeft={RiToolsLine}
 					iconRight={open ? ChevronDown : ChevronRight}

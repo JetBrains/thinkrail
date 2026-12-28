@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { WireModel } from "@thinkrail/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ChatActions, ChatActionsContext } from "./ChatActions";
-import { parseModelRef, RunModelLabel } from "./ModelEffortLabel";
+import { EffortFrame, effortFrameStart, parseModelRef, RunModelLabel } from "./ModelEffortLabel";
 
 const sonnet: WireModel = {
 	provider: "anthropic",
@@ -53,4 +53,41 @@ test("an uncatalogued run reads as its raw reference, without a level when none 
 	expect(renderToStaticMarkup(<RunModelLabel model={undefined} thinkingLevel={undefined} />)).toBe(
 		"",
 	);
+});
+
+const ladder = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+function frame(level: (typeof ladder)[number] | undefined, levels: readonly string[] = ladder) {
+	const html = renderToStaticMarkup(
+		<EffortFrame level={level} levels={levels as typeof ladder} size={36} />,
+	);
+	const dash = /stroke-dasharray="([\d.]+) ([\d.]+)"/.exec(html);
+	return {
+		html,
+		dash: dash ? [Number(dash[1]), Number(dash[2])] : null,
+		tone: /class="(stroke-[a-z-]+)"/.exec(html)?.[1] ?? null,
+	};
+}
+
+test("the effort frame fills the button's contour by the level's rank, max closing it whole", () => {
+	expect(frame("off").html).toBe("");
+	expect(frame(undefined).html).toBe("");
+	expect(frame("minimal")).toMatchObject({ tone: "stroke-feedback-info" });
+	expect(frame("medium")).toMatchObject({ dash: [50, 50], tone: "stroke-primary" });
+	expect(frame("xhigh").tone).toBe("stroke-feedback-warning");
+	expect(frame("max")).toMatchObject({ dash: [100, 0], tone: "stroke-feedback-warning" });
+	expect(frame("xhigh", ["low", "medium", "high", "xhigh"]).dash).toEqual([100, 0]);
+	for (const level of ladder.slice(1)) {
+		expect(frame(level).html).toContain(`stroke-dashoffset="-${effortFrameStart(36)}"`);
+	}
+});
+
+test("the frame's band starts at the top centre of whichever square it rings", () => {
+	const start = (side: number) => {
+		const straight = side - 2 * 5;
+		return (straight / 2 / (4 * straight + 2 * Math.PI * 5)) * 100;
+	};
+	expect(effortFrameStart(36)).toBeCloseTo(start(34), 6);
+	expect(effortFrameStart(24)).toBeCloseTo(start(22), 6);
+	expect(effortFrameStart(24)).toBeLessThan(effortFrameStart(36));
 });

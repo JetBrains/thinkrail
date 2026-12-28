@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Hint mode extension
 parent: module-thinkrail-extensions
-depends-on: [module-ui, module-extension-api, module-locales]
+depends-on: [module-extension-sdk]
 references: [submodule-web-shell, submodule-web-keybindings, module-browser-e2e]
 tags: [extensions, keyboard]
 ---
@@ -20,8 +20,8 @@ Extensions switches it off, and the host then unmounts it, so no key does anythi
 
 `@thinkrail/ext-hint-mode/web` default-exports
 `defineWebExtension({ name: "hint-mode", title, description, globalOverlay: HintMode, commands, shortcuts })`
-and nothing else. It imports `extension-api/web` (types), `@thinkrail/ui/keyboard` (`isImeComposing`,
-`isApplePlatform`), `@thinkrail/ui/keycaps`, `@thinkrail/locales/react` (`hintMode.*` keys), React and
+and nothing else. It imports `extension-sdk/web` (types), `@thinkrail/extension-sdk/ui/keyboard` (`isImeComposing`,
+`isApplePlatform`), `@thinkrail/extension-sdk/ui/keycaps`, `@thinkrail/extension-sdk/i18n` (`hintMode.*` keys), React and
 `react-dom` (`createPortal`). Everything host-shaped arrives through `GlobalOverlayProps`:
 `isTextEntry(target)` (the app's text-entry rule: fields, contenteditable, Monaco, xterm), `activeLayer()`
 (the topmost open modal dialog or menu, else the document), `platform`, and the command channel

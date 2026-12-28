@@ -2,32 +2,109 @@ import type { TraceEvent } from "@thinkrail/pi-session-insights/core";
 import { isFailure, type SeriesKey, seriesOf, type TraceModel } from "./model";
 import type { TimeScale, View } from "./scale";
 
-export const ROW_HEIGHT = 24;
-
 export type ScrollAlign = "start" | "center" | "nearest";
 
-/** Whether all of `row` shows in a list of fixed rows scrolled to `scrollTop` with `height` in view. */
-export function rowInView(row: number, scrollTop: number, height: number): boolean {
-	const top = row * ROW_HEIGHT;
-	return top >= scrollTop - 0.5 && top + ROW_HEIGHT <= scrollTop + height + 0.5;
+/** Whether all of `row` shows in a list of `rowHeight` rows scrolled to `scrollTop` with `height` in view. */
+export function rowInView(
+	row: number,
+	rowHeight: number,
+	scrollTop: number,
+	height: number,
+): boolean {
+	const top = row * rowHeight;
+	return top >= scrollTop - 0.5 && top + rowHeight <= scrollTop + height + 0.5;
 }
 
 /**
- * Where to scroll a list of fixed rows to show `row`: at the top (`start`), in the middle (`center`) or
- * at the nearer edge (`nearest`); `null` when it already shows (for `start`, when it is the top row).
+ * Where to scroll a list of `rowHeight` rows to show `row`: at the top (`start`), in the middle
+ * (`center`) or at the nearer edge (`nearest`); `null` when it already shows (for `start`, when it is
+ * the top row).
  */
 export function scrollTarget(
 	row: number,
+	rowHeight: number,
 	scrollTop: number,
 	height: number,
 	align: ScrollAlign,
 ): number | null {
-	const top = row * ROW_HEIGHT;
+	const top = row * rowHeight;
 	if (align === "start") return Math.abs(scrollTop - top) < 1 ? null : top;
-	if (rowInView(row, scrollTop, height)) return null;
-	if (align === "center") return Math.max(0, top - (height - ROW_HEIGHT) / 2);
-	return top < scrollTop ? top : top + ROW_HEIGHT - height;
+	if (rowInView(row, rowHeight, scrollTop, height)) return null;
+	if (align === "center") return Math.max(0, top - (height - rowHeight) / 2);
+	return top < scrollTop ? top : top + rowHeight - height;
 }
+
+export interface RowAnchor {
+	row: number;
+	align: ScrollAlign;
+}
+
+/**
+ * What a list of `rowHeight` rows, scrolled to `scrollTop` with `height` in view, brings back once its
+ * rows change height: the `selected` row kept in view if all of it showed, else the top row back on top.
+ */
+export function densityAnchor(
+	selected: number,
+	rowHeight: number,
+	scrollTop: number,
+	height: number,
+): RowAnchor {
+	if (selected >= 0 && rowInView(selected, rowHeight, scrollTop, height))
+		return { row: selected, align: "nearest" };
+	return { row: Math.max(0, Math.round(scrollTop / rowHeight)), align: "start" };
+}
+
+/** Frames a scroll to a row is retried while the list lays out (about a second). */
+const SCROLL_TRIES = 60;
+
+export interface RowReveal extends RowAnchor {
+	scroller: HTMLElement | null;
+	/** The list's row count: the scroll waits until they have laid out and the scroller scrolls. */
+	rows: number;
+	rowHeight: number;
+	scrollTo: (top: number) => void;
+	onSettled: () => void;
+}
+
+/**
+ * Scrolls a virtualized list to `row` once its rows have laid out, then retries each frame, centring,
+ * until all of the row shows; settles once it shows, when it already showed, or after about a second.
+ * Returns the cancel.
+ */
+export function revealRow(reveal: RowReveal): () => void {
+	const { scroller, rows, row, rowHeight, align, scrollTo, onSettled } = reveal;
+	let frame = 0;
+	let tries = 0;
+	let attempted = false;
+	const run = () => {
+		const height = scroller?.clientHeight ?? 0;
+		if (scroller && height > 0 && (scroller.scrollHeight > height || rows * rowHeight <= height)) {
+			if (attempted && rowInView(row, rowHeight, scroller.scrollTop, height)) {
+				onSettled();
+				return;
+			}
+			const top = scrollTarget(
+				row,
+				rowHeight,
+				scroller.scrollTop,
+				height,
+				attempted ? "center" : align,
+			);
+			if (top === null && !attempted && align !== "start") {
+				onSettled();
+				return;
+			}
+			attempted = true;
+			if (top !== null) scrollTo(top);
+		}
+		tries += 1;
+		if (tries < SCROLL_TRIES) frame = requestAnimationFrame(run);
+		else onSettled();
+	};
+	run();
+	return () => cancelAnimationFrame(frame);
+}
+
 /** Narrower spans than this draw as a 1px tick; group rows merge their children per pixel. */
 const MIN_BAR_PX = 1;
 
@@ -76,6 +153,7 @@ export interface FrameInput {
 	scale: TimeScale;
 	view: View;
 	width: number;
+	rowHeight: number;
 	scrollTop: number;
 	height: number;
 }
@@ -145,11 +223,11 @@ export function mergePixels(spans: readonly PixelSpan[], width: number): Omit<Ti
 
 /** The bars and merged ticks of the rows inside the viewport; nothing outside it is computed. */
 export function layoutFrame(input: FrameInput): Frame {
-	const { model, rows, scale, view, width } = input;
-	const firstRow = Math.max(0, Math.floor(input.scrollTop / ROW_HEIGHT));
+	const { model, rows, scale, view, width, rowHeight } = input;
+	const firstRow = Math.max(0, Math.floor(input.scrollTop / rowHeight));
 	const lastRow = Math.min(
 		rows.length,
-		Math.ceil((input.scrollTop + input.height) / ROW_HEIGHT) + 1,
+		Math.ceil((input.scrollTop + input.height) / rowHeight) + 1,
 	);
 	const bars: Bar[] = [];
 	const ticks: Tick[] = [];
@@ -201,12 +279,13 @@ export interface Hit {
 /** The row under a point, and whether the point is on its bar (with a few pixels of slack). */
 export function hitTest(
 	frame: Frame,
+	rowHeight: number,
 	scrollTop: number,
 	x: number,
 	y: number,
 	slack = 4,
 ): Hit | null {
-	const row = Math.floor((y + scrollTop) / ROW_HEIGHT);
+	const row = Math.floor((y + scrollTop) / rowHeight);
 	const bar = frame.bars.find((candidate) => candidate.row === row);
 	if (!bar) return null;
 	const right = bar.shape === "span" || bar.shape === "extent" ? bar.x1 : bar.x0;

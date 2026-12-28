@@ -44,6 +44,15 @@ async function openResources(page: Page) {
 	return pane;
 }
 
+/** A section without live work starts collapsed to its header; open it to read its history. */
+async function openSection(pane: Locator, section: "subagent" | "command" | "mcp") {
+	const toggle = pane.locator(
+		`[data-testid="resources-section-toggle"][data-section="${section}"]`,
+	);
+	if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
 async function stopRow(row: Locator) {
 	await row.hover();
 	await row.getByTestId("resource-stop").click();
@@ -116,6 +125,7 @@ test("command logs and Stop stay scoped through parent Stop, tab closure, reload
 	await expect(row).toHaveAttribute("data-resource-id", commandId ?? "");
 	await stopRow(row);
 	await expect(trigger).toHaveAttribute("data-resources-active", "0");
+	await openSection(pane, "command");
 	await expect(row).toHaveAttribute("data-status", "stopped");
 	await expect(row).toHaveAttribute("data-state", "stopped");
 	await expect(row.getByTestId("resource-stop")).toHaveCount(0);
@@ -213,6 +223,7 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 	await expect(trigger).toHaveAttribute("data-resources-active", "0");
 	await expect(confirm).not.toBeVisible();
 	await openResources(page);
+	await openSection(pane, "subagent");
 	await expect(pane.locator(`${childRows}[data-status="aborted"]`)).toHaveCount(2);
 	await expect(pane.locator(childRows).getByTestId("resource-stop")).toHaveCount(0);
 	await shot(pane, "chat-resources", "stopped-subagents");
@@ -225,9 +236,11 @@ test("individual subagent Stop and confirmed Stop all retain transcripts without
 		'Call Agent once with subagent_type "echo", task "Reply with exactly RESOURCE_REUSE_OK", and run_in_background false. Then reply done.',
 	);
 	await openResources(page);
+	await waitForAgentSettled(page, 120_000);
+	// The echo run starting and finishing changed the Subagents default, which retired the manual open.
+	await openSection(pane, "subagent");
 	const reused = pane.locator(childRows).filter({ hasText: "RESOURCE_REUSE_OK" });
 	await expect(reused).toHaveAttribute("data-status", "completed", { timeout: 180_000 });
-	await waitForAgentSettled(page, 120_000);
 	await reused.getByRole("option").click();
 	await expect(tab.getByTestId("subagent-transcript")).toContainText("RESOURCE_REUSE_OK");
 });

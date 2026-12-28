@@ -14,6 +14,7 @@ import {
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton, withIconClass } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandGroup,
@@ -43,8 +44,7 @@ import {
 
 const WarningIcon = withIconClass(Alert, "text-feedback-warning");
 
-const PICKER_POPOVER =
-	"flex max-h-[var(--radix-popover-content-available-height)] w-320 flex-col p-0";
+const PICKER_POPOVER = "flex w-320 flex-col p-0";
 
 export function FamilyName({
 	family,
@@ -140,102 +140,111 @@ export function FontList({
 		["installed", t("settings.appearance.fonts.picker.installed")],
 	];
 	return (
-		<Command label={t("settings.appearance.fonts.picker.search")} loop className="min-h-0">
-			<CommandInput
-				placeholder={t("settings.appearance.fonts.picker.search")}
-				value={search}
-				onValueChange={setSearch}
-				data-testid={`${testId}-search`}
-			/>
-			<CommandList
-				label={t("settings.appearance.fonts.picker.label")}
-				data-testid={`${testId}-list`}
-				className="max-h-[320px] min-h-0"
-			>
-				{offerTyped ? null : (
-					<CommandEmpty>
-						<span className="flex flex-col gap-4 px-12">
-							<span>{t("settings.appearance.fonts.picker.empty")}</span>
-							<span className="text-text-muted tr-text-metadata">
-								{t("settings.appearance.fonts.picker.emptyHint")}
+		<>
+			<Command label={t("settings.appearance.fonts.picker.search")} loop className={COMMAND_PICKER}>
+				<CommandInput
+					placeholder={t("settings.appearance.fonts.picker.search")}
+					value={search}
+					onValueChange={setSearch}
+					data-testid={`${testId}-search`}
+				/>
+				<CommandList
+					label={t("settings.appearance.fonts.picker.label")}
+					data-testid={`${testId}-list`}
+					className="max-h-[320px]"
+				>
+					{offerTyped ? null : (
+						<CommandEmpty>
+							<span className="flex flex-col gap-4 px-12">
+								<span>{t("settings.appearance.fonts.picker.empty")}</span>
+								<span className="text-text-muted tr-text-metadata">
+									{t("settings.appearance.fonts.picker.emptyHint")}
+								</span>
 							</span>
-						</span>
-					</CommandEmpty>
-				)}
-				{groups.map(([source, heading]) => {
-					const items = options.filter((option) => option.source === source);
-					if (items.length === 0) return null;
-					return (
-						<CommandGroup key={source} heading={<span className="tr-text-eyebrow">{heading}</span>}>
-							{items.map((option) => (
-								<CommandItem
-									key={option.key}
-									value={option.key}
-									keywords={[option.label]}
-									onSelect={() => onPick(option.ref)}
-									data-testid={`${testId}-option`}
-									data-font-family={option.family}
-									className="gap-8"
-								>
-									<FamilyName
-										family={option.family}
-										role={role}
-										className="min-w-0 flex-1 truncate"
+						</CommandEmpty>
+					)}
+					{groups.map(([source, heading]) => {
+						const items = options.filter((option) => option.source === source);
+						if (items.length === 0) return null;
+						return (
+							<CommandGroup
+								key={source}
+								heading={<span className="tr-text-eyebrow">{heading}</span>}
+							>
+								{items.map((option) => (
+									<CommandItem
+										key={option.key}
+										value={option.key}
+										keywords={[option.label]}
+										onSelect={() => onPick(option.ref)}
+										data-testid={`${testId}-option`}
+										data-font-family={option.family}
+										className="gap-8"
 									>
-										{option.label}
-									</FamilyName>
-									{option.defaultFor === role ? <FontBadge>{t("common.default")}</FontBadge> : null}
-									{role === "interface" && option.monospace ? (
-										<FontBadge>{t("settings.appearance.fonts.picker.mono")}</FontBadge>
-									) : null}
-									{!option.renders && !sharesHostFonts ? (
-										<FontBadge>{t("settings.appearance.fonts.picker.notOnDevice")}</FontBadge>
-									) : null}
-									{option.key === currentKey ? (
-										<Check className="size-14 shrink-0 text-primary" />
-									) : (
-										<span className="size-14 shrink-0" />
-									)}
-								</CommandItem>
-							))}
-						</CommandGroup>
-					);
-				})}
-				{offerTyped ? (
-					<CommandGroup
-						forceMount
-						heading={
-							<span className="tr-text-eyebrow">
-								{t("settings.appearance.fonts.picker.notInList")}
-							</span>
-						}
-					>
-						<CommandItem
+										<FamilyName
+											family={option.family}
+											role={role}
+											className="min-w-0 flex-1 truncate"
+										>
+											{option.label}
+										</FamilyName>
+										{option.defaultFor === role ? (
+											<FontBadge>{t("common.default")}</FontBadge>
+										) : null}
+										{role === "interface" && option.monospace ? (
+											<FontBadge>{t("settings.appearance.fonts.picker.mono")}</FontBadge>
+										) : null}
+										{!option.renders && !sharesHostFonts ? (
+											<FontBadge>{t("settings.appearance.fonts.picker.notOnDevice")}</FontBadge>
+										) : null}
+										{option.key === currentKey ? (
+											<Check className="size-14 shrink-0 text-primary" />
+										) : (
+											<span className="size-14 shrink-0" />
+										)}
+									</CommandItem>
+								))}
+							</CommandGroup>
+						);
+					})}
+					{offerTyped ? (
+						<CommandGroup
 							forceMount
-							value={`typed:${typed}`}
-							onSelect={() => onPick({ name: typed })}
-							data-testid={`${testId}-typed`}
-							className="gap-8"
+							heading={
+								<span className="tr-text-eyebrow">
+									{t("settings.appearance.fonts.picker.notInList")}
+								</span>
+							}
 						>
-							<FamilyName family={typed} role={role} className="min-w-0 flex-1 truncate">
-								{t("settings.appearance.fonts.picker.use", { family: typed })}
-							</FamilyName>
-							{probe(typed).renders ? null : (
-								<FontBadge>{t("settings.appearance.fonts.picker.notOnDevice")}</FontBadge>
-							)}
-						</CommandItem>
-					</CommandGroup>
-				) : null}
-			</CommandList>
+							<CommandItem
+								forceMount
+								value={`typed:${typed}`}
+								onSelect={() => onPick({ name: typed })}
+								data-testid={`${testId}-typed`}
+								className="gap-8"
+							>
+								<FamilyName family={typed} role={role} className="min-w-0 flex-1 truncate">
+									{t("settings.appearance.fonts.picker.use", { family: typed })}
+								</FamilyName>
+								{probe(typed).renders ? null : (
+									<FontBadge>{t("settings.appearance.fonts.picker.notOnDevice")}</FontBadge>
+								)}
+							</CommandItem>
+						</CommandGroup>
+					) : null}
+				</CommandList>
+			</Command>
 			{installed.status === "ready" ? null : (
-				<InstalledStatus state={installed} onRetry={onRetry} />
+				<div className="shrink-0">
+					<InstalledStatus state={installed} onRetry={onRetry} />
+				</div>
 			)}
 			{monoOnly ? (
-				<div className="border-border-muted border-t px-12 py-8 text-text-muted tr-text-metadata">
+				<div className="shrink-0 border-border-muted border-t px-12 py-8 text-text-muted tr-text-metadata">
 					{t("settings.appearance.fonts.picker.monoOnly")}
 				</div>
 			) : null}
-		</Command>
+		</>
 	);
 }
 

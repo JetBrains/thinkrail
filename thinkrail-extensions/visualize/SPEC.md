@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Visualize extension
 parent: module-thinkrail-extensions
-depends-on: [module-ui, module-extension-api, module-pi-visualize, module-locales]
+depends-on: [module-extension-sdk, module-pi-visualize]
 references: [submodule-web-chat, submodule-server-extensions]
 ---
 
@@ -17,14 +17,12 @@ is the props-driven presentation. The tool name joins the two without a wire cha
 ## Boundary
 
 Two entrypoints and no root barrel. `@thinkrail/ext-visualize/server` default-exports
-`defineServerExtension({ name: "visualize", title, description, sessionExtensions: (session) => [createVisualizeExtension({ validateMermaid, checkFile, scratchDir, saveVisualization })] })`
-— no children, no skill packages — and may import `extension-api/server`, `@thinkrail/pi-visualize`,
-`mermaid`, `linkedom`, and `node:fs`/`node:path`. `@thinkrail/ext-visualize/web` default-exports a `defineWebExtension` descriptor plus
-named `MermaidView` for fenced mermaid in chat markdown, and consumes `extension-api/web`, per-file UI
-primitives, `@thinkrail/resource-renderers` (`ResourcePreview` and the host seam), contracts,
-`@thinkrail/locales/react` for its strings (`visualize.*` keys), React and
-Remix Icon. Neither half imports the other, app/host internals, or (web)
-any pi package; the browser loads `mermaid` lazily inside the renderer, never in the eager entry chunk.
+a `ServerExtension` descriptor with per-session `createVisualizeExtension` and no children or skill
+packages. It imports `@thinkrail/extension-sdk/server` types, `@thinkrail/pi-visualize`,
+`mermaid`, `linkedom`, and `node:fs`/`node:path`. `@thinkrail/ext-visualize/web` default-exports a `defineWebExtension` descriptor.
+It uses `@thinkrail/extension-sdk/web`, `@thinkrail/extension-sdk/i18n` for its `visualize.*` strings,
+`@thinkrail/extension-sdk/resources` (`FramedResourcePreview` and `MermaidView`), React and Remix Icon.
+Neither half imports the other, app/host internals, or (web) any pi package.
 
 ## Strict validation (server)
 
@@ -88,33 +86,6 @@ summary is available without rendering. A diagram or comparison grows with its b
 its fixed frame, has no intrinsic width and so keeps the chat column's width. Invalid or streaming arguments
 remain defensive and tool errors preserve readable result text.
 
-`MermaidView` keeps the diagram's natural size — `useMaxWidth: false` for every diagram kind in
-mermaid's default config, scaled down to the available width by CSS — so a content-width parent can size to
-it; with mermaid's default (`width="100%"`) a diagram has no intrinsic width and never grows. Its inline
-viewport caps that natural height at `min(60vh, 480px)`: small drawings keep their natural height. The
-shared `PanZoomView` transforms only the outer SVG for inline zoom, leaving its unzoomed layout height
-alone, so zoom never grows the viewport or shifts the prose below it. Only a clipped (or already zoomed)
-drawing gets a compact toolbar below it, owning zoom/reset and the fullscreen action without covering
-diagram labels; a drawing that fits keeps the single corner fullscreen button and stays selectable, with no
-grab cursor. Hidden content below the viewport fades out at its bottom edge until the pan reaches the end,
-so a clipped drawing never reads as finished. Mouse drag pans the clipped viewport within the rendered
-SVG's bounds, clamping the current pan after zoom or a viewport/drawing resize so zooming out cannot leave
-a blank canvas. CSS owns the viewport height; measurement only bounds pan and decides the toolbar and
-fade. SVG links and their descendants keep native activation in both inline and fullscreen views;
-pressing them never starts a pan or captures the pointer. Ordinary wheel and touch scrolling continue
-on the surrounding page, and inline the diagram claims neither modifier-wheel zoom nor WebKit pinch:
-those stay with the page (desktop page zoom, iOS pinch) and belong to the diagram only in fullscreen.
-The fullscreen canvas retains its own scrollable pan/zoom state and available width. All callers
-(Markdown fences, diagram and comparison cards) use this same inline behavior, without an app-level
-setting. It derives
-mermaid's strict-mode theme from the host's CSS variables and re-renders after a
-completed `data-theme` swap, or after a font settings change that moves the code family (resolved from
-`.tr-code-block` through `@thinkrail/ui/fonts`' `watchFont`, re-rendered once that face has loaded) or a
-change to the custom face set, which can change a family's metrics without its name; weight-only changes do
-not re-render, and only the latest render applies. Every render, the first included, waits for the code face
-to load, so a cold custom font never leaves labels sized for the fallback. It pins `look: "classic"` and `layout: "dagre"`: mermaid 12's defaults add node glow
-shadows and orthogonal edges, which clash with the app's flat surfaces, and re-lay out existing diagrams. It supports a caller-supplied loading fallback, a fullscreen Dialog, and
-pan/zoom controls. The fullscreen canvas owns modifier-wheel zoom and WebKit gesture pinch from its
-local gesture-start baseline so desktop page zoom does not claim the gesture. Renderer failure shows
-the error and a plain source block matching the app CodeBlock's unhighlighted branch; it never imports
-the app's chat highlighter. `args` and pan/zoom math retain focused unit coverage.
+`MermaidView` belongs to [[module-resource-renderers]], not this descriptor: chat Markdown must
+render fenced diagrams whether or not the extension is present. Diagram and comparison cards use that
+same bounded inline and fullscreen viewer. `args` retains focused unit coverage here.

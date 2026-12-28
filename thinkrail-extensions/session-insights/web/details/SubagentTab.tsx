@@ -5,19 +5,19 @@ import {
 	RiNodeTree,
 	RiRobot2Line,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	RationaleSource,
 	ResultVia,
 	SubagentDetail,
 	SubagentEvent,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useState } from "react";
 import { isBadged } from "../copy";
 import { FigureBadge, FigureDetails, type FigureView, type Sources } from "../FigureCell";
@@ -307,7 +307,7 @@ export function SubagentTab({
 									data-testid="subagent-failure"
 									disabled={!onShowChild}
 									onClick={() => onShowChild?.(run.childId, failure.eventId)}
-									className="flex w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
+									className="flex min-h-panel-row w-full min-w-0 items-center gap-4 rounded-sm border border-border-default px-6 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring"
 								>
 									<RiErrorWarningLine
 										aria-hidden
@@ -406,7 +406,7 @@ export function SubagentTab({
 										disabled={at < 0}
 										onClick={() => onSelect(at)}
 										className={cn(
-											"flex w-full min-w-0 items-center gap-4 rounded-sm border px-6 py-2 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
+											"flex min-h-panel-row w-full min-w-0 items-center gap-4 rounded-sm border px-6 text-left tr-text-metadata hover:bg-control-bg-hovered focus-visible:focus-ring",
 											current
 												? "border-primary-muted bg-control-bg-selected"
 												: "border-border-default",

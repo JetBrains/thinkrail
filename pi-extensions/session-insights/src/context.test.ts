@@ -1,10 +1,11 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
+import { convertToLlm, estimateTokens } from "@earendil-works/pi-coding-agent";
 import { cached, TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
 import { LARGE_TEST_MS, withinBudget } from "../test/perf.ts";
 import { buildContextView } from "./context.ts";
 import { CONTEXT_CATEGORIES, type ContextCall, type MissCause } from "./core.ts";
-import { ContextLedger, emptyVector, scaleToTotal } from "./ledger.ts";
+import { ContextLedger, emptyVector, entryContext, scaleToTotal } from "./ledger.ts";
 import { createRedactor } from "./redact.ts";
 import { buildRequestDiff } from "./requestDiff.ts";
 import { TraceStore } from "./traceStore.ts";
@@ -193,6 +194,50 @@ describe("composition", () => {
 		expect(scaleToTotal([3, 1], 0)).toEqual([0, 0]);
 		const scaled = scaleToTotal([0.3, 2.7, 9.1, 0], 1_234_567);
 		expect(scaled.reduce((sum, value) => sum + value, 0)).toBe(1_234_567);
+	});
+});
+
+describe("local shell output", () => {
+	const shell = (command: string, excludeFromContext: boolean) => ({
+		role: "bashExecution" as const,
+		command,
+		output: "o".repeat(4_000),
+		exitCode: 0,
+		cancelled: false,
+		truncated: false,
+		excludeFromContext,
+		timestamp: T0,
+	});
+
+	test("a `!!` command counts nothing and is not listed, as pi neither counts nor sends it", async () => {
+		const hidden = shell("cat hidden.log", true);
+		const sent = shell("cat sent.log", false);
+		expect(estimateTokens(hidden)).toBe(0);
+		expect(convertToLlm([hidden, sent])).toHaveLength(1);
+
+		expect(entryContext({ type: "message", message: hidden })).toBeNull();
+		const counted = entryContext({ type: "message", message: sent });
+		if (counted?.kind !== "item") throw new Error("the sent command is not an item");
+		expect(counted.vector[at("user")]).toBe(estimateTokens(sent));
+
+		const builder = new TranscriptBuilder({ id: "shell", start: T0 });
+		builder.system({ sections: { preamble: "You are a coding agent." } });
+		builder.user("look at the logs");
+		builder.assistant({ text: "Which?", usage: cached({ input: 500, cacheWrite: 1_000 }, 0.01) });
+		builder.entry({ type: "message", message: hidden });
+		builder.entry({ type: "message", message: sent });
+		const call = builder.assistant({
+			text: "Read.",
+			usage: cached({ input: 500, cacheRead: 1_000, cacheWrite: 1_000 }, 0.01),
+		});
+		const store = new TraceStore({ sliceMs: 1000, redactor: createRedactor("/home/tester") });
+		const file = writeSession(root, "shell", builder);
+		const trace = await store.trace(file);
+		if (!trace) throw new Error("no trace");
+		const diff = await buildRequestDiff(store, file, trace, call);
+		expect(
+			diff?.messages.filter((message) => message.role === "bashExecution").map((m) => m.label),
+		).toEqual(["cat sent.log"]);
 	});
 });
 

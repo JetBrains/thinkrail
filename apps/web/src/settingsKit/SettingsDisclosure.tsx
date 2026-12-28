@@ -47,7 +47,7 @@ export function SettingsDisclosure({
 				data-setting-row={rowId}
 				data-testid={testId}
 				className={cn(
-					"flex items-center gap-8 py-12 text-left transition-colors",
+					"flex items-center gap-8 py-settings-row-inset text-left transition-colors",
 					SETTINGS_ROW_INSET,
 					SETTINGS_ROW_FOCUS,
 				)}

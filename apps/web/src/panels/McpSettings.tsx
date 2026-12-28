@@ -47,8 +47,7 @@ import type { McpStateTone } from "@/lib";
 import {
 	revealSetting,
 	SETTINGS_LIST_PRIMARY,
-	SETTINGS_ROW_FOCUS,
-	SETTINGS_ROW_INSET,
+	SETTINGS_LIST_STACK_ROW,
 	SETTINGS_ROWS,
 	SETTINGS_TAG,
 	SettingsGroup,
@@ -374,11 +373,7 @@ export function McpServerRowView({
 			data-scope={summary.scope}
 			data-state={row.state}
 			data-attention={row.attention || undefined}
-			className={cn(
-				"flex flex-col gap-4 border-border-muted border-b py-6 last:border-b-0",
-				SETTINGS_ROW_INSET,
-				SETTINGS_ROW_FOCUS,
-			)}
+			className={SETTINGS_LIST_STACK_ROW}
 		>
 			<div className="flex flex-wrap items-center gap-8">
 				<button
@@ -537,7 +532,7 @@ export function McpRowMenu({
 				<DropdownMenuSubTrigger data-testid="mcp-menu-exposure" disabled={settingsDisabled}>
 					{t("mcp.exposure.menuAria", { exposure: mcpExposureLabel(t, summary.effectiveExposure) })}
 				</DropdownMenuSubTrigger>
-				<DropdownMenuSubContent className="max-w-[20rem]">
+				<DropdownMenuSubContent>
 					<DropdownMenuLabel>
 						{inProject && summary.scope === "user"
 							? t("mcp.exposure.menuTitleInProject")
@@ -560,11 +555,11 @@ export function McpRowMenu({
 								className="items-start"
 							>
 								{exposure === summary.effectiveExposure ? (
-									<Check className="mt-2" />
+									<Check className="mt-6" />
 								) : (
 									<span aria-hidden className="size-14 shrink-0" />
 								)}
-								<span className="flex flex-col gap-2">
+								<span className="flex flex-col gap-2 py-4">
 									<span>{mcpExposureLabel(t, exposure)}</span>
 									<span className="text-text-muted tr-text-metadata">
 										{t(MCP_EXPOSURE_HINT[exposure])}
@@ -624,7 +619,7 @@ export function McpRowMenu({
 				</DropdownMenuItem>
 			) : summary.scope === "user" ? (
 				<DropdownMenuItem data-testid="mcp-menu-edit" disabled className="items-start">
-					<span className="flex min-w-0 flex-col gap-2">
+					<span className="flex min-w-0 flex-col gap-2 py-4">
 						<span>{t("common.edit")}</span>
 						<span className="break-all text-text-muted tr-text-metadata">
 							{t("mcp.menu.editDirectly", { source: summary.source })}

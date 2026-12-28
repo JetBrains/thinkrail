@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
-import { currentTranslator } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { SessionOverview } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { currentTranslator, TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { DetailsSplit, stacksDetails } from "../DetailsSplit";
 import { DetailsContext, type DetailsHost } from "../details/context";
 import { DetailsPanel } from "../details/DetailsPanel";
@@ -98,7 +97,7 @@ describe("the one-line header", () => {
 	test("is one row: the title, labels, note, crumb, figure chips and the actions", () => {
 		const markup = header();
 		expect(markup).toMatch(
-			/data-testid="session-insights-header" data-layout="wide" class="[^"]*\bh-40\b/,
+			/data-testid="session-insights-header" data-layout="wide" class="[^"]*\bh-panel-header-row\b/,
 		);
 		expect(markup).toContain(`title="${LONG_TITLE.replace(/'/g, "&#x27;")}"`);
 		expect(markup).toMatch(/data-testid="session-insights-session-title" class="[^"]*\btruncate\b/);

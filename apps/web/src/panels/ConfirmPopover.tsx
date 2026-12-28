@@ -43,7 +43,7 @@ export function ConfirmPopover({
 				aria-describedby={description ? descId : undefined}
 				side={side}
 				align={align}
-				className="flex w-288 flex-col gap-8 p-12"
+				className="flex w-320 flex-col gap-8 p-12"
 				data-testid="confirm-popover"
 			>
 				<div className="flex items-center gap-8">

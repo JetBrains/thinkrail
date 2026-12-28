@@ -1,9 +1,6 @@
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useRef } from "react";
 
-export const INPUT_CLASS =
-	"w-full rounded-sm border border-control-border-default bg-control-bg px-12 py-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus-visible:focus-ring focus-visible:border-control-border-active disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
-
 export function TargetPath({
 	label,
 	path,

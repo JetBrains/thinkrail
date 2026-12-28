@@ -14,7 +14,7 @@ const CONTROL = "button, input";
 export const MODEL_TREE = "flex flex-col rounded-sm border border-border-default";
 
 export const MODEL_TREE_ROW = cn(
-	"flex min-h-40 cursor-default flex-wrap items-center gap-8 border-border-muted border-t py-6 pr-8 transition-colors hover:bg-control-bg-hovered",
+	"flex min-h-settings-list-row cursor-default flex-wrap items-center gap-8 border-border-muted border-t pr-8 transition-colors hover:bg-control-bg-hovered",
 	SETTINGS_ROW_FOCUS,
 );
 
@@ -97,7 +97,7 @@ export function ProviderTreeItem({
 			>
 				<Chevron aria-hidden className="size-16 shrink-0 text-text-muted" />
 				<ProviderGlyph provider={provider} className="size-14 shrink-0 text-text-muted" />
-				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8">
+				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-8 py-2">
 					<span className="tr-text-emphasis text-text-default">{provider}</span>
 					{meta ? <span className="text-text-muted tr-text-metadata">{meta}</span> : null}
 				</span>

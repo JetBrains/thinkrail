@@ -31,7 +31,7 @@ export function NoticeDialog({
 	const t = useT();
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="max-w-[24rem]" hideClose data-testid={testId}>
+			<DialogContent size="xs" hideClose data-testid={testId}>
 				<DialogHeader>
 					<div className="flex items-center gap-8">
 						{tone === "error" ? (

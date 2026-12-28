@@ -1,5 +1,7 @@
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	Figure,
 	MetricId,
@@ -13,8 +15,6 @@ import type {
 	UsageSkillRow,
 	UsageToolRow,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { cn } from "@thinkrail/ui/utils";
 import type { Sources } from "../FigureCell";
 import {
 	formatCost,

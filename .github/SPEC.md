@@ -9,20 +9,18 @@ depends-on: [module-cli, module-desktop, module-shared, module-repo-scripts, mod
 
 ## Responsibility
 
-Public PR gates, contribution templates, and reusable native build recipes. Release orchestration,
-signing/notary credentials,
-source authorization, tags, checksums, and publication belong to `JetBrains/thinkrail-signing`.
-This module owns the public action inputs/outputs and artifact/version contract consumed by that private
-pipeline.
+PR gates, contribution templates, native build recipes and release orchestration. Nightly and stable
+share the same build, verification, publication and desktop update contracts. Only trusted main builds
+in the `release-signing` environment use the JetMinds identities. PR and merge-queue builds never do.
 
 ## Boundary
 
 - **Owns:** public CI/site workflows, contribution templates, native build recipes, version calculation,
   and the artifact
-  interface consumed by the private release controller.
+  interface between native builds and publication.
 - **Consumes:** CLI and desktop build commands, [[module-artifact-tests]] smoke entrypoints, shared
   version stamping, root conformance/unit/browser commands, git, and native platform tools.
-- **Forbidden:** product runtime logic; another public release controller; public signing credentials;
+- **Forbidden:** product runtime logic; signing from untrusted refs; public signing credentials;
   publication before required signing and verification; checksums over pre-signing bytes; or a
   release-only application build path that bypasses normal package commands.
 
@@ -159,7 +157,7 @@ job on main every PR and merge group kept its own copy, about half of the reposi
 
 ## Native build contract
 
-The private native matrix checks out an explicit public source commit and invokes
+The native matrix checks out the triggering main commit and invokes
 `.github/actions/build-binary`. The action accepts `version`, `channel`, and a host-matching `target`,
 plus optional `posthog-cli-api-key` / `posthog-cli-project-id` for source-map upload (below).
 Its stable public outputs are:
@@ -197,10 +195,9 @@ Supported desktop assets:
 | `bun-linux-x64` | `ubuntu-24.04` | `thinkrail-desktop-linux-x64.tar.gz` |
 | `bun-linux-arm64` | `ubuntu-24.04-arm` | `thinkrail-desktop-linux-arm64.tar.gz` |
 
-The private pipeline owns these runner baselines. **Intel runner watch:** `macos-15-intel` runs only the
-x64 build and the finalized-DMG install smoke. Stapling, DMG creation and signature checks for both
-architectures stay on arm64 `macos-15`, because `xcrun stapler` fails on the Intel image
-([runner-images#14924](https://github.com/actions/runner-images/issues/14924)). `macos-26-intel` is avoided
+**Intel runner watch:** `macos-15-intel` builds, signs, staples and tests x64 natively. Recheck
+[runner-images#14924](https://github.com/actions/runner-images/issues/14924) if Apple stapling fails
+again; it was closed after the problem stopped reproducing. `macos-26-intel` is avoided
 because its `iconservicesagent` crash-loop hangs app-launch tests
 ([#14751](https://github.com/actions/runner-images/issues/14751)); Electrobun keeps its own Intel desktop
 validation on `macos-15-intel` for the same reason. Also watch Intel GPU hangs
@@ -210,47 +207,52 @@ hosted x86_64 image, available until about August 2027; before then, choose betw
 runner and dropping the Intel builds. Re-check these issues whenever a macOS runner image changes.
 
 Linux aliases name framework installers; updater archives keep their bytes untouched. The Windows ZIP contains its setup executable and
-adjacent payload; the private pipeline signs both and repacks the payload (see Signing). Linux's tarball
+adjacent signed payload (see Signing). Linux's tarball
 contains the installer and README, repacked by the collector as root-owned top-level members with no
 `./` entry: Hutch archives its staging root with the runner's UID/GID, and root extracting that `./`
 entry rewrites the target directory's owner, mode and mtime — `/root` owned by UID 1001 breaks SSH key
-login (#1002). Removal gate: [[electrobun-compatibility]]. For macOS, the private SRE flow replaces the unsigned framework DMG
-with a conventional DMG containing the signed expanded app, under the same published alias. The app
-archive is a private signing intermediate, never a public release asset.
+login (#1002). Removal gate: [[electrobun-compatibility]]. On macOS, the conventional DMG and update archive both contain the expanded signed app.
 
 On Windows, the packaging invocation puts System32 first so a bare `tar` resolves to Windows
 bsdtar; Git's GNU tar interprets drive-letter paths as remote `host:path` operands. Hutch 0.31.0 invokes
 `%SystemRoot%\System32\tar.exe` by absolute path, so the prefix is now redundant in source; it goes after
 a Windows channel packaging run without it ([[electrobun-compatibility]]). The collector resolves
 exact framework filenames. Stable installers omit the `stable-` prefix; nightly
-uses Electrobun's `canary` prefix/suffix. Full updater archives and metadata are handed to the private
-pipeline under their raw framework names; patch generation remains disabled. Linux requires Ubuntu
+uses Electrobun's `canary` prefix/suffix. Full updater archives and metadata keep their framework names until staging; patch generation remains disabled. Linux requires Ubuntu
 24.04+/glibc 2.38 and the declared GTK, WebKitGTK, AppIndicator, and librsvg dependencies. CEF and
 additional installer formats are outside this contract.
 
 ## Release identity and trust
 
-The release controller supplies an explicit public `source_sha`. The public recipe stamps only
+The two entrypoints share `_release.yml` and its per-channel lock. Nightly runs at 06:00 UTC or
+manually, skipping unchanged commits except for manual `validate_only` runs. Stable is manual with
+patch/minor/major or explicit version. `RELEASES_ENABLED=true` is the repository cutover switch:
+leave it unset until the old scheduler is stopped and a validation run passes. Validation performs
+all native checks but never uploads downloads, tags commits, creates a release or changes the feed.
+
+The recipe stamps only
 `packages/shared/src/version.ts` with `{ version, channel, commit, posthogProjectKey }`; CLI, desktop
 configuration, analytics, and `server.welcome.appVersion` consume that same identity. The action's
 required `posthog-project-key` input is the only source of the app's analytics key — the repository
 carries none — and stamping fails closed when it is empty or the channel is not `nightly|stable`. It
-is a public ingestion key, not a service credential, so hosted native jobs may receive it; the private
-workflow passes it from its secret store and the stamp step never echoes it. The private workflow's own commit
-is never product identity.
+is a public ingestion key, not a service credential. The environment supplies `POSTHOG_PROJECT_KEY`;
+the stamp step never echoes it.
 
 The version itself comes from `.github/scripts/next-version.sh`, the one public version policy. It reads
 `git tag -l` unless `--tags` supplies the list. The release controller passes the git tags plus the
 versions its update feed still advertises, so deleting a release and its tag never frees that number.
+Only published releases in the channel count for release notes and Nightly's unchanged-source check:
+a tag created before an upload failed reserves the number but does not mean users received the build.
 `--tags` is therefore a consumed interface, not a test-only hook.
 
-Signing credentials and access to `codesign.labs.jb.gg` stay in the protected private pipeline. Hosted
-native jobs receive no service credentials except one owner-approved exception: a PostHog personal API
-key (error-tracking write, organization read) for source-map upload. PostHog's `posthog-cli` must stamp
-chunk ids into the JS before packaging and needs that key to do so, and the maps must never ship, so the
-upload cannot move to a later protected job. The key reaches only the web build, `desktop:build` and desktop
-packaging steps (never smokes; the identity-stamping step sees only whether it is set) and is absent from PR CI, whose builds are unchanged. Protected internal
-jobs otherwise perform service calls but do not build product source or assemble archives.
+The protected `release-signing` environment allows only branch `main`, without an approval per
+nightly. All code run in a signing job, including dependencies and build hooks, must be trusted:
+review changes to them before merge. Each reusable workflow call passes secrets by name; setting
+`environment` alone leaves them empty. Only macOS receives the Apple names. Use GitHub OIDC for
+Azure, not a client secret. The temporary
+Apple Keychain and API key are removed even on failure. The optional PostHog personal API key
+(`POSTHOG_CLI_API_KEY`, error-tracking write and organization read) reaches only web build, desktop
+build and packaging, never the smokes. No signing secrets are used by ordinary CI.
 
 **Source maps.** When `posthog-cli-api-key` is set, those steps receive
 `THINKRAIL_SOURCEMAPS_RELEASE=<version>` and the CLI credentials (EU host). The web build emits hidden
@@ -265,53 +267,59 @@ matched PostHog's GitHub release — before the binary sees the key or rewrites 
 web `.map`, and turbo hashes the release variable so a cache hit restores the injected, map-free output.
 The CLI binary embeds its own map instead ([[module-cli]]).
 
-CodeSign and checksum actions are private and versioned with
-the release workflow.
+Release policy runs on the repository's pinned Bun without installing dependencies in preparation
+or publication. The build action produces the files; the release helper checks the same inventory at
+staging and publication, drives `gh` and reads back public downloads independently of authentication.
+Native verification is independent of the packager. Only the publisher needs `contents: write`.
+It requires all five builds, checks source ancestry against `main` and feed ordering, computes
+`SHA256SUMS` over the exact final asset set and creates or verifies the tag before publishing. Both
+channels stay in draft until GitHub reports all assets uploaded with the expected sizes and SHA-256
+digests. Only incomplete draft uploads can be replaced. Only Linux is unsigned. Unknown or missing
+assets fail publication. Only the Windows build receives `id-token: write` for Azure.
 
-The pipeline fails closed: it builds every target, signs and verifies the required artifacts, computes
-checksums over final bytes, authorizes the source commit against public main, creates an idempotent tag,
-and only then publishes. Intermediate artifacts never enter the public release. An explicit unsigned
-allowlist admits only the Linux artifacts; any new platform or unexpected file blocks publication until
-its signing policy is decided.
+**Retrying publication.** Rerun just the failed publisher to reuse the signed bytes and notes.
+For manual Stable releases, first check whether another Stable shipped since the original build.
+If it did, start a fresh workflow on `main` instead. A GitHub rerun keeps the original commit even
+when rerunning all jobs; a higher version alone does not mean the build includes the intervening fix.
 
 ## Signing and notarization
 
 Windows signing covers the CLI, the setup stub, and every PE file in the stub's adjacent payload: the
 launcher, `bun.exe`, framework DLLs and tools, the bundled `uninstall` helper that installs and applies
 updates, and runtime libraries. Unsigned framework binaries drew Defender ML quarantines during installs
-and updates. The private pipeline extracts the payload, signs its PE files, repacks it without touching
-other members, and publishes those same bytes as the Windows update archive. The payload's framework
-`hash` is identity metadata, not a content digest, so repacking keeps it valid. Publication requires the
-finalized ZIP to pass the first-install smoke on a hosted Windows runner.
-The macOS CLI keeps its independent Developer ID signing path for both `thinkrail-darwin-arm64` and
-`thinkrail-darwin-x64`.
+and updates. Electrobun signs before compression. Verify a trusted timestamped JetMinds signature
+on each PE and require byte identity of the installer's payload and updater archive. The CLI uses
+SignTool with the same Azure profile. The signing client is version- and SHA-256-pinned.
 
-Desktop macOS signing consumes Electrobun's expanded `.app.tar.zst`, because Hutch writes final version
-metadata after `postBuild` and, in its default self-extracting layout, compresses the inner app before
-`postWrap`. Hosted macOS prepares native
-transfers; protected internal jobs sign every Mach-O file, seal the completed app ZIP, and notarize it in
-a distinct operation. Hosted macOS staples the app ticket and creates the DMG. Protected jobs separately
-sign, notarize, and staple that DMG.
-
-Publication requires native macOS verification of the app and container: JetBrains signing identity,
-hardened runtime, Bun entitlements, strict signature checks, Gatekeeper assessment, notarization tickets,
-and first-install smoke. Signing and notarization are distinct service operations and retain explicit
-content types. Entitlement extraction requests XML before plist parsing.
+Apple Developer ID signing uses a temporary Keychain and App Store Connect team key. Electrobun
+signs and notarizes the expanded app and DMG. Check the mounted app and update archive independently:
+JetMinds team, hardened runtime per native slice, boolean Bun and microphone entitlements, usage
+text, strict signatures, Gatekeeper, tickets and version identity. The standalone CLI requires JIT
+and disabled library validation for its embedded PTY library. Submit it as a ZIP, verify notarization
+on the actual Mach-O, and retain the standalone download; a raw executable cannot be stapled.
 
 ## Desktop updater qualification and publication
 
 Auto-update scope includes every current native desktop target in the matrix above. Canary qualification
 precedes stable; each target needs an observed installed-version A to version B upgrade before enablement.
-The public build handoff now includes the raw Electrobun manifest and full archive; the private runtime feed
-and publication automation are not yet live. Runtime policy belongs to [[module-desktop]].
+Runtime policy belongs to [[module-desktop]]. Each native job stages the unchanged verified archive
+under an immutable version-qualified name and changes only `artifact.file` in its manifest. After the
+product release, promote the selected channel to the mutable `desktop-updates` prerelease. Upload
+and publicly verify all five archives before replacing any manifest. Reject downgrades, conflicting
+same-version metadata or different bytes under an existing archive name. Bounded retries recheck
+public bytes without repeating a successful upload. Before retrying an ambiguous write, reconcile the
+authenticated digest and recheck ordering against the manifest being replaced. Only empty `starter`
+placeholders may be discarded; completed archives remain immutable.
 
-The private pipeline consumes those raw names, finalizes the macOS application and the Windows payload
-through the existing signing flow, and creates their update archives from those final bytes. It assigns
-each finalized archive an immutable, version-qualified protocol-compatible basename and changes only
-`artifact.file` in the corresponding framework manifest before publication. Other manifest identity fields
-remain framework-generated. Payloads are uploaded and made publicly retrievable before their channel
-manifests. This updater handoff adds no new signing, notarization, verification, or publication gate; the
-existing platform requirements remain in force.
+**Feed address.** Desktop builds ship `https://updates.thinkrail.ai`, never a GitHub URL: a shipped
+address cannot be changed, while the repository can move. The host is a Cloudflare Single Redirect, set up
+like `vibecoding.thinkrail.ai` ([[module-website]]): a proxied originless `192.0.2.1` record, hostname
+match, target `concat("https://github.com/JetBrains/thinkrail/releases/download/desktop-updates",
+http.request.uri.path)`, query preserved. The status is 302, not 301, so no client pins the storage behind
+it. GitHub stays the only storage, and publication writes and verifies there directly. Moving the repository
+means editing that rule. Older builds (0.6.0, 0.7.0-nightly.1 and before) carry the GitHub address and
+depend on GitHub's transfer redirects. The zone is part of the update path: guard Cloudflare access like
+signing access.
 
 **Checksum sidecar.** Since Electrobun 2.0.7 the build also emits
 `<channel>-<platform>-checksum.json` with the build `hash` and the SHA-256 and size of the *uncompressed*
@@ -341,6 +349,14 @@ or complete no-agent browser gates. New automated coverage stays narrow around a
 regressions and the existing public artifact-output contract tests; no dedicated updater CI matrix is required.
 
 ## CLI installation and other automation
+
+**Installer address.** The published commands and the CLI binary use `https://install.thinkrail.ai`, with the
+same Cloudflare mechanism, 302 status and access care as the desktop feed address above. Three rules match the
+hostname and path: `/` and `/install.sh` go to `install.sh` on `main`, `/install.ps1` to its counterpart, and
+`/releases` or `/releases/…` to the same path under `https://api.github.com/repos/JetBrains/thinkrail`, query
+preserved. The installers themselves name the repository and download from GitHub directly: they are fetched
+from `main` on every run, so nothing in them outlives a move. A move therefore edits the three rules and the
+installers' default repository. CLIs released earlier carry GitHub URLs and depend on its redirects.
 
 Root `install.sh` and `install.ps1` remain CLI-only consumers: validate channel/version identity, resolve the
 requested release, validate its tag against the selected channel's exact grammar before constructing any

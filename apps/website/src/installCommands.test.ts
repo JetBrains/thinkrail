@@ -6,7 +6,7 @@ import {
 	windowsShellLabels,
 } from "./installCommands";
 
-const INSTALL_PS1_URL = "https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1";
+const INSTALL_PS1_URL = "https://install.thinkrail.ai/install.ps1";
 const RELEASE_DOWNLOAD_URL = "https://github.com/JetBrains/thinkrail/releases/latest/download";
 
 type DesktopDownload = (typeof desktopInstallerPlatforms)[number]["downloads"][number];
@@ -71,9 +71,7 @@ describe("installCommandFor", () => {
 	it("offers PowerShell on Windows and the shell script everywhere else", () => {
 		expect(installCommandFor("windows")).toBe(installCommands.windows.powershell);
 		for (const platform of ["macos", "linux", null, undefined] as const) {
-			expect(installCommandFor(platform)).toBe(
-				"curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash",
-			);
+			expect(installCommandFor(platform)).toBe("curl -fsSL https://install.thinkrail.ai | bash");
 		}
 	});
 });

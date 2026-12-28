@@ -165,9 +165,7 @@ test("Models settings save host defaults through the chat's model and effort pic
 			.last();
 		await expect(modelOption).toBeVisible();
 		const modelId = await modelOption.getAttribute("data-model-id");
-		const modelName = (
-			await modelOption.locator("span.flex.min-w-0 > span").first().textContent()
-		)?.trim();
+		const modelName = (await modelOption.getByTestId("model-option-name").textContent())?.trim();
 		if (!modelId || !modelName)
 			throw new Error("The model catalog returned an incomplete model option");
 		const effortSelector = row.getByTestId("thinking-selector");
@@ -296,7 +294,25 @@ test("the Settings model pickers open inside the dialog, and the model list scro
 				await page.mouse.wheel(0, 600);
 				await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 				await expect.poll(() => popoverInsideDialog(page)).toBe(true);
-				await expect(page.getByTestId("model-refresh")).toBeInViewport({ ratio: 1 });
+				await expect(page.locator("[cmdk-input]")).toBeInViewport({ ratio: 1 });
+				const refresh = page.getByTestId("model-refresh");
+				await refresh.scrollIntoViewIfNeeded();
+				await expect
+					.poll(() =>
+						refresh.evaluate((button) => {
+							const own = button.getBoundingClientRect();
+							const frame = button
+								.closest("[data-radix-popper-content-wrapper] > *")
+								?.getBoundingClientRect();
+							return (
+								frame !== undefined &&
+								own.top >= frame.top - 0.5 &&
+								own.bottom <= frame.bottom + 0.5 &&
+								own.bottom <= innerHeight + 0.5
+							);
+						}),
+					)
+					.toBe(true);
 				await expect(page.getByTestId("model-set-default")).toHaveCount(0);
 				await page.keyboard.press("Escape");
 				await expect(list).toHaveCount(0);

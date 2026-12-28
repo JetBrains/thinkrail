@@ -102,7 +102,7 @@ export function RuleEditorDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="rule-editor-dialog" className="max-w-[36rem] gap-12">
+			<DialogContent size="lg" data-testid="rule-editor-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("chat.ruleEditor.title")}</DialogTitle>
 				</DialogHeader>

@@ -1,14 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import type { TraceEvent } from "@thinkrail/pi-session-insights/core";
+import { fakeCanvas, PALETTE, recordingContext, withBrowser } from "./canvas.test";
 import { llm, sampleEvents, T0, tool, turn } from "./events.test";
-import { hitTest, layoutFrame, mergePixels, ROW_HEIGHT, rowInView, scrollTarget } from "./frame";
+import {
+	densityAnchor,
+	hitTest,
+	layoutFrame,
+	mergePixels,
+	revealRow,
+	rowInView,
+	scrollTarget,
+} from "./frame";
+import { GanttEngine, type GanttText, headerBands } from "./gantt";
 import { TraceModel } from "./model";
 import { TimeScale } from "./scale";
+
+const ROW_HEIGHT = 22;
+/** The default density's row height and the loosest stop's: every geometry test runs at both. */
+const ROW_HEIGHTS = [ROW_HEIGHT, 26] as const;
 
 function frameFor(
 	events: readonly TraceEvent[],
 	open: ReadonlyMap<string, boolean>,
 	scrollTop = 0,
+	rowHeight = ROW_HEIGHT,
 ) {
 	const model = new TraceModel(events);
 	const start = events[0]?.t0 ?? 0;
@@ -25,8 +40,9 @@ function frameFor(
 			scale,
 			view: { u0: scale.min, u1: scale.max },
 			width: 1000,
+			rowHeight,
 			scrollTop,
-			height: ROW_HEIGHT * 4,
+			height: rowHeight * 4,
 		}),
 	};
 }
@@ -69,8 +85,10 @@ describe("layoutFrame", () => {
 		expect(call).toMatchObject({ shape: "span", series: "series-3", label: "claude-test" });
 		expect(failed).toMatchObject({ shape: "span", error: true, series: "series-4", label: "bash" });
 		expect((call?.x1 ?? 0) - (call?.x0 ?? 0)).toBeGreaterThan(0);
-		const scrolled = frameFor(sampleEvents(), new Map(), ROW_HEIGHT * 5).frame;
-		expect(scrolled.firstRow).toBe(5);
+		for (const rowHeight of ROW_HEIGHTS) {
+			const scrolled = frameFor(sampleEvents(), new Map(), rowHeight * 5, rowHeight).frame;
+			expect(scrolled.firstRow).toBe(5);
+		}
 	});
 
 	test("a collapsed turn draws its descendants as merged ticks, a failed call only at its end", () => {
@@ -90,17 +108,37 @@ describe("layoutFrame", () => {
 	});
 
 	test("hit testing finds the row under the pointer and whether it is on the bar", () => {
-		const { frame, model } = frameFor(sampleEvents(), new Map());
-		const call = frame.bars.find((bar) => model.at(bar.event)?.id === "a1");
-		if (!call) throw new Error("no bar for a1");
-		const y = call.row * ROW_HEIGHT + ROW_HEIGHT / 2;
-		expect(hitTest(frame, 0, (call.x0 + call.x1) / 2, y)).toEqual({
-			row: call.row,
-			event: call.event,
-			onBar: true,
-		});
-		expect(hitTest(frame, 0, call.x1 + 200, y)?.onBar).toBe(false);
-		expect(hitTest(frame, 0, 10, ROW_HEIGHT * 40)).toBeNull();
+		for (const rowHeight of ROW_HEIGHTS) {
+			const { frame, model } = frameFor(sampleEvents(), new Map(), 0, rowHeight);
+			const call = frame.bars.find((bar) => model.at(bar.event)?.id === "a1");
+			if (!call) throw new Error("no bar for a1");
+			const y = call.row * rowHeight + rowHeight / 2;
+			expect(hitTest(frame, rowHeight, 0, (call.x0 + call.x1) / 2, y)).toEqual({
+				row: call.row,
+				event: call.event,
+				onBar: true,
+			});
+			expect(hitTest(frame, rowHeight, 0, call.x1 + 200, y)?.onBar).toBe(false);
+			expect(hitTest(frame, rowHeight, 0, 10, rowHeight * 40)).toBeNull();
+		}
+	});
+
+	test("a row's first and last pixel hit it at any row height, scrolled or not", () => {
+		for (const rowHeight of ROW_HEIGHTS) {
+			const scrollTop = rowHeight * 2;
+			const { frame } = frameFor(sampleEvents(), new Map(), scrollTop, rowHeight);
+			for (const bar of frame.bars) {
+				const top = bar.row * rowHeight - scrollTop;
+				expect(hitTest(frame, rowHeight, scrollTop, bar.x0, top)?.row).toBe(bar.row);
+				expect(hitTest(frame, rowHeight, scrollTop, bar.x0, top + rowHeight - 1)?.row).toBe(
+					bar.row,
+				);
+			}
+		}
+		const dense = frameFor(sampleEvents(), new Map(), 0, 22).frame;
+		const loose = frameFor(sampleEvents(), new Map(), 0, 26).frame;
+		expect(hitTest(dense, 22, 0, 10, 46)?.row).toBe(2);
+		expect(hitTest(loose, 26, 0, 10, 46)?.row).toBe(1);
 	});
 
 	test("10,000 spans in collapsed turns lay out within the 8 ms frame budget", () => {
@@ -131,6 +169,7 @@ describe("layoutFrame", () => {
 			scale,
 			view: { u0: scale.min, u1: scale.max },
 			width: 1600,
+			rowHeight: ROW_HEIGHT,
 			scrollTop: 0,
 			height: ROW_HEIGHT * 40,
 		};
@@ -148,28 +187,201 @@ describe("layoutFrame", () => {
 	});
 });
 
-describe("scrolling a row into view", () => {
-	const height = ROW_HEIGHT * 10;
+describe.each(ROW_HEIGHTS)("scrolling a row into view at %ipx rows", (rowHeight) => {
+	const height = rowHeight * 10;
 
 	test("a row shows only when all of it is inside the viewport", () => {
-		expect(rowInView(0, 0, height)).toBe(true);
-		expect(rowInView(9, 0, height)).toBe(true);
-		expect(rowInView(10, 0, height)).toBe(false);
-		expect(rowInView(4, ROW_HEIGHT * 5, height)).toBe(false);
+		expect(rowInView(0, rowHeight, 0, height)).toBe(true);
+		expect(rowInView(9, rowHeight, 0, height)).toBe(true);
+		expect(rowInView(10, rowHeight, 0, height)).toBe(false);
+		expect(rowInView(4, rowHeight, rowHeight * 5, height)).toBe(false);
 	});
 
 	test("a jump centres a row out of view; a row in view stays put", () => {
-		expect(scrollTarget(500, 0, height, "center")).toBe(
-			500 * ROW_HEIGHT - (height - ROW_HEIGHT) / 2,
+		expect(scrollTarget(500, rowHeight, 0, height, "center")).toBe(
+			500 * rowHeight - (height - rowHeight) / 2,
 		);
-		expect(scrollTarget(2, 0, height, "center")).toBeNull();
-		expect(scrollTarget(1, ROW_HEIGHT * 300, height, "center")).toBe(0);
+		expect(scrollTarget(2, rowHeight, 0, height, "center")).toBeNull();
+		expect(scrollTarget(1, rowHeight, rowHeight * 300, height, "center")).toBe(0);
 	});
 
 	test("moving past an edge scrolls just enough; restoring the top row puts it at the top", () => {
-		expect(scrollTarget(10, 0, height, "nearest")).toBe(ROW_HEIGHT);
-		expect(scrollTarget(3, ROW_HEIGHT * 5, height, "nearest")).toBe(ROW_HEIGHT * 3);
-		expect(scrollTarget(40, 0, height, "start")).toBe(ROW_HEIGHT * 40);
-		expect(scrollTarget(40, ROW_HEIGHT * 40, height, "start")).toBeNull();
+		expect(scrollTarget(10, rowHeight, 0, height, "nearest")).toBe(rowHeight);
+		expect(scrollTarget(3, rowHeight, rowHeight * 5, height, "nearest")).toBe(rowHeight * 3);
+		expect(scrollTarget(40, rowHeight, 0, height, "start")).toBe(rowHeight * 40);
+		expect(scrollTarget(40, rowHeight, rowHeight * 40, height, "start")).toBeNull();
+	});
+
+	test("after a height change the selection comes back in view and the top row back on top", () => {
+		const other = rowHeight === ROW_HEIGHT ? 26 : ROW_HEIGHT;
+		const scrollTop = scrollTarget(300, other, 0, height, "center") ?? 0;
+		expect(rowInView(300, other, scrollTop, height)).toBe(true);
+		const next = scrollTarget(300, rowHeight, scrollTop, height, "nearest");
+		expect(rowInView(300, rowHeight, next ?? scrollTop, height)).toBe(true);
+		const top = Math.floor(scrollTop / other);
+		const restored = scrollTarget(top, rowHeight, scrollTop, height, "start") ?? scrollTop;
+		expect(Math.floor(restored / rowHeight)).toBe(top);
+	});
+});
+
+describe("re-revealing after a Density change", () => {
+	const before = ROW_HEIGHT;
+	const after = 26;
+	const height = before * 10;
+
+	function remounted(rows: number, viewport: number) {
+		const box = { clientHeight: viewport, scrollHeight: viewport, scrollTop: 0 };
+		return {
+			box,
+			scroller: box as unknown as HTMLElement,
+			layOut: () => {
+				box.scrollHeight = Math.max(viewport, rows * after);
+			},
+			scrollTo: (top: number) => {
+				box.scrollTop = Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight));
+			},
+		};
+	}
+
+	test("a selection all in view is kept in view; otherwise the top row goes back on top", () => {
+		const scrollTop = before * 10;
+		expect(densityAnchor(19, before, scrollTop, height)).toEqual({ row: 19, align: "nearest" });
+		expect(densityAnchor(10, before, scrollTop, height)).toEqual({ row: 10, align: "nearest" });
+		expect(densityAnchor(20, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(9, before, scrollTop, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(-1, before, scrollTop + 5, height)).toEqual({ row: 10, align: "start" });
+		expect(densityAnchor(-1, before, scrollTop + before * 0.75, height)).toEqual({
+			row: 11,
+			align: "start",
+		});
+	});
+
+	test("the viewport is the one recorded while attached: a detached scroller's height hides the selection", () => {
+		expect(densityAnchor(19, before, before * 10, 0)).toEqual({ row: 10, align: "start" });
+	});
+
+	test("the selection near the old viewport's bottom shows in the remounted list", () => {
+		const anchor = densityAnchor(39, before, before * 30, height);
+		expect(anchor).toEqual({ row: 39, align: "nearest" });
+		const list = remounted(200, after * 9);
+		list.layOut();
+		let settled = false;
+		withBrowser(recordingContext().context, (flush) => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				...anchor,
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+			flush();
+		});
+		expect(settled).toBe(true);
+		expect(rowInView(39, after, list.box.scrollTop, list.box.clientHeight)).toBe(true);
+	});
+
+	test("the remounted list waits for its rows to lay out, then puts the old top row back on top", () => {
+		const anchor = densityAnchor(3, before, before * 40, height);
+		expect(anchor).toEqual({ row: 40, align: "start" });
+		const list = remounted(200, after * 9);
+		let settled = false;
+		withBrowser(recordingContext().context, (flush) => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				...anchor,
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+			flush();
+			expect(list.box.scrollTop).toBe(0);
+			list.layOut();
+			flush();
+			expect(list.box.scrollTop).toBe(40 * after);
+			expect(settled).toBe(false);
+			flush();
+		});
+		expect(settled).toBe(true);
+	});
+
+	test("a selection already in view settles without a scroll", () => {
+		const list = remounted(200, after * 9);
+		list.layOut();
+		let settled = false;
+		withBrowser(recordingContext().context, () => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 200,
+				rowHeight: after,
+				row: 2,
+				align: "center",
+				scrollTo: list.scrollTo,
+				onSettled: () => {
+					settled = true;
+				},
+			});
+		});
+		expect(settled).toBe(true);
+		expect(list.box.scrollTop).toBe(0);
+	});
+});
+
+describe.each(ROW_HEIGHTS)("the Gantt draws and hits the tree's %ipx rows", (rowHeight) => {
+	const text: GanttText = {
+		font: "12px sans-serif",
+		time: () => "10:00",
+		date: () => "Nov 1",
+		breakLabel: () => "",
+		hover: () => "call",
+		band: () => "",
+		hidden: () => "",
+	};
+
+	test("the selection's outline sits on its row and a click on that row selects it", () => {
+		const events = sampleEvents();
+		const model = new TraceModel(events);
+		const open = new Map<string, boolean>();
+		const rows = model.visible(open, null).rows;
+		const scale = new TimeScale(T0, T0 + 610_000, [], null);
+		const selected = model.indexOf("a2");
+		const row = rows.indexOf(selected);
+		const scrollTop = rowHeight * 2;
+		const { context, record } = recordingContext();
+		withBrowser(context, (flush) => {
+			const engine = new GanttEngine(fakeCanvas(context), fakeCanvas(context), fakeCanvas(context));
+			engine.setPalette(PALETTE, text);
+			engine.setSize(1000, rowHeight * 8, 1);
+			engine.setScroll(scrollTop);
+			engine.setState({
+				model,
+				rows,
+				runs: new Map(),
+				open: (index) => model.isOpen(index, open),
+				scale,
+				view: { u0: scale.min, u1: scale.max },
+				selected,
+				hits: new Set(),
+				bands: headerBands(false, false),
+				analysis: null,
+				pick: null,
+				keep: null,
+				flows: [],
+				rowHeight,
+			});
+			flush();
+			const top = row * rowHeight - scrollTop;
+			const outline = record.rects.find((rect) => rect.height === rowHeight - 5);
+			expect(outline?.y).toBe(top + 2.5);
+			const x = (outline?.x ?? 0) + (outline?.width ?? 0) / 2;
+			expect(engine.hitAt(x, top + rowHeight / 2)).toMatchObject({ row, event: selected });
+			expect(engine.hitAt(x, top + rowHeight)?.row).toBe(row + 1);
+			expect(engine.hitAt(x, top - 1)?.row).toBe(row - 1);
+		});
 	});
 });

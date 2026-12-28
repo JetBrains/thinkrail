@@ -19,3 +19,10 @@ export type {
 	ResourcePreviewCall,
 	ResourcePreviewDetail,
 } from "./rowPreview";
+export {
+	pruneSectionChoices,
+	type RosterSection,
+	rosterSectionDefaults,
+	type SectionChoice,
+	type SectionChoices,
+} from "./SectionHeader";

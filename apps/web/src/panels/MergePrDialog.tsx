@@ -12,8 +12,8 @@ import {
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
 import { Switch } from "@thinkrail/ui/switch";
-import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
+import { SettingsChoice } from "@/settingsKit";
 
 export interface MergePrState {
 	number: number;
@@ -60,30 +60,20 @@ function MergeForm({
 					{t("panels.mergePr.description", { branch: state.branch })}
 				</DialogDescription>
 			</DialogHeader>
-			<fieldset
-				aria-label={t("panels.mergePr.methodLabel")}
-				data-testid="merge-pr-method"
-				className="m-0 flex min-w-0 flex-col gap-2 rounded-sm border border-control-border-default bg-control-bg p-2"
-			>
-				{state.methods.map((option) => (
-					<button
-						key={option}
-						type="button"
-						aria-pressed={method === option}
-						data-method={option}
-						disabled={busy}
-						onClick={() => setMethod(option)}
-						className={cn(
-							"h-28 rounded-sm px-8 text-left tr-text-ui transition-colors focus-visible:focus-ring-inset disabled:text-control-disabled-text",
-							method === option
-								? "bg-control-bg-selected text-text-default"
-								: "text-text-muted hover:text-text-default",
-						)}
-					>
-						{t(METHOD_LABEL[option])}
-					</button>
-				))}
-			</fieldset>
+			<SettingsChoice<MergeMethod>
+				label={t("panels.mergePr.methodLabel")}
+				layout="list"
+				density={false}
+				options={state.methods.map((option) => ({
+					id: option,
+					label: t(METHOD_LABEL[option]),
+					testId: `merge-pr-method-${option}`,
+				}))}
+				value={method}
+				disabled={busy}
+				testId="merge-pr-method"
+				onSelect={setMethod}
+			/>
 			{state.autoDeletes ? (
 				<p data-testid="merge-pr-auto-delete" className="m-0 tr-text-metadata text-text-subtle">
 					{t("panels.mergePr.autoDeletes", { branch: state.branch })}
@@ -129,7 +119,7 @@ export function MergePrDialog({
 }) {
 	return (
 		<Dialog open={state !== null} onOpenChange={(open) => !open && !busy && onClose()}>
-			<DialogContent data-testid="merge-pr-dialog" className="max-w-[28rem]">
+			<DialogContent data-testid="merge-pr-dialog">
 				{state ? (
 					<MergeForm key={state.number} state={state} busy={busy} onSubmit={onSubmit} />
 				) : null}

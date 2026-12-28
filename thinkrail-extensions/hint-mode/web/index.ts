@@ -1,4 +1,4 @@
-import { defineWebExtension } from "@thinkrail/extension-api/web";
+import { defineWebExtension } from "@thinkrail/extension-sdk/web";
 import { HintMode } from "./HintMode";
 import { HINT_KEYS, SHOW_HINTS } from "./keys";
 

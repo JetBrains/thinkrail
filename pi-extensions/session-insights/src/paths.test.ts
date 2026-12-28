@@ -1,10 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import { TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
 import { statsOver } from "../test/stats.ts";
 import { buildSessionAnalysis } from "./analysis.ts";
 import type { IndexState } from "./core.ts";
-import { fileKey } from "./facts.ts";
+import { callFacts, fileKey } from "./facts.ts";
 import { buildFileDetail, buildSessionFiles } from "./files.ts";
 import { buildStatsHotspots } from "./hotspots.ts";
 import { folderRewriter, isWindowsPath, workspacePaths } from "./paths.ts";
@@ -29,6 +31,76 @@ describe("a session's path flavor", () => {
 			expect(isWindowsPath(path)).toBe(false);
 	});
 
+	test("keys pi's write target and first read/edit candidate, without folding spaces or @", async () => {
+		const dist = import.meta.resolve("@earendil-works/pi-coding-agent");
+		const { resolveToCwd, readCandidates } = await import(
+			new URL("./core/tools/path-utils.js", dist).href
+		);
+		const cwd = join(root, "work\u3000folder");
+		const paths = workspacePaths(cwd);
+		const names = [
+			"@types/global.d.ts",
+			"types/global.d.ts",
+			"@",
+			"~name",
+			"会議\u3000メモ.md",
+			"会議 メモ.md",
+			"  two  spaces  ",
+			"\u00a0name\u202f",
+			"café's.png",
+			"shot 1 PM.png",
+		];
+		for (const raw of [
+			...names,
+			pathToFileURL(join(cwd, "@a\u3000b#c")).href,
+			"../work\u3000folder/a",
+		]) {
+			const target = resolveToCwd(raw, cwd);
+			expect(readCandidates(raw, cwd)[0].absolutePath).toBe(target);
+			const path = relative(cwd, target).split(sep).join("/");
+			for (const name of ["read", "edit", "write"])
+				expect(callFacts(name, { path: raw }, redactor, paths).file).toMatchObject({
+					path,
+					inside: true,
+				});
+		}
+	});
+
+	test("interprets file URLs, drive prefixes and home markers in the recorded flavor", () => {
+		const cwd = "C:\\repo";
+		for (const raw of [
+			"@src\\a.ts",
+			"/c/repo/@src/a.ts",
+			"/mnt/c/repo/@src/a.ts",
+			"/cygdrive/c/repo/@src/a.ts",
+			"file:///C:/repo/@src/a.ts",
+		])
+			expect(key(raw, cwd)).toMatchObject({ path: "@src/a.ts", inside: true });
+		expect(key("file://server/share/a%20b", "\\\\server\\share")).toMatchObject({
+			path: "a b",
+			inside: true,
+		});
+		expect(key("file:///repo/a%2Fb", "/repo")?.inside).toBe(false);
+		expect(key("file:///repo/%zz", "/repo")?.inside).toBe(false);
+		expect(key("file:///home/tester/a%20b", "/repo")).toMatchObject({
+			path: "~/a b",
+			inside: false,
+		});
+		expect(key("~\\a", "/repo")?.inside).toBe(true);
+		for (const folder of [cwd, "/repo"]) {
+			expect(key("~", folder)?.inside).toBe(false);
+			expect(key("~/a", folder)?.inside).toBe(false);
+			expect(key("~a", folder)?.inside).toBe(true);
+		}
+		const read = callFacts(
+			"read",
+			{ path: "file:///C:/repo/%40fix/SKILL.md" },
+			redactor,
+			workspacePaths(cwd),
+		);
+		expect(read.skill).toBe("@fix");
+	});
+
 	test("a drive-letter folder: relative, absolute, mixed and other-case reads key the same file", () => {
 		for (const raw of [
 			"src/a.ts",
@@ -38,7 +110,6 @@ describe("a session's path flavor", () => {
 			"c:/REPO/src/a.ts",
 			"C:\\repo\\lib\\..\\src\\a.ts",
 			"C:src\\a.ts",
-			"@src\\a.ts",
 		])
 			expect(key(raw, "C:\\repo")).toEqual({ path: "src/a.ts", inside: true, lines: null });
 		expect(key("node_modules\\x\\index.js", "C:\\repo\\")?.path).toBe("node_modules/x/index.js");

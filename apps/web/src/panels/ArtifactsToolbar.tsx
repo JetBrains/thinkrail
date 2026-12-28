@@ -100,7 +100,7 @@ function ViewMenu({
 			<DropdownMenuTrigger asChild>
 				<Button
 					variant="ghost"
-					size="m"
+					size="s"
 					iconRight={RiArrowDownSLine}
 					data-testid="artifacts-view"
 					data-view={view}

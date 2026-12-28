@@ -4006,6 +4006,21 @@ test("revealChanges and requestChangesView reveal Files in Changed mode", () => 
 	expect(useAppStore.getState().filesMode).toBe("changed");
 });
 
+test("a reveal can leave focus where it is, as the turn divider's chips need", () => {
+	useAppStore.setState({ filesMode: "all", layoutIntents: [] });
+	useAppStore.getState().revealChanges("w1", { focus: false });
+	useAppStore.getState().requestToolView("w1", "specs", { focus: false });
+	useAppStore.getState().requestToolView("w1", "artifacts");
+	expect(useAppStore.getState().filesMode).toBe("changed");
+	const intents = useAppStore.getState().layoutIntents;
+	expect(intents).toMatchObject([
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "files", focus: false },
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "specs", focus: false },
+		{ kind: "reveal-tool", workspaceId: "w1", tool: "artifacts" },
+	]);
+	expect(intents[2]).not.toHaveProperty("focus");
+});
+
 test("requestChangesView / requestSpecView pair independent path requests with reveal intents", () => {
 	useAppStore.setState({ changesRequest: null, specRequest: null, layoutIntents: [] });
 

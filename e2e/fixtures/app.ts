@@ -33,6 +33,7 @@ import {
 	E2E_PLAIN_DIR,
 } from "./paths";
 import { fixtureRepoHealthy, seedFixtureRepo } from "./repo";
+import { baselineExtensionSources } from "./standaloneExtensions";
 import { E2eWire } from "./wire";
 
 export const PHONE_VIEWPORT = { width: 390, height: 780 } as const;
@@ -148,8 +149,9 @@ function resetInstalledExtensions(): void {
 	} catch {
 		return;
 	}
-	if (Array.isArray(declared) && declared.length === 0) return;
-	writeFileSync(file, `${JSON.stringify({ extensions: [] }, null, 2)}\n`);
+	const baseline = baselineExtensionSources();
+	if (JSON.stringify(declared) === JSON.stringify(baseline)) return;
+	writeFileSync(file, `${JSON.stringify({ extensions: baseline }, null, 2)}\n`);
 }
 
 function resetChats(): void {

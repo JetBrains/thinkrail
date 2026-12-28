@@ -56,7 +56,7 @@ export function ContinueChatDialog({
 
 	return (
 		<Dialog open={visible} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="continue-chat-dialog" className="max-w-[28rem]">
+			<DialogContent data-testid="continue-chat-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("panels.chats.continueTitle", { name: title })}</DialogTitle>
 					<DialogDescription>{t("panels.chats.continueDescription")}</DialogDescription>

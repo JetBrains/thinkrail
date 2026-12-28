@@ -50,7 +50,12 @@ this module never spawns npm or git itself.
   set closed over pi's equivalence: when any declaration of a pi identity is switched off, every alias
   is — hiding one must never let pi load the package through another; the `enabled` view and the
   catalog's `enabled` both use it), `resolveLocalSource` (pi's private `resolvePath` for a local
-  source: trim, `~`, `file://`, then the base dir), `piResourcePathKey` (pi's private `getResourcePathKey`:
+  source: trim the declaration, then use the shared Node-only `src/piPaths.ts` mirror for Windows shell
+  drives, `~` with `HOME` preferred, `file://` and the base dir; `@` and internal spaces stay literal;
+  stored switch keys are not migrated when this resolution changes — accepted for pi 1.11, which moved
+  `~//x` from the disk root and Windows `~\x` from the settings directory to the home folder, so such a
+  switched-off package loads again until switched off anew),
+  `piResourcePathKey` (pi's private `getResourcePathKey`:
   synthetic paths as-is, files by realpath, case-folded on Windows — the path identity of agent's Central
   exclusion), `settingsBaseDir`, `isOfflineMode` (`PI_OFFLINE`).
 - `settingsView.ts` — `createPiSettings(cwd, agentDir, { projectTrusted?, packages })` and the
@@ -116,7 +121,8 @@ on the MCP servers page, which also re-lists with `force` on every trust transit
     *input* against the process cwd, so Remove and Update hand pi the absolute path (`declaredAsInput`).
   - `setPiResourceEnabled`: re-resolves, finds the resource by path and scope, writes `±<relative path>`
     into the scope's array of that kind, replacing an existing override of the same file whether it was
-    written relative to the scope's base dir or absolute — pi honours both spellings (keeping a plain
+    written relative to the scope's base dir or absolute — pi normalizes exact patterns without trimming,
+    including `~` and `file://`, preserving `@` and Unicode spaces (keeping a plain
     explicit entry beside its override — pi's TUI replaces it, after which the file is no longer
     discovered) or `±builtin:<name>` in the scope that
     decides the built-in; a resource inside a package is refused with `PACKAGE_SOURCE_INVALID`.
@@ -182,7 +188,7 @@ onto a `PiPackagesTarget`; every other `agent/` module opens pi settings through
 
 ## Boundary
 
-- **Allowed deps:** `@earendil-works/pi-coding-agent`, `@thinkrail/contracts`,
+- **Allowed deps:** the Node-only `src/piPaths.ts` path mirror, `@earendil-works/pi-coding-agent`, `@thinkrail/contracts`,
   `@thinkrail/shared/codedError`, Node `fs` / `path` / `os` / `url`.
 - **Forbidden:** `host`, `settings`, sibling `agent` files (trust, the agent dir and excluded paths
   arrive as parameters; the disabled set arrives through `setDisabledPackagesResolver`), spawning npm/git

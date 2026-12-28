@@ -13,10 +13,11 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { Textarea } from "@thinkrail/ui/textarea";
 import { useEffect, useState } from "react";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
-import { Field, INPUT_CLASS, ScopeOption, TargetPath, useOpenings } from "./editorFields";
+import { Field, ScopeOption, TargetPath, useOpenings } from "./editorFields";
 import { assembleSkill, joinPath } from "./repeatSaves";
 
 export interface SkillDraft {
@@ -114,7 +115,7 @@ export function SkillEditorDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="skill-editor-dialog" className="max-w-[36rem] gap-12">
+			<DialogContent size="lg" data-testid="skill-editor-dialog" className="gap-12">
 				<DialogHeader>
 					<DialogTitle>{t("chat.skillEditor.title")}</DialogTitle>
 				</DialogHeader>
@@ -126,7 +127,7 @@ export function SkillEditorDialog({
 							value={name}
 							onChange={(e) => setName(e.target.value)}
 							spellCheck={false}
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full")}
 						/>
 						<p className="text-text-muted tr-text-metadata">{t("chat.skillEditor.nameHint")}</p>
 					</Field>
@@ -166,7 +167,7 @@ export function SkillEditorDialog({
 							data-testid="skill-description-input"
 							value={description}
 							onChange={(e) => setDescription(e.target.value)}
-							className={INPUT_CLASS}
+							className={inputClass("l", "w-full")}
 						/>
 						<p className="text-text-muted tr-text-metadata">
 							{t("chat.skillEditor.descriptionHint")}

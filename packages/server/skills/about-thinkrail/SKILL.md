@@ -34,7 +34,7 @@ question before answering — never guess UI labels, paths, or shortcuts:
 | What ThinkRail is, `pi` relationship, workspaces/worktrees, chats without a project, specs, artifacts, plans, diff & PR review, subagents, session insights, workflows, extensions, pi packages, voice | `reference/concepts.md` |
 | Panels, layout, topbar, command palette, search (`#` specs, find in files), keyboard shortcuts, hint mode, themes, fonts, languages | `reference/ui-and-shortcuts.md` |
 | Where a setting lives (**Settings › …**), `~/.thinkrail` vs `~/.pi/agent` vs repo `.pi/`, project trust, providers & custom servers, privacy/analytics | `reference/settings-and-data.md` |
-| Something is missing or broken (no models, `gh` not connected, JetBrains Central, skills not loading, MCP errors, extension issues, voice download, Dock `PATH`, version check) | `reference/troubleshooting.md` |
+| Something is missing or broken (no models, `gh` not connected, JetBrains Air CLI, skills not loading, MCP errors, extension issues, voice download, Dock `PATH`, version check) | `reference/troubleshooting.md` |
 | Website, docs, blog posts, extensions catalog, GitHub repo, releases, Discord, updating desktop/CLI, filing issues | `reference/links-and-community.md` |
 
 ## Hand off to action skills when the user wants work done

@@ -128,7 +128,7 @@ test("interpolation can never complete a tag: a value-built attributed tag is re
 	const { T } = await import("./react");
 	const { validateCatalog } = await import("./index");
 	const local = validateCatalog({
-		"shell.location.branch.fromBase": '· von <0>{{base}}</0><{{base}} title="injected"/>',
+		"shell.location.branch.fromBase": 'von <0>{{base}}</0><{{base}} title="injected"/>',
 		"lib.compactAge.underHour": "<1 год",
 	});
 	expect(local.ok && Object.keys(local.strings)).toEqual(["lib.compactAge.underHour"]);
@@ -140,7 +140,7 @@ test("interpolation can never complete a tag: a value-built attributed tag is re
 			components: [createElement("code", { key: "c" })],
 		}),
 	);
-	expect(markup).toBe("· from <code>0</code>");
+	expect(markup).toBe("from <code>0</code>");
 });
 
 test("plural forms follow the language's own rules, with or without the number", async () => {

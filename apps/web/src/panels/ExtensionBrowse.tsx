@@ -7,6 +7,7 @@ import type {
 import type { MessageKey } from "@thinkrail/locales";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
@@ -37,9 +38,6 @@ const FAILURE_COPY: Partial<Record<WsErrorCode, MessageKey>> = {
 	EXTENSION_CATALOG_INVALID: "settings.extensionBrowse.failed.invalid",
 };
 
-const INPUT_CLASS =
-	"h-32 w-full rounded-sm border border-control-border-default bg-control-bg pr-8 pl-24 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring";
-
 /** A search field row's input: Esc clears a query first and only then leaves for the row. */
 export function ExtensionSearchField({
 	testId,
@@ -67,7 +65,7 @@ export function ExtensionSearchField({
 				type="text"
 				tabIndex={0}
 				aria-label={label}
-				className={INPUT_CLASS}
+				className={inputClass("l", "w-full pl-24")}
 				value={value}
 				placeholder={placeholder}
 				spellCheck={false}

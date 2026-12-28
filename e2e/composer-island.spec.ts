@@ -17,6 +17,7 @@ import {
 	openWorkspaceChat,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { interceptAppWire, toolCallReplay } from "./fixtures/streamReplay";
 
@@ -74,7 +75,7 @@ test("the island's model bubble names model and effort and opens the picker with
 	const shell = await box(page.getByTestId("chat-composer-shell"));
 	const left = await box(bubble);
 	expect(left.x + left.width).toBeLessThanOrEqual(shell.x);
-	await expect(bubble.getByTestId("effort-ring")).toBeVisible();
+	await expect(bubble.getByTestId("effort-ring")).toHaveCount(0);
 
 	await bubble.click();
 	await expect(picker).toBeVisible();
@@ -377,6 +378,9 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 	page,
 }) => {
 	const title = "card rows";
+	await page.clock.install();
+	const freezeTimers = async () =>
+		page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000);
 	const seeded = await openBackgroundChat(page, title);
 	try {
 		const subagents = page.getByTestId("island-bubble-subagents");
@@ -391,21 +395,27 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 			page.locator('[data-testid="editor-tab"][data-kind="resource"]').filter({ hasText: name });
 
 		await subagents.click();
+		await expect(row("child-scout")).toBeVisible();
+		await freezeTimers();
 		await row("child-scout").click();
 		await page.keyboard.press("Escape");
+		await page.clock.runFor(400);
 		await expect(card).toHaveCount(0);
-		await page.waitForTimeout(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 
+		await page.clock.resume();
 		await subagents.click();
-		await row("child-scout").click();
+		await expect(row("child-scout")).toBeVisible();
 		const scroll = await box(page.getByTestId("chat-scroll").filter({ visible: true }));
+		await freezeTimers();
+		await row("child-scout").click();
 		await page.mouse.move(scroll.x + scroll.width / 2, scroll.y + 40);
 		await page.mouse.down();
-		await page.waitForTimeout(400);
+		await page.clock.runFor(400);
 		await expect(page.locator('[data-testid="editor-tab"][data-kind="resource"]')).toHaveCount(0);
 		await page.mouse.up();
+		await page.clock.resume();
 		await expect(card).toHaveCount(0);
 		await expect(chatTab).toHaveAttribute("data-active", "true");
 
@@ -426,9 +436,11 @@ test("a card row previews on click and keeps on double-click, and Open all hands
 		await expect(pane.getByTestId("resource-command")).toHaveCount(1);
 		await expect(card).toHaveCount(0);
 		await expect(subagents).toBeVisible();
+		// The tool showing never suppresses the card: the bubble still opens it beside the tool.
 		await subagents.click();
-		await expect(card).toHaveCount(0);
+		await expect(card).toHaveAttribute("data-placement", "floating");
 		await expect(pane).toBeVisible();
+		await expect(card.getByTestId("resource-subagent")).toHaveCount(2);
 	} finally {
 		rmSync(seeded.path, { force: true });
 	}
@@ -671,6 +683,137 @@ test("a narrowing expanded box folds the model picker into its bubble before the
 	}
 });
 
+for (const [mode, outcome] of [
+	["Interrupt", "removed"],
+	["Interrupt", "delivered"],
+	["idle Send", "removed"],
+	["idle Send", "delivered"],
+	["idle Send", "rejected"],
+] as const) {
+	test(`${mode} held across settlement is ${outcome} without an optimistic transcript copy`, async ({
+		page,
+	}) => {
+		const socket = await interceptAppWire(page);
+		await openFixtureProject(page);
+		const title = `held ${mode} ${outcome}`;
+		const interrupt = mode === "Interrupt";
+		const prefix = interrupt ? [] : ["earlier steer", "another steer"];
+		const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
+			name: title,
+			messages: [
+				{ role: "user", text: "Start", timestamp: Date.now() - 2000 },
+				{ role: "assistant", text: "Working", timestamp: Date.now() - 1000 },
+			],
+		});
+		try {
+			await enterDefaultWorkspace(page);
+			await openPersistedChat(page, title);
+			const wire = socket();
+			const push = (event: PiEvent) =>
+				wire.send(
+					JSON.stringify({
+						channel: WS_CHANNELS.piEvent,
+						data: { sessionId: seeded.id, event },
+					} satisfies WsPush),
+				);
+			const text = "replacement while settling";
+			const requests: string[] = [];
+			wire.onMessage((message) => {
+				const frame = JSON.parse(message.toString()) as WsClientMessage;
+				if (!("method" in frame)) return;
+				if (
+					frame.method === "session.abort" ||
+					frame.method === "session.prompt" ||
+					frame.method === "session.removeQueued"
+				) {
+					requests.push(frame.method);
+					if (outcome === "rejected") {
+						wire.send(
+							JSON.stringify({ id: frame.id, ok: false, error: { message: "admission failed" } }),
+						);
+						return;
+					}
+					const queue = { steering: prefix, followUp: [] as string[] };
+					if (frame.method !== "session.abort")
+						push({
+							type: "queue_update",
+							...queue,
+							steering: frame.method === "session.prompt" ? [...prefix, text] : prefix,
+						});
+					wire.send(
+						JSON.stringify({
+							id: frame.id,
+							ok: true,
+							result:
+								frame.method === "session.removeQueued"
+									? { removed: { text }, queue }
+									: { ok: true },
+						}),
+					);
+				}
+			});
+			push({ type: "agent_start" });
+			await expect(page.getByTestId("chat-abort")).toBeVisible();
+			const bubble = page.getByTestId("island-bubble-queue");
+			if (!interrupt) {
+				push({ type: "agent_settled", terminal: null });
+				push({ type: "queue_update", steering: prefix, followUp: [] });
+				await expect(page.getByTestId("chat-abort")).toBeHidden();
+				await expect(bubble).toBeVisible();
+			}
+			const input = page.getByTestId("chat-input");
+			await input.fill(text);
+			await input.press(interrupt ? "ControlOrMeta+Shift+Enter" : "Enter");
+			await expect
+				.poll(() => requests)
+				.toEqual(interrupt ? ["session.abort", "session.prompt"] : ["session.prompt"]);
+			await expect(bubble).toBeVisible();
+			const copies = page.locator('[data-testid="chat-message"][data-role="user"]', {
+				hasText: text,
+			});
+			if (outcome === "rejected") {
+				await expect(input).toHaveValue(text);
+				await expect(copies).toHaveCount(0);
+				return;
+			}
+			if (outcome === "removed") {
+				await bubble.click();
+				await page
+					.getByTestId("queue-item")
+					.filter({ hasText: text })
+					.getByTestId("queue-item-remove")
+					.click();
+				await expect.poll(() => requests.at(-1)).toBe("session.removeQueued");
+				if (interrupt) await expect(bubble).toBeHidden();
+			}
+			if (interrupt) push({ type: "agent_settled", terminal: null });
+			await expect(page.getByTestId("chat-abort")).toBeHidden();
+			if (outcome === "delivered") {
+				push({ type: "queue_update", steering: [], followUp: [] });
+				push({ type: "agent_start" });
+				for (const earlier of prefix)
+					push({
+						type: "message_start",
+						message: {
+							role: "user",
+							content: [{ type: "text", text: earlier }],
+							timestamp: Date.now(),
+						},
+					});
+				push({
+					type: "message_start",
+					message: { role: "user", content: [{ type: "text", text }], timestamp: Date.now() },
+				});
+				await expect(bubble).toBeHidden();
+				await expect(page.getByTestId("chat-abort")).toBeVisible();
+			}
+			await expect(copies).toHaveCount(outcome === "removed" ? 0 : 1);
+		} finally {
+			rmSync(seeded.path, { force: true });
+		}
+	});
+}
+
 test("a queue card keeps a re-queued lane's rows inert until it settles, and closes once the queue drains", async ({
 	page,
 }) => {
@@ -724,6 +867,74 @@ test("a queue card keeps a re-queued lane's rows inert until it settles, and clo
 	}
 });
 
+test("when a Resources section collapses on its own under the keyboard, focus lands on its toggle", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "section focus", ({ sessionId }) => ({
+		commands: [running ? devCommand(sessionId) : finishedBuild(sessionId)],
+		subagents: subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1),
+	}));
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "true");
+		await shot(pane, "chat-resources", "active-sections");
+		const option = pane.getByTestId("resource-command").getByRole("option");
+		await option.focus();
+		await expect(option).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
+test("a Resources fold that disappears hands focus to its own section, not the other section's fold", async ({
+	page,
+}) => {
+	let running = true;
+	const seeded = await openBackgroundChat(page, "fold focus", ({ sessionId }) => {
+		const scout = subagentsAndDev({ sessionId } as ResourceScope).subagents.slice(0, 1);
+		const finishedScout = {
+			...scout[0],
+			childSessionId: "child-done",
+			status: "completed" as const,
+			durationMs: 30_000,
+			finishedAt: Date.now() - 1_000,
+		} as SessionResources["subagents"][number];
+		return {
+			commands: running
+				? [devCommand(sessionId), finishedBuild(sessionId)]
+				: [finishedBuild(sessionId)],
+			subagents: [...scout, finishedScout],
+		};
+	});
+	try {
+		await page.getByTestId("tool-rail-resources").click();
+		const pane = page.getByTestId("resources-pane");
+		const commandFold = pane.getByTestId("resources-commands").getByTestId("resources-fold");
+		await expect(
+			pane.getByTestId("resources-subagents").getByTestId("resources-fold"),
+		).toBeVisible();
+		await commandFold.focus();
+		await expect(commandFold).toBeFocused();
+
+		running = false;
+		seeded.wire.resourcesChanged();
+		const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="command"]');
+		await expect(toggle).toHaveAttribute("aria-expanded", "false");
+		await expect(toggle).toBeFocused();
+	} finally {
+		rmSync(seeded.path, { force: true });
+	}
+});
+
 test("a card with nothing running leaves and stays gone, a pinned card docks only while work runs, and ✓N reveals the Resources tool", async ({
 	page,
 }) => {
@@ -764,14 +975,19 @@ test("a card with nothing running leaves and stays gone, a pinned card docks onl
 		await finished.click();
 		const pane = page.getByTestId("resources-pane");
 		await expect(pane).toBeVisible();
+		await expect(pane.getByTestId("resource-command")).toHaveCount(0);
+		await pane.locator('[data-testid="resources-section-toggle"][data-section="command"]').click();
 		await expect(pane.getByTestId("resource-command")).toHaveAttribute("data-state", "done");
 		await expect(pane.getByTestId("resource-command").getByRole("option")).toHaveAccessibleName(
 			/^build: bun run build, Done/,
 		);
 		await expect(card).toHaveCount(0);
-		await page.getByTestId("tool-rail-resources").click();
+		// With the tool still showing, new work docks the pinned card beside it.
 		running = true;
 		seeded.wire.resourcesChanged();
+		await expect(card).toHaveAttribute("data-placement", "docked");
+		await expect(pane).toBeVisible();
+		await page.getByTestId("tool-rail-resources").click();
 		await expect(card).toHaveAttribute("data-placement", "docked");
 		await page.getByTestId("resources-card-pin").click();
 	} finally {

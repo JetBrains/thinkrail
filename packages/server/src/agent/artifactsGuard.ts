@@ -1,8 +1,9 @@
 import { lstatSync, realpathSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import { resolvePiPath } from "../piPaths";
 
 export const ARTIFACTS_SECTION = "thinkrail-artifacts";
 
@@ -36,13 +37,6 @@ function realish(path: string): string {
 	}
 }
 
-function toolTarget(path: string, cwd: string): string {
-	const bare = path.startsWith("@") ? path.slice(1) : path;
-	if (bare === "~") return homedir();
-	if (bare.startsWith("~/")) return join(homedir(), bare.slice(2));
-	return resolve(cwd, bare);
-}
-
 function temporaryRoots(): string[] {
 	const roots = new Set<string>(["/tmp", "/var/tmp", tmpdir()]);
 	for (const name of ["TMPDIR", "TEMP", "TMP"]) {
@@ -54,7 +48,12 @@ function temporaryRoots(): string[] {
 }
 
 export function temporaryWriteTarget(path: string, cwd: string): string | null {
-	const target = toolTarget(path, cwd);
+	let target: string;
+	try {
+		target = resolvePiPath(path, cwd);
+	} catch {
+		return null;
+	}
 	const real = realish(target);
 	if (inside(realish(cwd), real)) return null;
 	return temporaryRoots().some((root) => inside(root, target) || inside(root, real))

@@ -52,7 +52,7 @@ async function expectUsableHeader(
 ): Promise<void> {
 	const header = page.getByTestId("topbar");
 	const actions = page.getByTestId("topbar-actions");
-	await expect(header).toHaveCSS("height", "40px");
+	await expect(header).toHaveCSS("height", "33px");
 	await expect(header).toHaveCSS("-webkit-app-region", dragRegion);
 	await expect(actions).toHaveCSS("-webkit-app-region", "no-drag");
 	const headerBox = await bounds(header);
@@ -63,8 +63,8 @@ async function expectUsableHeader(
 	expect(headerBox.x).toBe(0);
 	expect(headerBox.y).toBe(0);
 	expect(headerBox.width).toBe(page.viewportSize()?.width);
-	expect(logoBox.width).toBe(32);
-	expect(logoBox.height).toBe(32);
+	expect(logoBox.width).toBe(20);
+	expect(logoBox.height).toBe(20);
 	expect(logoBox.x).toBeGreaterThanOrEqual(leftInsetBox.right);
 	expect(actionsBox.right).toBeLessThanOrEqual(rightInsetBox.x);
 	expect(logoBox.right).toBeLessThanOrEqual(actionsBox.x);
@@ -127,7 +127,7 @@ test("ordinary browsers have a fixed themed header with zero native insets", asy
 	await expect(page.getByTestId("update-ready")).toHaveCount(0);
 	await expect(page.getByTestId("window-controls")).toHaveCount(0);
 	await expectUsableHeader(page);
-	expect((await bounds(page.getByTestId("welcome-shell-layout"))).y).toBe(40);
+	expect((await bounds(page.getByTestId("welcome-shell-layout"))).y).toBe(33);
 	const initialColors = await headerColors(page);
 	expect(initialColors.actual).toBe(initialColors.expected);
 
@@ -139,7 +139,7 @@ test("ordinary browsers have a fixed themed header with zero native insets", asy
 	await expect(header).not.toHaveCSS("background-color", initialColors.actual);
 	const changedColors = await headerColors(page);
 	expect(changedColors.actual).toBe(changedColors.expected);
-	await expect(header).toHaveCSS("height", "40px");
+	await expect(header).toHaveCSS("height", "33px");
 	await restoreTheme();
 	await expect(header).toHaveCSS("background-color", initialColors.actual);
 	await closeSettings(page);
@@ -180,7 +180,7 @@ test("live safe areas on either edge preserve header and workbench geometry", as
 			expect((await bounds(actions)).right).toBeCloseTo(baselineActions.right - right, 1);
 			const workbenchBox = await bounds(workbench);
 			expect(workbenchBox).toEqual(baselineWorkbench);
-			expect(workbenchBox.y).toBe(40);
+			expect(workbenchBox.y).toBe(33);
 			await expect(page.getByTestId("scope-name")).toBeVisible();
 			await expect(page.getByTestId("center-tabs")).toBeVisible();
 			if (left === 80 && right === 138) {
@@ -377,7 +377,7 @@ test("HTML window controls appear only with the native bridge and drive it", asy
 	const controlsBox = await bounds(controls);
 	expect(controlsBox.right).toBe(headerBox.right);
 	expect(controlsBox.y).toBe(headerBox.y);
-	expect(controlsBox.height).toBe(40);
+	expect(controlsBox.height).toBe(33);
 	expect(controlsBox.x).toBeGreaterThanOrEqual(spacerBox.x);
 	await expectUsableHeader(page, ["open-settings"], "drag");
 

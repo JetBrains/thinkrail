@@ -13,11 +13,7 @@
 	},
 	"dependencies": {
 		"@remixicon/react": "catalog:",
-		"@thinkrail/extension-api": "workspace:*",
-		"@thinkrail/locales": "workspace:*",
 		"@thinkrail/pi-visualize": "workspace:*",
-		"@thinkrail/resource-renderers": "workspace:*",
-		"@thinkrail/ui": "workspace:*",
 		"linkedom": "catalog:",
 		"mermaid": "catalog:",
 		"react": "catalog:"
@@ -28,6 +24,7 @@
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"react-dom": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*"
 	}
 }

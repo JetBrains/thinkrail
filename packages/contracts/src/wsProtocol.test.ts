@@ -125,6 +125,7 @@ import {
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
@@ -1006,9 +1007,14 @@ test("the Resources layout tool is pinned to v147", () => {
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
 });
 
-test("fuzzy history search is pinned to v148", () => {
-	expect(PROTOCOL_VERSION).toBe(148);
-	expect(FUZZY_HISTORY_PROTOCOL_VERSION).toBe(148);
+test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
+	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("fuzzy history search is pinned to v150", () => {
+	expect(PROTOCOL_VERSION).toBe(150);
+	expect(FUZZY_HISTORY_PROTOCOL_VERSION).toBe(150);
 	const params: WsParams<"history.search"> = {
 		query: "gtcm",
 		scope: { kind: "all" },

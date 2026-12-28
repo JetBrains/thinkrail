@@ -14,6 +14,7 @@ import {
 	relativeTime,
 } from "@/lib";
 import { LIST_ROW, type ResourceActions, type ResourceOpenIntent } from "./resourceRow";
+import { SectionHeader } from "./SectionHeader";
 
 type McpRowActionId = "disable" | "enable" | "reconnect" | "settings";
 
@@ -92,15 +93,16 @@ export function mcpListLook(server: McpServerResourceSummary): McpListLook {
 	return isMcpActiveState(server.state) ? "active" : "idle";
 }
 
-export function McpListIcon({ look }: { look: McpListLook }) {
+export function McpListIcon({ look, row = false }: { look: McpListLook; row?: boolean }) {
+	const box = row ? "size-14" : "size-12";
 	return (
-		<span aria-hidden className="flex size-12 shrink-0 items-center justify-center">
+		<span aria-hidden className={cn("flex shrink-0 items-center justify-center", box)}>
 			{look === "attention" ? (
-				<RiErrorWarningLine className="size-12 text-feedback-warning" />
+				<RiErrorWarningLine className={cn(box, "text-feedback-warning")} />
 			) : look === "active" ? (
 				<span className="size-6 rounded-full bg-text-muted" />
 			) : (
-				<RiIndeterminateCircleLine className="size-12 text-text-subtle" />
+				<RiIndeterminateCircleLine className={cn(box, "text-text-subtle")} />
 			)}
 		</span>
 	);
@@ -155,6 +157,7 @@ function McpOption({
 			data-name={server.name}
 			data-state={server.state}
 			data-resource-id={mcpResourceId(server.name)}
+			data-focus-row={mcpResourceId(server.name)}
 			data-selected={selected || undefined}
 			className={cn(
 				LIST_ROW,
@@ -165,6 +168,7 @@ function McpOption({
 			{wrap(
 				<div
 					role="option"
+					data-focus-row-primary
 					aria-selected={selected}
 					aria-label={t("resources.row.accessibleName", {
 						name: server.name,
@@ -180,9 +184,9 @@ function McpOption({
 						"min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
 					)}
 				>
-					<McpListIcon look={look} />
+					<McpListIcon look={look} row />
 					<span
-						className="min-w-0 truncate tr-title-compact text-text-default"
+						className="min-w-0 truncate text-text-default tr-text-ui"
 						title={wrapTrigger ? undefined : server.name}
 					>
 						{server.name}
@@ -239,7 +243,10 @@ export function McpCardRow({
 			data-name={server.name}
 			data-state={server.state}
 			data-resource-id={mcpResourceId(server.name)}
-			className={cn(LIST_ROW, "h-20 min-w-0 items-center rounded-sm hover:bg-control-bg-hovered")}
+			className={cn(
+				LIST_ROW,
+				"h-panel-row min-w-0 items-center rounded-sm hover:bg-control-bg-hovered",
+			)}
 		>
 			{wrap(
 				<button
@@ -256,7 +263,7 @@ export function McpCardRow({
 					onDoubleClick={() => onOpen("keep")}
 					className={cn(
 						LIST_ROW,
-						"h-20 min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
+						"h-panel-row min-w-0 items-center rounded-sm px-4 text-left focus-visible:focus-ring-inset",
 					)}
 				>
 					<McpListIcon look={look} />
@@ -282,12 +289,18 @@ export function McpCardRow({
 
 export function McpServerSection({
 	servers,
+	shown,
+	open,
+	onToggle,
 	selectedId,
 	onOpen,
 	onOpenSettings,
 	wrapTrigger,
 }: {
 	servers: McpServerResourceSummary[];
+	shown: McpServerResourceSummary[];
+	open: boolean;
+	onToggle: () => void;
 	selectedId: string | null;
 	onOpen: (server: McpServerResourceSummary, intent: ResourceOpenIntent) => void;
 	onOpenSettings: () => void;
@@ -297,29 +310,36 @@ export function McpServerSection({
 	return (
 		<section
 			data-testid="resources-mcp"
+			data-open={open}
+			data-focus-list="resources:mcp"
 			aria-label={t("resources.mcp.title")}
-			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-4 not-first:border-t not-first:pt-4"
+			className="col-span-full grid grid-cols-subgrid border-border-muted not-first:mt-panel-section not-first:border-t not-first:pt-panel-section"
 		>
-			<div className="col-span-full flex h-24 items-center gap-4 px-8 text-text-subtle">
-				<RiPlugLine aria-hidden className="size-12 shrink-0 text-text-muted" />
-				<h3 className="tr-text-eyebrow">{t("resources.mcp.title")}</h3>
-				<span className="tr-text-metadata">· {servers.length}</span>
-				<span className="flex-1" />
-				<Button
-					variant="outline"
-					size="s"
-					data-testid="resources-mcp-settings"
-					onClick={onOpenSettings}
-				>
-					{t("resources.mcp.settings")}
-				</Button>
-			</div>
-			{servers.length === 0 ? (
+			<SectionHeader
+				section="mcp"
+				icon={RiPlugLine}
+				title={t("resources.mcp.title")}
+				meta={String(servers.length)}
+				open={open}
+				onToggle={onToggle}
+				action={
+					<Button
+						variant="ghost"
+						size="s"
+						tabIndex={0}
+						data-testid="resources-mcp-settings"
+						onClick={onOpenSettings}
+					>
+						{t("resources.mcp.settings")}
+					</Button>
+				}
+			/>
+			{open && servers.length === 0 ? (
 				<p className="col-span-full px-8 py-4 text-text-subtle tr-text-metadata">
 					{t("resources.mcp.empty")}
 				</p>
 			) : (
-				servers.map((server) => (
+				shown.map((server) => (
 					<McpOption
 						key={server.name}
 						server={server}
