@@ -18,6 +18,7 @@ const PROVIDERS_FILE = "providers.json";
 const TOKENS_FILE = "model-tokens.json";
 const USAGE_FILE = "usage.json";
 const REMOVALS_FILE = "removals.json";
+const HELD_HOSTS_FILE = "held-hosts.json";
 const HOST_SPAWNERS_FILE = "host-spawners.json";
 const LINKS_DIR = "links";
 const TOKEN_PREFIX = "trg_";
@@ -119,7 +120,7 @@ function providerIdFor(name: string, taken: ReadonlySet<string>): string {
 	}
 }
 
-function readRemovals(path: string): string[] {
+function readPeople(path: string): string[] {
 	const stored = readStateFile(path);
 	if (stored === null) return [];
 	const { people } = stored;
@@ -156,6 +157,7 @@ export class GatewayStore {
 	#tokens: Readonly<Record<string, StoredToken>>;
 	#byToken = new Map<string, string>();
 	readonly #removing: Set<string>;
+	#held: ReadonlySet<string>;
 	#hostPlaces: ReadonlyMap<string, HostPlaces>;
 	readonly #usage = new Map<string, GatewayUsage>();
 	#usageTimer: ReturnType<typeof setTimeout> | null = null;
@@ -172,7 +174,8 @@ export class GatewayStore {
 		this.#tokens =
 			isObject(tokens) && isObject(tokens.people) ? this.#validTokens(tokens.people) : {};
 		this.#index();
-		this.#removing = new Set(readRemovals(join(dir, REMOVALS_FILE)));
+		this.#removing = new Set(readPeople(join(dir, REMOVALS_FILE)));
+		this.#held = new Set(readPeople(join(dir, HELD_HOSTS_FILE)));
 		this.#hostPlaces = new Map(readHostPlaces(join(dir, HOST_SPAWNERS_FILE)));
 		const usage = readJson(join(dir, USAGE_FILE));
 		if (isObject(usage) && Array.isArray(usage.usage)) {
@@ -353,6 +356,19 @@ export class GatewayStore {
 		this.#removing.delete(personId);
 		this.#saveRemovals();
 		this.#forgetToken(personId);
+		this.holdHost(personId, false);
+	}
+
+	holdHost(personId: string, held: boolean): void {
+		if (this.#held.has(personId) === held) return;
+		const others = [...this.#held].filter((id) => id !== personId);
+		const people = held ? [...others, personId] : others;
+		this.#write(HELD_HOSTS_FILE, { version: 1, people });
+		this.#held = new Set(people);
+	}
+
+	isHostHeld(personId: string): boolean {
+		return this.#held.has(personId);
 	}
 
 	hostPlaces(personId: string): HostPlaces {

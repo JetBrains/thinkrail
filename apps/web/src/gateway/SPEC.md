@@ -38,7 +38,9 @@ port and path (`?port=…&next=…`), and a Share link's fragment rides along. A
 too, then goes there instead (`GatewayOpenHost`): the handoff names the port and the link token's
 `inviteId` (`tokenIdOf`), the form posts `next` and carries the fragment in its action, so the host page
 opens the Join page with the link ([[submodule-server-gateway]] § Guests). A refused handoff says the host
-is not shared with them and offers their own workspace.
+is not shared with them and offers their own workspace. While an admin's Stop holds, the handoff to their own host
+answers `host-stopped`: the page says an admin stopped it and offers Try again, which
+loads the page again for the same place, so it signs in first if the gateway restarted meanwhile.
 
 ## Surface
 
