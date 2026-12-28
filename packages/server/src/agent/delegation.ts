@@ -195,6 +195,16 @@ export function stopSessionChildren(
 	return { stopped: children.length, settled };
 }
 
+export async function retireSessionChildren(
+	workspaceId: string,
+	parentSessionId: string,
+	reason: string,
+): Promise<void> {
+	await stopSessionChildren(workspaceId, parentSessionId, reason).settled;
+	const children = services.get(workspaceId)?.childrenOf(parentSessionId) ?? [];
+	await Promise.allSettled(children.map((child) => child.retire()));
+}
+
 export const INTERRUPTED_ABORT_REASON = "interrupted";
 
 export async function disposeSessionChildren(

@@ -2123,8 +2123,9 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
     its parent (a grant deferred on a busy parent does not reach its new children before the parent
     reloads) nor more than the record (a revoke reaches new children at once).
   - **Revoke.** A child captures its trust at creation and `pi-subagents` retains children across a
-    parent reload, so a revoke also stops every live child of a stale parent (`stopSessionChildren`,
-    reason `"user"`: the revoke is the user's own action, and the parent is told without being woken). It
+    parent reload, so a revoke also stops every live child of a stale parent and ends the pi sessions of all its
+    children, finished ones too, whose timers would otherwise run on (`retireSessionChildren`: reports stay
+    available to `get_subagent_result`; reason `"user"`: the revoke is the user's own action, and the parent is told without being woken). It
     waits until those runs have actually ended — a child whose abort fails is disposed — before the
     parent's reload is requested. A **busy** parent is not interrupted: its current turn finishes with the
     resources it already loaded and it reloads at settlement (`"deferred"`), which the Stop-trusting

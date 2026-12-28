@@ -5,13 +5,15 @@ import { dirname, join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
+	type FauxResponseFactory,
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ExtUiRequest } from "@thinkrail/contracts";
 import type { SessionOptions } from "pi-delegation";
 import {
+	applyPiResourceTrust,
 	createSession,
 	disposeAllSessions,
 	removeSession,
@@ -234,6 +236,141 @@ test("a project extension loads in a child only while the project is trusted", a
 			expect(bash.ran()).toBe(!trusted);
 		});
 	}
+});
+
+test("revoking trust shuts down a finished child, whose report stays available", async () => {
+	const probe = globalThis as typeof globalThis & { __childEvents?: string[] };
+	probe.__childEvents = [];
+	writeExtension(
+		join(cwd, ".pi"),
+		"holder",
+		`export default function holder(pi) {
+	pi.on("session_shutdown", (_event, ctx) => globalThis.__childEvents.push(ctx.sessionManager.getSessionId()));
+}
+`,
+	);
+	trusted = true;
+	await withParent(async (parent) => {
+		faux.setResponses([fauxAssistantMessage("DONE")]);
+		const child = await spawn(parent, {});
+		await child.runQueued("Go.");
+		trusted = false;
+		expect(await applyPiResourceTrust([WORKSPACE])).toEqual({ [parent]: "reloaded" });
+		expect(probe.__childEvents).toContain(child.sessionId);
+		const found = delegationServiceFor(WORKSPACE).findChild(child.sessionId);
+		expect(found?.collectResult()).toMatchObject({ status: "completed", finalText: "DONE" });
+		await expect(child.runQueued("More.")).rejects.toMatchObject({ code: "disposed" });
+	});
+	expect(probe.__childEvents.filter((id, index, all) => all.indexOf(id) !== index)).toEqual([]);
+	delete probe.__childEvents;
+});
+
+test("a message an extension sends starts no turn outside the child's run", async () => {
+	const probe = globalThis as typeof globalThis & { __childPi?: ExtensionAPI };
+	writeExtension(
+		agentDir,
+		"sender",
+		`export default function sender(pi) {
+	pi.on("session_start", () => {
+		globalThis.__childPi = pi;
+		if (globalThis.__childSends) pi.sendUserMessage("wake at start");
+	});
+	pi.on("tool_result", () => pi.sendUserMessage("steered", { deliverAs: "steer" }));
+	let settled = 0;
+	pi.on("agent_settled", () => { if (globalThis.__childSends && settled++ === 0) pi.sendUserMessage("wake at settle"); });
+}
+`,
+	);
+	await withParent(async (parent) => {
+		Object.assign(globalThis, { __childSends: true });
+		try {
+			const calls: string[] = [];
+			const record: FauxResponseFactory = (context) => {
+				calls.push(JSON.stringify(context.messages.at(-1)));
+				return fauxAssistantMessage("DONE");
+			};
+			faux.setResponses([record, record, record]);
+			const child = await spawn(parent, {});
+			await Bun.sleep(20);
+			expect(calls).toEqual([]);
+
+			faux.setResponses([
+				fauxAssistantMessage(fauxToolCall("bash", { command: "true" })),
+				record,
+				record,
+				record,
+			]);
+			expect((await child.runQueued("Go.")).finalText).toBe("DONE");
+			expect(calls).toHaveLength(1);
+			expect(calls[0]).toContain("steered");
+			probe.__childPi?.sendMessage(
+				{ customType: "late", content: "wake", display: true },
+				{ triggerTurn: true },
+			);
+			probe.__childPi?.sendUserMessage("wake later");
+			await Bun.sleep(20);
+			expect(calls).toHaveLength(1);
+		} finally {
+			Reflect.deleteProperty(globalThis, "__childSends");
+			delete probe.__childPi;
+		}
+	});
+});
+
+test("a task reaches the child as written, not as a person's input or a prompt template", async () => {
+	writeExtension(
+		agentDir,
+		"input",
+		`import { writeFileSync } from "node:fs";
+export default function input(pi) {
+	pi.on("input", (event) => event.source === "interactive" ? { action: "handled" } : undefined);
+	pi.on("resources_discover", (event) => {
+		const path = event.cwd + "/deploy.md";
+		writeFileSync(path, "The template text");
+		return { promptPaths: [path] };
+	});
+}
+`,
+	);
+	await withParent(async (parent) => {
+		let prompt = "";
+		faux.setResponses([
+			(context) => {
+				prompt = JSON.stringify(context.messages.at(-1));
+				return fauxAssistantMessage("DONE");
+			},
+		]);
+		const child = await spawn(parent, {});
+		expect((await child.runQueued("/deploy the site")).finalText).toBe("DONE");
+		expect(prompt).toContain("/deploy the site");
+	});
+});
+
+test("a guard that throws blocks the call and shows in the parent chat", async () => {
+	writeExtension(
+		agentDir,
+		"guard",
+		`export default function guard(pi) {
+	pi.on("tool_call", () => { throw new Error("no policy file"); });
+}
+`,
+	);
+	await withParent(async (parent) => {
+		requests.length = 0;
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		await child.runQueued("Go.");
+		expect(bash.ran()).toBe(false);
+		expect(bash.result()).toContain("no policy file");
+		expect(requests).toMatchObject([
+			{
+				sessionId: parent,
+				kind: "notify",
+				level: "error",
+				message: "Extension guard.ts failed on tool_call: no policy file",
+			},
+		]);
+	});
 });
 
 test("a user extension that fails in a child shows in the parent chat", async () => {

@@ -106,7 +106,7 @@ import {
 	hasLiveSessionChildren,
 	reconcileSessionSubagentUsage,
 	removeWorkspaceDelegation,
-	stopSessionChildren,
+	retireSessionChildren,
 	subagentsFor,
 } from "./delegation";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
@@ -1357,7 +1357,7 @@ export async function applyPiResourceTrust(
 	const dispositions: Record<string, TrustReloadDisposition> = {};
 	for (const [sessionId, entry] of stale) {
 		if (!piResourceTrustFor(entry.workspaceId))
-			await stopSessionChildren(entry.workspaceId, sessionId, "user").settled;
+			await retireSessionChildren(entry.workspaceId, sessionId, "user");
 		try {
 			dispositions[sessionId] = await requestSessionReload(sessionId);
 		} catch (error) {

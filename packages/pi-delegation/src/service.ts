@@ -18,10 +18,13 @@ import {
 	limitParentExtensions,
 	loadInTurn,
 	parentExtensionOwners,
+	removedTools,
+	reportGuardErrors,
+	withinPreparation,
 } from "./parentExtensions";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
-import { shutDownSession } from "./shutdown";
+import { shutDownSession, withinBudget } from "./shutdown";
 import {
 	assertSegment,
 	DEFAULT_SCOPE,
@@ -90,6 +93,7 @@ interface PreparedContext {
 }
 
 interface ParentLink {
+	assertCurrent?: () => void;
 	extensionPaths: readonly string[];
 	onExtensionError?: (error: ExtensionError) => void;
 }
@@ -104,6 +108,7 @@ interface ChildEntry {
 	workspaceDispose?: (outcome: { status: RunStatus }) => { resultAddendum?: string } | undefined;
 	snapshot?: RunSnapshot;
 	activeRun?: ActiveRun;
+	retired?: Promise<void>;
 	teardown?: Promise<void>;
 	disposed: boolean;
 }
@@ -558,7 +563,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 						try {
 							steerResource(entry, activeRun, WRAP_UP_INSTRUCTION);
 						} catch {}
-					} else void session.steer(WRAP_UP_INSTRUCTION).catch(() => {});
+					} else
+						void session
+							.steer(WRAP_UP_INSTRUCTION, undefined, { source: "extension" })
+							.catch(() => {});
 				}
 				pushUpdate("running");
 			} else if (event.type === "turn_start") {
@@ -579,10 +587,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		let thrownMessage: string | undefined;
 		try {
 			if (!abortRequested)
-				await session.prompt(
-					task,
-					entry.resource ? { expandPromptTemplates: false, source: "extension" } : undefined,
-				);
+				await session.prompt(task, { expandPromptTemplates: false, source: "extension" });
 		} catch (error) {
 			thrownMessage = error instanceof Error ? error.message : String(error);
 		} finally {
@@ -705,14 +710,19 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		}
 	}
 
-	function disposeChild(entry: ChildEntry): Promise<void> {
+	function retireChild(entry: ChildEntry): Promise<void> {
 		entry.disposed = true;
 		void abortActiveRun(entry).catch(() => {});
-		entry.teardown ??= Promise.resolve().then(() => teardownChild(entry));
+		entry.retired ??= Promise.resolve().then(() => endSession(entry));
+		return entry.retired;
+	}
+
+	function disposeChild(entry: ChildEntry): Promise<void> {
+		entry.teardown ??= retireChild(entry).finally(() => forgetChild(entry));
 		return entry.teardown;
 	}
 
-	async function teardownChild(entry: ChildEntry): Promise<void> {
+	async function endSession(entry: ChildEntry): Promise<void> {
 		const activeRun = entry.activeRun;
 		if (activeRun) {
 			await abortActiveRun(entry).catch(() => {});
@@ -729,22 +739,22 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				.join("\n\n");
 			entry.snapshot = { ...entry.snapshot, finalText };
 		}
-		try {
-			await shutDownSession(entry.session);
-		} finally {
-			if ("parentSessionId" in entry.record) {
-				children.delete(entry.record.sessionId);
-				byParent.get(entry.record.parentSessionId)?.delete(entry.record.sessionId);
-				emit(
-					{
-						type: "child-disposed",
-						sessionId: entry.record.sessionId,
-						parentSessionId: entry.record.parentSessionId,
-					},
-					entry,
-				);
-			} else entry.resource?.children.delete(entry.record.sessionId);
-		}
+		await shutDownSession(entry.session);
+	}
+
+	function forgetChild(entry: ChildEntry): void {
+		if ("parentSessionId" in entry.record) {
+			children.delete(entry.record.sessionId);
+			byParent.get(entry.record.parentSessionId)?.delete(entry.record.sessionId);
+			emit(
+				{
+					type: "child-disposed",
+					sessionId: entry.record.sessionId,
+					parentSessionId: entry.record.parentSessionId,
+				},
+				entry,
+			);
+		} else entry.resource?.children.delete(entry.record.sessionId);
 	}
 
 	function makeHandle(entry: ChildEntry): ChildHandle {
@@ -772,12 +782,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				if (entry.disposed) {
 					throw new DelegationError("disposed", `Child ${entry.record.sessionId} is disposed`);
 				}
-				await entry.session.steer(text);
+				await entry.session.steer(text, undefined, { source: "extension" });
 			},
 			abort: async (reason) => {
 				if (entry.disposed) return;
 				await abortActiveRun(entry, reason);
 			},
+			retire: () => retireChild(entry),
 			dispose: () => disposeChild(entry),
 			onEvent: (listener) => {
 				entry.listeners.add(listener);
@@ -850,7 +861,11 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			}),
 		});
 		if (parentExtensionPaths.length === 0) await resourceLoader.reload();
-		else await loadInTurn(() => resourceLoader.reload());
+		else
+			await loadInTurn(async () => {
+				link.assertCurrent?.();
+				await resourceLoader.reload();
+			});
 		const loaded = resourceLoader.getExtensions();
 		for (const path of parentExtensionPaths) {
 			if (loaded.extensions.some((extension) => extension.resolvedPath === path)) continue;
@@ -858,6 +873,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			link.onExtensionError?.({ extensionPath: path, event: "load", error: error ?? "not loaded" });
 		}
 
+		const excludeTools = [...(options.excludeTools ?? []), ...removedTools(options.tools)];
 		const { session } = await createAgentSession({
 			cwd,
 			modelRuntime: runtime,
@@ -878,9 +894,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 						}
 					: {}),
 			...(options.tools !== undefined ? { tools: options.tools } : {}),
-			...(options.excludeTools !== undefined ? { excludeTools: options.excludeTools } : {}),
+			...(excludeTools.length > 0 ? { excludeTools } : {}),
 		});
-		if (parentOwners.size > 0) ignoreProviderChanges(loaded.runtime, parentOwners);
+		if (parentOwners.size > 0) {
+			ignoreProviderChanges(loaded.runtime, parentOwners);
+			reportGuardErrors(session.extensionRunner, parentOwners);
+		}
+		session.claimExtensionInput = () => session.isStreaming;
 		try {
 			const effectiveModel = session.model;
 			if (effectiveModel && !isModelAllowed(effectiveModel))
@@ -897,10 +917,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				manager.appendModelChange(effectiveModel.provider, effectiveModel.id);
 			if (savedContext.thinkingLevel !== session.thinkingLevel)
 				manager.appendThinkingLevelChange(session.thinkingLevel);
-			await session.bindExtensions({
-				mode: "print",
-				...(link.onExtensionError ? { onError: link.onExtensionError } : {}),
-			});
+			link.assertCurrent?.();
+			await withinPreparation(
+				session.bindExtensions({
+					mode: "print",
+					...(link.onExtensionError ? { onError: link.onExtensionError } : {}),
+				}),
+			);
 			return session;
 		} catch (error) {
 			await shutDownSession(session);
@@ -974,11 +997,23 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			parent.cwd,
 			delegationSessionDir(delegationRoot, scope, parentSessionId),
 		);
+		const trusted = trustOf(parent);
+		const assertCurrent = () => {
+			const current = bindings.resolveParent?.(parentSessionId);
+			const parentClosed = parentLifetimes.get(parentSessionId) !== parentLifetime || !current;
+			if (!parentClosed && trusted === trustOf(current)) return;
+			throw new DelegationError(
+				"unknown-parent",
+				parentClosed
+					? `Parent session ${parentSessionId} closed during child preparation`
+					: `Project trust changed during child preparation for ${parentSessionId}`,
+			);
+		};
 		let registered: ChildEntry | undefined;
 		const session = await assemble(
 			options,
 			parent.cwd,
-			trustOf(parent),
+			trusted,
 			runtime,
 			model,
 			options.thinkingLevel ?? parent.thinkingLevel,
@@ -986,23 +1021,17 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			manager,
 			{
 				extensionPaths: parent.extensionPaths ?? [],
+				assertCurrent,
 				onExtensionError: (error) => {
 					if (!registered?.disposed) bindings.onExtensionError?.(parentSessionId, error);
 				},
 			},
 		);
-		const current = bindings.resolveParent?.(parentSessionId);
-		const parentClosed = parentLifetimes.get(parentSessionId) !== parentLifetime || !current;
-		const trustChanged =
-			current !== undefined && session.settingsManager.isProjectTrusted() !== trustOf(current);
-		if (parentClosed || trustChanged) {
+		try {
+			assertCurrent();
+		} catch (error) {
 			await shutDownSession(session);
-			throw new DelegationError(
-				"unknown-parent",
-				parentClosed
-					? `Parent session ${parentSessionId} closed during child preparation`
-					: `Project trust changed during child preparation for ${parentSessionId}`,
-			);
+			throw error;
 		}
 		const record: SpawnRecord = Object.freeze({
 			...birthFields(spec, session),
@@ -1407,7 +1436,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			for (const entry of entries) entry.disposed = true;
 			for (const entry of entries) void abortActiveRun(entry).catch(() => {});
 			try {
-				await Promise.all([...entries.map(disposeChild), ...preparations]);
+				await Promise.all([...entries.map(disposeChild), withinBudget(Promise.all(preparations))]);
 			} finally {
 				if (
 					parentLifetimes.get(parentSessionId) === replacementLifetime &&

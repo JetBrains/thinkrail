@@ -134,6 +134,7 @@ export type DelegationErrorCode =
 	| "unknown-parent"
 	| "already-running"
 	| "disposed"
+	| "preparation-timeout"
 	| "resource-exists"
 	| "model-unavailable"
 	| "unsupported-auth"
@@ -165,6 +166,7 @@ export interface ChildHandle {
 	steer(text: string): Promise<void>;
 	/** Installs cancellation synchronously; the promise may await active-run settlement. */
 	abort(reason?: string): Promise<void>;
+	retire(): Promise<void>;
 	dispose(): Promise<void>;
 	onEvent(l: (e: LifecycleEvent) => void): () => void;
 	collectResult(): RunSnapshot | undefined;
