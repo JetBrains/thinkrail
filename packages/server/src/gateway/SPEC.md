@@ -29,7 +29,7 @@ unix socket only ([[submodule-server-host]] § Gateway).
   page checks the key that answers, as on a host).
 - **Allowed deps:** `host` (its HTTP layer only: `cleanStart`, `listen` with https and renewal swaps, `certifiedServer`
   for each person's port on the same certificate, the request guard, `forwardedRequest`,
-  `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
+  `createAccessRoutes` over the gateway's own people state, `cookieValue`, `viewTokenOf`), `people` (the flows, the store,
   `createPeopleState`, the link and signed-principal codec), `spawner`, `tls` (the
   certificate manager for `--public`), `access` (`hasHostAccess`, `ANONYMOUS`), `log`,
   `persistence` (`dataDir`), `@thinkrail/contracts` (the gateway wire, [[module-contracts]] § Gateway),
@@ -40,7 +40,10 @@ unix socket only ([[submodule-server-host]] § Gateway).
 ## State
 
 Everything lives under the gateway's directory (`<dataDir>/gateway`, `/root/.thinkrail/gateway` for a root
-gateway), written 0600 through a temporary file and a rename:
+gateway), written 0600 through a temporary file and a rename. A change of providers, tokens, ports or
+`host-spawners.json` counts only once it is written, so one that failed can be tried again. One of
+these, or `removals.json`, that cannot be read stops the start (`GATEWAY_STATE_UNREADABLE`, naming it): an
+empty guess would bring back a removed person's host, a revoked token or a second host.
 
 - `spawner.json` — the **Spawner: OS users / containers** setting, `{ kind: "os-user" }` (also when the
   file is absent) or `{ kind: "container", engine: "docker" | "podman", image, network? }`, read at boot
@@ -53,19 +56,42 @@ gateway), written 0600 through a temporary file and a rename:
   it first and keeps it) or by the admin page's Spawner control (the admin API's `spawner`,
   `GatewayOptions.spawnerChoice`): the new setting's backend is built first — one it refuses, an image it
   cannot use, changes nothing (`invalid-request`) — then written and used for every host started from then
-  on. **Running hosts keep theirs until restarted:** `PersonHosts` remembers the backend and layout each
-  host it started runs under until it stops, so a stop, a restart or a lost socket reaches that host
-  through its own backend, and a restart starts it under the new one; `GatewayHost.spawner` names it.
-  A gateway restart knows only the stored setting, so the admin restarts everyone's hosts before switching
-  for good.
+  on. **Running hosts keep theirs until restarted:** a restart, or a start once the host is seen stopped,
+  uses the new one; `GatewayHost.outdated` names the earlier setting of a host that still runs, or cannot be
+  asked, so the page blames the right engine. The gateway keeps the setting beside the backend
+  `SpawnerChoice.build` answers, which stays the builder's own object (a class instance works).
   **Data does not move:** an OS-user host keeps its data in the person's home, a container host in its own
-  volume, so a new backend starts empty and the old data stays where it was until the setting goes back.
+  volume, so a person starts empty on a backend they never used and finds the old data when the setting goes
+  back.
+- `host-spawners.json` — where something of a person's may still run: the setting their host was last
+  launched under (`host`) and those whose backend gave them an account that outlives it (`accounts`; a backend
+  with `retire`, so OS users). **Decision: one record decides which backend is asked, and unknown means refuse.**
+  - Written before a launch, once the backend answered `status`: a launch that cannot be recorded does not
+    happen, and a backend that never answered is not recorded, so switching back from it works.
+  - `host` is cleared only once that backend's `stop` succeeded, `accounts` only once a removal closed them. A
+    status read has no effect at all: it stops nothing, writes nothing and forgets nothing.
+  - A start, stop, restart, removal and status go to the recorded backend, after a gateway restart too. A
+    host seen stopped under an earlier setting is stopped there for good, then the record moves on, only when
+    somebody acts: the next start, or an admin's stop or restart. So an earlier engine is given up only after
+    each person's host was started, stopped or restarted since the switch.
+  - While the recorded backend does not answer or cannot be built, the host's status is unknown and every
+    action on it is refused; none falls back to the current setting. Its engine has to come back first. *Why:*
+    a second host for one person, or a removal that closes the wrong backend, is worse than a refused start.
+    An admin who gave an engine up for good, and knows none of its hosts run, sets the person's `host` to
+    `null` in the file while the gateway is stopped.
+  - `PersonHosts` runs one launch, stop or removal at a time per person across backends. A Stop ends
+    every start asked for before it, which is refused and never starts the host again; a request made after the
+    Stop does. A Restart asks for its own start at once, so the requests waiting before and during it share that
+    one start under the new setting. That start waits for the stop and fails with it, so a host that could not be
+    stopped is not launched over; the next request tries again.
 - `access/` — the gateway's own people store, identity and owner token ([[submodule-server-people]]); its
   people are not any host's people. In-memory sessions, invites and joins end with the process, as on a
   host; a browser signs in again with its device key.
 - `providers.json` — the shared providers `{ id, name, kind, baseUrl, models, apiKey, createdAt,
   updatedAt }`. The key is write-only: no answer of the admin API, no push and no log carries it; an edit
-  without a key keeps the stored one. `id` is minted from the name (lowercase, dashes) and never changes.
+  without a key keeps the stored one only while the base URL stays at the same origin, else it is refused, so
+  a key never reaches a service it was not given for. `id` is minted from the name (lowercase, dashes), never
+  one `usage.json` still counts under, and never changes.
 - `model-tokens.json` — one model-proxy token per person, `trg_` + 32 random bytes, issued on first need;
   an admin revocation replaces it with `{ revokedAt }`, and restoring issues a new token, so a leaked old
   one stays dead. Lookup is by SHA-256 of the token.
@@ -73,14 +99,19 @@ gateway), written 0600 through a temporary file and a rename:
   interrupted one still refuses their host after a gateway restart.
 - `usage.json` — per person and provider: requests, input, output, cache-read and cache-write tokens and
   the last use, written at most every 2 s and on stop.
-- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port } }`):
+- `host-ports.json` — each person's port from `--host-ports` (`{ version: 1, people: { <id>: port },
+  retired: [port] }`):
   the lowest free one the range never handed out, given on first need and kept for good. The gateway
   listens on a new port before it keeps it, so one another program holds is skipped for that person and
   stays available for a later one; a person's own port, once kept, is never replaced (their handoff is
   `host-failed` while it is busy). A removed person's port
   is never given to anyone else, because the browser keeps that origin's storage (the workbench's local
-  state, an extension's) and would hand it to the next holder. An entry outside the configured range is
-  dropped; a range with no port left answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
+  state, an extension's) and would hand it to the next holder. A port outside the configured
+  range is retired: its person gets a new one, and it is never given again, also once the range includes it.
+  The retirement is written once the gateway listens and before it serves any person's port, so a launch that
+  fails (a busy port) and is reverted costs nobody theirs. A record that cannot be read stops the start
+  (`GATEWAY_STATE_UNREADABLE`), since guessing would give ports out twice. A range with no port left
+  answers the handoff `host-failed` (`GATEWAY_PORTS_EXHAUSTED`, logged).
 - `links/<osUser>.json` — each person's gateway link `{ version: 1, personId, name, secret }`, created once:
   the spawner installs a copy owned by the person in a root-owned directory, which their host reads with
   `--gateway-secret-file`. One secret per person, so a person who reads their own (their agent can) can
@@ -102,7 +133,7 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   header; the request guard checks `Origin` on every write there) by a signed-in person, with a
   `GatewayHandoffRequest` body (at most 4 KiB), picks the port: their own when it names none (allocated on
   first need), or another person's for a guest (§ Guests). It binds that port's listener if needed (every
-  handed-out port is bound at start, a retired one too, where it only sends people to sign in) and answers
+  handed-out port of the range is bound at start, a removed person's too, where it only sends people to sign in) and answers
   `GatewayHandoff { origin, token, expiresAt }`: a token of 32 random bytes for that person's gateway
   session and that port, single-use and valid 60 s (`HostSessions`, in memory). The gateway page form-posts
   it to `<host origin>/gateway/sign-in` (`token=…` and `next=<path>`, at most 4 KiB), which refuses any
@@ -134,11 +165,18 @@ port reads only its own cookie, sessions are bound to their port, and `Origin` i
   `ws+unix://<socket>:<path>`. Each request and each relayed upgrade carries a fresh
   `x-thinkrail-gateway-principal` for the visitor, method and target, replacing any the browser sent. The
   gateway's cookies (`tr_gateway_*`) are taken out of `Cookie` and a host's `Set-Cookie` for them is
-  dropped, so a host never sees or plants a gateway session. A bodiless request that fails on the socket
+  dropped, so a host never sees or plants a gateway session. `Host` is set to the public name the guard
+  checked, whatever name a reverse proxy in front called the gateway by. A bodiless request that fails on the socket
   forgets the host and ensures it once more; anything else forgets it too and answers 502, a start that
   fails 503. A host that crashes or goes away under an open relayed WebSocket, or does not answer a new
   one, is forgotten as well, so a page that only reconnects its WebSocket also finds the socket of the host
   its supervisor restarted.
+- **Previewed pages** (`/view/~<token>/…`, [[submodule-server-host]]) load their files from an opaque origin,
+  which sends no cookie. On a person's port such a `GET` / `HEAD` without a session goes to that person's host
+  unsigned: the view token in the URL is its only credential there, for one folder and at most 15 minutes. It
+  reaches only a host the gateway already has running, never starts one (a page load then goes to sign in, a
+  file of it is 401), and is 401 once the person's removal
+  has begun. Signing out on the gateway does not end a token early.
 - **The gateway origin** serves `/gateway/` (the admin surface's page and assets from
   `<staticDir>/gateway/`, [[submodule-web-gateway]], any unknown path answered with `gateway.html`, every
   answer `frame-ancestors 'none'` and `X-Frame-Options: DENY` so a host page cannot frame it),
@@ -166,7 +204,8 @@ on the gateway would drift.
   port and path through `/gateway/` (and the browser the link's fragment). Signed in on the gateway, the
   page asks `POST /gateway/handoff { port, inviteId }`, `inviteId` being the link token's SHA-256 (never the
   token). The gateway asks A's host over its socket, as A, `GET /gateway/guest?person=<B>&invite=<id>`
-  (`PersonHosts.guestOf`, starting A's host if it is stopped): a live grant for `gateway:<B>` or a live
+  (`PersonHosts.guestOf`, starting A's host if it is stopped, and asking once more when the known socket is
+  dead; a refusal, a silent host or one an admin stopped meanwhile is not asked again): a live grant for `gateway:<B>` or a live
   invite there hands B off (`forbidden` otherwise and for a removed person's port, `not-found` for one
   nobody ever held), and the alias
   remembers the invite.
@@ -190,10 +229,14 @@ on the gateway would drift.
 **Decision: from the moment an admin removes a person, their host can only be closed.** `remove-person` first
 records the removal (`GatewayStore.beginRemoval`), and `PersonHosts.allowed` is false from then on: `reach`
 refuses, so no guest, reconnect, waiting request or admin Start brings the host back, and a start already
-under way is refused when it resolves. Its spawner queues the close behind that start, on the backend the
-start began under; a close that failed is tried again there, also after the Spawner setting changed. Their port then answers as if nobody were signed in, so a guest's page goes back to
+under way is refused when it resolves. Their model token names nobody from then on, even if dropping it from the file failed. The close waits for that start and goes to every backend the person's
+record names (§ State, `host-spawners.json`), their earlier OS account included; a close that failed is tried
+again there, also after the Spawner setting changed, the host was seen stopped or the gateway restarted. Their port then answers as if nobody were signed in, so a guest's page goes back to
 `/gateway/`, whose handoff is `forbidden`. *Why:* the person stays listed until their account is closed, and a
 guest's page asks again the moment its connection drops.
+
+A person being removed gets no handoff and no new device link either, so nothing of theirs opens until the
+removal is done.
 
 - The first claim makes the claimer the gateway's admin (the owner person, role `owner`); `thinkrail
   gateway` prints the claim link while there is none. The admin invites people (`full`, or `owner` for
@@ -255,7 +298,8 @@ can reach TCP loopback ([[remote-access]] Decision 3).
   access change, the gateway `PUT`s `/gateway/models` on the host's socket, signed as the host's own
   person, with `{ providers: [{ id, name, kind, baseUrl: <proxy>/llm/<id>, apiKey: <token>, models }] }`
   (empty while revoked, or while the proxy is not served where that host reaches it), never following a
-  redirect the host answers; the host writes them as `gateway-<id>` pi providers
+  redirect the host answers and never waiting more than 10 s for it (nor for a guest question), so one stuck host
+  holds up nobody else; the host writes them as `gateway-<id>` pi providers
   ([[submodule-server-agent]] `gatewayModels`). The real key never enters a person's host, and the person's own subscriptions, keys,
   Central and custom endpoints keep working there beside the team's.
 

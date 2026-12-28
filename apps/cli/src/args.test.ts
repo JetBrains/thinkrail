@@ -293,6 +293,7 @@ describe("a gateway's host and the gateway", () => {
 			["--install"],
 			["--binary", "thinkrail"],
 			["--llm-port", "x"],
+			["--port", "0"],
 			["--host-ports", "9000"],
 			["--host-ports", "9010-9000"],
 		]) {

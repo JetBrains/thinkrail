@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
-import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
+import { writeSecretFile } from "@thinkrail/shared/secretFile";
+import { isObject, readStateFile, stateUnreadable } from "./stateFile";
 
 const PORTS_FILE = "host-ports.json";
 
@@ -10,27 +11,34 @@ export interface PortRange {
 	readonly last: number;
 }
 
-function readPorts(path: string, range: PortRange): Map<string, number> {
-	let stored: unknown;
-	try {
-		stored = JSON.parse(readSecretFile(path) ?? "null");
-	} catch {
-		stored = null;
+interface StoredPorts {
+	readonly ports: ReadonlyMap<string, number>;
+	readonly retired: ReadonlySet<number>;
+}
+
+const isPort = (value: unknown): value is number =>
+	Number.isInteger(value) && Number(value) > 0 && Number(value) <= 65_535;
+
+function readPorts(path: string): StoredPorts {
+	const stored = readStateFile(path);
+	if (stored === null) return { ports: new Map(), retired: new Set() };
+	const { people, retired = [] } = stored;
+	if (!isObject(people) || !Array.isArray(retired) || !retired.every(isPort)) {
+		return stateUnreadable(path);
 	}
-	const people =
-		typeof stored === "object" && stored !== null
-			? (stored as { people?: unknown }).people
-			: undefined;
 	const ports = new Map<string, number>();
-	if (typeof people !== "object" || people === null) return ports;
-	const taken = new Set<number>();
+	const given = new Set<number>();
 	for (const [personId, port] of Object.entries(people)) {
-		if (!Number.isInteger(port) || port < range.first || port > range.last) continue;
-		if (taken.has(port as number)) continue;
-		taken.add(port as number);
-		ports.set(personId, port as number);
+		if (!isPort(port) || given.has(port)) return stateUnreadable(path);
+		given.add(port);
+		ports.set(personId, port);
 	}
-	return ports;
+	return { ports, retired: new Set(retired) };
+}
+
+function writePorts(path: string, { ports, retired }: StoredPorts): void {
+	const kept = { version: 1, people: Object.fromEntries(ports), retired: [...retired] };
+	writeSecretFile(path, `${JSON.stringify(kept, null, "\t")}\n`);
 }
 
 function listens(listen: (port: number) => void, port: number): boolean {
@@ -47,21 +55,33 @@ function listens(listen: (port: number) => void, port: number): boolean {
 export class HostPorts {
 	readonly #path: string;
 	readonly #range: PortRange;
-	readonly #reserved: ReadonlySet<number>;
-	readonly #ports: Map<string, number>;
+	readonly #reserved: () => readonly number[];
+	readonly #retired: ReadonlySet<number>;
+	readonly #narrowed: boolean;
+	#ports: ReadonlyMap<string, number>;
 
-	constructor(dir: string, range: PortRange, reserved: readonly number[]) {
+	constructor(dir: string, range: PortRange, reserved: () => readonly number[]) {
 		this.#path = join(dir, PORTS_FILE);
 		this.#range = range;
-		this.#reserved = new Set(reserved);
-		this.#ports = readPorts(this.#path, range);
+		this.#reserved = reserved;
+		const stored = readPorts(this.#path);
+		const inRange = ([, port]: [string, number]) => port >= range.first && port <= range.last;
+		const ports = new Map([...stored.ports].filter(inRange));
+		const outside = [...stored.ports].filter((entry) => !inRange(entry)).map(([, port]) => port);
+		this.#ports = ports;
+		this.#retired = new Set([...stored.retired, ...outside]);
+		this.#narrowed = outside.length > 0;
+	}
+
+	commitRetired(): void {
+		if (this.#narrowed) writePorts(this.#path, { ports: this.#ports, retired: this.#retired });
 	}
 
 	heldBy(personId: string): number | undefined {
 		return this.#ports.get(personId);
 	}
 
-	/** Every port handed out so far, a removed person's included. */
+	/** Every port of the range handed out so far, a removed person's included. */
 	all(): number[] {
 		return [...this.#ports.values()];
 	}
@@ -73,14 +93,12 @@ export class HostPorts {
 			listen(held);
 			return held;
 		}
-		const taken = new Set(this.#ports.values());
+		const taken = new Set([...this.#ports.values(), ...this.#retired, ...this.#reserved()]);
 		for (let port = this.#range.first; port <= this.#range.last; port += 1) {
-			if (taken.has(port) || this.#reserved.has(port) || !listens(listen, port)) continue;
-			this.#ports.set(personId, port);
-			writeSecretFile(
-				this.#path,
-				`${JSON.stringify({ version: 1, people: Object.fromEntries(this.#ports) }, null, "\t")}\n`,
-			);
+			if (taken.has(port) || !listens(listen, port)) continue;
+			const ports = new Map([...this.#ports, [personId, port]]);
+			writePorts(this.#path, { ports, retired: this.#retired });
+			this.#ports = ports;
 			return port;
 		}
 		throw new CodedError(

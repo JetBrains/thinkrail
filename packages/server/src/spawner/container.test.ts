@@ -43,6 +43,8 @@ interface WorldOptions {
 	hostOpensSocket?: SpawnerFileStat | null;
 	containers?: Record<string, string>;
 	volumes?: string[];
+	stopFails?: boolean;
+	files?: Record<string, SpawnerFileStat>;
 	/** `network inspect`'s answer per network name. */
 	networks?: Record<string, string>;
 	options?: Partial<ContainerSpawnerOptions>;
@@ -52,7 +54,7 @@ function world(options: WorldOptions = {}) {
 	const engine = options.engine ?? "docker";
 	const containers = new Map<string, string>(Object.entries(options.containers ?? {}));
 	const volumes = new Set<string>(options.volumes ?? []);
-	const files = new Map<string, SpawnerFileStat>();
+	const files = new Map<string, SpawnerFileStat>(Object.entries(options.files ?? {}));
 	const calls: string[][] = [];
 	let clock = 0;
 	let engineUp = options.engineUp !== false;
@@ -86,6 +88,16 @@ function world(options: WorldOptions = {}) {
 		}
 		if (verb === "volume" && sub === "create") {
 			volumes.add(argv.at(-1) ?? "");
+			return ok();
+		}
+		if (verb === "stop") {
+			const name = argv.at(-1) ?? "";
+			if (options.stopFails) return { exitCode: 1, stdout: "", stderr: "cannot stop container" };
+			containers.set(name, "exited");
+			return ok();
+		}
+		if (verb === "unpause") {
+			containers.set(argv.at(-1) ?? "", "running");
 			return ok();
 		}
 		if (verb === "rm") {
@@ -445,9 +457,12 @@ describe("status and stop", () => {
 	test("parses the engines' container states", () => {
 		expect(parseContainerState("running\n")).toBe("running");
 		expect(parseContainerState("restarting")).toBe("running");
-		for (const state of ["created", "exited", "paused", "dead", "configured", "stopped"]) {
+		for (const state of ["created", "exited", "dead", "configured", "stopped"]) {
 			expect(parseContainerState(state)).toBe("stopped");
 		}
+		expect(parseContainerState("paused")).toBe("paused");
+		expect(parseContainerState("stopping")).toBe("closing");
+		expect(parseContainerState("removing")).toBe("closing");
 		expect(codeOfSync(() => parseContainerState("<no value>"))).toBe("SPAWNER_COMMAND_FAILED");
 	});
 
@@ -461,6 +476,77 @@ describe("status and stop", () => {
 			},
 		});
 		expect(await codeOf(spawner.status(PERSON))).toBe("SPAWNER_COMMAND_FAILED");
+	});
+
+	test("an engine that went away is a command failure, not a missing container", async () => {
+		const answering = (stderr: string) =>
+			world({
+				options: {
+					run: async (argv) => (argv[1] === "version" ? ok() : { exitCode: 1, stdout: "", stderr }),
+				},
+			}).spawner;
+		const gone = answering(
+			"failed to connect to the docker API at unix:///var/run/docker.sock: dial unix /var/run/docker.sock: connect: no such file or directory",
+		);
+		expect(await codeOf(gone.status(PERSON))).toBe("SPAWNER_COMMAND_FAILED");
+		expect(await codeOf(gone.stop(PERSON))).toBe("SPAWNER_COMMAND_FAILED");
+		for (const missing of [
+			"Error response from daemon: No such container: x",
+			"Error response from daemon: get x: no such volume",
+			"Error: inspecting object: no such container x",
+			"Error: no such object: x",
+		]) {
+			expect(await answering(missing).status(PERSON)).toBe("missing");
+		}
+	});
+
+	test("stop lets a running host shut down, then removes its container; one that will not stop is removed anyway", async () => {
+		for (const stopFails of [false, true]) {
+			const { spawner, calls, containers } = world({
+				containers: { [NAME]: "running" },
+				stopFails,
+			});
+			await spawner.stop(PERSON);
+			expect(calls.slice(-2)).toEqual([
+				["docker", "stop", "-t", "30", NAME],
+				["docker", "rm", "--force", NAME],
+			]);
+			expect(containers.has(NAME)).toBe(false);
+		}
+		const exited = world({ containers: { [NAME]: "exited" } });
+		await exited.spawner.stop(PERSON);
+		expect(exited.calls.some((argv) => argv[1] === "stop")).toBe(false);
+	});
+
+	test("a paused host still counts as running: a start resumes it, a stop lets it shut down", async () => {
+		const paused = () => world({ containers: { [NAME]: "paused" }, volumes: [VOLUME] });
+		const changes = ({ calls }: ReturnType<typeof world>) =>
+			calls.map((argv) => argv[1]).filter((verb) => /^(unpause|stop|rm|run)$/.test(verb ?? ""));
+
+		const read = paused();
+		expect(await read.spawner.status(PERSON)).toBe("running");
+		expect(changes(read)).toEqual([]);
+
+		const started = world({
+			containers: { [NAME]: "paused" },
+			volumes: [VOLUME],
+			files: { [SOCKET]: { uid: 1000, mode: 0o600, isSocket: true } },
+		});
+		await started.spawner.ensure(spec());
+		expect(changes(started)).toEqual(["unpause"]);
+
+		const stopped = paused();
+		await stopped.spawner.stop(PERSON);
+		expect(changes(stopped)).toEqual(["unpause", "stop", "rm"]);
+	});
+
+	test("a host that is shutting down is not stopped yet: a start waits for its end", async () => {
+		const { spawner, calls } = world({ containers: { [NAME]: "stopping" }, volumes: [VOLUME] });
+		expect(await spawner.status(PERSON)).toBe("running");
+		await spawner.ensure(spec());
+		expect(
+			calls.map((argv) => argv[1]).filter((verb) => /^(stop|rm|run)$/.test(verb ?? "")),
+		).toEqual(["stop", "rm", "run"]);
 	});
 
 	test("stop removes the container and keeps the volume", async () => {

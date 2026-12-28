@@ -183,6 +183,8 @@ export function createAdminApi(options: AdminApiOptions) {
 		readonly [R in GatewayApiRoute]: (params: GatewayApiParams[R]) => Promise<GatewayApiResult<R>>;
 	} = {
 		invite: async ({ admin, name, forPersonId, ttlMinutes }) => {
+			if (forPersonId && store.isBeingRemoved(forPersonId))
+				throw new RequestError("invalid-request");
 			const invite = createInvite(people(), {
 				role: admin ? "owner" : "full",
 				requireApproval: true,
