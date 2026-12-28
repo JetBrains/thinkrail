@@ -15,7 +15,6 @@ export function runGit(cwd: string, ...args: string[]): string {
 	return result.stdout.toString().trim();
 }
 
-/** Writes `bin/git` as a sh script and puts `bin` first on PATH until `restorePath()`. */
 export function installFakeGit(bin: string, script: string): string {
 	mkdirSync(bin, { recursive: true });
 	const path = join(bin, "git");
