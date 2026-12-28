@@ -1,8 +1,9 @@
+import type { ClosedChat } from "../../store";
 import { collectCenterGroups, type LayoutCenterTab, type WorkspaceLayoutDocument } from "../layout";
 
 export type MobileTab = "projects" | "inbox";
 export type MobileTabPress = MobileTab | "settings";
-export type MobileTool = "files" | "terminal" | "plan" | "resources";
+export type MobileTool = "chats" | "files" | "terminal" | "plan" | "resources";
 export type MobileChatTab = Extract<LayoutCenterTab, { kind: "chat" }>;
 
 export interface MobileToolState {
@@ -90,6 +91,31 @@ export function mobileTabPress(
 	return { tab: pressed, leave };
 }
 
+function placedChats(document: WorkspaceLayoutDocument | undefined): readonly MobileChatTab[] {
+	if (!document) return [];
+	return collectCenterGroups(document.center)
+		.flatMap((group) => group.tabs)
+		.filter((tab): tab is MobileChatTab => tab.kind === "chat");
+}
+
+export interface MobileWorkspaceChat {
+	readonly sessionId: string;
+	readonly closedAt: number | null;
+}
+
+export function mobileWorkspaceChats(
+	document: WorkspaceLayoutDocument | undefined,
+	closed: readonly ClosedChat[],
+): readonly MobileWorkspaceChat[] {
+	const placed = new Set(placedChats(document).map((tab) => tab.sessionId));
+	return [
+		...[...placed].map((sessionId) => ({ sessionId, closedAt: null })),
+		...closed
+			.filter((chat) => !placed.has(chat.sessionId))
+			.map(({ sessionId, closedAt }) => ({ sessionId, closedAt })),
+	];
+}
+
 /** The chat a workspace's chat screen shows: the selected center tab when it is a chat, else the preferred session's placed tab, else the first placed chat. */
 export function mobileChatTab(
 	document: WorkspaceLayoutDocument | undefined,
@@ -97,10 +123,7 @@ export function mobileChatTab(
 	preferredSessionId: string | null,
 ): MobileChatTab | null {
 	if (centerTab?.kind === "chat") return centerTab;
-	if (!document) return null;
-	const chats = collectCenterGroups(document.center)
-		.flatMap((group) => group.tabs)
-		.filter((tab): tab is MobileChatTab => tab.kind === "chat");
+	const chats = placedChats(document);
 	return chats.find((tab) => tab.sessionId === preferredSessionId) ?? chats[0] ?? null;
 }
 

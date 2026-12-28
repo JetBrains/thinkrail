@@ -93,18 +93,19 @@ function thisDevicePush(): WebPushDevice | null {
 				getTransport()
 					.request("push.subscribe", { subscription })
 					.then(() => {}),
-			unsubscribe: () =>
+			unsubscribe: (endpoint) =>
 				getTransport()
-					.request("push.unsubscribe", {})
+					.request("push.unsubscribe", { endpoint })
 					.then(() => {}),
+			test: (endpoint) => getTransport().request("push.test", { endpoint }),
 		},
 		env,
 	);
 }
 
-function sendTestPush(failed: string, sent: string): void {
-	getTransport()
-		.request("push.test", {})
+function sendTestPush(device: WebPushDevice, failed: string, sent: string): void {
+	device
+		.test()
 		.then((result) => (result.sent > 0 ? toast.success(sent) : toast.error(failed)))
 		.catch((err: unknown) => toast.error(errorText(err, failed)));
 }
@@ -158,7 +159,7 @@ function PushToThisDevice() {
 			testId="web-push-row"
 			control={
 				<div className="flex items-center gap-8">
-					{usable && state === "on" ? (
+					{device && isDevice && state === "on" ? (
 						<Button
 							variant="outline"
 							size="m"
@@ -166,6 +167,7 @@ function PushToThisDevice() {
 							data-testid="web-push-test"
 							onClick={() =>
 								sendTestPush(
+									device,
 									t("settings.notifications.push.testFailed"),
 									t("settings.notifications.push.testSent"),
 								)

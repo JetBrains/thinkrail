@@ -21,6 +21,7 @@ import { inviteLink, linkOrigin } from "@/access";
 import type { ChatHeaderItem } from "@/chat/ChatHeader";
 import { useNow } from "@/components/useNow";
 import { relativeTime } from "@/lib";
+import { ownPushEndpoint } from "@/notifications";
 import { selectHostAdmin, selectWorkspaceById, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { type CreatedLink, LinkView } from "./InviteDialog";
@@ -183,8 +184,15 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 	const openOnDevices = () => {
 		setSending(true);
 		setSent(null);
-		getTransport()
-			.request("push.openChat", { workspaceId, sessionId })
+		ownPushEndpoint()
+			.catch(() => null)
+			.then((endpoint) =>
+				getTransport().request("push.openChat", {
+					workspaceId,
+					sessionId,
+					...(endpoint ? { endpoint } : {}),
+				}),
+			)
 			.then(({ sent: count }) => setSent({ kind: "sent", count }))
 			.catch((err: unknown) =>
 				setSent({
@@ -216,7 +224,11 @@ function RemoteControlDialog({ target, onClose }: { target: ChatTarget; onClose:
 						{failed}
 					</p>
 				) : created ? (
-					<LinkView created={created} descriptionKey="remoteControl.linkDescription" />
+					<LinkView
+						created={created}
+						descriptionKey="remoteControl.linkDescription"
+						onLeave={close}
+					/>
 				) : null}
 				{waiting.length > 0 ? (
 					<section className="flex flex-col gap-4">

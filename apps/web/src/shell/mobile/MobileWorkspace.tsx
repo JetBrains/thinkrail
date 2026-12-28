@@ -37,6 +37,7 @@ import {
 	ResourceTabResourceBody,
 	useWorkspaceResources,
 } from "../workspaceResources";
+import { MobileChats, MobileNewChat } from "./MobileChats";
 import { MobileEmpty, MobileScreenFrame } from "./MobileScreen";
 import {
 	type MobileChatTab,
@@ -54,6 +55,7 @@ const NO_KEYS: readonly string[] = [];
 const IGNORE_FOCUS = () => {};
 
 const TOOL_LABEL = {
+	chats: "shell.mobile.chip.chats",
 	files: "shell.mobile.chip.files",
 	terminal: "shell.mobile.chip.terminal",
 	plan: "shell.mobile.chip.plan",
@@ -112,6 +114,7 @@ export function MobileWorkspace({
 				chat={chat}
 				terminals={terminals}
 				onBack={back}
+				onClose={() => onTool(null)}
 			/>
 		);
 	}
@@ -125,6 +128,13 @@ export function MobileWorkspace({
 	);
 }
 
+function useRepository(workspaceId: string): boolean {
+	return useAppStore((state) => {
+		const workspace = selectWorkspaceById(state, workspaceId);
+		return workspace !== null && !isChatWorkspace(workspace);
+	});
+}
+
 function MobileChips({
 	workspaceId,
 	onTool,
@@ -133,10 +143,7 @@ function MobileChips({
 	onTool: (tool: MobileTool) => void;
 }) {
 	const t = useT();
-	const repository = useAppStore((state) => {
-		const workspace = selectWorkspaceById(state, workspaceId);
-		return workspace !== null && !isChatWorkspace(workspace);
-	});
+	const repository = useRepository(workspaceId);
 	const runsTerminals = useAppStore((state) =>
 		selectAllows(state, "terminal.attach", { workspaceId }),
 	);
@@ -154,9 +161,24 @@ function MobileChips({
 			className="flex shrink-0 gap-8 overflow-x-auto border-b border-border-default bg-container-header-bg px-8 py-8"
 		>
 			{repository ? (
-				<Button variant="outline" size="l" data-testid="mobile-chip-changes" onClick={openChanges}>
-					{t("shell.mobile.chip.changes")}
-				</Button>
+				<>
+					<Button
+						variant="outline"
+						size="l"
+						data-testid="mobile-chip-chats"
+						onClick={() => onTool("chats")}
+					>
+						{t(TOOL_LABEL.chats)}
+					</Button>
+					<Button
+						variant="outline"
+						size="l"
+						data-testid="mobile-chip-changes"
+						onClick={openChanges}
+					>
+						{t("shell.mobile.chip.changes")}
+					</Button>
+				</>
 			) : null}
 			{tools.map((tool) => (
 				<Button
@@ -192,6 +214,7 @@ function MobileChatScreen({
 		return workspace ? workspaceName(t, workspace) : "";
 	});
 	const chatStarting = useAppStore((state) => (state.chatStartsByWorkspace[workspaceId] ?? 0) > 0);
+	const repository = useRepository(workspaceId);
 	const chatActions = useChatActions();
 	useShownChat(chat?.sessionId ?? null);
 	const openFile = useCallback(
@@ -207,6 +230,7 @@ function MobileChatScreen({
 			title={title}
 			subtitle={location}
 			onBack={onBack}
+			action={chat && repository ? <MobileNewChat workspaceId={workspaceId} /> : null}
 			below={<MobileChips workspaceId={workspaceId} onTool={onTool} />}
 		>
 			{chat ? (
@@ -247,12 +271,14 @@ function MobileToolScreen({
 	chat,
 	terminals,
 	onBack,
+	onClose,
 }: {
 	workspaceId: string;
 	tool: MobileTool;
 	chat: MobileChatTab | null;
 	terminals: readonly TerminalTab[];
 	onBack: () => void;
+	onClose: () => void;
 }) {
 	const t = useT();
 	const location = useLocation(workspaceId);
@@ -262,13 +288,22 @@ function MobileToolScreen({
 			title={t(TOOL_LABEL[tool])}
 			subtitle={location}
 			onBack={onBack}
+			action={
+				tool === "chats" ? <MobileNewChat workspaceId={workspaceId} onStart={onClose} /> : null
+			}
 		>
 			<ErrorBoundary
 				label={t("shell.workbench.panel.tool", { tool })}
 				reportId={`mobile_${tool}_tool`}
 				resetKeys={[workspaceId, tool]}
 			>
-				{tool === "files" ? (
+				{tool === "chats" ? (
+					<MobileChats
+						workspaceId={workspaceId}
+						currentSessionId={chat?.sessionId ?? null}
+						onOpen={onClose}
+					/>
+				) : tool === "files" ? (
 					<FilesPanel key={workspaceId} workspaceId={workspaceId} />
 				) : tool === "terminal" ? (
 					<MobileTerminal key={workspaceId} workspaceId={workspaceId} terminals={terminals} />

@@ -22,7 +22,7 @@ a push goes to and what it says.
   - the host's VAPID key pair (`<dataDir>/push/vapid.json`) and the RFC 8292 authorization;
   - RFC 8291 `aes128gcm` payload encryption;
   - the send to a push service;
-  - the device → subscription store (`<dataDir>/push/subscriptions.json`);
+  - the subscription store (`<dataDir>/push/subscriptions.json`);
   - the allow-list of push services a subscription may name (`isKnownPushService`);
   - when a chat's state is worth a push (`createPushTriggers`, § Triggers).
 - **Public surface (barrel):** `loadVapidKeys`, `VapidKeys`, `sendWebPush`, `SendWebPushOptions`,
@@ -98,15 +98,15 @@ that a push comes from the key the subscription was created with.
     - no response (network failure or timeout) → `status: 0`.
   - Delivery problems never throw.
 - **Subscriptions.**
-  - Each device id has at most one subscription, stored as `{ version: 1, subscriptions:
-    [{ deviceId, endpoint, keys: { p256dh, auth } }] }` with mode 0600.
+  - Subscriptions are keyed by endpoint, each with the device id that owns it. One device id may own
+    several, because all browsers of one tailnet login share an id; past 20 the oldest is dropped. They are
+    stored as `{ version: 1, subscriptions: [{ deviceId, endpoint, keys: { p256dh, auth } }] }` with mode 0600.
   - The store reads the file once when it is created and atomically replaces it on each change.
   - `upsert` accepts only what `parseWebPushSubscription` accepts and throws a `TypeError`
-    otherwise. It drops any other device that holds the same endpoint, so re-pairing a browser never
+    otherwise. It moves an endpoint another device holds to this one, so re-pairing a browser never
     produces double notifications.
-  - `remove(deviceId, endpoint?)` given the endpoint a `gone` reply was about removes the
-    subscription only while it is still that one. A device that re-subscribed while that push was in
-    flight keeps its new subscription.
+  - `remove(deviceId, endpoint)` removes that one subscription, and only while that device owns it. The
+    device's other browsers, and one that re-subscribed meanwhile, keep theirs.
   - Reads return copies.
   - A file that is not a version-1 list is set aside, and the store starts empty; phones subscribe
     again the next time they open. Unusable entries are dropped when the file is loaded.

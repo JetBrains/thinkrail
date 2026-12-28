@@ -8,6 +8,7 @@ import {
 	mobileChatTab,
 	mobileStack,
 	mobileTabPress,
+	mobileWorkspaceChats,
 } from "./screens";
 
 const chat = (sessionId: string): MobileChatTab => ({
@@ -205,4 +206,18 @@ describe("isEdgeSwipeBack", () => {
 		expect(isEdgeSwipeBack({ x: 4, y: 300 }, { x: 90, y: 400 })).toBe(false);
 		expect(isEdgeSwipeBack({ x: 4, y: 300 }, { x: -80, y: 300 })).toBe(false);
 	});
+});
+
+test("a workspace's chats are the placed ones in tab order, then the closed ones, each once", () => {
+	const closed = ["s2", "s3"].map((sessionId, index) => ({
+		sessionId,
+		title: "",
+		closedAt: 9 - index,
+	}));
+	expect(mobileWorkspaceChats(documentWith(chat("s1"), changes, chat("s2")), closed)).toEqual([
+		{ sessionId: "s1", closedAt: null },
+		{ sessionId: "s2", closedAt: null },
+		{ sessionId: "s3", closedAt: 8 },
+	]);
+	expect(mobileWorkspaceChats(undefined, [])).toEqual([]);
 });

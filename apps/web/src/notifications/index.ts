@@ -4,6 +4,7 @@ export { ATTENTION_WINDOW_MS, useAttentionNotifications } from "./useAttentionNo
 export type { NotificationPermissionState } from "./webNotifications";
 export {
 	browserWebPush,
+	ownPushEndpoint,
 	type WebPushDevice,
 	type WebPushState,
 	webPushDevice,
