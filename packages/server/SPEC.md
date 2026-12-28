@@ -60,6 +60,8 @@ e2e).
   host-wide platform adapter.
 - **Forbidden:** importing `web`/`cli`/`desktop`; being bundled into the browser; branching product behavior
   on launcher identity.
+- **Outside data** (CLI output, HTTP replies, files) is checked once, where it enters, by a private
+  `@earendil-works/pi-schema` schema beside the module that reads it. This package may import it for that.
 
 ## Internal modules
 

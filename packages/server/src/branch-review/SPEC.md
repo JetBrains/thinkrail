@@ -98,12 +98,25 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   is the cacheable bit surfaced, so a host that *persists* the answer can tell "the provider says there is
   no review" from "the provider did not answer" and keep its last-known snapshot through a `gh` outage;
   `forgetOpenBranchReview(cwd)`; plus the read primitives the `pr` action module reuses —
-  `providerFromRemoteUrl`, `githubSlug` (owner/repo of a GitHub remote URL, shared with `pr`), `gitlabProject` (the
+  `headRepositorySlug` / `prHeadFields` (a PR's head repository, and the schema fields it is read from),
+  `pullRequestFields` / `jsonFields` (schema fields held to GitHub's `PullRequest` type, and the `--json` value that asks for them), `providerFromRemoteUrl`, `githubSlug` (owner/repo of a GitHub remote URL, shared with `pr`), `gitlabProject` (the
   possibly nested group/project path of a GitLab remote URL, for `pr`'s new-MR page), `reviewNumber`, and `runProviderCommand` (the bounded prompt-disabled CLI runner;
   it returns stderr as `err` so a refused mutation can say why). `githubSlug` and `gitlabProject` read the
   repository path the way `providerFromRemoteUrl` reads the host (URL form with any port or casing, else
   scp form), so every remote classified as a forge yields its repository; a regex over the raw string once
   turned a port into a group (`gitlab.com:22/g/p` → `22/g/p`) and missed an uppercase host (#1114, #1583).
+- **`gh` and `glab` JSON is checked once, where it arrives, by the private schemas in `providerReply.ts`;** the
+  rest of the module reads typed rows. Objects are open, so a field a newer CLI adds changes nothing. A refused
+  or `null` field reads as not reported and the rest of its row still counts; the whole answer is refused only for a row that
+  is not an object, a refused review number, or a merged/closed row without its date (in a pull-request listing: a
+  refused `number`, `state`, `baseRefName` or `url`).
+- GitHub search answers `{}` for a node that is not a pull request: those nodes are skipped, not refused.
+- **What we ask for is built from what we read.** Every `gh --json` list and GraphQL field list comes from the same
+  schema fields that check the answer. Those fields, and the state, decision and check-verdict tables, are held to
+  GitHub's own types (`@octokit/graphql-schema`, a dev dependency used only for types and in tests), so a renamed field
+  or a new enum value fails `typecheck` when that package is upgraded; `providerReply.test.ts` validates the queries
+  against GitHub's schema. Not covered by a package: `statusCheckRollup`, `latestReviews` and `workflowName` (gh
+  reshapes them) and the GitLab fields.
 - **Successful answers are cached per `(worktree, branch)` for 60 seconds from settlement and lookups are
   single-flighted.** A syntactically valid empty provider response is a successful `null` and is cached —
   "no PR" is the common case and the expensive one to re-derive. A provider-CLI failure, failed mandatory
@@ -114,7 +127,7 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
 - `forgetOpenBranchReview(cwd)` invalidates every branch generation for that worktree. A lookup superseded
   while in flight must resolve through the current generation rather than return or re-cache its stale
   answer; this is what makes invalidation safe against a concurrent read.
-- **Allowed deps:** `contracts` for the result type; `github` (`ghSetupProblem`, the named reason a
+- **Allowed deps:** `contracts` for the result type; `pi-schema` and `shared/checkedJson` for reading replies; `@octokit/graphql-schema` for types and tests only; `github` (`ghSetupProblem`, the named reason a
   pull-request listing failed); the server `git` barrel for local remote inspection and for `nonInteractiveGitEnv()`, the one definition of the environment a subprocess runs under — `process.env` plus `GIT_TERMINAL_PROMPT=0` (this module layers its own `GH_PROMPT_DISABLED`/`GLAB_PROMPT_DISABLED` on top); the `subprocess` barrel, which runs the lookup under this module's `LOOKUP_TIMEOUT_MS`.
 - **Forbidden:** `host`, `workspaces`, browser code, persistence, or any PR/review action beyond this read (actions live in `pr`).
 - For the branch lookup, missing CLI/authentication, unsupported remotes, timeouts, malformed output, and no open review all degrade to `null` (the pull-request listing names its reasons instead, above).

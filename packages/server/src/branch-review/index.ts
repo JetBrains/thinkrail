@@ -8,6 +8,7 @@ export {
 	reviewNumber,
 	runProviderCommand,
 } from "./branchReview";
+export { headRepositorySlug, jsonFields, prHeadFields, pullRequestFields } from "./providerReply";
 export {
 	getPullRequest,
 	listPullRequestAuthors,

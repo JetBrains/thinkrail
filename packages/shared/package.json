@@ -13,6 +13,7 @@
 		"./paths": "./src/paths.ts",
 		"./artifactsDir": "./src/artifactsDir.ts",
 		"./codedError": "./src/codedError.ts",
+		"./checkedJson": "./src/checkedJson.ts",
 		"./packageInstallError": "./src/packageInstallError.ts",
 		"./stripAnsi": "./src/stripAnsi.ts",
 		"./removeTree": "./src/removeTree.ts",
@@ -26,6 +27,7 @@
 		"generate-icons": "bun scripts/generate-icons.ts"
 	},
 	"dependencies": {
+		"@earendil-works/pi-schema": "catalog:",
 		"@thinkrail/contracts": "workspace:*"
 	},
 	"devDependencies": {

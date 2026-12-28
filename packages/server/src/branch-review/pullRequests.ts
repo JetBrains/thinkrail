@@ -1,3 +1,4 @@
+import type { PullRequestState as GithubPullRequestState } from "@octokit/graphql-schema";
 import type {
 	GhSetupProblem,
 	PullRequestAuthorPage,
@@ -8,9 +9,24 @@ import type {
 	PullRequestState,
 	PullRequestSummary,
 } from "@thinkrail/contracts";
+import { parseJson } from "@thinkrail/shared/checkedJson";
 import { gitAsync } from "../git";
 import { ghSetupProblem } from "../github";
 import { githubSlug, LOOKUP_TIMEOUT_MS, runProviderCommand } from "./branchReview";
+import {
+	authorsQuery,
+	isPullRequestNode,
+	type PullRequestRow,
+	type PullRequestSizeRow,
+	readAuthorLogins,
+	readPullRequestRow,
+	readPullRequestSizes,
+	readRequestedLogins,
+	readSearch,
+	searchQuery,
+	sizesQuery,
+	VIEW_FIELDS,
+} from "./providerReply";
 
 type CommandResult = { ok: boolean; out: string; err?: string };
 export type PullRequestRunner = (
@@ -30,23 +46,9 @@ type GithubRemote = { name: string; slug: string };
 export const PULL_REQUEST_PAGE_SIZE = 20;
 export const PULL_REQUEST_CACHE_TTL_MS = 60_000;
 const MAX_SIZES = 50;
-const VIEW_FIELDS =
-	"number,title,author,state,isDraft,headRefName,baseRefName,url,additions,deletions,changedFiles,updatedAt";
 const REMOTE_PREFERENCE = ["upstream", "github", "origin"];
 const LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$/;
-const SEARCH_QUERY = `query($q: String!, $after: String) {
-  viewer { login }
-  search(query: $q, type: ISSUE, first: ${PULL_REQUEST_PAGE_SIZE}, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      ... on PullRequest {
-        number title url state isDraft headRefName baseRefName updatedAt
-        author { login }
-        reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
-      }
-    }
-  }
-}`;
+const SEARCH_QUERY = searchQuery(PULL_REQUEST_PAGE_SIZE);
 
 const pageCache = new Map<string, { at: number; value: PullRequestPage }>();
 const sizeCache = new Map<string, { at: number; value: PullRequestSize }>();
@@ -75,75 +77,47 @@ async function githubRemote(
 	return null;
 }
 
-function text(value: unknown): string {
-	return typeof value === "string" ? value : "";
+const PR_STATES: Record<string, PullRequestState> = {
+	OPEN: "open",
+	MERGED: "merged",
+	CLOSED: "closed",
+} satisfies Record<GithubPullRequestState, PullRequestState>;
+
+function prState(value: string): PullRequestState | null {
+	return PR_STATES[value.toUpperCase()] ?? null;
 }
 
-function record(value: unknown): Record<string, unknown> | null {
-	return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
-}
-
-function count(value: unknown): number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
-}
-
-function prState(value: unknown): PullRequestState | null {
-	switch (text(value).toUpperCase()) {
-		case "OPEN":
-			return "open";
-		case "MERGED":
-			return "merged";
-		case "CLOSED":
-			return "closed";
-		default:
-			return null;
-	}
-}
-
-function size(row: Record<string, unknown>): PullRequestSize {
+function size(row: PullRequestSizeRow): PullRequestSize {
 	return {
-		additions: count(row.additions),
-		deletions: count(row.deletions),
-		changedFiles: count(row.changedFiles),
+		additions: row.additions ?? 0,
+		deletions: row.deletions ?? 0,
+		changedFiles: row.changedFiles ?? 0,
 	};
 }
 
 function summary(
-	item: unknown,
+	row: PullRequestRow,
 	remote: GithubRemote,
 	reviewRequested: boolean,
 	withSize: boolean,
 ): PullRequestSummary | null {
-	const row = record(item);
-	if (!row) return null;
-	const number = row.number;
-	if (typeof number !== "number" || !Number.isSafeInteger(number) || number <= 0) return null;
+	const { number, baseRefName, url } = row;
 	const state = prState(row.state);
-	const baseRefName = text(row.baseRefName);
-	const url = text(row.url);
 	if (!state || !baseRefName || !/^https:\/\/\S+$/.test(url)) return null;
 	return {
 		number,
-		title: text(row.title),
-		author: text(record(row.author)?.login),
+		title: row.title ?? "",
+		author: row.author?.login ?? "",
 		state,
-		draft: row.isDraft === true,
-		headRefName: text(row.headRefName),
+		draft: row.isDraft ?? false,
+		headRefName: row.headRefName ?? "",
 		baseRefName,
 		baseRef: `${remote.name}/${baseRefName}`,
 		url,
 		...(withSize ? { size: size(row) } : {}),
-		updatedAt: text(row.updatedAt),
+		updatedAt: row.updatedAt ?? "",
 		reviewRequested,
 	};
-}
-
-function parseJson(output: string): unknown {
-	try {
-		return JSON.parse(output);
-	} catch {
-		return undefined;
-	}
 }
 
 async function problemWithin(
@@ -199,15 +173,6 @@ function pruneExpired<V>(cache: Map<string, { at: number; value: V }>, now: numb
 	}
 }
 
-function requestedOf(row: Record<string, unknown>, viewer: string): boolean {
-	if (!viewer) return false;
-	const nodes = record(row.reviewRequests)?.nodes;
-	if (!Array.isArray(nodes)) return false;
-	return nodes.some(
-		(node) => text(record(record(node)?.requestedReviewer)?.login).toLowerCase() === viewer,
-	);
-}
-
 function inRepository(url: string, slug: string): boolean {
 	return url.toLowerCase().startsWith(`https://github.com/${slug.toLowerCase()}/pull/`);
 }
@@ -217,27 +182,22 @@ function parsePage(
 	remote: GithubRemote,
 	filter: PullRequestFilter,
 ): PullRequestPage | null {
-	const data = record(record(parseJson(output))?.data);
-	const search = record(data?.search);
-	const nodes = search?.nodes;
-	if (!search || !Array.isArray(nodes)) return null;
-	const viewer = text(record(data?.viewer)?.login).toLowerCase();
+	const search = readSearch(output);
+	if (!search) return null;
+	const viewer = search.viewer.toLowerCase();
 	const pullRequests: PullRequestSummary[] = [];
-	for (const node of nodes) {
-		const row = record(node);
-		if (!row || row.number === undefined) continue;
-		const requested = filter.scope === "review-requested" || requestedOf(row, viewer);
+	for (const node of search.nodes.filter(isPullRequestNode)) {
+		const row = readPullRequestRow(node);
+		if (!row) return null;
+		const requested =
+			filter.scope === "review-requested" ||
+			(viewer !== "" && readRequestedLogins(row).some((login) => login.toLowerCase() === viewer));
 		const pr = summary(row, remote, requested, false);
 		if (!pr) return null;
 		if (!inRepository(pr.url, remote.slug)) continue;
 		pullRequests.push(pr);
 	}
-	const pageInfo = record(search.pageInfo);
-	const cursor = text(pageInfo?.endCursor);
-	return {
-		pullRequests,
-		...(pageInfo?.hasNextPage === true && cursor ? { nextCursor: cursor } : {}),
-	};
+	return { pullRequests, ...(search.nextCursor ? { nextCursor: search.nextCursor } : {}) };
 }
 
 export async function listPullRequests(
@@ -274,12 +234,7 @@ export async function listPullRequests(
 }
 
 export const PULL_REQUEST_AUTHOR_PAGE_SIZE = 100;
-const AUTHORS_QUERY = `query($q: String!, $after: String) {
-  search(query: $q, type: ISSUE, first: ${PULL_REQUEST_AUTHOR_PAGE_SIZE}, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes { ... on PullRequest { author { login } } }
-  }
-}`;
+const AUTHORS_QUERY = authorsQuery(PULL_REQUEST_AUTHOR_PAGE_SIZE);
 const authorCache = new Map<string, { at: number; value: PullRequestAuthorPage }>();
 
 export async function listPullRequestAuthors(
@@ -300,21 +255,12 @@ export async function listPullRequestAuthors(
 		const command = ["gh", "api", "graphql", "-f", `query=${AUTHORS_QUERY}`, "-f", `q=${q}`];
 		if (cursor) command.push("-f", `after=${cursor}`);
 		const result = await run(cwd, command, left());
-		const search = result.ok ? record(record(record(parseJson(result.out))?.data)?.search) : null;
-		const nodes = search?.nodes;
-		if (!search || !Array.isArray(nodes)) return { authors: [] };
-		const authors = [
-			...new Set(
-				nodes
-					.map((node) => text(record(record(node)?.author)?.login))
-					.filter((login) => login.length > 0),
-			),
-		];
-		const pageInfo = record(search.pageInfo);
-		const next = text(pageInfo?.endCursor);
+		const search = result.ok ? readSearch(result.out) : null;
+		if (!search) return { authors: [] };
+		const authors = [...new Set(readAuthorLogins(search.nodes).filter((login) => login !== ""))];
 		const value: PullRequestAuthorPage = {
 			authors,
-			...(pageInfo?.hasNextPage === true && next ? { nextCursor: next } : {}),
+			...(search.nextCursor ? { nextCursor: search.nextCursor } : {}),
 		};
 		pruneExpired(authorCache, now());
 		authorCache.set(key, { at: now(), value });
@@ -346,13 +292,6 @@ export async function pullRequestSizes(
 		const missing = wanted.filter((number) => cached(number) === null);
 		if (missing.length > 0) {
 			const [owner = "", name = ""] = remote.slug.split("/");
-			const fields = missing
-				.map(
-					(number) =>
-						`p${number}: pullRequest(number: ${number}) { additions deletions changedFiles }`,
-				)
-				.join("\n");
-			const query = `query($owner: String!, $name: String!) {\n  repository(owner: $owner, name: $name) {\n${fields}\n  }\n}`;
 			const result = await run(
 				cwd,
 				[
@@ -360,7 +299,7 @@ export async function pullRequestSizes(
 					"api",
 					"graphql",
 					"-f",
-					`query=${query}`,
+					`query=${sizesQuery(missing)}`,
 					"-f",
 					`owner=${owner}`,
 					"-f",
@@ -368,12 +307,10 @@ export async function pullRequestSizes(
 				],
 				left(),
 			);
-			const repository = result.ok
-				? record(record(record(parseJson(result.out))?.data)?.repository)
-				: null;
+			const sizeOf = result.ok ? readPullRequestSizes(result.out) : () => null;
 			pruneExpired(sizeCache, now());
 			for (const number of missing) {
-				const row = record(repository?.[`p${number}`]);
+				const row = sizeOf(number);
 				if (row) sizeCache.set(`${remote.slug}#${number}`, { at: now(), value: size(row) });
 			}
 		}
@@ -403,7 +340,8 @@ export async function getPullRequest(
 			left(),
 		);
 		if (!viewed.ok) return null;
-		return summary(parseJson(viewed.out), remote, false, true);
+		const row = readPullRequestRow(parseJson(viewed.out));
+		return row ? summary(row, remote, false, true) : null;
 	} catch {
 		return null;
 	}

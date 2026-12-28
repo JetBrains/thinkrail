@@ -166,7 +166,7 @@ Every PR mutation is bound to what the user saw: the refreshed live branch must 
 `branch` (a terminal switch changes nothing) and must not be its own base, and `gh pr view <number>`
 must still show that number heading this branch **from origin's own repository** (`headRepositoryOwner`
 / `headRepository` against the slug of origin's push URL) in the state the action needs (open for
-ready/merge, closed for reopen). `gh pr list --head` matches by branch name alone, so a fork's PR from a
+ready/merge, closed for reopen). A view reply without a readable state changes nothing. `gh pr list --head` matches by branch name alone, so a fork's PR from a
 same-named branch (`contributor:main`, `patch-1`) is otherwise indistinguishable — and the base-branch
 refusal keeps the Default workspace on `main` from ever acting on one. The merge passes
 **`--match-head-commit <HEAD>`** so GitHub merges exactly the head the user looked at (the client offers
@@ -208,10 +208,10 @@ an update, a create, or an ambiguous create result.
 - `onBaseBranch` is the one "the branch is its own base" check, shared with `host`'s
   `workspace.branchStatus` and its review lookups, which never run on the base branch for any kind.
 - **Allowed deps:** `workspaces` (workspace record, `syncWorkspaceBranch`), `git` (exec + status), `todos` (`listTodos` for
-  the body), `branch-review` (provider detection, `githubSlug`, `gitlabProject`, existing-PR lookup, the fresh open-review
+  the body), `branch-review` (provider detection, `githubSlug`, `gitlabProject`, `headRepositorySlug` / `prHeadFields`, existing-PR lookup, the fresh open-review
   check before a remote deletion, the shared command runner, `forgetOpenBranchReview`),
   `github` (`ghSetupProblem` — the named compare-fallback reason); `contracts` types;
-  `shared/codedError` (`PUSH_AUTH_FAILED`).
+  `shared/codedError` (`PUSH_AUTH_FAILED`); `pi-schema` and `shared/checkedJson` for the private schemas of the `gh pr view` / `gh pr list` replies.
 - **Forbidden:** `host`; provider HTTP APIs or stored tokens (auth stays external — the user's `gh`
   only); persisting PR state (that would duplicate `workspace.openReview`'s derivation).
 - All `gh` traffic flows through one injected `PrCommandRunner` so unit tests never spawn a real CLI.
