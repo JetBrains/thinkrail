@@ -1209,10 +1209,14 @@ re-opened transcripts provider-valid.
     the model never gets a mix of two owners. This is the one exception to "host-owned tools always win".
     `subagentOwner.ts` guards every loaded extension's `tools` map from just before `session_start`, at
     creation and at each reload: a foreign claim drops ours, and any later registration of a group name by
-    another source, ours included, is ignored. All files of one package count as one source; load order,
+    another source, ours included, is ignored. All files of one package count as one source,
+    and so do the entries of a loose folder whose `package.json` lists them in `pi.extensions`; load order,
     then registration order, decides who is first. A claim during a run takes effect in that run. Ownership
     lasts until the next resource load, so a removed or disabled source gives ours back at the next reload
-    or new chat. The policy switch covers the owner's tools whoever it is. Our extension stays loaded, so
+    or new chat. The policy switch covers the owner's tools whoever it is:
+    on activates only the tools their owner makes active by default, off also blocks execution of a foreign
+    owner's tools (`subagentSwitchGuard`), since pi lets other tools call inactive `deferred` and `codemode`
+    ones. Our extension stays loaded, so
     running ThinkRail children still deliver, and `request_review` never used the tools. While the switch
     is on, a `notifyExtUi` line names the owner once per live chat and owner (reopening a chat after a
     host restart says it again); `SessionState.subagentOwner` carries the name to Settings.

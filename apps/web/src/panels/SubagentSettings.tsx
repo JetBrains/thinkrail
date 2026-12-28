@@ -72,7 +72,7 @@ export function SubagentSettings({
 			title={t("settings.nav.subagents")}
 			description={t("settings.subagents.description")}
 		>
-			{toolOwner ? (
+			{toolOwner && workspaceEnabled ? (
 				<SettingsNotice variant="info" testId="subagents-tool-owner">
 					{t("settings.subagents.toolOwner", { name: toolOwner })}
 				</SettingsNotice>

@@ -164,6 +164,7 @@ import {
 	foreignSubagentOwner,
 	guardSubagentTools,
 	isSubagentTool,
+	subagentSwitchGuard,
 } from "./subagentOwner";
 import {
 	assessRespondability,
@@ -1854,6 +1855,7 @@ async function createParentSessionInternal(
 				generation.excludedSessionExtensionPaths,
 				[
 					subagents.extension,
+					subagentSwitchGuard(() => subagentsEnabled(workspaceId)),
 					createBackgroundCommandsExtension({ service: commands }),
 					resourceInterruptionExtension(() =>
 						interruptedSessionResources(workspaceId, sessionId, commands),

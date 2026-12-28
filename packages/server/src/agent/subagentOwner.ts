@@ -1,4 +1,10 @@
-import type { AgentSession, LoadExtensionsResult } from "@earendil-works/pi-coding-agent";
+import { readFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import type {
+	AgentSession,
+	ExtensionFactory,
+	LoadExtensionsResult,
+} from "@earendil-works/pi-coding-agent";
 import { RECURSION_GUARD_TOOLS } from "pi-subagents";
 import { packageNameOf, registryExtensionName } from "../extensions";
 import { disabledExtensions } from "./extensions";
@@ -12,7 +18,7 @@ export function isSubagentTool(name: string): boolean {
 	return SUBAGENT_TOOLS.has(name);
 }
 
-function isForeign({ path }: LoadedExtension): boolean {
+function isForeign({ path }: { path: string }): boolean {
 	return !path.startsWith("<inline:") || path.startsWith("<inline:ext:");
 }
 
@@ -20,9 +26,53 @@ function isSwitchedOff(path: string): boolean {
 	return disabledExtensions().has(registryExtensionName(path) ?? "");
 }
 
-function sourceOf({ path, sourceInfo }: LoadedExtension): string {
-	if (sourceInfo.origin === "package") return `${sourceInfo.scope}:${sourceInfo.source}`;
-	return registryExtensionName(path) ?? path;
+function declaresExtension(folder: string, file: string): boolean {
+	try {
+		const manifest: { pi?: { extensions?: unknown } } | null = JSON.parse(
+			readFileSync(join(folder, "package.json"), "utf8"),
+		);
+		const entries = manifest?.pi?.extensions;
+		return (
+			Array.isArray(entries) &&
+			entries.some((entry) => typeof entry === "string" && resolve(folder, entry) === file)
+		);
+	} catch {
+		return false;
+	}
+}
+
+function declaringFolder(file: string): string | undefined {
+	for (let folder = dirname(file); folder !== dirname(folder); folder = dirname(folder)) {
+		if (declaresExtension(folder, file)) return folder;
+	}
+	return undefined;
+}
+
+interface ToolSource {
+	key: string;
+	name: string;
+}
+
+const sources = new WeakMap<LoadedExtension, ToolSource>();
+
+function describeSource({ path, resolvedPath, sourceInfo }: LoadedExtension): ToolSource {
+	if (sourceInfo.origin === "package") {
+		return {
+			key: `${sourceInfo.scope}:${sourceInfo.source}`,
+			name: packageNameOf(resolvedPath) ?? sourceInfo.source,
+		};
+	}
+	const registryName = registryExtensionName(path);
+	if (registryName !== undefined) return { key: registryName, name: registryName };
+	const folder = path.startsWith("<") ? undefined : declaringFolder(resolvedPath);
+	if (folder === undefined) return { key: path, name: extensionName(path) };
+	return { key: folder, name: packageNameOf(join(folder, "package.json")) ?? basename(folder) };
+}
+
+function sourceOf(extension: LoadedExtension): ToolSource {
+	const source = sources.get(extension) ?? describeSource(extension);
+	sources.set(extension, source);
+	return source;
 }
 
 function foreignHolder(extensions: readonly LoadedExtension[]): LoadedExtension | undefined {
@@ -47,7 +97,7 @@ export function guardSubagentTools(session: AgentSession, onClaim: () => void): 
 		tools.set = (name, tool) => {
 			if (!isSubagentTool(name)) return set(name, tool);
 			const holder = foreignHolder(extensions);
-			if (holder && sourceOf(holder) !== sourceOf(extension)) return tools;
+			if (holder && sourceOf(holder).key !== sourceOf(extension).key) return tools;
 			if (isForeign(extension) && !tools.has(name)) {
 				extensions.filter((other) => !isForeign(other)).forEach(dropGroup);
 				onClaim();
@@ -61,16 +111,31 @@ export function guardSubagentTools(session: AgentSession, onClaim: () => void): 
 export function availableSubagentTools(session: AgentSession): string[] {
 	return session
 		.getAllTools()
-		.filter((tool) => isSubagentTool(tool.name) && !isSwitchedOff(tool.sourceInfo.path))
+		.filter(
+			(tool) =>
+				isSubagentTool(tool.name) &&
+				!isSwitchedOff(tool.sourceInfo.path) &&
+				(tool.exposure === "direct" || tool.exposure === "model-only") &&
+				session.getToolDefinition(tool.name)?.defaultActive !== false,
+		)
 		.map((tool) => tool.name);
+}
+
+/** pi keeps `deferred` and `codemode` tools callable from other tools while they are inactive. */
+export function subagentSwitchGuard(isEnabled: () => boolean): ExtensionFactory {
+	return (pi) => {
+		pi.on("tool_call", ({ toolName }) => {
+			if (!isSubagentTool(toolName) || isEnabled()) return undefined;
+			const tool = pi.getAllTools().find(({ name }) => name === toolName);
+			if (!tool || !isForeign(tool.sourceInfo)) return undefined;
+			return { block: true, reason: "Sub-agents are turned off in ThinkRail's settings." };
+		});
+	};
 }
 
 export function foreignSubagentOwner(session: AgentSession): string | undefined {
 	const holder = foreignHolder(session.resourceLoader.getExtensions().extensions);
-	if (!holder || isSwitchedOff(holder.path)) return undefined;
-	const { path, resolvedPath, sourceInfo } = holder;
-	if (sourceInfo.origin === "package") return packageNameOf(resolvedPath) ?? sourceInfo.source;
-	return registryExtensionName(path) ?? extensionName(path);
+	return holder && !isSwitchedOff(holder.path) ? sourceOf(holder).name : undefined;
 }
 
 const announced = new WeakMap<AgentSession, Set<string>>();

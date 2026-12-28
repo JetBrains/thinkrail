@@ -53,11 +53,16 @@ const child = createFauxCore({ provider: "owner-child", api: "owner-child", mode
 
 type When = "load" | "session_start" | "before_agent_start" | "turn_end";
 
-function factorySource(label: string, tools: readonly string[], when: When = "load"): string {
+function factorySource(
+	label: string,
+	tools: readonly string[],
+	when: When = "load",
+	options = "",
+): string {
 	const register = tools
 		.map(
 			(name) =>
-				`pi.registerTool({ name: "${name}", label: "x", description: "from ${label}", parameters: { type: "object", properties: {} }, async execute() { return { content: [{ type: "text", text: "ran ${label}" }], details: {} }; } });`,
+				`pi.registerTool({ name: "${name}", label: "x", ${options} description: "from ${label}", parameters: { type: "object", properties: {} }, async execute() { return { content: [{ type: "text", text: "ran ${label}" }], details: {} }; } });`,
 		)
 		.join(" ");
 	return when === "load"
@@ -303,6 +308,70 @@ describe("sub-agent tool owner", () => {
 		const sessionId = await chat();
 		expect(await turn(sessionId)).toEqual({ Agent: "split", steer_subagent: "split" });
 	});
+
+	for (const place of ["the extensions folder", "a folder named in settings"]) {
+		test(`the files one manifest lists in ${place} are one source`, async () => {
+			const listed = place === "a folder named in settings";
+			const folder = join(listed ? root : join(agentDir, "extensions"), "duo");
+			looseFile("a.ts", factorySource("duo", ["Agent"]), folder);
+			looseFile("b.ts", factorySource("duo", ["get_subagent_result"]), folder);
+			writeFileSync(
+				join(folder, "package.json"),
+				JSON.stringify({ pi: { extensions: ["./a.ts", "./b.ts"] } }),
+			);
+			if (listed)
+				writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ extensions: [folder] }));
+			const sessionId = await chat();
+			expect(await turn(sessionId)).toEqual({ Agent: "duo", get_subagent_result: "duo" });
+			expect(notices).toHaveLength(1);
+			expect(notices[0]).toStartWith("duo now provides");
+		});
+	}
+
+	test("loose files beside each other stay separate sources", async () => {
+		writeFileSync(join(agentDir, "package.json"), JSON.stringify({ name: "shared" }));
+		looseFile("a.ts", factorySource("a", ["Agent"]));
+		looseFile("b.ts", factorySource("b", ["get_subagent_result"]));
+		const offered = await turn(await chat());
+		expect(Object.keys(offered)).toHaveLength(1);
+	});
+
+	test("a tool its owner keeps inactive is not offered", async () => {
+		looseFile("a.ts", factorySource("theirs", ["steer_subagent"], "load", "defaultActive: false,"));
+		piPackage("pi-other", factorySource("other", ["weather"]));
+		const sessionId = await chat();
+		for (let i = 0; i < 2; i++) expect(await turn(sessionId)).toEqual({ weather: "other" });
+	});
+
+	for (const exposure of ["deferred", "codemode"]) {
+		test(`a ${exposure} tool is never offered, and other tools reach it only while the switch is on`, async () => {
+			looseFile(
+				"theirs.ts",
+				factorySource("theirs", ["Agent"], "load", `exposure: "${exposure}",`),
+			);
+			looseFile(
+				"caller.ts",
+				`(pi) => { pi.registerTool({ name: "caller", label: "x", description: "x", parameters: { type: "object", properties: {} }, async execute(_id, _args, _signal, _update, ctx) { const outcome = await ctx.executeTool("Agent", {}); return { content: [{ type: "text", text: "outcome " + JSON.stringify(outcome) }], details: {} }; } }); }`,
+			);
+			const sessionId = await chat();
+			const callThrough = async () => {
+				events.length = 0;
+				parent.setResponses([
+					fauxAssistantMessage(fauxToolCall("caller", {})),
+					fauxAssistantMessage("ok"),
+				]);
+				await promptSession(sessionId, "Go.");
+				return events.join("\n");
+			};
+			expect(await turn(sessionId)).toEqual({});
+			expect(await callThrough()).toContain("ran theirs");
+			enabled = false;
+			refreshSubagentTools();
+			const blocked = await callThrough();
+			expect(blocked).toContain("Sub-agents are turned off");
+			expect(blocked).not.toContain("ran theirs");
+		});
+	}
 
 	test("a source that registers during a run takes over at once", async () => {
 		looseFile("late.ts", factorySource("late", ["Agent"], "before_agent_start"));

@@ -1495,8 +1495,8 @@ a project picker, the prompt hero, and the reused
   (an invalid draft shows its range and is never sent, no clamping), validated against
   `SUBAGENT_MAX_CONCURRENT`. Global mutations converge through `settings.changed`, workspace ones through
   `workspace.updated`; none is optimistic.
-  While a live chat of the active workspace reports `SessionState.subagentOwner`, the page opens with a
-  notice naming the package that provides sub-agents instead of ThinkRail (`selectActiveSubagentOwner`).
+  While sub-agents are allowed there and a live chat of the active workspace reports
+  `SessionState.subagentOwner`, the page opens with a notice naming the package that provides sub-agents instead of ThinkRail (`selectActiveSubagentOwner`).
   From `SUBAGENT_CATALOG_PROTOCOL_VERSION` the page ends with **Available agents** (`AvailableAgents.tsx`,
   `SubagentSettings`' gated `roster`; scope *All projects*, catalog id `subagent-roles`, Refresh as the
   group action): one row per definition `subagent.list` returns for the active repository workspace — name,
