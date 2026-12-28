@@ -181,7 +181,7 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   extension outside `registry.ts`. The one tool name the host knows is `web_search`, in `agent`'s
   headless-search policy: it compensates for the host's UI for any copy of `pi-web-access`, so it is not
   the extension's to own.
-- **Allowed deps:** `@thinkrail/extension-api/server` (types), every `@thinkrail/ext-*/server`,
+- **Allowed deps:** `pi-schema` (the skill package manifest in `skills.ts`), `@thinkrail/extension-api/server` (types), every `@thinkrail/ext-*/server`,
   `@thinkrail/shared` (`paths`, `artifactsDir`, `codedError`),
   `@earendil-works/pi-coding-agent` (types only), `@thinkrail/contracts` (the `ExtensionCatalogEntry` type),
   `log`, Node `module`/`fs`/`path`; the `installed` sub-module through its barrel (it holds the pi value

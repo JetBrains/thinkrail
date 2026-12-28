@@ -635,6 +635,26 @@ test("a malformed GitHub star flag resets the file to the defaults", () => {
 	expect(stored()).toEqual(feedback({ acceptedMessages: 1 }));
 });
 
+test("odd but accepted stored values load, anything else resets the file", () => {
+	const base = { acceptedMessages: 3, nextInvitationAt: 20, dismissed: false };
+	const load = (extra: object) => {
+		writeFileSync(join(directory, "feedback.json"), JSON.stringify({ ...base, ...extra }));
+		resetFeedbackForTests();
+		recordAcceptedMessage("client-a");
+		return stored();
+	};
+	expect(load({ githubStarAsked: null, extra: { kept: "no" } })).toEqual(
+		feedback({ acceptedMessages: 4 }),
+	);
+	expect(load({ submittedSurveyId: "s".repeat(128) }).submittedSurveyId).toBe("s".repeat(128));
+	expect(load({ submittedSurveyId: "s".repeat(129) })).toEqual(feedback({ acceptedMessages: 1 }));
+	expect(load({ submittedSurveyId: "" })).toEqual(feedback({ acceptedMessages: 1 }));
+	expect(load({ submittedSurveyId: "\u{1F600}".repeat(65) })).toEqual(
+		feedback({ acceptedMessages: 1 }),
+	);
+	expect(load({ lastInvitedAt: "now" })).toEqual(feedback({ acceptedMessages: 1 }));
+});
+
 test("a client that cannot show the star ask neither reads GitHub nor holds back the survey", () => {
 	const calls = { count: 0 };
 	const sent: string[] = [];

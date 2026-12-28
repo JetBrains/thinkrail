@@ -96,6 +96,9 @@ describe("resolveExtensionSkillRoots", () => {
 		const bare = join(extensionDir, "node_modules", "no-skills");
 		mkdirSync(bare, { recursive: true });
 		writeFileSync(join(bare, "package.json"), JSON.stringify({ name: "no-skills" }));
+		const bad = join(extensionDir, "node_modules", "bad-skills");
+		mkdirSync(bad, { recursive: true });
+		writeFileSync(join(bad, "package.json"), JSON.stringify({ pi: { skills: "./skills" } }));
 		return { root, entry };
 	}
 
@@ -128,12 +131,14 @@ describe("resolveExtensionSkillRoots", () => {
 	it("fails loudly for a named package that declares no skills", () => {
 		const { root, entry } = fixture();
 		try {
-			expect(() =>
-				resolveExtensionSkillRoots({
-					specifier: entry,
-					extension: { name: "demo", extensions: [], skillPackages: ["no-skills"] },
-				}),
-			).toThrow(/no-skills declares no pi\.skills/);
+			for (const name of ["no-skills", "bad-skills"]) {
+				expect(() =>
+					resolveExtensionSkillRoots({
+						specifier: entry,
+						extension: { name: "demo", extensions: [], skillPackages: [name] },
+					}),
+				).toThrow(`${name} declares no pi.skills`);
+			}
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}

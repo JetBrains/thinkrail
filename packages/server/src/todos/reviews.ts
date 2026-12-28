@@ -1,17 +1,49 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+	arr,
+	compile,
+	lit,
+	map,
+	obj,
+	oneOf,
+	opt,
+	type Static,
+	str,
+	unknown,
+} from "@earendil-works/pi-schema";
+import { keepValidFields, parseJson } from "@thinkrail/shared/checkedJson";
 import { WORKSPACE_TODOS_DIR } from "@thinkrail/shared/paths";
 
 const REVIEWS_SUFFIX = ".reviews.json";
 
-export interface TodoReviewRecord {
-	state: "reviewed" | "changes_requested";
-	reviewedShas: string[];
-	feedback?: string;
-	at: string;
-	reviewedBy?: "agent";
-	requestId?: string;
-}
+const open = { open: true } as const;
+const TodoReviewRecord = obj(
+	{
+		state: oneOf(["reviewed", "changes_requested"]),
+		reviewedShas: arr(str()),
+		feedback: opt(str()),
+		at: str(),
+		reviewedBy: opt(lit("agent")),
+		requestId: opt(str()),
+	},
+	open,
+);
+export type TodoReviewRecord = Static<typeof TodoReviewRecord>;
+const reviewRecord = compile(TodoReviewRecord);
+const pendingEntry = compile(obj({ at: str(), shas: opt(arr(str())) }, open));
+const storedFile = compile(
+	obj(
+		{
+			version: opt(unknown()),
+			items: opt(map(unknown())),
+			pending: opt(map(unknown())),
+			autoCycles: opt(map(unknown())),
+			autoCycleRequests: opt(map(unknown())),
+		},
+		open,
+	),
+);
 
 export interface TodoReviewMeta {
 	pending: Record<string, { at: string; shas?: string[] }>;
@@ -38,22 +70,11 @@ function reviewsPath(root: string, sessionId: string): string {
 	return join(root, WORKSPACE_TODOS_DIR, `${sessionId}${REVIEWS_SUFFIX}`);
 }
 
-function isRecord(raw: unknown): raw is TodoReviewRecord {
-	if (typeof raw !== "object" || raw === null) return false;
-	const o = raw as Record<string, unknown>;
-	return (
-		(o.state === "reviewed" || o.state === "changes_requested") &&
-		Array.isArray(o.reviewedShas) &&
-		o.reviewedShas.every((s) => typeof s === "string") &&
-		(o.feedback === undefined || typeof o.feedback === "string") &&
-		(o.reviewedBy === undefined || o.reviewedBy === "agent") &&
-		(o.requestId === undefined || typeof o.requestId === "string") &&
-		typeof o.at === "string"
-	);
-}
-
-function parseAutoCycles(raw: unknown, legacy: boolean): Record<string, number> | undefined {
-	if (typeof raw !== "object" || raw === null) return undefined;
+function parseAutoCycles(
+	raw: Record<string, unknown> | undefined,
+	legacy: boolean,
+): Record<string, number> | undefined {
+	if (!raw) return undefined;
 	const autoCycles = Object.fromEntries(
 		Object.entries(raw)
 			.filter((entry): entry is [string, number] => typeof entry[1] === "number")
@@ -64,34 +85,26 @@ function parseAutoCycles(raw: unknown, legacy: boolean): Record<string, number> 
 
 function readFile(root: string, sessionId: string): ReviewsFile {
 	try {
-		const parsed: unknown = JSON.parse(readFileSync(reviewsPath(root, sessionId), "utf8"));
-		if (typeof parsed !== "object" || parsed === null) return { version: 2, items: {} };
-		const o = parsed as Record<string, unknown>;
+		const o = keepValidFields(
+			parseJson(readFileSync(reviewsPath(root, sessionId), "utf8")),
+			storedFile,
+		);
+		if (!o) return { version: 2, items: {} };
 		const items: Record<string, TodoReviewRecord> = {};
-		if (typeof o.items === "object" && o.items !== null) {
-			for (const [id, value] of Object.entries(o.items)) {
-				if (isRecord(value)) items[id] = value;
-			}
+		for (const [id, value] of Object.entries(o.items ?? {})) {
+			if (reviewRecord.check(value)) items[id] = value;
 		}
 		const file: ReviewsFile = { version: 2, items };
-		if (typeof o.pending === "object" && o.pending !== null) {
-			const pending: ReviewsFile["pending"] = {};
-			for (const [id, value] of Object.entries(o.pending)) {
-				const entry = value as Record<string, unknown> | null;
-				const at = entry?.at;
-				if (typeof at !== "string") continue;
-				const shas =
-					Array.isArray(entry?.shas) && entry.shas.every((s) => typeof s === "string")
-						? entry.shas
-						: undefined;
-				pending[id] = { at, ...(shas ? { shas } : {}) };
-			}
-			if (Object.keys(pending).length > 0) file.pending = pending;
+		const pending: ReviewsFile["pending"] = {};
+		for (const [id, value] of Object.entries(o.pending ?? {})) {
+			const entry = keepValidFields(value, pendingEntry);
+			if (entry) pending[id] = { at: entry.at, ...(entry.shas ? { shas: entry.shas } : {}) };
 		}
+		if (Object.keys(pending).length > 0) file.pending = pending;
 		const autoCycles = parseAutoCycles(o.autoCycles, o.version !== 2);
 		if (autoCycles) file.autoCycles = autoCycles;
-		if (autoCycles && typeof o.autoCycleRequests === "object" && o.autoCycleRequests) {
-			for (const [id, request] of Object.entries(o.autoCycleRequests)) {
+		if (autoCycles) {
+			for (const [id, request] of Object.entries(o.autoCycleRequests ?? {})) {
 				if ((autoCycles[id] ?? 0) <= 0 || typeof request !== "string") continue;
 				file.autoCycleRequests ??= {};
 				file.autoCycleRequests[id] = request;

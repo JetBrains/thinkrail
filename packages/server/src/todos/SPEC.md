@@ -363,7 +363,7 @@ before the already-enqueued replacement pass has reconciled the current plan.
   its `mtime` or size changed since the last read (a bounded per-file memo), so a search over every open
   project's plans costs one `stat` per plan per keystroke; an empty plan is never memoized, since
   `TodoStore.read()` also answers empty when the read itself failed.
-- **Allowed deps:** `workspaces` (worktree-path lookup via `getWorkspace`, which throws on unknown);
+- **Allowed deps:** `pi-schema` and `shared/checkedJson` (the sidecar readers); `workspaces` (worktree-path lookup via `getWorkspace`, which throws on unknown);
   `git` (`gitStatus` — the uncommitted changed-path set + the commit-scope DTO decoration;
   `gitCommitPaths` — the per-done-item delta commit; `gitHeadSha` — the baseline's head;
   `listCommits` — the `base..HEAD` enumeration behind `adoptedCommits` + the review resolver's
@@ -372,4 +372,12 @@ before the already-enqueued replacement pass has reconciled the current plan.
   — the app-state prefix filtered out of change sets); **`pi-todos/core`** (the pi-free read/write model — a sanctioned host-side
   value-import of the extension package, the same pattern as `spec` → `pi-spec-graph/core`); `log`.
 - **Forbidden:** `host`; sibling features other than `workspaces` + `git` + `log`; `pi-todos`' extension entry or
-  `tools/` (pi-coupled); any pi package.
+  `tools/` (pi-coupled); any other pi package.
+
+## Sidecar files
+
+`baselines.ts` and `reviews.ts` check each sidecar where they read it, with private `pi-schema` schemas. A baseline or a
+review record that fails any field is skipped whole; a valid one is kept as read, unknown fields included. In
+`.reviews.json` a pending mark with a refused `shas` list keeps its time without the list, and a refused top-level field
+reads as absent. A file that is not JSON or not an object reads as empty. Both files are rewritten from known fields, so
+unknown top-level fields do not survive a write.

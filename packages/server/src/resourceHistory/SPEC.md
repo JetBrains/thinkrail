@@ -25,7 +25,7 @@ never grants control: nothing here is live authority.
   `archivedCommandOutput`, `removeWorkspaceResourceHistory`, `resourceHistoryRoot`, and the
   `ResourceHistoryScope` / `ArchivedOutput` types.
 - **Allowed deps:** `contracts` (the resource record vocabulary and ordering), `persistence` (`dataDir`),
-  `log`; Node `fs`/`path`/`crypto`.
+  `log`; `pi-schema` and `shared/checkedJson` for the private schemas of an index line and an archived log; Node `fs`/`path`/`crypto`.
 - **Forbidden:** `agent` or any live owner, pi, sessions or transcripts; deciding liveness itself (the caller
   passes the ids its owners still report); stopping or reading live work.
 
@@ -40,6 +40,9 @@ never grants control: nothing here is live authority.
   between the two leaves an unclaimed log rather than a claimed missing one. Write failures are logged, never
   thrown into the owners' lifecycle; after a failed append the next one starts on a fresh line, in case the
   failure left a partial one.
+- An index line is checked where it is read, by a schema held to the contracts summary types: it needs its `kind` and the required fields of its summary, and any other
+  line is skipped. Optional summary fields and unknown fields are kept as read. An archived log needs a string `text`
+  and a boolean `truncated`, else it reads as absent.
 - **Interrupted is derived, never stored by a reader:** an archived record still in flight whose id no live
   owner reports was cut off — the host died or the chat was torn down — and reads in the wire form
   `interruptedResource` defines (terminal status plus `interrupted: true`; no finish time, ordered by its

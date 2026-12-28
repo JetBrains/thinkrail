@@ -1,6 +1,8 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { bool, compile, int, nullable, obj, opt, str } from "@earendil-works/pi-schema";
 import type { GithubStarAsk, SurveyInvitationResponse } from "@thinkrail/contracts";
+import { fieldsOf, parseJson } from "@thinkrail/shared/checkedJson";
 import { dataDir } from "../persistence";
 import { fetchGithubStars } from "./githubStars";
 import {
@@ -20,6 +22,22 @@ interface FeedbackState {
 	lastInvitedAt: number | null;
 	githubStarAsked: boolean;
 }
+
+const count = int({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER });
+const storedState = compile(
+	obj(
+		fieldsOf<FeedbackState>()({
+			acceptedMessages: count,
+			nextInvitationAt: count,
+			dismissed: bool(),
+			submittedSurveyId: opt(nullable(str())),
+			submittedIteration: opt(nullable(count)),
+			lastInvitedAt: opt(nullable(count)),
+			githubStarAsked: opt(nullable(bool())),
+		}),
+		{ open: true },
+	),
+);
 
 type FeedbackPublisher = (clientKey: string) => boolean;
 interface GithubStarPublisher {
@@ -51,62 +69,26 @@ function isNonNegativeSafeInteger(value: unknown): value is number {
 }
 
 function parseState(value: unknown): FeedbackState | null {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-	const candidate = value as Partial<FeedbackState>;
-	if (
-		!isNonNegativeSafeInteger(candidate.acceptedMessages) ||
-		!isNonNegativeSafeInteger(candidate.nextInvitationAt) ||
-		typeof candidate.dismissed !== "boolean"
-	) {
+	if (!storedState.check(value)) return null;
+	const submittedSurveyId = value.submittedSurveyId ?? null;
+	if (submittedSurveyId !== null && (!submittedSurveyId || submittedSurveyId.length > 128)) {
 		return null;
 	}
-	const submittedSurveyId = completionId(value);
-	const submittedIteration = completionIteration(value);
-	const lastInvitedAt = invitedAt(value);
-	const githubStarAsked = candidate.githubStarAsked ?? false;
-	if (submittedSurveyId === undefined || submittedIteration === undefined) return null;
-	if (lastInvitedAt === undefined || typeof githubStarAsked !== "boolean") return null;
 	return {
-		acceptedMessages: candidate.acceptedMessages,
-		nextInvitationAt: candidate.nextInvitationAt,
-		dismissed: candidate.dismissed,
+		acceptedMessages: value.acceptedMessages,
+		nextInvitationAt: value.nextInvitationAt,
+		dismissed: value.dismissed,
 		submittedSurveyId,
-		submittedIteration,
-		lastInvitedAt,
-		githubStarAsked,
+		submittedIteration: value.submittedIteration ?? null,
+		lastInvitedAt: value.lastInvitedAt ?? null,
+		githubStarAsked: value.githubStarAsked ?? false,
 	};
-}
-
-function invitedAt(record: object): number | null | undefined {
-	if (!Object.hasOwn(record, "lastInvitedAt")) return null;
-	const at: unknown = Reflect.get(record, "lastInvitedAt");
-	if (at === null) return null;
-	if (isNonNegativeSafeInteger(at)) return at;
-	return undefined;
-}
-
-function completionId(record: object): string | null | undefined {
-	if (!Object.hasOwn(record, "submittedSurveyId")) return null;
-	const id: unknown = Reflect.get(record, "submittedSurveyId");
-	if (id === null) return null;
-	if (typeof id === "string" && id.length > 0 && id.length <= 128) return id;
-	return undefined;
-}
-
-function completionIteration(record: object): number | null | undefined {
-	if (!Object.hasOwn(record, "submittedIteration")) return null;
-	const iteration: unknown = Reflect.get(record, "submittedIteration");
-	if (iteration === null) return null;
-	if (isNonNegativeSafeInteger(iteration)) return iteration;
-	return undefined;
 }
 
 function loadState(): FeedbackState {
 	if (cachedState) return cachedState;
 	try {
-		cachedState = parseState(
-			JSON.parse(readFileSync(join(dataDir(), "feedback.json"), "utf8")),
-		) ?? {
+		cachedState = parseState(parseJson(readFileSync(join(dataDir(), "feedback.json"), "utf8"))) ?? {
 			...DEFAULT_STATE,
 		};
 	} catch {

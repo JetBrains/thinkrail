@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { DefaultPackageManager } from "@earendil-works/pi-coding-agent";
+import { compile, obj, opt, str } from "@earendil-works/pi-schema";
 import type {
 	PiBuiltinExtension,
 	PiLooseExtension,
@@ -10,6 +11,7 @@ import type {
 	PiPackageSummary,
 	PiPackagesCatalog,
 } from "@thinkrail/contracts";
+import { keepValidFields, parseJson } from "@thinkrail/shared/checkedJson";
 import { knownExtensionInfo } from "./extensionInfo";
 import {
 	BUILTIN_PREFIX,
@@ -250,6 +252,10 @@ function resourceDisplayName(path: string, type: PiPackageResourceType): string 
 	return fileName;
 }
 
+const packageManifest = compile(
+	obj({ name: opt(str()), version: opt(str()), description: opt(str()) }, { open: true }),
+);
+
 function readPackageMetadata(
 	installedPath: string,
 	source: string,
@@ -257,15 +263,15 @@ function readPackageMetadata(
 	const fallback = { name: fallbackName(installedPath, source) };
 	try {
 		if (!statSync(installedPath).isDirectory()) return fallback;
-		const parsed: unknown = JSON.parse(readFileSync(join(installedPath, "package.json"), "utf8"));
-		if (!parsed || typeof parsed !== "object") return fallback;
-		const manifest = parsed as Record<string, unknown>;
+		const manifest = keepValidFields(
+			parseJson(readFileSync(join(installedPath, "package.json"), "utf8")),
+			packageManifest,
+		);
+		if (!manifest) return fallback;
 		return {
-			name: typeof manifest.name === "string" && manifest.name ? manifest.name : fallback.name,
-			...(typeof manifest.version === "string" ? { version: manifest.version } : {}),
-			...(typeof manifest.description === "string" && manifest.description
-				? { description: manifest.description }
-				: {}),
+			name: manifest.name || fallback.name,
+			...(manifest.version === undefined ? {} : { version: manifest.version }),
+			...(manifest.description ? { description: manifest.description } : {}),
 		};
 	} catch {
 		return fallback;
