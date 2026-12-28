@@ -118,9 +118,11 @@ import {
 	shallowEqualArrays,
 	tupleKey,
 	userText,
+	withRestoredDraft,
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,
+	LayoutCenterTab,
 	LayoutToolId,
 	WorkbenchFrame,
 	WorkspaceLayoutDocument,
@@ -143,7 +145,11 @@ import {
 	type McpWorkspaceProjection,
 	withoutMcpSession,
 } from "./mcp";
-import { newPromptImagesState, type PromptImagesState } from "./promptImageState";
+import {
+	newPromptImagesState,
+	type PromptImagesState,
+	withRestoredImages,
+} from "./promptImageState";
 import {
 	artifactsWatermark,
 	type HistoryTarget,
@@ -154,6 +160,7 @@ import {
 	type ModelRef,
 	SETTLED_SHELF_PAGE,
 	selectActiveWorkspaceProjectId,
+	selectAttentionCenterTab,
 	selectChatAttended,
 	selectChatFirstPrompt,
 	selectFilesTreeView,
@@ -445,6 +452,14 @@ export interface RouteChatTarget {
 	validated: boolean;
 }
 
+export interface ChatRequest {
+	workspaceId: string;
+	sessionId: string | null;
+	navTick: number;
+	navigation: CenterNavigationStamp | null;
+	failed: boolean;
+}
+
 export interface ComposerFocusRequest {
 	workspaceId: string;
 	sessionId: string | null;
@@ -683,6 +698,8 @@ export interface SessionRuntime {
 	draft: string;
 	composerEdit: ComposerEdit | null;
 	promptImages: PromptImagesState;
+	/** Set while the draft holds a message the host took but could not confirm: it may have run. A new one each time. */
+	sendUnconfirmed: object | null;
 	readingAnchor: ChatReadingAnchor | null;
 	composerFocusWonOver: string | null;
 	pendingExtUi: ExtUiDialogRequest | null;
@@ -723,6 +740,7 @@ function newRuntime(
 		draft: "",
 		composerEdit: null,
 		promptImages: newPromptImagesState(),
+		sendUnconfirmed: null,
 		readingAnchor: null,
 		composerFocusWonOver: null,
 		pendingExtUi: null,
@@ -754,6 +772,12 @@ function consumeFailureRecoveries(turns: ChatTurn[]): ChatTurn[] {
 		const { recovery, ...rest } = turn;
 		return rest;
 	});
+}
+
+function withoutEchoMark(turn: ChatTurn): ChatTurn {
+	if (turn.kind !== "user") return turn;
+	const { optimistic: _refused, ...rest } = turn;
+	return rest;
 }
 
 function removeSupersededAssistant(
@@ -978,7 +1002,15 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 			const toolResponse = readToolResponseMessage(event.message);
 			if (toolResponse) {
 				const { toolCallId, response } = toolResponse;
-				return { ...rt, toolResponses: { ...rt.toolResponses, [toolCallId]: response } };
+				const held = rt.toolResults[toolCallId];
+				const answeredBy = event.message.role === "custom" ? event.message.answeredBy : undefined;
+				return {
+					...rt,
+					toolResponses: { ...rt.toolResponses, [toolCallId]: response },
+					...(held && answeredBy
+						? { toolResults: { ...rt.toolResults, [toolCallId]: { ...held, answeredBy } } }
+						: {}),
+				};
 			}
 			if (isBackgroundCommandCompletionMessage(event.message)) {
 				return {
@@ -1320,6 +1352,7 @@ interface AppState {
 	workspaceSelectionHistory: string[];
 	routeChatTarget: RouteChatTarget | null;
 	routeChatTargetGeneration: number;
+	chatRequest: ChatRequest | null;
 	composerFocusRequest: ComposerFocusRequest | null;
 	desktopHosts: DesktopHosts | null;
 	setDesktopHosts: (hosts: DesktopHosts) => void;
@@ -1530,6 +1563,13 @@ interface AppState {
 	) => void;
 	validateRouteChatTarget: (sessionId: string) => void;
 	clearRouteChatTarget: () => void;
+	requestChat: (
+		workspaceId: string,
+		sessionId: string | null,
+		navigation: CenterNavigationStamp | null,
+	) => ChatRequest;
+	failChatRequest: (request: ChatRequest | null) => void;
+	clearChatRequest: () => void;
 	requestComposerFocus: (
 		workspaceId: string,
 		sessionId?: string,
@@ -1778,8 +1818,13 @@ interface AppState {
 		expectedEventRevision: number,
 		connectionGeneration: number,
 	) => boolean;
-	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => void;
-	appendErrorTurn: (sessionId: string, text: string) => void;
+	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => string;
+	appendErrorTurn: (sessionId: string, text: string, refusedTurnId?: string) => void;
+	returnPromptToComposer: (
+		sessionId: string,
+		prompt: { text: string; attachments: readonly ChatAttachment[]; unconfirmed?: boolean },
+	) => void;
+	dismissSendUnconfirmed: (sessionId: string, warning: object | null) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -1832,7 +1877,7 @@ interface AppState {
 	openSettings: (section?: SettingsSection, settingId?: string) => void;
 	closeSettings: () => void;
 	setSettingsSection: (section: SettingsSection) => void;
-	setSettingsSectionOpen: (open: boolean) => void;
+	closeSettingsSection: () => void;
 	consumeSettingsTarget: () => string | null;
 	showSurveyInvitation: () => void;
 	hideSurveyInvitation: () => void;
@@ -2425,6 +2470,33 @@ export function shouldAdvanceAcceptedNavigation(
 	return readLayoutNavigationClock(attention, navigation.groupId) === undefined;
 }
 
+export function selectPendingChatRequest(
+	state: Pick<
+		AppState,
+		| "chatRequest"
+		| "activeWorkspaceId"
+		| "navTickByWorkspace"
+		| "activeTabByWorkspace"
+		| "tabsByWorkspace"
+		| "layoutDocumentsByWorkspace"
+		| "layoutAttentionByWorkspace"
+	>,
+): ChatRequest | null {
+	const request = state.chatRequest;
+	if (!request || state.activeWorkspaceId !== request.workspaceId) return null;
+	const { workspaceId, sessionId, navigation } = request;
+	const isRequested = (tab: EditorTab | LayoutCenterTab | null | undefined) =>
+		tab?.kind === "chat" && tab.sessionId === sessionId;
+	if (isRequested(selectAttentionCenterTab(state, workspaceId))) return null;
+	const opening = state.tabsByWorkspace[workspaceId]?.find(
+		(tab) => tab.id === state.activeTabByWorkspace[workspaceId],
+	);
+	const current = navigation
+		? layoutOpenOptionsForNavigation(state, workspaceId, navigation).activate !== false
+		: selectWorkspaceNavTick(state, workspaceId) === request.navTick || isRequested(opening);
+	return current ? request : null;
+}
+
 export function isCenterNavigationCurrent(
 	state: { layoutAttentionByWorkspace: Record<string, LayoutAttention> },
 	workspaceId: string,
@@ -2578,6 +2650,9 @@ function withoutChat(
 			: {}),
 		...(targetsLocation ? { chatLocationRequest: null } : {}),
 		...(targetsRoute ? { routeChatTarget: null } : {}),
+		...(s.chatRequest?.workspaceId === workspaceId && s.chatRequest.sessionId === sessionId
+			? { chatRequest: { ...s.chatRequest, failed: true } }
+			: {}),
 		...(targetsHistory ? { historyOpenRequest: null } : {}),
 	};
 }
@@ -2912,6 +2987,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	workspaceSelectionHistory: [],
 	routeChatTarget: null,
 	routeChatTargetGeneration: 0,
+	chatRequest: null,
 	composerFocusRequest: null,
 	desktopHosts: null,
 	setDesktopHosts: (desktopHosts) => set({ desktopHosts }),
@@ -3528,18 +3604,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((state) => {
 			if (refusesEntry(state, workspace.id)) return {};
 			const advanced = advanceCenterNavigation(state, workspace.id);
+			const target = sessionId
+				? {
+						workspaceId: workspace.id,
+						sessionId,
+						navTick: selectWorkspaceNavTick(state, workspace.id) + 1,
+						navigation: advanced.stamp,
+					}
+				: null;
 			return {
 				...advanced.patch,
 				...workspaceActivationPatch(state, workspace),
-				routeChatTarget: sessionId
-					? {
-							workspaceId: workspace.id,
-							sessionId,
-							navTick: selectWorkspaceNavTick(state, workspace.id) + 1,
-							navigation: advanced.stamp,
-							validated: false,
-						}
-					: null,
+				routeChatTarget: target && { ...target, validated: false },
+				chatRequest: target && { ...target, failed: false },
 				routeChatTargetGeneration: sessionId
 					? state.routeChatTargetGeneration + 1
 					: state.routeChatTargetGeneration,
@@ -3553,6 +3630,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 		}),
 	clearRouteChatTarget: () =>
 		set((state) => (state.routeChatTarget ? { routeChatTarget: null } : state)),
+	requestChat: (workspaceId, sessionId, navigation) => {
+		const navTick = selectWorkspaceNavTick(get(), workspaceId);
+		const chatRequest = { workspaceId, sessionId, navTick, navigation, failed: false };
+		set({ chatRequest });
+		return chatRequest;
+	},
+	failChatRequest: (request) =>
+		set((state) =>
+			request && state.chatRequest === request
+				? { chatRequest: { ...request, failed: true } }
+				: state,
+		),
+	clearChatRequest: () => set((state) => (state.chatRequest ? { chatRequest: null } : state)),
 	requestComposerFocus: (workspaceId, sessionId, options) =>
 		set((state) => ({
 			composerFocusRequest: {
@@ -5191,7 +5281,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 		});
 		return applied;
 	},
-	appendUserMessage: (sessionId, text, attachments) =>
+	appendUserMessage: (sessionId, text, attachments) => {
+		const id = randomUuid();
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
@@ -5199,7 +5290,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 					...consumeFailureRecoveries(rt.turns),
 					{
 						kind: "user",
-						id: randomUuid(),
+						id,
 						optimistic: true,
 						message: {
 							role: "user",
@@ -5218,13 +5309,33 @@ export const useAppStore = create<AppState>((set, get) => ({
 					},
 				],
 			})),
-		),
-	appendErrorTurn: (sessionId, text) =>
+		);
+		return id;
+	},
+	appendErrorTurn: (sessionId, text, refusedTurnId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
-				turns: [...rt.turns, { kind: "error", id: randomUuid(), text }],
+				turns: [
+					...rt.turns.map((turn) => (turn.id === refusedTurnId ? withoutEchoMark(turn) : turn)),
+					{ kind: "error", id: randomUuid(), text },
+				],
 			})),
+		),
+	returnPromptToComposer: (sessionId, { text, attachments, unconfirmed }) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({
+				...rt,
+				draft: text.trim() ? withRestoredDraft(text, rt.draft) : rt.draft,
+				promptImages: withRestoredImages(rt.promptImages, attachments),
+				sendUnconfirmed: unconfirmed ? {} : rt.sendUnconfirmed,
+			})),
+		),
+	dismissSendUnconfirmed: (sessionId, warning) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) =>
+				rt.sendUnconfirmed === warning ? { ...rt, sendUnconfirmed: null } : rt,
+			),
 		),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
 		set((s) =>
@@ -5464,8 +5575,8 @@ export const useAppStore = create<AppState>((set, get) => ({
 			settingsSectionOpen: section !== undefined || settingId !== undefined,
 		})),
 	closeSettings: () => set({ settingsOpen: false, settingsTarget: null }),
-	setSettingsSection: (section) => set({ settingsSection: section }),
-	setSettingsSectionOpen: (open) => set({ settingsSectionOpen: open }),
+	setSettingsSection: (section) => set({ settingsSection: section, settingsSectionOpen: true }),
+	closeSettingsSection: () => set({ settingsSectionOpen: false }),
 	consumeSettingsTarget: () => {
 		const target = get().settingsTarget;
 		if (target !== null) set({ settingsTarget: null });

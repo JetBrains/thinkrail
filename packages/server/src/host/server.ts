@@ -262,6 +262,7 @@ import {
 } from "./accessAuth";
 import {
 	authorizeDialogReply,
+	authorizeFileChange,
 	canAnswerDialog,
 	canReadSession,
 	forgetSessionPlacement,
@@ -900,6 +901,7 @@ async function startServer(
 					() => {
 						authorize(client.data.principal, method, params, resourceLocator);
 						authorizeDialogReply(client.data.principal, method, params);
+						authorizeFileChange(client.data.principal, method, params);
 					},
 				);
 				sendOrQuarantine(client, response, `${methodDiagnostic} reply`, warnSlowConsumer);

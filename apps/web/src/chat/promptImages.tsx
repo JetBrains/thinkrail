@@ -43,6 +43,7 @@ import {
 	withCopiedPromptFile,
 	withoutPromptChips,
 	withPendingWork,
+	withRestoredImages,
 } from "../store";
 import {
 	base64ToBytes,
@@ -350,16 +351,8 @@ export function usePromptImages(
 	);
 
 	const restore = useCallback(
-		(attachments: ChatAttachment[]) => {
-			if (attachments.length === 0) return;
-			update((current) => ({
-				...current,
-				images: [
-					...attachments.map((attachment) => ({ id: randomUuid(), ...attachment })),
-					...current.images,
-				],
-			}));
-		},
+		(attachments: ChatAttachment[]) =>
+			update((current) => withRestoredImages(current, attachments)),
 		[update],
 	);
 

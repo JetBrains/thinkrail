@@ -239,7 +239,7 @@ test("only a waiting mailbox with no other foreground tool blocks the turn", asy
 	expect(waiters.blocksTurn("question", pending)).toBe(false);
 	pending.delete("sibling");
 	expect(waiters.blocksTurn("question", pending)).toBe(true);
-	waiters.supersede();
+	waiters.captureOpen()();
 	expect(waiters.blocksTurn("question", pending)).toBe(false);
 	await response;
 });
@@ -294,7 +294,7 @@ test("the session services map a superseded wait to a deferred tool response", a
 	const services = toolResponseSessionServices(waiters);
 	services.expectToolResponse("tc-deferred");
 	const pending = services.awaitToolResponse("tc-deferred", undefined);
-	expect(waiters.supersede()).toBe(true);
+	expect(waiters.captureOpen()()).toBe(true);
 	expect(await pending).toEqual({ kind: "deferred" });
 	waiters.persistTurn([]);
 });
@@ -544,7 +544,7 @@ test("a duplicate execute of the same interactive call is rejected", async () =>
 	await expect(waiters.wait("tc-dup", undefined)).rejects.toThrow(
 		"Duplicate interactive tool call: tc-dup",
 	);
-	waiters.supersede();
+	waiters.captureOpen()();
 	expect(await first).toEqual({ kind: "superseded" });
 	waiters.persistTurn([]);
 });
@@ -554,7 +554,7 @@ test("a user message typed past a waiting call supersedes it with the extension'
 	const pending = askTool(waiters).execute("tc-typed-past", args(), undefined, undefined, ctx());
 	await Promise.resolve();
 	expect(waiters.currentInteraction()?.needsInput).toBe(true);
-	expect(waiters.supersede()).toBe(true);
+	expect(waiters.captureOpen()()).toBe(true);
 	expect(waiters.hasRecoverableCall()).toBe(false);
 	expect(waiters.currentInteraction()).toEqual({ toolCallId: "tc-typed-past", needsInput: false });
 	const response = await pending;
@@ -562,7 +562,7 @@ test("a user message typed past a waiting call supersedes it with the extension'
 	expect(response.details).toEqual({ kind: "ack" });
 	expect(response.terminate).toBe(true);
 	expect(() => waiters.respond("tc-typed-past", declined)).toThrow("superseded by a later message");
-	expect(waiters.supersede()).toBe(false);
+	expect(waiters.captureOpen()()).toBe(false);
 	waiters.persistTurn([{ toolCallId: "tc-typed-past", ...response }]);
 	expect(waiters.currentInteraction()).toBeNull();
 });
@@ -570,7 +570,7 @@ test("a user message typed past a waiting call supersedes it with the extension'
 test("a user message typed in the pre-execute window supersedes the expected call", async () => {
 	const waiters = createToolResponseWaiters();
 	waiters.expect("tc-typed-early");
-	expect(waiters.supersede()).toBe(true);
+	expect(waiters.captureOpen()()).toBe(true);
 	const response = await askTool(waiters).execute(
 		"tc-typed-early",
 		args(),
@@ -593,7 +593,7 @@ test("supersede never reverses a response that was already accepted", async () =
 	);
 	await Promise.resolve();
 	const responded = waiters.respond("tc-responded-first", luxon);
-	expect(waiters.supersede()).toBe(false);
+	expect(waiters.captureOpen()()).toBe(false);
 	expect((await pending).details).toEqual(luxon);
 	waiters.persistTurn([persistedResponse("tc-responded-first", luxon)]);
 	if (responded.handled) await responded.persisted;
@@ -603,7 +603,7 @@ test("supersede leaves a stopped call stopped", async () => {
 	const waiters = createToolResponseWaiters();
 	waiters.expect("tc-stopped");
 	await waiters.prepareAbort();
-	expect(waiters.supersede()).toBe(false);
+	expect(waiters.captureOpen()()).toBe(false);
 	await expect(waiters.wait("tc-stopped", undefined)).rejects.toThrow(TOOL_RESPONSE_STOPPED_ERROR);
 	waiters.persistTurn([]);
 });

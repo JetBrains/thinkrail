@@ -11,7 +11,7 @@ export function ToolRendererBody({
 }: ToolRenderProps & { imageLabel: string }) {
 	const t = useT();
 	const Renderer = useToolRenderer(props.toolName);
-	const interaction = useToolInteraction(props.toolCallId, props.toolName);
+	const interactionProps = useToolInteraction(props.toolCallId, props.toolName);
 	const images = props.status === "running" ? [] : parseToolResultContent(props.result).images;
 	return (
 		<>
@@ -26,7 +26,7 @@ export function ToolRendererBody({
 					</div>
 				}
 			>
-				<Renderer {...props} t={t} interaction={props.interaction ?? interaction} />
+				<Renderer {...props} {...interactionProps} t={t} />
 			</ToolRendererBoundary>
 			<ToolResultImages
 				images={images}

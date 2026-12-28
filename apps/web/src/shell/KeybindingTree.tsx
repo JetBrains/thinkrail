@@ -18,6 +18,8 @@ import { SETTINGS_ROW_FOCUS, SETTINGS_TAG } from "../settingsKit";
 import { chordName, type KeybindingArea, shortcutSettingId } from "./keybindingAreas";
 import { entryTitle, scopeText } from "./keybindingState";
 
+const CHORD_CAPS = "whitespace-nowrap pointer-coarse:flex";
+
 const RESET_SLOT = "flex min-w-64 shrink-0 justify-end";
 
 const TREE_ROW = cn("flex w-full rounded-sm px-8 text-left transition-colors", SETTINGS_ROW_FOCUS);
@@ -161,7 +163,7 @@ function FixedChords({ entry }: { entry: KeybindingEntry }) {
 			className="flex shrink-0 items-center gap-4 tr-text-metadata text-text-subtle"
 		>
 			{entry.fixed.map((chord) => (
-				<Keycaps key={chord.text} keys={chord.keys} className="whitespace-nowrap" />
+				<Keycaps key={chord.text} keys={chord.keys} className={CHORD_CAPS} />
 			))}
 			<RiLockLine aria-hidden className="size-12" />
 			{t("settings.keyboard.editor.alwaysWorks")}
@@ -192,7 +194,7 @@ function EntryChords({ entry, recording }: { entry: KeybindingEntry; recording: 
 					<Keycaps
 						keys={chord.keys}
 						className={cn(
-							"whitespace-nowrap",
+							CHORD_CAPS,
 							chord.lostTo !== null && "[&_kbd]:text-text-subtle [&_kbd]:line-through",
 						)}
 					/>

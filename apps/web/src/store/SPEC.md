@@ -222,7 +222,10 @@ roster's catalog reads ([[submodule-web-panels]]).
   shell reconciliation pass. `selectCurrentRouteChatTarget` is the one check that the target's workspace and
   navigation stamp still hold. The shell's chat-reconciliation module validates/hydrates that exact target
   before ordinary locally placed-chat hydration; successful authoritative absence consumes it, while failures
-  retain it for reconnect.
+  retain it for reconnect. **`chatRequest`** is the chat a person asked for, by a route, `openChatInTab` or
+  `startChatInTab` (null id while it is created), whatever its load does. `selectPendingChatRequest` is the one
+  check that it still stands: its navigation holds and it is not the selected tab yet. A deletion marks it
+  failed, never drops it; `failChatRequest` marks only the very request it is given. `navigation` clears it once it no longer stands.
   The store owns no URL/history/storage access — `navigation` owns serialization and drivers. It owns the
   **background-creation slice** (v104): `workspaceCreations` by id, folded from `workspace.creationChanged`
   (`applyWorkspaceCreation`, which also raises one error toast when a running creation turns `failed`) and
@@ -397,17 +400,23 @@ roster's catalog reads ([[submodule-web-panels]]).
   `clearWorkspaceState` drop it; per-session mutators (`appendUserMessage` / **`appendErrorTurn`** / `setStats` / `setCommands` /
   `setCurrentModel` / `setThinkingLevel` / `setChatDraft` / `consumeComposerEdit` / `setChatReadingAnchor` / `clearPendingExtUi`)
   take a `sessionId`.
-  **`appendErrorTurn(sessionId, text)`** appends an `error` turn for a **rejected** turn-driving wire call
+  **`appendErrorTurn(sessionId, text, refusedTurnId?)`** appends an `error` turn for a **rejected** turn-driving wire call
   (`session.prompt`/`steer`/`followUp`/`create`) — e.g. `prompt()` throwing "no API key" / a bad model —
   so a failed send lands in the chat instead of being swallowed; it carries no recovery action because Pi
-  never accepted the missing turn. It does not clear `isStreaming` or the active assistant id: a rejected
+  never accepted the missing turn. `refusedTurnId` (what `appendUserMessage` returned) takes the `optimistic`
+  mark off the refused message in the same write, so a later message with the same text, another person's image
+  included, lands beside it instead of replacing it. It does not clear `isStreaming` or the active assistant id: a rejected
   steer/follow-up cannot settle work the host is still running. A *streaming* fault instead ends the run through
   **`reduceSessionEvent`** at `agent_settled`, using the host-projected final terminal metadata:
   `stopReason: "error"` carries Pi's `errorMessage`, and `stopReason: "length"` becomes an actionable
   truncation error — neither may end in a "Done" footer. The closer is placed by `chat`'s `insertRoundCloser`
   (ahead of trailing results that woke nobody, the same rule hydration uses). That settlement-created error turn alone carries the
   web-local `recovery: "try-again"` marker; hydration gives the same marker only to its synthesized current
-  final failure. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
+  final failure. **`returnPromptToComposer`** gives a message that did not run back to the session's `draft` and
+  `promptImages` in one write, so it returns whole while its composer is unmounted; `unconfirmed` also sets
+  `sendUnconfirmed`, the warning that it may have run, which a transcript re-read keeps until
+  `dismissSendUnconfirmed` clears it. Each warning is its own object and the call names the one it clears, so a send captures the
+  warning its draft had when it was submitted, and one that comes back meanwhile stays. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
   follow-on user turn, while `agent_start` consumes it for work begun by another client or a custom message.
   Thus the renderer can offer one ordinary `Try again.` send without parsing errors or leaving an actionable
   historical failure. `agent_end` is attempt-level and never clears `isStreaming`; settlement alone finishes
@@ -665,10 +674,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   **`settingsSection`** (a const-object enum: `Providers`/`Models`/`Subagents`/`Mcp`/`Github`/`Appearance`/`Text`/`Chat`/`Layout`/`Keyboard`/`Updates`/`Terminal`/`Workspaces`/`Templates`/`Notifications`/`Privacy`/`Feedback`/`Extensions`/`Skills`/`Environment`/`Voice`/`Language`;
   the retired `Artifacts`, `LineWidth` and `Review` keys stay so old deep links still type-check, and
   **`RETIRED_SETTINGS_SECTIONS`** names where each moved — Layout, Text and Models — for `panels/settingsNav`
-  to resolve) with **`openSettings(section?, settingId?)`** / **`closeSettings()`** / **`setSettingsSection()`**
+  to resolve) with **`openSettings(section?, settingId?)`** / **`closeSettings()`** / **`setSettingsSection()`** / **`closeSettingsSection()`**
   — lives here so the top-bar gear, Welcome provider warning, and update-ready shell affordance can deep-link
   without prop-drilling. Without a section, `openSettings` reopens the remembered one: `closeSettings` keeps
-  `settingsSection`, in memory only, so the first open of a page load is Providers. A `settingId` (a
+  `settingsSection`, in memory only, so the first open of a page load is Providers. **`settingsSectionOpen`** says whether the phone's sheet shows
+  that section or the list over it: an open that names a section or setting and `setSettingsSection` set it with the
+  section in one update, a plain open and `closeSettingsSection` (Back) clear it and keep the section remembered; the
+  desktop dialog ignores it. A `settingId` (a
   `panels/settingsCatalog` id, or `shortcut:<command>`) is stored as **`settingsTarget`** in the same update;
   the dialog takes it once with **`consumeSettingsTarget()`**, which returns and clears it, and a close or an
   open without one clears it too. The client-local preference defaults the store starts from

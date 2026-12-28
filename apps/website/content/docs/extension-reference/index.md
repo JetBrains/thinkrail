@@ -161,7 +161,8 @@ The services a chat passes to `sessionExtensions`:
 An interactive tool's entry in `interactiveTools` may carry `describeResponse(args, response)`, the text
 the agent reads for an answer that arrives after a ThinkRail restart. On the web side, register its card
 with `interactive: true`; the card then receives `interaction` and answers with
-`interaction.respond(value)`.
+`interaction.respond(value)`. In 1.1, `interactionState` says how the call ended, also to a reader who may
+not answer and so gets no `interaction`.
 
 The server entry's top level must finish within 10 seconds, or the extension fails to load ("the server
 entry did not finish loading within 10 s"). The same bound applies to its factories in each chat: a
@@ -228,6 +229,7 @@ register one tool name is under [Names ThinkRail keeps](#names-thinkrail-keeps).
 | `onOpenFile` | Opens a workspace file in the app, when the chat can. |
 | `streaming` | Whether the message that holds the call is still streaming. |
 | `interaction` | For a card registered `interactive`: the call's state and `respond`. |
+| `interactionState` | The same state (the answer, or how the call ended), also for a reader who may not respond. New in API 1.1. |
 
 `t` is optional in `ToolRenderProps` so code that constructs 1.0 props still type-checks. Hosts with
 API 1.1 or later supply it to every renderer. Call `props.t?.(key)` during render so the card updates when the user

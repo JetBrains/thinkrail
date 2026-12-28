@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gatewayJoinTranscript } from "@thinkrail/contracts";
@@ -64,6 +64,43 @@ test("revoking a chat's grant drops that chat's approval; a wider grant's or the
 	expect(restarted().guestApprovals.has("s2", misha.id)).toBe(false);
 });
 
+test("forgetting goes on when the file cannot be written, and the next change saves it", () => {
+	const misha = guest(["s1"]);
+	state.guestApprovals.allow("s1", misha.id);
+	const file = join(dir, "guest-approvals.json");
+	renameSync(file, `${file}.kept`);
+	mkdirSync(join(file, "blocks"), { recursive: true });
+	expect(revokeGrant(state, misha.id, { kind: "session", id: "s1" })).toEqual({
+		personId: misha.id,
+	});
+	expect(state.store.person(misha.id)).toBeUndefined();
+	rmSync(file, { recursive: true });
+	renameSync(`${file}.kept`, file);
+	expect(restarted().guestApprovals.has("s1", misha.id)).toBe(true);
+
+	state.guestApprovals.forgetPerson(misha.id, "s1");
+	expect(restarted().guestApprovals.has("s1", misha.id)).toBe(false);
+});
+
+test("what was forgotten while the file could not be read stays forgotten once it can", () => {
+	const misha = guest(["s1", "s2", "s3"]);
+	for (const chat of ["s1", "s2", "s3"]) state.guestApprovals.allow(chat, misha.id);
+	const file = join(dir, "guest-approvals.json");
+	renameSync(file, `${file}.kept`);
+	mkdirSync(join(file, "blocks"), { recursive: true });
+	const unread = restarted().guestApprovals;
+	unread.forgetPerson(misha.id, "s1");
+	unread.forgetSession("s2");
+	rmSync(file, { recursive: true });
+	renameSync(`${file}.kept`, file);
+
+	const held = (approvals: typeof unread) =>
+		["s1", "s2", "s3"].filter((chat) => approvals.has(chat, misha.id));
+	expect(held(unread)).toEqual(["s3"]);
+	unread.allow("s4", misha.id);
+	expect(held(restarted().guestApprovals)).toEqual(["s3"]);
+});
+
 test("a deleted chat forgets its approvals; a share given anew starts without them", () => {
 	const misha = guest(["s1"]);
 	state.guestApprovals.allow("s1", misha.id);
@@ -90,4 +127,27 @@ test("a deleted chat forgets its approvals; a share given anew starts without th
 		.digest("base64url");
 	expect(gatewayJoin(state, "gw_dana", { inviteId, challenge, mac }).result.status).toBe("joined");
 	expect(state.guestApprovals.has("s1", dana.id)).toBe(false);
+});
+
+test("a failed reset keeps approvals as they were, and does not bring back one already forgotten", () => {
+	const misha = guest(["s1", "s2"]);
+	state.guestApprovals.allow("s1", misha.id);
+	state.guestApprovals.allow("s2", misha.id);
+	const file = join(dir, "guest-approvals.json");
+	renameSync(file, `${file}.kept`);
+	mkdirSync(join(file, "blocks"), { recursive: true });
+	state.guestApprovals.forgetSession("s1");
+	expect(() => state.guestApprovals.resetPerson(misha.id, "s2")).toThrow();
+	expect(state.guestApprovals.has("s1", misha.id)).toBe(false);
+	expect(state.guestApprovals.has("s2", misha.id)).toBe(true);
+	const unread = restarted().guestApprovals;
+	expect(() => unread.resetPerson(misha.id, "s2")).toThrow();
+	expect(() => unread.forgetPerson(misha.id, "s2")).not.toThrow();
+	rmSync(file, { recursive: true });
+	renameSync(`${file}.kept`, file);
+
+	state.guestApprovals.resetPerson(misha.id, "s2");
+	for (const chat of ["s1", "s2"]) {
+		expect(restarted().guestApprovals.has(chat, misha.id)).toBe(false);
+	}
 });

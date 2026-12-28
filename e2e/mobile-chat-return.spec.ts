@@ -178,6 +178,28 @@ test("a question asked while the phone shows Files is on screen after Back", asy
 	await expect(question).toHaveText("Which rollout?");
 });
 
+test("a question asked while the phone shows Plan is there to answer without going back", async ({
+	page,
+}) => {
+	const away = await send(page, "Ask me while I read the plan.");
+	await page.getByTestId("mobile-chip-plan").tap();
+	await expect(page.getByTestId("plan-now-status")).toHaveAttribute("data-glance", "working");
+	callTool(away, "ask_user_question", ASK);
+	await expect(page.getByTestId("plan-now-status")).toHaveAttribute(
+		"data-glance",
+		"waiting_question",
+	);
+	const ask = page.getByTestId("plan-ask");
+	await expect(ask.getByTestId("ask-question-text").first()).toHaveText("Which rollout?");
+	const answered = held.length + 1;
+	await ask.getByTestId("ask-option").first().tap();
+	await ask.getByTestId("ask-submit").tap();
+	const noted = await heldReply(answered);
+	write(noted, { content: "Noted." });
+	finish(noted, "stop");
+	await expect(page.getByTestId("plan-agent-message")).toContainText("Noted.");
+});
+
 test("work finished while the phone shows Files is on screen after Back, and the live reply streams on once", async ({
 	page,
 }) => {

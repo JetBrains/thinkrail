@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { LayoutAttention } from "../../lib";
 import { projectAuxiliaryRail } from "./auxiliaryPresentation";
 import { toolTab, withoutTerminals } from "./model";
-import type { LayoutTerminalTab, WorkspaceLayoutDocument } from "./types";
+import type { LayoutCenterTab, LayoutTerminalTab, WorkspaceLayoutDocument } from "./types";
 
 const terminal = (id: string): LayoutTerminalTab => ({
 	kind: "terminal",
@@ -71,4 +71,19 @@ test("an empty bottom group, which offers only a new terminal, goes too", () => 
 		},
 	};
 	expect(withoutTerminals(emptyBottom).bottom).toMatchObject({ visible: false, groups: [] });
+});
+
+test("a terminal in the center goes and its group stays, with the stored layout untouched", () => {
+	const file = { kind: "file", id: "notes", name: "notes.txt", path: "notes.txt" } as const;
+	const withCenter = (...tabs: LayoutCenterTab[]): WorkspaceLayoutDocument => ({
+		...document,
+		center: { kind: "group", id: "center-a", tabs },
+	});
+	const beside = withCenter(file, terminal("center"));
+	expect(withoutTerminals(beside).center).toMatchObject({ id: "center-a", tabs: [file] });
+	expect(beside.center).toMatchObject({ tabs: [file, { id: "center" }] });
+	expect(withoutTerminals(withCenter(terminal("center"))).center).toMatchObject({
+		id: "center-a",
+		tabs: [],
+	});
 });

@@ -123,7 +123,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
 - **The lifecycle derives from the transcript across two host paths:** a live blocking call resolves with
   the real tool result; a restarted dangling call is repaired to the pending marker and later paired with a
   `tool-response` custom message (older transcripts carry the same pairing as `ask-user-answers`).
-  `interaction.state` (the host derives it from its interaction state) supplies the restart reply /
+  `interactionState` (the host derives it from its interaction state) supplies the restart reply /
   superseded / ended verdict, and the card resolves in order — **answered/declined** (either real result form),
   **superseded** (a later free-form user message replaced a repaired idle question),
   **stopped/error/length** (explicit Stop or a non-executable assistant result finalized the tool), else

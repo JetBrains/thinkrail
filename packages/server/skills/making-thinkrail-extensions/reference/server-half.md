@@ -71,7 +71,8 @@ A tool whose call waits for the person to answer in its card:
   answering; return a result saying so — a later answer reaches the model through `describeResponse`)
   or `"abandoned"` (the call was cancelled).
 - web: register the card with `options: { interactive: true }` and call
-  `props.interaction?.respond(value)`; `props.interaction.state` says whether it still accepts input.
+  `props.interaction?.respond(value)`; `props.interactionState` says how the call
+  ended and whether it still accepts input, also for a reader who may not answer (no `interaction`).
 
 ## Queries and artifacts (manifest API 1.1)
 

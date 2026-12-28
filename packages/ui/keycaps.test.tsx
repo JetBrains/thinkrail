@@ -15,3 +15,8 @@ test("hides the caps on touch screens", () => {
 	const markup = renderToStaticMarkup(<Keycaps keys={["S"]} />);
 	expect(markup).toContain("pointer-coarse:hidden");
 });
+
+test("a caller whose caps are the content keeps them on touch screens", () => {
+	const markup = renderToStaticMarkup(<Keycaps keys={["S"]} className="pointer-coarse:flex" />);
+	expect(markup).not.toContain("pointer-coarse:hidden");
+});

@@ -48,12 +48,12 @@ not reproduce.
 
 | Command | Handler | Context / gate | Palette |
 | --- | --- | --- | --- |
-| `workspace.new` New workspace… (`Mod+N`; `Mod+Alt+N` shown in a browser) | shell `NewWorkspaceDialog` | context repository (`selectContextRepoProject`, never the Chats container) | yes |
-| `workspace.reviewPr` Review a pull request… | shell `NewWorkspaceDialog`, opened with `/skill:reviewing-a-pr ` seeded so its pull-request completion is open (`chat/pullRequestArguments`' `REVIEW_PULL_REQUEST_PROMPT`) | context repository and a v133+ host (`supportsPullRequestReview`) | yes |
+| `workspace.new` New workspace… (`Mod+N`; `Mod+Alt+N` shown in a browser) | shell `NewWorkspaceDialog` | context repository (`selectContextRepoProject`, never the Chats container) and `workspace.create` allowed | yes |
+| `workspace.reviewPr` Review a pull request… | shell `NewWorkspaceDialog`, opened with `/skill:reviewing-a-pr ` seeded so its pull-request completion is open (`chat/pullRequestArguments`' `REVIEW_PULL_REQUEST_PROMPT`) | context repository, a v133+ host (`supportsPullRequestReview`) and `workspace.create` allowed | yes |
 | `chat.newProjectless` New chat without a project | `panels/chatActions.startProjectlessChat` | a host with chats without a project (`canStartProjectlessChat`) | yes |
-| Start work from the typed text (the Start work row, `Mod+↵` from any row) | the same shell `NewWorkspaceDialog`, opened with the text as its prompt through `PaletteStart.openDialog` — nothing starts without the dialog | a context repository, or a host with chats without a project (the dialog then opens on its chat target); a typed query in All or Work | yes |
+| Start work from the typed text (the Start work row, `Mod+↵` from any row) | the same shell `NewWorkspaceDialog`, opened with the text as its prompt through `PaletteStart.openDialog` — nothing starts without the dialog | a context repository with `workspace.create` allowed, or a host with chats without a project (the dialog then opens on its chat target); a typed query in All or Work | yes |
 | `workspace.openDefault` Work in project folder | `panels/defaultWorkspace.enterDefaultWorkspace` | context repository | yes |
-| `chat.new` New chat | `panels/openChat.startChatInTab` | active workspace, online | yes |
+| `chat.new` New chat | `panels/openChat.startChatInTab` | active workspace, online, `session.create` allowed | yes |
 | `project.open` Open project… | `panels/useOpenProject.pickAndOpen` (dialogs mounted by shell) | `selectMayAddProjects`, online | yes |
 | `project.openPath` Open project by path… | `panels/useOpenProject.enterHostPath` | `selectMayAddProjects`, online | yes |
 | `project.create` Start a new project… | `panels/useOpenProject.startNewProject` (`CreateProjectDialog`; a setup intent starts the setup chat) | `selectMayAddProjects`, a host serving `project.create` (v94), online | yes |

@@ -155,7 +155,7 @@ the layout engine; New terminal remains the only creation action, and the layout
 workbench receives workspace identity explicitly to fence pending drag/focus work without remounting.
 Terminals follow `selectAllows(…, "terminal.attach", { workspaceId })` ([[submodule-web-store]]): a
 connection that may not attach one (a viewer or prompter, or a guest whose share is a chat) renders
-`withoutTerminals`, gets no `onNewTerminal`, no `onNewChat` when `session.create` is refused (the tab strip's New chat, the empty workspace's Start chat and the palette's New chat go with it; a refused `workspace.create` also hides the palette's New workspace, Start work and Ask the agent), center New terminal, palette command, `` Ctrl+` `` terminal or
+`withoutTerminals`, gets no `onNewTerminal`, no `onNewChat` when `session.create` is refused (the tab strip's New chat, the empty workspace's Start chat and the palette's New chat go with it; a refused `workspace.create` also hides the palette's New workspace and Start work; Ask the agent follows `session.create` on the workspace it asks in, on Project Home the Default, and `workspace.create` only while no Default is loaded), center New terminal, palette command, `` Ctrl+` `` terminal or
 mobile Terminal chip, and reads no terminal catalog; "Open in" editors (`editor.list` and
 `workspace.openIn`) and a binary file's Open externally (`fs.openExternally`) follow the same selector.
 

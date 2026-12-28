@@ -75,10 +75,15 @@ export function pendingExtUiRequest(id: string): DialogRequest | undefined {
 	return pending.get(id)?.request;
 }
 
+export function captureExtUiDialogs(sessionId: string): () => void {
+	const open = [...pending.values()].filter((entry) => entry.sessionId === sessionId);
+	return () => {
+		for (const entry of open) entry.finish(null, true);
+	};
+}
+
 export function cancelExtUiForSession(sessionId: string): void {
-	for (const entry of [...pending.values()]) {
-		if (entry.sessionId === sessionId) entry.finish(null, true);
-	}
+	captureExtUiDialogs(sessionId)();
 }
 
 export function pendingExtUiDialog(sessionId: string): DialogRequest | null {

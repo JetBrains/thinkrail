@@ -1,5 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { defaultWorkspaceRow, openAppFresh } from "./fixtures/app";
+import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
+import { E2eWire } from "./fixtures/wire";
 
 test.use({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true });
 
@@ -122,4 +124,93 @@ test("Escape in an open section goes back to the list, and Escape on the list cl
 	await expect(page.locator("[data-settings-content]")).toHaveCount(0);
 	await page.keyboard.press("Escape");
 	await expect(sheet(page)).toHaveCount(0);
+});
+
+test("Escape after a jump from the search shows the results again, under the search field", async ({
+	page,
+}) => {
+	await openPhone(page);
+	await page.getByTestId("mobile-tab-settings").tap();
+	await page.getByTestId("settings-search").fill("notif");
+	const results = page.getByRole("option");
+	const count = await results.count();
+	expect(count).toBeGreaterThan(0);
+	await results.first().tap();
+	await expect(page.locator("[data-settings-content]")).toBeVisible();
+	await expect(results).toHaveCount(0);
+	await expect
+		.poll(() =>
+			page.evaluate(() => document.activeElement?.closest("[data-settings-content]") !== null),
+		)
+		.toBe(true);
+	await page.keyboard.press("Escape");
+	await expect(results).toHaveCount(count);
+	await expect(page.getByTestId("settings-search")).toHaveValue("notif");
+	await expect(page.getByTestId("settings-sheet-back")).toHaveCount(0);
+	await expect(results.first()).toBeFocused();
+});
+
+test("Review on an access request shows the request over open search results, and Back shows the sections", async ({
+	browser,
+	page,
+}) => {
+	await openPhone(page);
+	await page.getByTestId("mobile-tab-settings").tap();
+	await page.getByTestId("settings-search").fill("notif");
+	await expect(page.getByRole("option").first()).toBeVisible();
+	const { port, origin } = new URL(page.url());
+	const wire = await E2eWire.connect(Number(port));
+	const guest = await browser.newContext({
+		storageState: ANONYMOUS_STORAGE_STATE,
+		baseURL: origin,
+	});
+	try {
+		const invite = await wire.request("access.invite", {
+			role: "viewer",
+			name: "Misha",
+			requireApproval: true,
+		});
+		const { linkFingerprint } = await wire.request("access.state", {});
+		const joining = await guest.newPage();
+		await joining.goto(
+			`/join#${new URLSearchParams({ k: invite.token, fp: linkFingerprint ?? "" })}`,
+		);
+		await joining.getByTestId("access-person-name").fill("Misha");
+		await joining.getByTestId("access-device-name").fill("Misha's laptop");
+		await joining.getByTestId("access-submit").click();
+
+		await page.getByTestId("toast-action").tap();
+		await expect(page.getByTestId("access-pending")).toBeVisible();
+		await expect(page.getByRole("option")).toHaveCount(0);
+		await page.getByTestId("settings-sheet-back").tap();
+		await expect(page.getByTestId("settings-nav-people")).toBeVisible();
+		await expect(page.getByTestId("settings-search")).toHaveValue("");
+	} finally {
+		await guest.close();
+		for (const join of (await wire.request("access.state", {})).pending) {
+			await wire.request("access.denyJoin", { joinId: join.id });
+		}
+		wire.close();
+	}
+});
+
+test("with a keyboard, arrows move along the list of sections and Enter opens the focused one", async ({
+	page,
+}) => {
+	await openPhone(page);
+	await page.getByTestId("mobile-tab-settings").tap();
+	await page.getByTestId("settings-search").focus();
+	await page.keyboard.press("Tab");
+	await expect(page.getByTestId("settings-nav-providers")).toBeFocused();
+	await page.keyboard.press("ArrowDown");
+	await expect(page.getByTestId("settings-nav-subagents")).toBeFocused();
+	await expect(page.getByTestId("settings-sheet-back")).toHaveCount(0);
+	await page.keyboard.press("ArrowDown");
+	await page.keyboard.press("ArrowUp");
+	await page.keyboard.press("Enter");
+	await expect(page.getByTestId("settings-sheet-back")).toBeVisible();
+	await expect(page.locator("[data-settings-content]")).toHaveAttribute(
+		"aria-labelledby",
+		"settings-tab-subagents",
+	);
 });

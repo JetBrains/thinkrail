@@ -562,6 +562,72 @@ test("a matching user echo adopts the host clock while retaining optimistic iden
 	expect(rt("clock").turns[0]).toMatchObject({ attachmentNames: ["screen.png"] });
 });
 
+test("a refused message stays its own when somebody else then sends the same text", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "refused", null, "medium");
+	const image = { type: "image" as const, data: "mine", mimeType: "image/png" };
+	const sentTurnId = store.appendUserMessage("refused", "", [{ name: "mine.png", content: image }]);
+	store.appendErrorTurn("refused", "No API key", sentTurnId);
+	const message = {
+		role: "user" as const,
+		content: [{ ...image, data: "theirs" }],
+		author: { personId: "p_olya", name: "Olya" },
+		timestamp: 1_000,
+	};
+	store.handlePiEvent({ type: "message_start", message }, "refused");
+	expect(rt("refused").turns).toEqual([
+		expect.objectContaining({ id: sentTurnId, attachmentNames: ["mine.png"] }),
+		expect.objectContaining({ kind: "error" }),
+		{ kind: "user", id: expect.any(String), message },
+	]);
+});
+
+test("a message that may have run returns whole, and its warning outlives the transcript's re-read", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "unconfirmed", null, "medium");
+	store.setChatDraft("unconfirmed", "next");
+	const content = { type: "image" as const, data: "a", mimeType: "image/png" };
+	store.returnPromptToComposer("unconfirmed", {
+		text: "deploy",
+		attachments: [{ name: "a.png", content }],
+		unconfirmed: true,
+	});
+	expect(
+		store.reconcileSession(
+			{
+				sessionId: "unconfirmed",
+				workspaceId: "ws1",
+				title: "Chat",
+				model: null,
+				thinkingLevel: "medium",
+				isStreaming: false,
+				messageCount: 0,
+				updatedAt: 2,
+				live: true,
+			},
+			{ turns: [], turnIdByMessageIndex: [], toolResults: {}, toolResponses: {} },
+			rt("unconfirmed").eventRevision,
+			useAppStore.getState().connectionGeneration,
+		),
+	).toBe(true);
+	expect(rt("unconfirmed").draft).toBe("deploy\n\nnext");
+	expect(rt("unconfirmed").promptImages.images).toMatchObject([{ name: "a.png", content }]);
+	store.returnPromptToComposer("unconfirmed", { text: "", attachments: [] });
+	const warning = rt("unconfirmed").sendUnconfirmed;
+	expect(warning).not.toBeNull();
+	store.dismissSendUnconfirmed("unconfirmed", null);
+	expect(rt("unconfirmed").sendUnconfirmed).toBe(warning);
+	store.returnPromptToComposer("unconfirmed", {
+		text: "again",
+		attachments: [],
+		unconfirmed: true,
+	});
+	store.dismissSendUnconfirmed("unconfirmed", warning);
+	expect(rt("unconfirmed").sendUnconfirmed).not.toBeNull();
+	store.dismissSendUnconfirmed("unconfirmed", rt("unconfirmed").sendUnconfirmed);
+	expect(rt("unconfirmed").sendUnconfirmed).toBeNull();
+});
+
 test("queue_update folds pi's queue into the runtime; the canonical echo lands the turn at its true position", () => {
 	const queueUpdate = (steering: string[], followUp: string[], hasImages = false) =>
 		({
@@ -4566,8 +4632,21 @@ test("an open names its section or setting, or not", () => {
 	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
 	s.openSettings(undefined, "double-shift");
 	expect(useAppStore.getState().settingsSectionOpen).toBe(true);
-	s.setSettingsSectionOpen(false);
+	s.closeSettingsSection();
 	expect(useAppStore.getState().settingsSectionOpen).toBe(false);
+});
+
+test("picking a section after closing another opens it in one update", () => {
+	const s = useAppStore.getState();
+	s.openSettings("people");
+	s.closeSettingsSection();
+	const seen: [string, boolean][] = [];
+	const unsubscribe = useAppStore.subscribe((state) =>
+		seen.push([state.settingsSection, state.settingsSectionOpen]),
+	);
+	s.setSettingsSection("keyboard");
+	unsubscribe();
+	expect(seen).toEqual([["keyboard", true]]);
 });
 
 test("a setting target is set with its section and consumed once", () => {

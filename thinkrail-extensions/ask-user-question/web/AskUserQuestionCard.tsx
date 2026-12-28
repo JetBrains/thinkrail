@@ -133,6 +133,7 @@ export function AskUserQuestionCard({
 	status,
 	streaming,
 	interaction,
+	interactionState = interaction?.state,
 	onOpenFile,
 }: ToolRenderProps) {
 	const t = useT();
@@ -150,9 +151,9 @@ export function AskUserQuestionCard({
 	const skipRef = useRef<HTMLButtonElement>(null);
 	const questions = useMemo(() => parseQuestions(args), [args]);
 	const resolvedResult =
-		readAskUserQuestionResult(interaction?.state.response) ?? readAskUserQuestionResult(result);
-	const superseded = interaction?.state.superseded ?? false;
-	const ended = interaction?.state.ended ?? false;
+		readAskUserQuestionResult(interactionState?.response) ?? readAskUserQuestionResult(result);
+	const superseded = interactionState?.superseded ?? false;
+	const ended = interactionState?.ended ?? false;
 	const canRespond = !!interaction && interaction.state.accepting;
 	const [hostProtocol, setHostProtocol] = useState(
 		() => interaction?.hostProtocol ?? cardStateCache.get(toolCallId)?.hostProtocol,

@@ -57,7 +57,7 @@ import {
 } from "@/prompt";
 import { DICTATION_EVENT } from "@/speech";
 import type { PromptFile } from "@/store";
-import { withoutSentDraft, withRestoredDraft } from "./attachments";
+import { withoutSentDraft, withRestoredDraft } from "../lib";
 import {
 	FOOTER_LINE,
 	ISLAND,
@@ -399,7 +399,6 @@ export interface ComposerHandle {
 	applyEdit: (kind: "replace" | "paste", text: string) => void;
 	insertAndSubmit: (text: string, behavior: SubmitBehavior) => void;
 	insertTemplate: (parsed: ParsedTemplate) => void;
-	restoreAttachments: (attachments: ChatAttachment[]) => void;
 	openHistory: () => void;
 	refocus: () => void;
 }
@@ -780,12 +779,6 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			onChange(transition.value);
 			setSlotSession(transition.session);
 			focusSelection(transition.selection.start, transition.selection.end);
-		},
-		restoreAttachments: (attachments: ChatAttachment[]) => {
-			if (attachments.length === 0) return;
-			attachedImages.restore(attachments);
-			setSubmitError(null);
-			focusSelection(caret);
 		},
 		openHistory,
 		refocus: () => {

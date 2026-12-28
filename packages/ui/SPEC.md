@@ -266,7 +266,8 @@ on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is
 waiting" line; `announced` hides the visible line from assistive tech once the always-mounted polite
 region carries the announcement, `announcement` replaces its default text, `live={false}` drops the region), and `keycaps` (`Keycaps`, a row of
-`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included; hidden on touch screens, where nobody presses keys), alongside `toolbar`, `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
+`<kbd>` caps for already-formatted key labels, a repeated key such as double Shift included; hidden on touch screens, where nobody
+presses keys; a caller whose caps are the content, such as the Keyboard settings, shows them there through `className`), alongside `toolbar`, `utils`, `keyboard`, `local-keys`, `theme` and `fonts`.
 `menu-styles` is shared by the menu primitives and custom app menu rows. `toggle-segment` and `skeleton`
 moved here from the app when the resource renderers became a package, because both the app and
 [[module-resource-renderers]] use them; `attention-line` moved for the same reason when the

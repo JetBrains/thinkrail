@@ -210,7 +210,7 @@ export interface ToolResponseWaiters {
 			isError?: boolean;
 		}[],
 	): void;
-	supersede(): boolean;
+	captureOpen(): () => boolean;
 	currentInteraction(): { toolCallId: string; needsInput: boolean } | null;
 	blocksTurn(toolCallId: string, pending: ReadonlySet<string>): boolean;
 	hasRecoverableCall(): boolean;
@@ -312,15 +312,19 @@ export function createToolResponseWaiters(onWaiting?: () => void): ToolResponseW
 				}
 			}
 		},
-		supersede() {
-			let superseded = false;
-			for (const waiter of waiting.values()) {
-				if (waiter.phase !== "expected" && waiter.phase !== "waiting") continue;
-				if (waiter.phase === "waiting") waiter.resolveResponse({ kind: "superseded" });
-				waiter.phase = "superseded";
-				superseded = true;
-			}
-			return superseded;
+		captureOpen() {
+			const isOpen = ([toolCallId, waiter]: [string, Waiter]) =>
+				waiting.get(toolCallId) === waiter &&
+				(waiter.phase === "expected" || waiter.phase === "waiting");
+			const captured = [...waiting].filter(isOpen);
+			return () => {
+				const open = captured.filter(isOpen);
+				for (const [, waiter] of open) {
+					if (waiter.phase === "waiting") waiter.resolveResponse({ kind: "superseded" });
+					waiter.phase = "superseded";
+				}
+				return open.length > 0;
+			};
 		},
 		blocksTurn(toolCallId, pending) {
 			return (
