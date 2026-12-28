@@ -6,6 +6,7 @@ export const CLIENT_STREAM_KIND = "client";
 export const UNPAIR_STREAM_KIND = "unpair";
 export const UNPAIRED_CLOSE_CODE = 4410;
 export const REPLACED_CLOSE_CODE = 4409;
+export const IN_USE = "in-use";
 /** The header a relayed request or client stream names its peer address in; the relay sets it alone. */
 export const RELAYED_FOR_HEADER = "x-forwarded-for";
 export const SIGNED_IN_HEADER = "x-thinkrail-signed-in";

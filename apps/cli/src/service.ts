@@ -37,7 +37,19 @@ export const SERVICE_ENV_KEYS = [
 	"THINKRAIL_DATA_DIR",
 	"THINKRAIL_STATIC_DIR",
 	"THINKRAIL_ACME_DIRECTORY",
+	"THINKRAIL_ALLOWED_HOSTS",
 ] as const;
+
+export function serviceEnvironment(
+	from: Record<string, string | undefined>,
+): Record<string, string> {
+	const env: Record<string, string> = {};
+	for (const key of SERVICE_ENV_KEYS) {
+		const value = from[key];
+		if (value?.trim()) env[key] = key === "THINKRAIL_DATA_DIR" ? dataDir() : value;
+	}
+	return env;
+}
 
 export interface ServiceInput {
 	/** `serve` unless given; each role is a service of its own, so a host and a relay can both run. */
@@ -175,18 +187,19 @@ export function bindsByFileCapability(uid: number, processStatus: string): boole
 	);
 }
 
+const ownStatus = (): string =>
+	process.platform === "linux" ? readFileSync("/proc/self/status", "utf8") : "";
+
 export function restartAfterUpdate(
 	service: boolean,
 	lowestPort: number,
+	uid = process.getuid?.() ?? 0,
+	processStatus = ownStatus(),
 ): NonNullable<BootHostOptions["hostUpdate"]>["restart"] {
-	if (!service) return undefined;
-	if (
-		process.platform === "linux" &&
-		lowestPort < PRIVILEGED_PORT_LIMIT &&
-		bindsByFileCapability(process.getuid?.() ?? 0, readFileSync("/proc/self/status", "utf8"))
-	) {
+	if (lowestPort < PRIVILEGED_PORT_LIMIT && bindsByFileCapability(uid, processStatus)) {
 		return { by: "port" };
 	}
+	if (!service) return undefined;
 	return { by: "self", end: () => process.kill(process.pid, "SIGTERM") };
 }
 
@@ -224,11 +237,6 @@ export function installUserService(
 	lowestPort: number,
 ): number {
 	const program = build === "binary" ? [process.execPath] : [process.execPath, Bun.main];
-	const env: Record<string, string> = {};
-	for (const key of SERVICE_ENV_KEYS) {
-		const value = process.env[key];
-		if (value?.trim()) env[key] = key === "THINKRAIL_DATA_DIR" ? dataDir() : value;
-	}
 	const definition = serviceDefinition({
 		role,
 		platform: process.platform,
@@ -237,7 +245,7 @@ export function installUserService(
 		uid: process.getuid?.() ?? 0,
 		user: process.env.USER ?? "$USER",
 		command: [...program, ...args],
-		env,
+		env: serviceEnvironment(process.env),
 		lowestPort,
 	});
 	if (!definition) {

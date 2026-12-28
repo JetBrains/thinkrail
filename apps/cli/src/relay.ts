@@ -9,15 +9,15 @@ import {
 } from "@thinkrail/server";
 import { version } from "@thinkrail/shared/version";
 import {
+	CHALLENGE_PORT,
 	parseRelayArgs,
 	RELAY_TOKEN_USAGE,
 	RELAY_USAGE,
 	type RelayOptions,
 	relayArgv,
 } from "./args";
+import { publicBindAddress } from "./bindAddress";
 import { installUserService } from "./service";
-
-const CHALLENGE_PORT = 80;
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
 
@@ -105,9 +105,13 @@ export async function runRelay(
 	const relay = await bootRelay({
 		port: options.port,
 		hostPorts: options.hostPorts,
-		host: identifiers.some((identifier) => identifier.value.includes(":")) ? "::" : "0.0.0.0",
+		host: publicBindAddress(identifiers),
 		publicHost: first.value,
-		acme: { identifiers, ...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}) },
+		acme: {
+			identifiers,
+			...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
+			...(options.service ? { waitForFirst: true } : {}),
+		},
 		appVersion: version,
 		...(options.verbose ? { verbose: true } : {}),
 	});
@@ -120,7 +124,7 @@ export async function runRelay(
 	return null;
 }
 
-/** `thinkrail relay-token`: a new pairing token for the relay of this data dir. */
+/** `thinkrail relay-token`: a new pairing token for the relay running on this data dir. */
 export function runRelayToken(argv: readonly string[]): number {
 	if (argv.includes("-h") || argv.includes("--help")) {
 		console.log(RELAY_TOKEN_USAGE);
@@ -130,13 +134,14 @@ export function runRelayToken(argv: readonly string[]): number {
 		console.error(`Unknown option: ${argv[0]}\n\n${RELAY_TOKEN_USAGE}`);
 		return 1;
 	}
-	const { token, expiresAt } = mintPairingToken();
 	const record = readRelayRecord();
-	if (record) {
-		console.log(pairingText(record.url, token, expiresAt));
-		return 0;
+	if (!record) {
+		console.error(
+			"No relay runs on this data dir now. Start it first (`thinkrail relay`): it prints a pairing token itself.",
+		);
+		return 1;
 	}
-	console.log(`pairing token: ${token}`);
-	console.log("No relay runs on this data dir now; the token works once it does, for an hour.");
+	const { token, expiresAt } = mintPairingToken();
+	console.log(pairingText(record.url, token, expiresAt));
 	return 0;
 }

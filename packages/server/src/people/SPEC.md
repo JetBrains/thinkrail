@@ -40,7 +40,8 @@ owns the stored facts a principal is built from and the flows that hand one out.
   each is held by one person at most; `tailscale` is the Tailscale mode setting (below), defaults when
   absent or malformed. Both fields are optional, so the file stays version 1. The owner person is created as "Owner"
   with an owner grant on first need (`ownerPerson()`); it cannot be removed or given another role. A device
-  key is registered at most once on the host. `touch` writes `lastSeenAt` at most once a minute per device.
+  key is registered at most once on the host. `touch` writes `lastSeenAt` at most once a minute per device;
+  it is only status, so a failed write (a full disk) is logged and fails no request or channel.
   Reads are cached on the file's mtime, size and inode; a file that does not parse is set aside
   (`people.json.corrupt-<ms>`) and the host starts with no people.
 

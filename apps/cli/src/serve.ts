@@ -1,3 +1,4 @@
+import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 import { isAbsolute, resolve } from "node:path";
 import {
 	type BootedHost,
@@ -10,6 +11,7 @@ import {
 import { printStartupMark } from "@thinkrail/shared/startupMark";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import {
+	CHALLENGE_PORT,
 	HTTPS_PORT,
 	parseServeArgs,
 	publicUrlsOf,
@@ -19,13 +21,13 @@ import {
 	serveArgv,
 } from "./args";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
+import { publicBindAddress } from "./bindAddress";
 import { claimLinkText, removeServeRecord, writeServeRecord } from "./claimLink";
 import { keepRelayRecord, pairingText } from "./relay";
 import { relayReporter } from "./relayReport";
 import { installUserService, restartAfterUpdate } from "./service";
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
-const CHALLENGE_PORT = 80;
 
 export interface ServeContext {
 	build: BuildKind;
@@ -45,6 +47,7 @@ export interface ServePlan {
 export function servePlan(
 	options: Pick<ServeOptions, "mode" | "port" | "identifiers">,
 	detected: string | null,
+	interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
 ): ServePlan {
 	if (options.mode === "public") {
 		const identifiers = options.identifiers.length
@@ -57,9 +60,8 @@ export function servePlan(
 				"This machine has no public IP address on its interfaces (it may be behind NAT): pass --ip <address> or --domain <name>.",
 			);
 		}
-		const ipv6 = identifiers.some((identifier) => identifier.value.includes(":"));
 		return {
-			hostname: ipv6 ? "::" : "0.0.0.0",
+			hostname: publicBindAddress(identifiers, interfaces),
 			identifiers,
 			publicUrls: publicUrlsOf(identifiers, options.port),
 			localUrl: `https://127.0.0.1:${options.port}`,
@@ -136,6 +138,7 @@ export async function runServe(
 					acme: {
 						identifiers: plan.identifiers,
 						...(acmeDirectory ? { directoryUrl: acmeDirectory } : {}),
+						...(options.service ? { waitForFirst: true } : {}),
 					},
 				}
 			: {}),

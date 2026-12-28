@@ -54,7 +54,9 @@ its own link, so nothing is posted to it.
 `ChannelRelease` as the handshake payload. States: `connecting` → `open` → (drop) `waiting` → … and
 the terminal `stopped`. The loop itself is `keepChannel`, which knows no host: a caller gives it how to dial,
 how to read the peer's answer and what a close means, and [[submodule-server-relay]] keeps a host's link to its
-relay with the same one. A failed attempt or a dropped channel waits `reconnectDelay` — full jitter, a
+relay with the same one. A caller whose channel another process can take over (`ended` answers `standby`) asks
+for it quietly until it is free; only a refusal for the `inUse` reason or a passing failure keeps it asking,
+any other refusal or `identity_mismatch` stops it. A failed attempt or a dropped channel waits `reconnectDelay` — full jitter, a
 uniform share of `initialMs · 2^attempt` capped at `maxMs` (500 ms and 30 s by default) — and a
 successful open resets the attempt count. It stops for good, never retrying, when the host refuses the
 device (`refused`: unknown or revoked), when the host is not the pinned one (`identity_mismatch`), when
@@ -101,8 +103,10 @@ as the stream head), so the unchanged web app runs against the remote host:
   from the host wait while the browser's socket buffers more than 1 MiB, which holds the stream's credit
   back, so the host's own backpressure (held snapshots, quarantine) sees a slow page. A host reset closes
   the page's socket with the reset's code; a page that closes resets its stream.
-- **Down link.** Requests and sockets wait for the link's next channel; once it stopped they answer 502
-  or close with 1011. A dropped channel resets every stream, so the page reconnects as after any host
+- **Down link.** Requests and socket upgrades wait for the link's next channel; once it stopped they answer
+  502. A page's socket stays connecting while it waits, so the entry point never holds a message: the page's
+  own transport keeps its requests, replays them when the socket opens and drops the ones that timed out.
+  A request or socket the page gave up meanwhile opens no stream. A dropped channel resets every stream, so the page reconnects as after any host
   restart. A request may wait or stay silent as long as the link does, so the server sets no idle timeout
   (`Bun.serve` cuts a silent request after 10 s by default). Only a response whose stream broke off gets a
   one-second idle timeout: Bun does not always close the connection of an errored body, and the page would
@@ -113,10 +117,11 @@ as the stream head), so the unchanged web app runs against the remote host:
 `entryPoint.test.ts` sends credentialed requests of every method and both sockets to an entry point over
 an in-memory host: its own page and callers without an `Origin` are served; another loopback port, an
 opaque or foreign origin and a rebound `Host` get 403 and open no stream; a request
-that waits 12 s for the host still gets its answer.
+that waits 12 s for the host still gets its answer; while the link is down a page's socket stays
+connecting, and what the page gives up never reaches the host.
 `pair.test.ts` claims a host that answers with its own id and fingerprint, and refuses one that answers
 with another host's.
-`keepChannel.test.ts` hands the channel to another process and takes it back. `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
+`keepChannel.test.ts` hands the channel to another process and takes it back, and stops asking once refused for good. `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and
 failed attempts, and the stops for refusal, another release and an unpinned host. The server's
 `channelLink.test.ts` runs a real `createServer`: a claim and an approved join through `pairDevice`,
 the web app's socket (with the page's cookie), byte routes and an upload through `serveEntryPoint`,

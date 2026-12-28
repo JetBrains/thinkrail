@@ -55,6 +55,24 @@ test("a short drop, and a relay this host stopped using, say nothing", async () 
 	expect(lines).toEqual([THROUGH]);
 });
 
+test("a new address for installed clients is told, also when the browser's stays", () => {
+	const { lines, report, status } = reporter();
+	const connected = (clientUrl: string): void =>
+		report({
+			url: URL_TEXT,
+			status: "connected",
+			browserUrl: "https://relay.example.com:8444",
+			clientUrl,
+		});
+	connected("wss://relay.example.com:8443/c/host");
+	status("refused");
+	connected("wss://relay.example.com:9443/c/host");
+	expect(lines.slice(-2)).toEqual([
+		THROUGH,
+		"installed clients → wss://relay.example.com:9443/c/host",
+	]);
+});
+
 test("a refusal says what to do", () => {
 	const { lines, status } = reporter();
 	status("connecting");

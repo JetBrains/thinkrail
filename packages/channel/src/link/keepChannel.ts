@@ -43,6 +43,7 @@ export interface KeepChannelOptions<Open, Stop> {
 	/** Called on every change, before the open channel's close is watched. */
 	onState(state: KeptState<Open, Stop>): void;
 	onStandby?(): void;
+	readonly inUse?: string;
 	readonly backoff?: LinkBackoff;
 	readonly random?: () => number;
 	readonly standbyMs?: number;
@@ -91,10 +92,11 @@ export function keepChannel<Open, Stop>(
 			if (stopped) return;
 			const failure =
 				error instanceof ChannelError ? error : new ChannelError("closed", String(error));
-			if (standingBy) standBy();
-			else if (failure.code === "refused" || failure.code === "identity_mismatch") {
+			const held = standingBy && failure.code === "refused" && failure.reason === options.inUse;
+			if (!held && (failure.code === "refused" || failure.code === "identity_mismatch")) {
 				stop(failure.code);
-			} else retry(attempt, failure);
+			} else if (standingBy) standBy();
+			else retry(attempt, failure);
 			return;
 		}
 		if (stopped) {

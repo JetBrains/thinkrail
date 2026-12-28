@@ -1,6 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { hostIdOf } from "../people";
@@ -56,6 +64,19 @@ test("an unpaired host is forgotten for good, across a restart, and its port goe
 	expect(reloaded.pair(key(), "Laptop").port).toBe(mac.port);
 });
 
+test("a pairing or an unpairing that cannot be saved changes nothing", () => {
+	const dir = tempDir();
+	const hosts = new RelayHosts(dir, { first: 8443, last: 8444 }, [], () => 1);
+	const mac = hosts.pair(key(), "Mac");
+	rmSync(join(dir, "hosts.json"));
+	mkdirSync(join(dir, "hosts.json"));
+	const studio = key();
+	expect(() => hosts.pair(studio, "Studio")).toThrow();
+	expect(hosts.byKey(studio)).toBeUndefined();
+	expect(() => hosts.unpair(mac.hostId)).toThrow();
+	expect(hosts.all()).toEqual([mac]);
+});
+
 test("a corrupt hosts file is set aside and the relay starts with none", () => {
 	const dir = tempDir();
 	writeFileSync(join(dir, "hosts.json"), "{");
@@ -95,5 +116,5 @@ test("a host remembers its relay link and its assignment, and forgets it on unli
 	expect(readLinkRecord(dir)).toEqual({ url: "wss://relay#k", assignment });
 	writeLinkRecord(null, dir);
 	expect(readLinkRecord(dir)).toBeNull();
-	expect(existsSync(join(dir, "link.json"))).toBe(true);
+	expect(existsSync(join(dir, "link.json"))).toBe(false);
 });

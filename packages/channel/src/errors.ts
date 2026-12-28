@@ -13,6 +13,16 @@ export class ChannelError extends Error {
 	}
 }
 
+export class StreamFailure extends Error {
+	readonly code: number;
+
+	constructor(code: number, reason: string) {
+		super(reason);
+		this.name = "StreamFailure";
+		this.code = code;
+	}
+}
+
 export const CloseCode = {
 	normal: 1000,
 	internal: 1011,

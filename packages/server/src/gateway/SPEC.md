@@ -27,7 +27,7 @@ unix socket only ([[submodule-server-host]] § Gateway).
   `spawnerSetting.ts`), a stop on SIGINT / SIGTERM; `gatewayClaimUrl` is
   `<origin>/gateway/claim#k=<token>&fp=<linkFingerprint>` (`RunningGateway.linkFingerprint`, so the claim
   page checks the key that answers, as on a host).
-- **Allowed deps:** `host` (its HTTP layer only: `listen` with https and renewal swaps, `certifiedServer`
+- **Allowed deps:** `host` (its HTTP layer only: `cleanStart`, `listen` with https and renewal swaps, `certifiedServer`
   for each person's port on the same certificate, the request guard, `forwardedRequest`,
   `createAccessRoutes` over the gateway's own people state, `cookieValue`), `people` (the flows, the store,
   `createPeopleState`, the link and signed-principal codec), `spawner`, `tls` (the

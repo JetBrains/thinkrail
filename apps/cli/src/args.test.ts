@@ -41,6 +41,7 @@ describe("parseSubcommand", () => {
 		expect(bootsHost(["relay"])).toBe(false);
 		expect(bootsHost([])).toBe(true);
 		expect(bootsHost(["serve"])).toBe(true);
+		expect(bootsHost(["serve", "--public", "--install"])).toBe(false);
 		expect(bootsHost(["gateway"])).toBe(true);
 		expect(bootsHost(["claim-link"])).toBe(false);
 		expect(bootsHost(["update"])).toBe(false);
@@ -182,6 +183,24 @@ describe("parseServeArgs", () => {
 		expect(() => parseServeArgs(["repo"])).toThrow("Unknown option");
 	});
 
+	test("a public host, gateway or relay refuses the ports it cannot be reached at", () => {
+		for (const port of ["0", "80"]) {
+			const domain = ["--domain", "a.example"];
+			expect(() => parseServeArgs(["--public", ...domain, "--port", port])).toThrow(
+				`Invalid --port: ${port}`,
+			);
+			expect(() =>
+				parseServeArgs(["--public", ...domain, "--relay", "--relay-port", port]),
+			).toThrow(`Invalid --relay-port: ${port}`);
+			expect(() => parseGatewayArgs(["--public", ...domain, "--port", port])).toThrow(
+				`Invalid --port: ${port}`,
+			);
+			expect(() => parseRelayArgs([...domain, "--port", port])).toThrow(`Invalid --port: ${port}`);
+			expect(parseServeArgs(["--port", port]).port).toBe(Number(port));
+			expect(parseServeArgs(["--behind-proxy", "--port", port]).port).toBe(Number(port));
+		}
+	});
+
 	test("public URLs bracket IPv6 and leave the https port out", () => {
 		expect(
 			publicUrlsOf(
@@ -317,6 +336,7 @@ describe("parseRelayArgs", () => {
 			hostPorts: { first: 8443, last: 8542 },
 			identifiers: [],
 			install: false,
+			service: false,
 			verbose: false,
 			help: false,
 		});
@@ -359,9 +379,14 @@ describe("parseRelayArgs", () => {
 			"443",
 			"--host-ports",
 			"9000-9009",
+			"--service",
 			"--verbose",
 		]);
-		expect(parseRelayArgs(relayArgv(options).slice(1))).toEqual({ ...options, install: false });
+		expect(parseRelayArgs(relayArgv(options).slice(1))).toEqual({
+			...options,
+			install: false,
+			service: true,
+		});
 	});
 });
 

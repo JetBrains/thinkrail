@@ -69,23 +69,25 @@ as a DNS name and Let's Encrypt omits the CN from IP certificates anyway.
 
 ## Certificate manager
 
-`createCertificateManager({ identifiers, directoryUrl, profile?, store, acme, now?, schedule?, random? })`.
+`createCertificateManager({ identifiers, directoryUrl, profile?, store, acme, waitForFirst?, now?, schedule?, random? })`.
 Identifiers are validated and canonicalised first (RFC 5952 IPv6, lower-case hostnames with a dot, no
 wildcard — http-01 cannot prove one); an invalid list throws `TypeError`.
 
 - **Profile:** `shortlived` when any identifier is an IP address (Let's Encrypt issues IP certificates only
   under it, valid about 160 h), else the CA's default, unless `profile` says otherwise.
-- **Storage:** `<dir>/<name>.pem` (chain, 0644) and `<name>.key` (PKCS#8, 0600), written atomically key
-  first; `<name>` is the first identifier with characters outside `[A-Za-z0-9.-]` replaced by `_`, plus an
+- **Storage:** `<dir>/<name>.pem` (0600) holds the PKCS#8 key and then the chain, replaced in one step, so a
+  write that fails leaves the previous pair whole; `<name>` is the first identifier with characters outside `[A-Za-z0-9.-]` replaced by `_`, plus an
   8-hex hash of the directory URL for any directory but Let's Encrypt production, so a staging certificate
   is never served as a production one. A stored pair is used only when the key matches the certificate and
   its SANs cover every identifier; otherwise it is replaced. `account.json` (`{ version: 1, key: <JWK> }`,
   0600) holds the account key; an unreadable one is set aside as `.corrupt-<epoch>` and a new account made.
 - **Start:** loads the stored pair, obtains one if it is missing or due, and resolves with `current()`. It
-  rejects with the failure only when there is nothing to serve; the retry is scheduled either way.
+  rejects with the failure only when there is nothing to serve; the retry is scheduled either way. With
+  `waitForFirst` it logs the failure and the next try and resolves once a retry succeeds (null after `stop()`):
+  a service manager starts a process that ended again within seconds, which would forget the backoff and order anew.
 - **Renewal:** due once less than a third of the validity remains; checked every hour ±10 % (jitter, so
   hosts do not renew in step). Each renewal uses a new P-256 certificate key.
-- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After`; a success
+- **Backoff:** after a failure, 1 min doubling to 6 h, never sooner than the CA's `Retry-After`, however long (a wait past one timer's limit runs over several); a success
   resets it. A failure never deletes or overwrites the stored or served certificate, even an expired one,
   which stays served until a renewal succeeds. A certificate that cannot be written is still served from
   memory, so a full disk never burns the CA's duplicate-certificate limit.
