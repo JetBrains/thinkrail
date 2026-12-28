@@ -298,6 +298,37 @@ describe("a page behind a team gateway", () => {
 		expect(sessionStorage.length).toBe(0);
 	});
 
+	test("a message the chat shows as arrived does not come back, one still on its way does", async () => {
+		openChats("a");
+		const { appendUserMessage, handlePiEvent } = useAppStore.getState();
+		const arrived = appendUserMessage("a", "tell me a story");
+		handlePiEvent(
+			{
+				type: "message_start",
+				message: { role: "user", content: "tell me a story", timestamp: 1 },
+			},
+			"a",
+		);
+		const onItsWay = appendUserMessage("a", "tell me a story");
+		stop = watchAccess(MEMBER_PAGE, {
+			reload,
+			leave: () => [
+				{ sessionId: "a", text: "tell me a story", sentAt: 1, mayHaveRun: true, turnId: arrived },
+				{ sessionId: "a", text: "tell me a story", sentAt: 2, mayHaveRun: true, turnId: onItsWay },
+			],
+		});
+		welcome(MEMBER);
+		host = ANONYMOUS;
+		await drop();
+		leavePage();
+		stop();
+
+		openChats();
+		stop = watchAccess(MEMBER_PAGE, { reload });
+		openChats("a");
+		expect(draftOf("a")).toBe("tell me a story");
+	});
+
 	test("what was typed on a chat's Plan page returns there, but not when it is a message already sent", async () => {
 		stop = watchAccess(MEMBER_PAGE, {
 			reload,

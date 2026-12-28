@@ -10,6 +10,7 @@ export interface UnansweredMessage {
 	readonly sentAt: number;
 	readonly mayHaveRun: boolean;
 	readonly fromPlan?: boolean;
+	readonly turnId?: string;
 }
 
 interface UnsentText {
@@ -87,12 +88,22 @@ function write(owner: string, chats: ReadonlyMap<string, UnsentText>): void {
 	} catch {}
 }
 
+const hasArrived = ({ sessionId, turnId }: UnansweredMessage): boolean =>
+	turnId !== undefined &&
+	useAppStore
+		.getState()
+		.sessions[sessionId]?.turns.some(
+			(turn) => turn.id === turnId && turn.kind === "user" && !turn.optimistic,
+		) === true;
+
 export function keepUnsentText(owner: string, unanswered: readonly UnansweredMessage[]): void {
 	const { sessions, returnPromptToComposer } = useAppStore.getState();
 	const chats = read(owner);
 	const add = (sessionId: string, unsent: UnsentText) =>
 		chats.set(sessionId, joined(chats.get(sessionId), unsent));
-	for (const { sessionId, text, sentAt, mayHaveRun: ran } of unanswered) {
+	for (const message of unanswered) {
+		if (hasArrived(message)) continue;
+		const { sessionId, text, sentAt, mayHaveRun: ran } = message;
 		const notice: SendNotice = { kind: ran ? "unanswered" : "unreachable" };
 		if (sessions[sessionId]) {
 			returnPromptToComposer(sessionId, { text, attachments: [], sentAt, notice });

@@ -690,7 +690,14 @@ export default function ChatView({
 					? "session.followUp"
 					: "session.prompt";
 		getTransport()
-			.request(method, params, { message: { text, sentAt, mayHaveRun: mayHaveRun(previous) } })
+			.request(method, params, {
+				message: {
+					text,
+					sentAt,
+					mayHaveRun: mayHaveRun(previous),
+					...(sentTurnId ? { turnId: sentTurnId } : {}),
+				},
+			})
 			.catch((err) => {
 				if (
 					settleRefusedSend(sessionId, err, { text, attachments, sentAt, sentTurnId, previous })

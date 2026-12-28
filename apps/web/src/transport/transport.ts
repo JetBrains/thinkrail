@@ -130,6 +130,7 @@ export interface SentMessage {
 	readonly sentAt: number;
 	readonly mayHaveRun: boolean;
 	readonly fromPlan?: boolean;
+	readonly turnId?: string;
 }
 
 export interface RequestOptions {
@@ -304,6 +305,7 @@ export class WsTransport {
 					sentAt: message?.sentAt ?? deadline - DEFAULT_TIMEOUT_MS,
 					mayHaveRun: (isMessage && sent) || message?.mayHaveRun === true,
 					...(message?.fromPlan ? { fromPlan: true } : {}),
+					...(message?.turnId ? { turnId: message.turnId } : {}),
 				},
 			];
 		});

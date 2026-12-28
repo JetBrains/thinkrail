@@ -74,7 +74,7 @@ page loads again: the gateway signs it in and hands it back to the same route ([
 Whether a page is behind a gateway counts from the answer that signed it in, never from the program that answers
 after the outage. `unsentText.ts` carries the text over: as the page goes (`pagehide`: until then it stays usable and connected, so nothing
 typed meanwhile is lost and a cancelled load costs nothing; one is tried again after 30 s, then after twice as long each time, so a slow load can finish), each chat's draft, what is typed in its Plan page's message box (it returns there), and the messages that
-got no answer, in the order they were sent, go to this tab's `sessionStorage` under the host and person they belong to, and they return to that
+got no answer (not one the chat already shows as taken by the host), in the order they were sent, go to this tab's `sessionStorage` under the host and person they belong to, and they return to that
 chat's message box when it opens (also on a page that learns who it is only after it connected), with the notice they had, the "may have run" warning when the host may have taken one, or else that it was not sent. Another person
 who signs in to the tab does not get them: the text returns only once the connection itself names the same person as whoami. *Known limit:* attached images and files, and text typed in dialogs, are
 lost with the load, and so is a text too big for the tab's storage; the shorter ones are kept. A new chat without a
