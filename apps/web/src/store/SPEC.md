@@ -553,7 +553,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   Transport flushes a pending batch before delivering any later response or non-Pi push, preserving the
   revision fence's received-message ordering. **Only uncontested idle sends enter the transcript
   optimistically** (`ChatView.onSubmit` → `appendUserMessage`); the last-turn echo dedup below is
-  sufficient precisely because nothing intervenes before the echo. A **potentially queued send (`steer`/`followUp`,
+  sufficient because only labelled extension notices can intervene before the echo: Pi persists a custom message
+  sent while the prompt starts ahead of the user message, so the echo skips those rows and moves the bubble
+  after them. A **potentially queued send (`steer`/`followUp`,
   Interrupt, or `session.prompt` dispatched while streaming, busy with admission or showing queued input)
   never appends a turn**: its text lives in `queue` (folded verbatim from the host-projected
   `queue_update`, seeded from the summary at hydration), alongside the optional conservative `hasImages`

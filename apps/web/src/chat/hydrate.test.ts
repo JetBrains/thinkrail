@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TranscriptMessage } from "@thinkrail/contracts";
 import { opensChatRound, TODO_NUDGE_PREFIX, TOOL_RESPONSE_CUSTOM_TYPE } from "@thinkrail/contracts";
+import { EMPTY_RUNTIME, reduceSessionEvent } from "@/store";
 import { messagesToRuntime } from "./hydrate";
 import { deriveRows, opensRound } from "./rows";
 import { readRunDetails } from "./tools/subagent/runDetails";
@@ -223,7 +224,7 @@ test("turnIdByMessageIndex maps each message's position to its own turn id, null
 			role: "custom",
 			customType: "someone-elses-extension",
 			content: "hello",
-			display: true,
+			display: false,
 			timestamp: 3,
 		},
 		{ role: "user", content: "again", timestamp: 4 },
@@ -503,18 +504,62 @@ test("a response message with malformed details is ignored — the guard validat
 	expect(Object.keys(toolResponses)).toHaveLength(0);
 });
 
-test("unknown custom messages are ignored entirely", () => {
-	const { turns, toolResponses } = messagesToRuntime([
-		{
+test("an unknown custom message shows as a labelled notice, live and after reload, only when displayed", () => {
+	const custom = (content: unknown, display = true) =>
+		({
 			role: "custom",
 			customType: "someone-elses-extension",
-			content: "hello",
-			display: true,
+			content,
+			display,
 			timestamp: 1,
-		},
-	] as unknown as Message[]);
-	expect(turns).toHaveLength(0);
-	expect(Object.keys(toolResponses)).toHaveLength(0);
+		}) as unknown as Message;
+	const messages = [
+		custom("hello"),
+		custom([
+			{ type: "text", text: "hello " },
+			{ type: "image", data: "aGk=", mimeType: "image/png" },
+			{ type: "text", text: "blocks" },
+		]),
+		custom("hidden", false),
+	];
+	const hydrated = messagesToRuntime(messages);
+	const live = messages.reduce(
+		(runtime, message) => reduceSessionEvent(runtime, { type: "message_end", message }),
+		EMPTY_RUNTIME,
+	);
+	for (const { turns, toolResults } of [hydrated, live])
+		expect(deriveRows(turns, toolResults, false)).toMatchObject([
+			{ kind: "system", text: "hello", label: "someone-elses-extension" },
+			{ kind: "system", text: "hello blocks", label: "someone-elses-extension" },
+		]);
+	expect(hydrated.turnIdByMessageIndex).toEqual([
+		hydrated.turns[0]?.id ?? null,
+		hydrated.turns[1]?.id ?? null,
+		null,
+	]);
+});
+
+test("a notice posted while the prompt starts goes before the one user bubble, as after reload", () => {
+	const notice = {
+		role: "custom",
+		customType: "someone-elses-extension",
+		content: "checking the prompt",
+		display: true,
+		timestamp: 2,
+	} as Message;
+	const user = { role: "user" as const, content: "hello", timestamp: 3 };
+	const { turns } = messagesToRuntime([{ ...user, timestamp: 1 }]);
+	const live = (
+		[
+			{ type: "message_end", message: notice },
+			{ type: "message_start", message: user },
+		] as const
+	).reduce(reduceSessionEvent, { ...EMPTY_RUNTIME, turns, isStreaming: true });
+
+	expect(live.turns).toEqual(
+		messagesToRuntime([notice, user]).turns.map((turn) => ({ ...turn, id: expect.any(String) })),
+	);
+	expect(live.turns[1]?.id).toBe(turns[0]?.id);
 });
 
 test("a compaction summary becomes its own turn without claiming a jump anchor", () => {
@@ -613,6 +658,13 @@ test("the host's opensChatRound opens a round exactly where the chat's opensRoun
 		commandInRun: completion("run"),
 		subagentWakes: subagent("wake"),
 		subagentInRun: subagent("run"),
+		extensionNotice: {
+			role: "custom",
+			customType: "someone-elses-extension",
+			content: "hello",
+			display: true,
+			timestamp: 2,
+		},
 		assistant: { role: "assistant", content: [{ type: "text", text: "hi" }], timestamp: 3 },
 	};
 	const opens = Object.fromEntries(
@@ -632,6 +684,7 @@ test("the host's opensChatRound opens a round exactly where the chat's opensRoun
 		commandInRun: false,
 		subagentWakes: true,
 		subagentInRun: false,
+		extensionNotice: false,
 		assistant: false,
 	});
 });

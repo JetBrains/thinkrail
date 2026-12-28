@@ -51,9 +51,8 @@ test("live and hydrated command completion messages produce the same historical 
 	expect(live.toolResults).toBe(EMPTY_RUNTIME.toolResults);
 });
 
-test("invalid and unknown custom notices keep their prior ignored behavior in both paths", () => {
+test("invalid completion notices are ignored in both paths", () => {
 	for (const ignored of [
-		{ ...message, customType: "unknown-custom" },
 		{ ...message, details: { ...details, finishedAt: undefined } },
 		{ ...message, details: { ...details, status: "running" } },
 		{ ...message, display: false },

@@ -1086,8 +1086,8 @@ re-opened transcripts provider-valid.
     host also hints: for a user-started run with a budgeted section, the prompt is searched against the
     catalog and up to 3 **unlisted** skills matched distinctively — a matched term in at most 5% of the
     catalog that is in the skill's name, or two such terms — come back as `before_agent_start`'s
-    `message`, a persisted `thinkrail/skill-hint` custom message (`display: false`; the web ignores
-    unknown custom types) whose `details.skills` names them. It lands in the history tail after the
+    `message`, a persisted `thinkrail/skill-hint` custom message (`display: false`, so the web
+    ignores it) whose `details.skills` names them. It lands in the history tail after the
     user turn, so the cached prefix is untouched. A skill is not hinted again while an earlier hint
     naming it is still in pi's compaction-aware context (`buildContextEntries`), so the rule survives a
     reload or restart and lapses only once compaction summarizes that hint away. A `/skill:` prompt

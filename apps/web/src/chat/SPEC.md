@@ -402,6 +402,10 @@ with **Open compare**. The compact card (user-run card) shows the state without 
 - `planDecision` — a `plan-decision` custom message: the user's decision as a user-lane line ("You →
   Implement the plan here · <file>"). `here` wakes the chat, so it opens a round (`opensRound`, the twin of
   contracts' `opensChatRound`); `worker` and `aside` never wake it and are asides like `userAgentRun`.
+- `system` with a `label` — a custom message of a type ThinkRail does not know (an extension's
+  `pi.sendMessage`), so a run it starts has a visible reason. The plain extension-notice row shows its
+  text, unformatted, under the `customType`; only for `display: true` (`isExtensionNoticeMessage`). It does
+  not open a round: the message does not say whether it woke the agent.
 - `reviewFix` — a `todo-review-fix` custom message (#363): a plan-review verdict's fix request the host
   delivers to the worker chat as **structured `ReviewFixDetails`** (not a synthetic user turn), and the
   user's override of a review loop finding (`override` in its details; the summary reads "Fix this reviewer
@@ -1078,7 +1082,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   rendering); `subagent-completion` **becomes its own `subagentCompletion` turn** (the result
   row is transcript-positioned, so it maps its message index too); `subagent-user-run` its own
   `userAgentRun` turn (same positioning); `todo-review-fix` **becomes its own
-  `reviewFix` turn** (same positioning); unknown customTypes are ignored. No
+  `reviewFix` turn** (same positioning); any other type with `display: true` becomes a
+  labelled `system` turn, and a hidden message or a malformed typed one is ignored. No
   store/transport/highlighter.
 - **Composer focus on arrival** (`composerFocusRequest`, see `store/SPEC.md`): `ChatView` subscribes to
   `selectComposerFocusRequested` for its own chat. When it holds, the view serves the request
@@ -2756,7 +2761,6 @@ subagent progress or tool-result rewriting is needed for the header count.
 contracts guard in both live reduction and hydration and carrying the message `timestamp`. Its row
 (`BackgroundCommandResult`) renders the terminal summary and bounded output as escaped plain text, never
 Markdown or live authority.
-Unknown custom messages retain their existing behavior.
 
 ## Boundary
 

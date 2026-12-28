@@ -5,6 +5,7 @@ import {
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isExtensionNoticeMessage,
 	isPeerReportMessage,
 	isPeerTaskMessage,
 	isPlanDecisionMessage,
@@ -166,6 +167,14 @@ export function messagesToRuntime(
 				details: message.details,
 				text: customMessageText(message.content),
 				timestamp: message.timestamp,
+			});
+		} else if (isExtensionNoticeMessage(message)) {
+			turnId = transcriptTurnId(message, index, options);
+			turns.push({
+				kind: "system",
+				id: turnId,
+				text: customMessageText(message.content),
+				label: message.customType,
 			});
 		}
 		turnIdByMessageIndex.push(turnId);
