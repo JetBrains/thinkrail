@@ -66,6 +66,37 @@ describe("authorize", () => {
 		expect(allowed(chat, "fs.readDir", { workspaceId: "w1", path: "" })).toBe(false);
 	});
 
+	test("a prompter settles a workspace but cannot remove it or close its project", () => {
+		const prompter = person({ role: "prompter", on: "host" });
+		const full = person({ role: "full", on: "host" });
+		expect(allowed(prompter, "workspace.settle", { id: "w1" })).toBe(true);
+		for (const [method, id] of [
+			["project.close", "p1"],
+			["workspace.remove", "w1"],
+			["workspace.removeSettled", "w1"],
+		] as const) {
+			expect([method, allowed(prompter, method, { id })]).toEqual([method, false]);
+			expect([method, allowed(full, method, { id })]).toEqual([method, true]);
+		}
+	});
+
+	test("a prompter of the whole host drafts a PR but cannot push, merge or delete a remote branch", () => {
+		const prompter = person({ role: "prompter", on: "host" });
+		const full = person({ role: "full", on: "host" });
+		expect(allowed(prompter, "pr.generate", { workspaceId: "w1", sessionId: "s1" })).toBe(true);
+		for (const method of [
+			"workspace.push",
+			"workspace.deleteRemoteBranch",
+			"pr.open",
+			"pr.ready",
+			"pr.reopen",
+			"pr.merge",
+		]) {
+			expect([method, allowed(prompter, method, { workspaceId: "w1" })]).toEqual([method, false]);
+			expect([method, allowed(full, method, { workspaceId: "w1" })]).toEqual([method, true]);
+		}
+	});
+
 	test("a viewer of one chat reads it and nothing else", () => {
 		const viewer = person({ role: "viewer", on: { kind: "session", id: "s1" } });
 		expect(allowed(viewer, "session.getMessages", { sessionId: "s1", workspaceId: "w1" })).toBe(

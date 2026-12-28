@@ -39,6 +39,7 @@ function model(
 		settled: false,
 		removable: true,
 		reviewActions: true,
+		allows: () => true,
 		...extra,
 	});
 }
@@ -241,6 +242,7 @@ test("the resolved review wins over the status review and names the noun", () =>
 		settled: false,
 		removable: true,
 		reviewActions: true,
+		allows: () => true,
 	});
 	expect(m.noun).toBe("MR");
 	expect(ids(m.review).primary).toBe("settle");
@@ -302,4 +304,24 @@ test("a branch that is its own base never acts on a same-named PR (a fork's, for
 		secondary: [],
 	});
 	expect(ids(model({ ...onBase, review: pr("closed") }).review).secondary).toEqual(["remove"]);
+});
+
+test("without push and PR access only the steps that stay in the workspace are offered", () => {
+	const guest = { allows: () => false };
+	const unpublishedBranch = model({ published: false }, guest, uncounted);
+	expect(unpublishedBranch.remote.value).toEqual({ kind: "unpublished" });
+	expect(ids(unpublishedBranch.remote)).toEqual({ primary: null, secondary: [] });
+	expect(ids(unpublishedBranch.review)).toEqual({ primary: null, secondary: [] });
+	expect(ids(model({ ahead: 1, behind: 2 }, guest).remote).primary).toBe("sync");
+	expect(ids(model({ provider: "gitlab" }, guest).review)).toEqual({
+		primary: null,
+		secondary: [],
+	});
+	for (const review of [openPr({ draft: true }), openPr({ mergeState: "clean" })]) {
+		expect(ids(model({ review }, guest).review)).toEqual({ primary: null, secondary: [] });
+	}
+	expect(ids(model({ review: pr("closed") }, guest).review)).toEqual({
+		primary: "settle",
+		secondary: [],
+	});
 });

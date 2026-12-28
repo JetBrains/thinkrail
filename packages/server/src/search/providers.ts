@@ -305,7 +305,7 @@ export function searchTranscripts(
 
 export function searchPlans(
 	workspaces: readonly Pick<Workspace, "id" | "projectId" | "worktreePath">[],
-	plans: (root: string) => StoredPlanFile[],
+	plans: (root: string) => readonly StoredPlanFile[],
 	knownSessions: ReadonlySet<string>,
 	input: ProviderInput,
 	history: HistoryState,

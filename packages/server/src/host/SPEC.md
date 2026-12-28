@@ -95,7 +95,9 @@ to its handler), so a listener's `fetch` and a request the relay forwarded (§ R
 - **Tailscale mode** (`requestAccess`, `tailnetIdentity.ts`), only while the setting is on and nothing
   above matched: a request whose TCP peer (`requestIP`, never a forwarded-for header) is a tailnet
   address is asked about through LocalAPI WhoIs, at most once per 30 s per peer IP (answers, failures
-  included, are cached; at most 1024 IPs); with serve trust on, a loopback peer's `tailscale serve`
+  included, are cached; at most 1024 IPs). A peer at one of this machine's own addresses
+  (`networkInterfaces`) stays anonymous and is never asked about: WhoIs would name the machine's login, and
+  any OS user's program here can connect from that address. With serve trust on, a loopback peer's `tailscale serve`
   headers name the login instead. Serve trust is a separate admin switch, because loopback is no
   credential ([[remote-access]] Decision 3): any local process, or another reverse proxy in front of the
   host, can send those headers to it. The login goes through [[submodule-server-people]]'s
@@ -416,6 +418,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
 - **History search.** `history.search` answers, counts and pages only transcripts of chats the principal
   reads (the `session.list` rule), and refuses a scope that names anything but its own kind's id
   (`assertHistoryScope`): authorization checks the ids a request names, the search follows its `kind`.
+- **Search palette.** `search.query`'s transcript and plan groups reach past the context the request names,
+  so `searchAudience` gives the search service the same per-session rule ([[submodule-server-search]]).
 - **Lasting approvals.** The host installs people's `guestApprovals` as the agent's `GuestApprovalStore`
   (`setGuestApprovalStore`, reset on stop), so the owner's "allow for this guest in this chat" outlives a
   restart and ends with the grant ([[submodule-server-people]]).
@@ -1451,7 +1455,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   history index's `sessions()`, `specSnapshot` and `listStoredPlans`, plus `listWorkspaces` (without diff
   stats) to provision a project's missing Default record and `ensureWatch(id, { prewarm: true })` to watch
   the root a query resolved, and `fs`'s `classifyBytes` as Find in Files' text check; a query carries no client state — the handler passes only the connection's
-  audience (`{ chats: seesChats(protocolVersion) }`). `search.text` is the one stateful request: the
+  audience (`searchAudience`: `{ chats: seesChats(protocolVersion) }`, plus `readsSession` for a principal
+  who does not read the whole host). `search.text` is the one stateful request: the
   handler passes the socket's `clientKey`, so the service supersedes an older `seq` and aborts the client's
   previous run; a closed socket cancels its run and a reaped client is forgotten. Find in Files' batches
   ride the **addressed** `search.textResults` push: `createServer` installs `setSearchTextPublisher`, which

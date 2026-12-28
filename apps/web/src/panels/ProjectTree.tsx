@@ -76,6 +76,7 @@ import {
 	type SettledReason,
 	selectActiveWorkspace,
 	selectActiveWorkspaceProjectId,
+	selectAllows,
 	selectAutoSettledCounts,
 	selectMayAddProjects,
 	selectProjectIsRunning,
@@ -276,8 +277,15 @@ export function ProjectTree({
 		return () => clearTimeout(timer);
 	}, [autoSettledKey]);
 
+	const accessPrincipal = useAppStore((s) => s.accessPrincipal);
 	const removalCandidates = selectSettledRemovalCandidates(
-		{ ...partitionState, settledRemovalDays, protocolVersion, sessionStateSnapshotInstalled },
+		{
+			...partitionState,
+			settledRemovalDays,
+			protocolVersion,
+			sessionStateSnapshotInstalled,
+			accessPrincipal,
+		},
 		now,
 	);
 
@@ -944,6 +952,7 @@ function ProjectRow({
 	const Folder = isSelected ? RiFolderFill : RiFolderLine;
 	const [menuOpen, setMenuOpen] = useState(false);
 	const [confirmOpen, setConfirmOpen] = useState(false);
+	const canClose = useAppStore((s) => selectAllows(s, "project.close", { projectId: project.id }));
 	const openingDialogRef = useRef(false);
 	const closeConfirmedRef = useRef(false);
 	const {
@@ -1039,6 +1048,7 @@ function ProjectRow({
 							return;
 						}
 						if (key === "delete") {
+							if (!canClose) return;
 							event.preventDefault();
 							setConfirmOpen(true);
 							return;
@@ -1145,16 +1155,18 @@ function ProjectRow({
 							{t("common.rename")}
 						</ContextMenuItem>
 					) : null}
-					<ContextMenuItem
-						data-testid="project-menu-close"
-						onSelect={(event) => {
-							event.preventDefault();
-							openDialogAfterMenu(() => setConfirmOpen(true));
-						}}
-					>
-						<X />
-						{t("panels.projectTree.closeProject")}
-					</ContextMenuItem>
+					{canClose ? (
+						<ContextMenuItem
+							data-testid="project-menu-close"
+							onSelect={(event) => {
+								event.preventDefault();
+								openDialogAfterMenu(() => setConfirmOpen(true));
+							}}
+						>
+							<X />
+							{t("panels.projectTree.closeProject")}
+						</ContextMenuItem>
+					) : null}
 				</ContextMenuContent>
 			</ContextMenu>
 			<ConfirmDialog
@@ -1227,6 +1239,10 @@ function WorkspaceRow({
 	const t = useT();
 	const treeKeys = useTreeKeys();
 	const isDefault = isDefaultWorkspace(workspace);
+	const mayRemove = useAppStore((s) =>
+		selectAllows(s, "workspace.remove", { workspaceId: workspace.id }),
+	);
+	const canRemove = !isDefault && mayRemove;
 	const isExternal = isExternalWorkspace(workspace);
 	const isSettled = settled !== null;
 	const Icon = isActive
@@ -1383,7 +1399,7 @@ function WorkspaceRow({
 							const key = treeRowKey(event.nativeEvent, treeKeys);
 							if (key === "menu") setMenuOpen(true);
 							else if (key === "rename" && canRename) startRename();
-							else if (key === "delete" && !isDefault) setConfirmOpen(true);
+							else if (key === "delete" && canRemove) setConfirmOpen(true);
 							else return;
 							event.preventDefault();
 						}}
@@ -1497,7 +1513,7 @@ function WorkspaceRow({
 									{t("panels.projectTree.settle")}
 								</DropdownMenuItem>
 							) : null}
-							{!isDefault && (
+							{canRemove && (
 								<>
 									<DropdownMenuSeparator />
 									<DropdownMenuItem

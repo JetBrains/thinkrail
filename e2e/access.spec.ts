@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
-import { closeSettings, openAppFresh, openSettingsSection } from "./fixtures/app";
+import { closeSettings, openAppFresh, openSettingsSection, PHONE_VIEWPORT } from "./fixtures/app";
 import { ANONYMOUS_STORAGE_STATE } from "./fixtures/owner";
 import { E2E_SCREENSHOT_DIR } from "./fixtures/paths";
 import { fakeTailscaleServe } from "./fixtures/tailscaleServe";
@@ -162,6 +162,60 @@ test("the owner invites a prompter, approves her device by its code, and revokin
 		await shot(olya, "locked");
 	} finally {
 		await olyaContext.close();
+	}
+});
+
+test("an owner learns of a request for access from a toast and the Settings badge, on a phone too", async ({
+	browser,
+	page,
+}) => {
+	await openAppFresh(page);
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("access.spec needs the project's host baseURL");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	const phoneContext = await browser.newContext({
+		baseURL,
+		viewport: PHONE_VIEWPORT,
+		hasTouch: true,
+		isMobile: true,
+	});
+	const samContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE, baseURL });
+	try {
+		const phone = await phoneContext.newPage();
+		await phone.goto("/");
+		await expect(phone.getByTestId("mobile-tab-settings")).toBeVisible();
+		await expect(page.getByTestId("access-requests-badge")).toHaveCount(0);
+
+		const invite = await wire.request("access.invite", { role: "prompter", requireApproval: true });
+		const { linkFingerprint } = await wire.request("access.state", {});
+		const sam = await samContext.newPage();
+		await sam.goto(`/join#${new URLSearchParams({ k: invite.token, fp: linkFingerprint })}`);
+		await sam.getByTestId("access-person-name").fill("Sam");
+		await sam.getByTestId("access-device-name").fill("Sam's laptop");
+		await sam.getByTestId("access-submit").click();
+		await expect(sam.getByTestId("access-join-code")).toBeVisible();
+
+		for (const owner of [page, phone]) {
+			await expect(owner.getByTestId("access-requests-badge")).toHaveText("1");
+			const toast = owner.getByTestId("toast").filter({ hasText: "Sam asks for access" });
+			await expect(toast).toHaveCount(1);
+			await toast.getByTestId("toast-action").click();
+			await expect(owner.getByTestId("settings-people-badge")).toHaveText("1");
+			await expect(owner.getByTestId("access-pending")).toContainText("Sam");
+			await expect(toast).toHaveCount(0);
+		}
+		await page.getByTestId("access-pending").getByTestId("access-approve").click();
+		for (const owner of [page, phone]) {
+			await expect(owner.getByTestId("access-requests-badge")).toHaveCount(0);
+			await expect(owner.getByTestId("settings-people-badge")).toHaveCount(0);
+		}
+		await expect(sam.getByTestId("connection-status")).toHaveAttribute("data-status", "connected", {
+			timeout: 15_000,
+		});
+	} finally {
+		await samContext.close();
+		await phoneContext.close();
+		wire.close();
 	}
 });
 

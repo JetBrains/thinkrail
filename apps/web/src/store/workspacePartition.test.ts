@@ -547,6 +547,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				settledRemovalDays,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
 				sessionStateSnapshotInstalled,
+				accessPrincipal: null,
 			},
 			NOW,
 		).map((row) => row.workspace.id);
@@ -562,6 +563,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				settledRemovalDays: 30,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION - 1,
 				sessionStateSnapshotInstalled: true,
+				accessPrincipal: null,
 			},
 			NOW,
 		),

@@ -1,3 +1,4 @@
+import { networkInterfaces } from "node:os";
 import type { AccessTailscaleStatus } from "@thinkrail/contracts";
 import type { TailnetIdentity } from "../people";
 import {
@@ -33,10 +34,18 @@ const fromWhois = (whois: TailscaleWhois | null): TailnetIdentity | null =>
 		? { loginName: whois.loginName, displayName: whois.displayName, nodeName: whois.nodeName }
 		: null;
 
-/** Asks LocalAPI who a tailnet peer is, at most once per 30 s per peer address. */
+const hostAddresses = (): string[] =>
+	Object.values(networkInterfaces()).flatMap((entries) =>
+		(entries ?? []).map((entry) => entry.address),
+	);
+
+/** Asks LocalAPI who a tailnet peer is, at most once per 30 s per peer address; this machine's own addresses are nobody. */
 export function createTailnetIdentifier(
 	localApi: LocalApi,
-	now: () => number = Date.now,
+	{
+		now = Date.now,
+		ownAddresses = hostAddresses,
+	}: { now?: () => number; ownAddresses?: () => readonly string[] } = {},
 ): TailnetIdentifier {
 	const detect = createTailscaleDetector({ localApi, now });
 	const whoisByIp = new Map<string, { at: number; answer: Promise<TailnetIdentity | null> }>();
@@ -61,7 +70,11 @@ export function createTailnetIdentifier(
 			const served = trustServe ? identityFromServeHeaders(headers, peer.address) : null;
 			if (served) return { loginName: served.loginName, displayName: served.displayName };
 			const address = tailnetWhoisAddress(peer.address, peer.port);
-			return address ? whois(address.slice(0, address.lastIndexOf(":")), address) : null;
+			if (!address) return null;
+			const fromHere = ownAddresses().some(
+				(own) => tailnetWhoisAddress(own, peer.port) === address,
+			);
+			return fromHere ? null : whois(address.slice(0, address.lastIndexOf(":")), address);
 		},
 		status: detect,
 	};

@@ -2090,7 +2090,10 @@ a project picker, the prompt hero, and the reused
   welcome for an admin and kept by `access.changed`; the section asks once more on mount when it is
   missing, with Retry). Groups: **Invite** (rows *Invite a person* and *Add one of your devices*, each
   opening `InviteDialog`); **Waiting for approval** (each pending join with its six-digit code, Approve and
-  Deny); **People**, owner first (rename; role menu and remove for everyone but the owner person);
+  Deny; an owner elsewhere in the app learns of it through `accessRequests`: `useAccessRequestBadge` puts the
+  count of `selectWaitingJoins` on both shells' Settings control and on this section's tab, and
+  `useAccessRequestNotice`, mounted by both shells, raises one info toast per new request with **Review** —
+  one slot, so a second request replaces it; it leaves when nobody waits or the section is open); **People**, owner first (rename; role menu and remove for everyone but the owner person);
   **Devices**, one subheading per person, each device with when it was added and last seen, rename and
   revoke; **Open invites** with Cancel; **Remote access** (from `RELAY_PROTOCOL_VERSION`, `RelaySettings` over
   the props-driven `RelayPanel`, [[submodule-server-host]] § Relay): *Make reachable through my relay* — the
@@ -2607,7 +2610,10 @@ own section. The kebab menu (`plan-menu`, a
   remote arm (Publish / Push N / Sync…) and review arm (Open PR / Create MR / Open draft PR / the
   disabled Merge-locally stub / Settle; on a v88 host Fix with agent / Ready / Merge PR for an open GitHub
   PR and Reopen / Delete remote branch after it) — unit-tested over the full scenario table, as are the
-  agent prompt texts it builds (`fixChecksPrompt`, `integratePrompt`). `useShipRunner`
+  agent prompt texts it builds (`fixChecksPrompt`, `integratePrompt`). `context.allows` drops an action
+  whose method (`SHIP_METHODS`: push, delete remote branch, open / ready / reopen / merge a PR, and remove the
+  workspace, all `execute`) the connection may not call, and the Plan pane hides its Open PR / Push updates controls by the
+  same `selectAllows`; the branch's state, Sync, Fix with agent and Settle stay. `useShipRunner`
   executes them and owns their dialogs: the shared `PrComposeDialog` (now also used for first-time
   creation from the topbar), `PrSetupDialog`, the diverged Sync dialog, the base-push confirmation,
   `MergePrDialog`, and the remote-branch deletion confirmation. The merge dialog and its toasts name the

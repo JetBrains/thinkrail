@@ -62,6 +62,9 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   corner). The owner names itself with `badgedName(t, name, badge)` — "Insights · 3 findings to look
   at", the name alone without a badge — for its accessible name and tooltip. One footnote for the rail
   icon and the chat header link, so they cannot drift.
+- **`WaitingCount.tsx`** — the filled pill for what waits for the user's own answer (the phone's Inbox
+  count, people asking for access); the caller places it and names its control with `badgedName`. Unlike
+  `CountBadge` it is meant to be noticed.
 - **`KeyHint.tsx`** — `KeyHint` (`@thinkrail/ui/keycaps`' caps plus a short label, the label also its
   tooltip), the footer vocabulary the search palette and Find in Files share. The caps are the ui
   primitive so a tooltip can render a chord too; callers derive the labels with `commands`'

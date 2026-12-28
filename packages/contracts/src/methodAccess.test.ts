@@ -74,6 +74,26 @@ describe("METHOD_POLICIES", () => {
 			expect([method, policyOf(method).access]).toEqual([method, "admin"]);
 	});
 
+	test("puts closing a project and removing a workspace at execute, and settling one at write", () => {
+		for (const method of ["project.close", "workspace.remove", "workspace.removeSettled"] as const)
+			expect([method, policyOf(method).access]).toEqual([method, "execute"]);
+		expect(policyOf("workspace.settle").access).toBe("write");
+	});
+
+	test("puts what reaches the remote repository with the host's login at execute, and a PR draft at write", () => {
+		const delivery: WsMethodName[] = [
+			"workspace.push",
+			"workspace.deleteRemoteBranch",
+			"pr.open",
+			"pr.ready",
+			"pr.reopen",
+			"pr.merge",
+		];
+		for (const method of delivery)
+			expect([method, policyOf(method).access]).toEqual([method, "execute"]);
+		expect(policyOf("pr.generate").access).toBe("write");
+	});
+
 	test("puts every people and device method at host admin", () => {
 		const access = (Object.keys(METHOD_POLICIES) as WsMethodName[]).filter(
 			(method) => method.startsWith("access.") && method !== "access.viewToken",

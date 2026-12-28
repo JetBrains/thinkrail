@@ -109,7 +109,8 @@ normalized session state, so it lists every chat that needs input, failed or fin
 open projects, most urgent first, named and located exactly as the palette names them, including chats
 in workspaces this client never opened. A row opens through the shared `paletteNavigator` (the
 workspace row loaded when missing, a deleting workspace refused); it requests no composer focus, since
-on a phone that would raise the keyboard. The tab badge counts the same list.
+on a phone that would raise the keyboard. The tab badge counts the same list. The Settings
+tab carries the count of people asking for access instead ([[submodule-web-panels]] `accessRequests`).
 
 ## Layout and tokens
 

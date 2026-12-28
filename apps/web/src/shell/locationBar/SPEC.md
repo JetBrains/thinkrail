@@ -162,6 +162,9 @@ ring, which a clip cannot cut, like the split buttons. Inside the
   through the shared `workspaceActions`; on a v88 host ▾ also holds **Reopen PR on GitHub** (closed) and
   **Delete remote branch…** (still published; a confirmation names `origin/<branch>` and promises the local
   branch stays).
+- **Who sees them.** `ShipSegments` hands `shipActions` what `selectAllows` answers for each of
+  `SHIP_METHODS`: a viewer or prompter reads the remote and PR state without Publish, Push, or the PR
+  actions, and may still ask the agent.
 - **An open GitHub PR** (v88 `details`) reads `Draft #N` in the neutral tone while a draft, and its chip's
   trailing glyph is the checks verdict (✕ failing, spinner running, ✓ passed — tooltip and accessible name
   carry the count and failing names) instead of the link icon. Its arm, in order: **Fix with agent**
