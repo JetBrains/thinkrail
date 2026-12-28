@@ -195,7 +195,6 @@ import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { SKILL_SEARCH_TOOL } from "./skillCatalog";
-import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
 	announceSubagentOwner,
 	foreignSubagentOwner,
@@ -205,6 +204,7 @@ import {
 	subagentOwnerChanged,
 	subagentSwitchGuard,
 } from "./subagentOwner";
+import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
 	assessRespondability,
 	breakdownApprover,
