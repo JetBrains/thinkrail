@@ -375,6 +375,32 @@ describe("file robustness", () => {
 		expect(await detect()).toEqual([]);
 	});
 
+	test("a wrong-type field is not a sign-in, and unknown fields are harmless", async () => {
+		put(join(home, ".claude", ".credentials.json"), {
+			claudeAiOauth: { refreshToken: "r", scopes: "user:inference" },
+		});
+		put(join(home, ".claude.json"), {
+			oauthAccount: { accountUuid: "u", billingType: "stripe_subscription" },
+		});
+		put(join(home, ".codex", "auth.json"), { tokens: { refresh_token: 5 } });
+		put(join(home, ".copilot", "config.json"), {
+			loggedInUsers: [null, 5, { login: 7 }, { login: " " }],
+		});
+		put(join(home, ".config", "github-copilot", "apps.json"), {
+			a: { user: "", oauth_token: 3 },
+			b: null,
+		});
+		put(join(home, ".kimi", "credentials", "kimi-code.json"), { refresh_token: ["x"] });
+		expect(await detect()).toEqual([]);
+		put(join(home, ".copilot", "config.json"), {
+			loggedInUsers: [null, { login: "me", extra: 1 }],
+		});
+		put(join(home, ".config", "github-copilot", "apps.json"), {
+			a: { user: "", oauth_token: "t", more: [] },
+		});
+		expect(await sources()).toEqual(["github-copilot", "copilot-cli"]);
+	});
+
 	test("a hung read costs its source at most 1.5 s and never the other sources", async () => {
 		hungPaths.add(join(home, ".claude", ".credentials.json"));
 		put(join(home, ".kimi", "credentials", "kimi-code.json"), { refresh_token: "secret" });

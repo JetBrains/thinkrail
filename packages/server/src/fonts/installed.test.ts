@@ -67,6 +67,10 @@ describe("parsers", () => {
 		]);
 		expect(() => parseMacFamilies('{"name":"Menlo"}')).toThrow();
 		expect(() => parseMacFamilies("[1]")).toThrow();
+		expect(() => parseMacFamilies('[{"name":5}]')).toThrow();
+		expect(parseMacFamilies('[{"name":"Menlo","monospaceHint":"yes","extra":1}]')).toEqual([
+			{ name: "Menlo", monospaceHint: false },
+		]);
 	});
 
 	test("Windows: ConvertTo-Json's list of names, no monospace hint", () => {

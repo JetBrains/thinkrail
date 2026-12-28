@@ -176,10 +176,17 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
 ## Boundary
 
 - **Allowed deps:** the pi SDK (`@earendil-works/pi-coding-agent`, `@earendil-works/pi-ai`) as
-  **peerDependencies** — the loading runtime supplies them; `node:*`.
+  **peerDependencies** — the loading runtime supplies them; `node:*`;
+  `@earendil-works/pi-schema` as a real **dependency**, because pi does not supply it to extensions.
 - **Forbidden:** any `@thinkrail/*` package (this package must work under vanilla pi);
   `@earendil-works/pi-tui` (headless by design — rendering is the embedder's);
   importing another workspace package's internals.
+- `transcriptSchema.ts` checks every transcript line once, in `parseTranscript`: a header or entry that
+  fails its schema (open objects, so unknown fields stay) rejects the whole history as `invalid-history`;
+  ancestry and compaction/context-edit rules stay in code. It has one schema per entry type and message
+  role of pi's own `SessionEntry`: a new or renamed type or role, and a field pi renames or retypes, fail
+  `typecheck`; a new optional field does not. `unsafe` marks only what is not looked into (tool sampling,
+  tool-call argument values, diagnostics) and keys pi requires but JSON leaves out.
 - `DelegationRunDetails` is **authored here and mirrored into `@thinkrail/contracts`** (never
   imported from it, never re-exported by it) — the `pi-todos` DTO posture. Its `model`
   (`provider/id`) and `thinkingLevel` come together from the current run's latest finalized assistant

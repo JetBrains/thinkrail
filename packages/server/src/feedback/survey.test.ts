@@ -10,6 +10,7 @@ import {
 	selectInAppSurvey,
 	setSurveyClockForTests,
 	surveyResponse,
+	surveyWaitPeriodMs,
 } from "./survey";
 
 afterEach(() => {
@@ -245,7 +246,9 @@ function submission(answers: Record<string, unknown>, overrides: Record<string, 
 test("a finished submission becomes one survey sent payload keyed by question id", () => {
 	const survey = selectInAppSurvey({ surveys: [launched()] });
 	if (!survey) throw new Error("expected a survey");
-	expect(surveyResponse(survey, submission({ [openQuestion.id]: "  Faster search  " }))).toEqual({
+	expect<object>(
+		surveyResponse(survey, submission({ [openQuestion.id]: "  Faster search  " })),
+	).toEqual({
 		$survey_id: survey.id,
 		$survey_iteration: 2,
 		$survey_submission_id: SUBMISSION_ID,
@@ -616,4 +619,70 @@ test("a translated list loses its open choice the same way, so its fixed choices
 		}),
 	);
 	expect(sent.$survey_response_pick).toBe("No");
+});
+
+test("a wrong-type part of a PostHog survey loses only that part", () => {
+	const selected = selectInAppSurvey({
+		surveys: [
+			launched({
+				current_iteration: 1.5,
+				end_date: 5,
+				archived: "no",
+				appearance: { placeholder: 5, thankYouMessageHeader: "Thanks" },
+				conditions: "soon",
+				translations: { fr: { thankYouMessageHeader: 5 }, es: 7 },
+				questions: [
+					openQuestion,
+					{ ...openQuestion, id: "bad-description", description: 5, extra: { kept: true } },
+					{
+						...openQuestion,
+						id: "bad-translation",
+						translations: { fr: { question: 5 }, de: { question: "Frage" } },
+					},
+					{ ...openQuestion, id: 5 },
+				],
+			}),
+		],
+	});
+	expect(selected?.questions.map((question) => question.id)).toEqual([
+		openQuestion.id,
+		"bad-description",
+		"bad-translation",
+	]);
+	expect(selected?.iteration).toBe(0);
+	expect(selected?.placeholder).toBeUndefined();
+	expect(selected?.thankYou).toBe("Thanks");
+	if (!selected) throw new Error("expected a survey");
+	expect(surveyWaitPeriodMs(selected)).toBe(0);
+	expect(localizeSurvey(selected, "fr").language).toBeUndefined();
+	expect(localizeSurvey(selected, "de").questions[2]?.question).toBe("Frage");
+});
+
+test("a survey reply of the wrong shape selects nothing", () => {
+	for (const body of [5, "x", null, { surveys: 5 }, [{ name: 5 }], [launched({ id: 5 })]]) {
+		expect(selectInAppSurvey(body)).toBeNull();
+	}
+});
+
+test("a submission with a wrong-type part is refused", () => {
+	const good = {
+		submissionId: "0c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
+		surveyId: "s",
+		iteration: 1,
+		answers: { a: "x", b: ["y"] },
+		others: { a: "z" },
+	};
+	expect(parseSurveySubmission({ ...good, extra: 1 }).answers).toEqual(good.answers);
+	for (const bad of [
+		{ iteration: 1.5 },
+		{ language: null },
+		{ answers: null },
+		{ answers: { a: 5 } },
+		{ answers: { a: [5] } },
+		{ others: { a: 5 } },
+		{ others: { "": "x" } },
+		{ surveyId: "s".repeat(129) },
+	]) {
+		expect(() => parseSurveySubmission({ ...good, ...bad })).toThrow("Invalid survey submission");
+	}
 });

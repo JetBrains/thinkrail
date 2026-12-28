@@ -19,8 +19,9 @@ modules remain analytics-free. Sibling dependency edges belong to [[module-serve
   and response capture (`surveyEndpoint`, `SurveyEndpoint`, `captureSurveyResponse`), additional-data
   enablement, error reports (`reportError`, `reportFatalError`, `reportClientError`, `ErrorReport`, `ErrorSource`),
   shutdown/test reset, event types, bucket helpers and `BuildKind`.
-- **Allowed deps:** persistence, log, contracts types and `EXTENSION_ASSETS_ROUTE`, pi-ai's built-in catalog, Node, and `posthog-node`
+- **Allowed deps:** `@earendil-works/pi-schema`, `shared/checkedJson`, persistence, log, contracts types and `EXTENSION_ASSETS_ROUTE`, pi-ai's built-in catalog, Node, and `posthog-node`
   inside the sink only (`errors.ts` is SDK-free; the sink adapts it into `before_send`).
+- Outside replies are checked once with private schemas: the attribution claim and status answers (a reply that fails ends the claim quietly; the redeemed attribution keeps its own hand-written parser) and the UI's client error report (a wrong-type field is dropped, so the report still goes). `errors.ts` is an allow-list builder, not a reader, and keeps its own field rules.
 - **Forbidden:** importing host/feature siblings; being imported outside host; exposing the installation
   UUID on the wire; copying rich feature payloads into telemetry except the survey response documented
   below; browser autocapture or a native-only sink.

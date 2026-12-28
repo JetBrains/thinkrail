@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { arr, compile, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import {
 	type InstalledFontFamily,
 	type InstalledFontsResult,
@@ -51,12 +52,13 @@ function unavailable(message: string): CodedError {
 	return new CodedError("INSTALLED_FONTS_UNAVAILABLE", message);
 }
 
+const fontFamily = compile(obj({ name: str(), monospaceHint: opt(unknown()) }, { open: true }));
+const fontNames = compile(arr(str()));
+const fixtureDirective = compile(obj({ error: str() }, { open: true }));
+
 function familyOf(item: unknown): InstalledFontFamily {
-	const name = typeof item === "object" && item !== null ? Reflect.get(item, "name") : undefined;
-	if (typeof item !== "object" || item === null || typeof name !== "string") {
-		throw new Error("expected every font family to have a name");
-	}
-	return { name, monospaceHint: Reflect.get(item, "monospaceHint") === true };
+	if (!fontFamily.check(item)) throw new Error("expected every font family to have a name");
+	return { name: item.name, monospaceHint: item.monospaceHint === true };
 }
 
 function familyList(value: unknown): InstalledFontFamily[] {
@@ -82,10 +84,8 @@ export function parseMacFamilies(stdout: string): InstalledFontFamily[] {
 
 export function parseWindowsFamilies(stdout: string): InstalledFontFamily[] {
 	const names: unknown = JSON.parse(stdout);
-	if (!Array.isArray(names) || !names.every((name) => typeof name === "string")) {
-		throw new Error("expected a list of family names");
-	}
-	return names.map((name: string) => ({ name, monospaceHint: false }));
+	if (!fontNames.check(names)) throw new Error("expected a list of family names");
+	return names.map((name) => ({ name, monospaceHint: false }));
 }
 
 export function normalizeInstalledFamilies(families: InstalledFontFamily[]): InstalledFontFamily[] {
@@ -126,9 +126,7 @@ function fixtureFamilies(path: string): InstalledFontFamily[] {
 	} catch (error) {
 		throw unavailable(`The installed-font fixture could not be read: ${messageOf(error)}`);
 	}
-	const directive =
-		typeof value === "object" && value !== null ? Reflect.get(value, "error") : undefined;
-	if (typeof directive === "string") throw unavailable(directive);
+	if (fixtureDirective.check(value)) throw unavailable(value.error);
 	try {
 		return familyList(value);
 	} catch (error) {

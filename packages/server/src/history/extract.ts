@@ -1,9 +1,12 @@
+import type { TextContent, ToolCall } from "@earendil-works/pi-ai";
 import {
 	migrateSessionEntries,
 	parseSessionEntries,
 	type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
+import { compile, lit, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { isControlMessage, isRetriedAttempt, isTranscriptMessageRole } from "@thinkrail/contracts";
+import { fieldsOf } from "@thinkrail/shared/checkedJson";
 import { stripAnsi } from "@thinkrail/shared/stripAnsi";
 import { displaySessionProjection } from "./displayTranscript";
 
@@ -22,15 +25,18 @@ export interface ExtractedSession {
 	entries: HistoryEntry[];
 }
 
+const textBlock = compile(
+	obj(fieldsOf<TextContent>()({ type: lit("text"), text: opt(unknown()) }), { open: true }),
+);
+const toolCallBlock = compile(
+	obj(fieldsOf<ToolCall>()({ type: lit("toolCall"), id: str() }), { open: true }),
+);
+
 function textOf(content: unknown): string {
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
 	return content
-		.map((b) =>
-			b && typeof b === "object" && (b as { type?: string }).type === "text"
-				? String((b as { text?: unknown }).text ?? "")
-				: "",
-		)
+		.map((block) => (textBlock.check(block) ? String(block.text ?? "") : ""))
 		.filter(Boolean)
 		.join("\n");
 }
@@ -64,9 +70,8 @@ function toolCallIdOf(message: RenderableMessage): string | undefined {
 	if (message.role === "toolResult")
 		return typeof message.toolCallId === "string" ? message.toolCallId : undefined;
 	if (message.role !== "assistant" || !Array.isArray(message.content)) return undefined;
-	for (const block of message.content as unknown[]) {
-		const { type, id } = (block ?? {}) as { type?: unknown; id?: unknown };
-		if (type === "toolCall" && typeof id === "string") return id;
+	for (const block of message.content) {
+		if (toolCallBlock.check(block)) return block.id;
 	}
 	return undefined;
 }

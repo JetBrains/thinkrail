@@ -188,7 +188,7 @@ Verified against the installed `dist/core/session-manager.{js,d.ts}`. Re-verify 
   through the server package's dedicated **`@thinkrail/server/history-test-fixtures`** subpath export
   (package.json), the sanctioned test boundary — same pattern as `@thinkrail/server/agent`. In-package
   tests import them relatively (`./testFixtures`); the e2e seeder imports the subpath.
-- **Allowed deps:** `@earendil-works/pi-coding-agent` (`getAgentDir` — the default sessions root — plus
+- **Allowed deps:** `@earendil-works/pi-schema` (the content-block check in `extract.ts`), `@earendil-works/pi-coding-agent` (`getAgentDir` — the default sessions root — plus
   the exported session-tree helpers `parseSessionEntries`/`migrateSessionEntries`/`buildSessionProjection`
   / `sessionEntryToContextMessages` used by `extract.ts` and `displayTranscript.ts`; **not `SessionManager`**
   in production code — see Responsibility. Tests may use

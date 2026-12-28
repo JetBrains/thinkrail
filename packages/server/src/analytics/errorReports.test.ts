@@ -428,3 +428,27 @@ test("the report's handled flag reaches the root exception mechanism; causes sta
 		request: [true],
 	});
 });
+
+test("a client error with wrong-type parts loses only those parts", async () => {
+	const sent: BatchEntry[] = [];
+	boot(sent);
+	reportClientError({
+		kind: "rejection",
+		type: "TypeError",
+		boundary: 5,
+		chunkIds: ["a"],
+		stack: "x@http://127.0.0.1:4317/assets/index-abc.js:10:5",
+	});
+	reportClientError({ kind: "render", boundary: " a b ", chunkIds: { f: "id", g: 7 } });
+	reportClientError({});
+	await shutdownAnalytics();
+	const all = exceptions(sent);
+	expect(all.map((entry) => entry.properties.scope).sort()).toEqual([
+		"rejection",
+		"render:a_b",
+		"window",
+	]);
+	const list = all.find((entry) => entry.properties.scope === "rejection")?.properties
+		.$exception_list as Array<Record<string, unknown>>;
+	expect(list[0]?.type).toBe("TypeError");
+});

@@ -1,13 +1,25 @@
+import type { Survey, SurveyResponseValue } from "@posthog/core";
 import {
 	type AppSurvey,
 	SURVEY_OPEN_TEXT_LIMIT,
 	type SurveyAnswerValue,
 	type SurveyQuestion,
-	type SurveyRatingScale,
 	surveyRatingValues,
 } from "@thinkrail/contracts";
+import {
+	type QuestionTranslation,
+	questionTranslation,
+	readAppearance,
+	readConditions,
+	readQuestion,
+	readSubmission,
+	readSurveyEntry,
+	readSurveyList,
+	type SurveyQuestionRow,
+	thankYouTranslation,
+	translationEntries,
+} from "./surveyReply";
 
-export const IN_APP_SURVEY_NAME = "in-app-feedback";
 export const SURVEY_REFRESH_MS = 15 * 60 * 1000;
 export const SURVEY_STALE_MS = 60 * 60 * 1000;
 
@@ -18,10 +30,6 @@ const DESCRIPTION_LIMIT = 2_000;
 const CHOICE_LIMIT = 500;
 const CHOICE_COUNT_LIMIT = 30;
 const DEFAULT_HOST = "https://eu.i.posthog.com";
-
-const RATING_SCALES: readonly SurveyRatingScale[] = [3, 5, 7, 10];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const LANGUAGE_KEY = /^[a-z]{2,3}(-[a-z0-9]{2,8}){0,3}$/;
 
 export interface SurveySource {
 	apiKey: string;
@@ -38,13 +46,15 @@ export interface ParsedSurveySubmission {
 	others: Record<string, string> | null;
 }
 
-interface QuestionTranslation {
-	question?: string;
-	description?: string;
-	choices?: string[];
-	lowerBoundLabel?: string;
-	upperBoundLabel?: string;
-}
+type SurveySentProperties = {
+	$survey_id: Survey["id"];
+	$survey_iteration: NonNullable<Survey["current_iteration"]>;
+	$survey_submission_id: string;
+	$survey_completed: true;
+	$survey_language?: string;
+	$survey_questions: Pick<Survey["questions"][number], "id" | "question">[];
+} & SurveyResponses;
+type SurveyResponses = Record<`$survey_response_${string}`, SurveyResponseValue>;
 
 interface SurveyTranslations {
 	keys: string[];
@@ -158,7 +168,7 @@ function load(active: ActiveSource): Promise<AppSurvey | null> {
 
 export function selectInAppSurvey(payload: unknown): AppSurvey | null {
 	let best: { survey: AppSurvey; started: number } | null = null;
-	for (const entry of surveyList(payload)) {
+	for (const entry of readSurveyList(payload)) {
 		const selected = selectOne(entry);
 		if (!selected) continue;
 		if (!best || selected.started >= best.started) best = selected;
@@ -167,28 +177,16 @@ export function selectInAppSurvey(payload: unknown): AppSurvey | null {
 }
 
 export function parseSurveySubmission(value: unknown): ParsedSurveySubmission {
-	if (!isRecord(value)) throw new Error("Invalid survey submission");
-	const { submissionId, surveyId, iteration } = value;
-	if (typeof submissionId !== "string" || !UUID.test(submissionId)) {
-		throw new Error("Invalid survey submission");
-	}
-	if (typeof surveyId !== "string" || !surveyId || surveyId.length > 128) {
-		throw new Error("Invalid survey submission");
-	}
-	if (typeof iteration !== "number" || !Number.isSafeInteger(iteration) || iteration < 0) {
-		throw new Error("Invalid survey submission");
-	}
-	const language = value.language;
-	if (language !== undefined && (typeof language !== "string" || !LANGUAGE_KEY.test(language))) {
-		throw new Error("Invalid survey submission");
-	}
+	const submission = readSubmission(value);
+	if (!submission || submission.surveyId.length > 128) throw new Error("Invalid survey submission");
+	const { submissionId, surveyId, iteration, language } = submission;
 	return {
 		submissionId,
 		surveyId,
 		iteration,
 		...(language === undefined ? {} : { language }),
-		answers: parseAnswers(value.answers),
-		others: parseOthers(value.others),
+		answers: parseAnswers(submission.answers),
+		others: parseOthers(submission.others),
 	};
 }
 
@@ -211,7 +209,7 @@ export function localizeSurvey(survey: AppSurvey, language: string | undefined):
 export function surveyResponse(
 	survey: AppSurvey,
 	submission: ParsedSurveySubmission,
-): Record<string, unknown> {
+): SurveySentProperties {
 	const shown = localizeSurvey(survey, submission.language);
 	if (submission.language !== undefined && shown.language !== submission.language) {
 		throw new Error("Invalid survey answer");
@@ -251,48 +249,41 @@ async function fetchSurvey(active: ActiveSource): Promise<AppSurvey | null> {
 	}
 }
 
-function surveyList(payload: unknown): unknown[] {
-	if (Array.isArray(payload)) return payload;
-	if (!isRecord(payload) || !Array.isArray(payload.surveys)) return [];
-	return payload.surveys;
-}
-
-function selectOne(entry: unknown): { survey: AppSurvey; started: number } | null {
-	if (!isRecord(entry) || entry.name !== IN_APP_SURVEY_NAME) return null;
-	if (entry.archived === true || typeof entry.end_date === "string") return null;
-	const started = typeof entry.start_date === "string" ? Date.parse(entry.start_date) : Number.NaN;
+function selectOne(raw: unknown): { survey: AppSurvey; started: number } | null {
+	const entry = readSurveyEntry(raw);
+	if (!entry || entry.archived === true || entry.end_date !== undefined) return null;
+	const started = Date.parse(entry.start_date);
 	if (!Number.isFinite(started)) return null;
 	const id = boundedText(entry.id, 128);
 	if (!id) return null;
 	const questions: SurveyQuestion[] = [];
 	const questionTranslations = new Map<string, Map<string, QuestionTranslation>>();
-	for (const raw of Array.isArray(entry.questions) ? entry.questions : []) {
-		const mapped = mapQuestion(raw);
+	for (const row of entry.questions.flatMap((item) => readQuestion(item) ?? [])) {
+		const mapped = mapQuestion(row);
 		if (!mapped) continue;
 		questions.push(mapped);
-		const translated = questionTranslationsOf(raw, mapped);
+		const translated = questionTranslationsOf(row, mapped);
 		if (translated.size > 0) questionTranslations.set(mapped.id, translated);
 	}
 	if (questions.length === 0) return null;
-	const appearance = isRecord(entry.appearance) ? entry.appearance : {};
+	const appearance = readAppearance(entry.appearance);
 	const placeholder = boundedText(appearance.placeholder, 200);
 	const showThanks = appearance.displayThankYouMessage !== false;
 	const thankYou = plainText(appearance.thankYouMessageHeader, 500) ?? "";
 	const survey: AppSurvey = {
 		id,
-		iteration: iterationOf(entry.current_iteration),
+		iteration: entry.current_iteration ?? 0,
 		questions,
 		...(placeholder ? { placeholder } : {}),
 		...(showThanks ? { thankYou } : {}),
 		...(appearance.shuffleQuestions === true ? { shuffleQuestions: true } : {}),
 	};
-	const conditions = isRecord(entry.conditions) ? entry.conditions : {};
-	const waitDays = conditions.seenSurveyWaitPeriodInDays;
-	if (typeof waitDays === "number" && Number.isFinite(waitDays) && waitDays > 0) {
+	const waitDays = readConditions(entry.conditions).seenSurveyWaitPeriodInDays;
+	if (waitDays !== undefined && Number.isFinite(waitDays) && waitDays > 0) {
 		waitPeriodOf.set(survey, Math.min(waitDays, WAIT_PERIOD_DAY_LIMIT) * DAY_MS);
 	}
 	const thankYouTranslations = new Map<string, string>();
-	for (const [key, translation] of translationEntries(entry.translations)) {
+	for (const [key, translation] of translationEntries(entry.translations, thankYouTranslation)) {
 		const header = plainText(translation.thankYouMessageHeader, 500);
 		if (header) thankYouTranslations.set(key, header);
 	}
@@ -310,8 +301,7 @@ function selectOne(entry: unknown): { survey: AppSurvey; started: number } | nul
 	return { survey, started };
 }
 
-function mapQuestion(entry: unknown): SurveyQuestion | null {
-	if (!isRecord(entry)) return null;
+function mapQuestion(entry: SurveyQuestionRow): SurveyQuestion | null {
 	const id = boundedText(entry.id, 80);
 	const question = plainText(entry.question, QUESTION_LIMIT);
 	if (!id || !question) return null;
@@ -337,7 +327,7 @@ function mapQuestion(entry: unknown): SurveyQuestion | null {
 		};
 	}
 	if (entry.type === "rating") {
-		const scale = ratingScale(entry.scale);
+		const scale = entry.scale;
 		if (!scale) return null;
 		const emoji = entry.display === "emoji" && (scale === 3 || scale === 5);
 		return {
@@ -356,8 +346,8 @@ function resolveResponses(
 	survey: AppSurvey,
 	base: AppSurvey,
 	submission: ParsedSurveySubmission,
-): Record<string, SurveyAnswerValue> {
-	const responses: Record<string, SurveyAnswerValue> = {};
+): SurveyResponses {
+	const responses: SurveyResponses = {};
 	const questions = new Map(survey.questions.map((question) => [question.id, question]));
 	const baseQuestions = new Map(base.questions.map((question) => [question.id, question]));
 	const others = submission.others;
@@ -453,21 +443,12 @@ function pick<T>(translations: Map<string, T>, key: string): T | undefined {
 	return translations.get(key) ?? translations.get(key.split("-")[0] ?? "");
 }
 
-function translationEntries(value: unknown): [string, Record<string, unknown>][] {
-	if (!isRecord(value)) return [];
-	return Object.entries(value).flatMap(([rawKey, translation]) => {
-		const key = rawKey.trim().toLowerCase();
-		return LANGUAGE_KEY.test(key) && isRecord(translation) ? [[key, translation]] : [];
-	});
-}
-
 function questionTranslationsOf(
-	raw: unknown,
+	row: SurveyQuestionRow,
 	question: SurveyQuestion,
 ): Map<string, QuestionTranslation> {
 	const result = new Map<string, QuestionTranslation>();
-	if (!isRecord(raw)) return result;
-	for (const [key, translation] of translationEntries(raw.translations)) {
+	for (const [key, translation] of translationEntries(row.translations, questionTranslation)) {
 		const text = plainText(translation.question, QUESTION_LIMIT);
 		const description = plainText(translation.description, DESCRIPTION_LIMIT);
 		const listed = "choices" in question ? choiceList(translation.choices) : null;
@@ -510,35 +491,22 @@ function translateQuestion(
 	return { ...question, ...shared, choices: translation.choices ?? question.choices };
 }
 
-function parseOthers(value: unknown): Record<string, string> | null {
+function parseOthers(value: Record<string, string> | undefined): Record<string, string> | null {
 	if (value === undefined) return null;
-	if (!isRecord(value)) throw new Error("Invalid survey submission");
-	const others: Record<string, string> = {};
-	for (const [id, text] of Object.entries(value)) {
-		if (!id || id.length > 80 || typeof text !== "string") {
-			throw new Error("Invalid survey submission");
-		}
-		others[id] = text;
-	}
-	return others;
+	if (Object.keys(value).some(invalidId)) throw new Error("Invalid survey submission");
+	return value;
 }
 
-function parseAnswers(value: unknown): Record<string, SurveyAnswerValue> {
+function parseAnswers(
+	value: Record<string, SurveyAnswerValue> | undefined,
+): Record<string, SurveyAnswerValue> {
 	if (value === undefined) return {};
-	if (!isRecord(value)) throw new Error("Invalid survey submission");
-	const answers: Record<string, SurveyAnswerValue> = {};
-	for (const [id, answer] of Object.entries(value)) {
-		if (!id || id.length > 80) throw new Error("Invalid survey submission");
-		if (typeof answer === "string") {
-			answers[id] = answer;
-			continue;
-		}
-		if (!Array.isArray(answer) || answer.some((item) => typeof item !== "string")) {
-			throw new Error("Invalid survey submission");
-		}
-		answers[id] = answer;
-	}
-	return answers;
+	if (Object.keys(value).some(invalidId)) throw new Error("Invalid survey submission");
+	return value;
+}
+
+function invalidId(id: string): boolean {
+	return !id || id.length > 80;
 }
 
 function choiceList(value: unknown): string[] | null {
@@ -550,14 +518,6 @@ function choiceList(value: unknown): string[] | null {
 		choices.push(choice);
 	}
 	return choices;
-}
-
-function ratingScale(value: unknown): SurveyRatingScale | null {
-	return RATING_SCALES.some((scale) => scale === value) ? (value as SurveyRatingScale) : null;
-}
-
-function iterationOf(value: unknown): number {
-	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
 
 function plainText(value: unknown, max: number): string | null {
@@ -575,8 +535,4 @@ function boundedText(value: unknown, max: number): string | null {
 	const text = value.trim();
 	if (!text) return null;
 	return text.length > max ? text.slice(0, max) : text;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

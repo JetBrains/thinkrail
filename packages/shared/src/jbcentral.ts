@@ -1,7 +1,9 @@
 import { existsSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { compile, obj, unknown } from "@earendil-works/pi-schema";
 import type { JbcentralInstall } from "@thinkrail/contracts";
+import { parseJson } from "./checkedJson";
 
 export type ParseEnv = Record<string, string | undefined>;
 
@@ -378,23 +380,18 @@ function quotaAmount(value: unknown): number | null {
 	return Number.isFinite(amount) ? amount : null;
 }
 
+const quotaReply = compile(
+	obj(
+		{ tariff_quota: obj({ available: unknown(), maximum: unknown() }, { open: true }) },
+		{ open: true },
+	),
+);
+
 function parseJbcentralQuota(output: string): JbcentralQuotaReadResult {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(output);
-	} catch {
-		return { outcome: "failed", reason: "invalid-output" };
-	}
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-		return { outcome: "failed", reason: "invalid-output" };
-	}
-	const tariffQuota = (parsed as Record<string, unknown>).tariff_quota;
-	if (!tariffQuota || typeof tariffQuota !== "object" || Array.isArray(tariffQuota)) {
-		return { outcome: "failed", reason: "invalid-output" };
-	}
-	const values = tariffQuota as Record<string, unknown>;
-	const remaining = quotaAmount(values.available);
-	const total = quotaAmount(values.maximum);
+	const parsed = parseJson(output);
+	if (!quotaReply.check(parsed)) return { outcome: "failed", reason: "invalid-output" };
+	const remaining = quotaAmount(parsed.tariff_quota.available);
+	const total = quotaAmount(parsed.tariff_quota.maximum);
 	if (remaining === null || total === null) {
 		return { outcome: "failed", reason: "invalid-output" };
 	}
