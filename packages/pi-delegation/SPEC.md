@@ -543,8 +543,9 @@ run-scoped signal. Non-user paths retain their behavior.
     - **Tools:** a parent extension's tool is used when the child already has that name (a sandboxed
       `bash`) or its `tools` names it. Any other is never registered, so no script reaches it either; a
       registration at `session_start` or later passes the same check. "Already has" is the child's
-      default selection when `tools` is absent or only modifies it; a plain `tools` list is pi's own
-      allowlist. A tool one of the child's factories registered at load keeps its name.
+      default selection when `tools` is absent or only modifies it; a plain `tools` list is matched
+      here with pi's `*` rule, since pi's allowlist keeps every MCP-named tool registered for scripts.
+      A tool one of the child's factories registered at load keeps its name.
     - **Providers:** the child runs on the parent's runtime, so its instance of an extension changes no
       provider or virtual model there, at load or later (a shutdown hook that unregisters its provider
       would otherwise take the parent's away). A provider that serves only sessions its extension

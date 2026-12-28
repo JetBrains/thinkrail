@@ -35,13 +35,19 @@ export function parentExtensionOwners(
 	);
 }
 
-/** Whether pi's own allowlist does not decide already: a plain `tools` list does, the default selection does not. */
+function matchesEntry(entry: string, name: string): boolean {
+	const source = entry.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
+	return new RegExp(`^${source}$`).test(name);
+}
+
+/** Whether the child has the tool by default or by name; pi's allowlist alone lets every MCP-named tool in. */
 export function namesTool(
 	tools: readonly string[] | undefined,
 	settings: SettingsManager,
 ): (name: string) => boolean {
 	const modifiers = tools ?? [];
-	if (tools && !modifiers.some((entry) => /^[+-]/.test(entry))) return () => true;
+	if (tools && !modifiers.some((entry) => /^[+-]/.test(entry)))
+		return (name) => tools.some((entry) => matchesEntry(entry, name));
 	const defaults = settings.getDefaultTools() ?? PI_DEFAULT_TOOLS;
 	return (name) =>
 		!modifiers.includes(`-${name}`) && (defaults.includes(name) || modifiers.includes(`+${name}`));
