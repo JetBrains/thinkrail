@@ -1,0 +1,57 @@
+diff --git a/dist/index.js b/dist/index.js
+index a3e4a53..3a41400 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -26627,7 +26627,6 @@ function formatEntryLine(entry, theme) {
+ }
+ var liveInstances = /* @__PURE__ */ new Map();
+ function refreshUi(ctx) {
+-  closeCurator();
+   widgetUnsubscribe?.();
+   widgetUnsubscribe = null;
+   activityMonitor.clear();
+@@ -26683,6 +26682,11 @@ function index_default(pi) {
+   const pendingFetches = /* @__PURE__ */ new Map();
+   let sessionActive = false;
+   const ownedResults = /* @__PURE__ */ new Set();
++  const ownedCurators = /* @__PURE__ */ new Set();
++  function closeOwnedCurators() {
++    for (const callId of ownedCurators) closeCurator(callId);
++    ownedCurators.clear();
++  }
+   function abortPendingFetches() {
+     for (const controller of pendingFetches.values()) {
+       controller.abort();
+@@ -26714,6 +26718,7 @@ function index_default(pi) {
+     const restored = loadSessionResults(ctx);
+     for (const data of restored) own(data.id);
+     touchClones(restored.flatMap((data) => data.type === "fetch" ? (data.urls ?? data.urlMetadata ?? []).map((u) => u.url) : []));
++    closeOwnedCurators();
+     refreshUi(ctx);
+   }
+   function startBackgroundFetch(urls, proxy, provided) {
+@@ -27211,7 +27216,7 @@ Open manually: ${handle.url}` }],
+   pi.on("session_shutdown", () => {
+     nestedSearchCallIds.clear();
+     endSession();
+-    closeCurator();
++    closeOwnedCurators();
+     widgetUnsubscribe?.();
+     widgetUnsubscribe = null;
+     activityMonitor.clear();
+@@ -27271,6 +27276,7 @@ Open manually: ${handle.url}` }],
+         }
+         if (shouldCurate) {
+           closeCurator(callId);
++          ownedCurators.add(callId);
+           let resolvePromise = () => {
+           };
+           const promise = new Promise((resolve2) => {
+@@ -27945,6 +27951,7 @@ Open manually: ${handle.url}` }],
+       const sessionToken = randomUUID3();
+       const commandCallId = `cmd:${sessionToken}`;
+       closeCurator(commandCallId);
++      ownedCurators.add(commandCallId);
+       const raw = args.trim();
+       const queries = raw.length > 0 ? normalizeQueryList(raw.split(",")) : [];
+       let bootstrap;

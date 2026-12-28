@@ -5,15 +5,15 @@ status: active
 title: Web access extension
 parent: module-thinkrail-extensions
 depends-on: [module-extension-sdk]
-references: [submodule-server-extensions, submodule-server-agent, submodule-web-chat-tools-web, module-workflow-tests]
+references: [pi-compatibility, submodule-server-extensions, submodule-server-agent, submodule-web-chat-tools-web, module-workflow-tests]
 ---
 
 ## Responsibility
 
 The ThinkRail wrapping of the third-party pi package **`pi-web-access`** (`web_search`, `source_check`,
 `fetch_content`, `get_search_content` and its `web_enable` loader) plus the **`librarian` skill**. The
-package is composed unchanged and everything it declares loads, as `pi install` would. Upstream dropped
-`librarian` in 0.14.0, so the extension ships its own copy: adapted from `pi-web-access` 0.13.0 (MIT,
+package is composed with one patch (search reviews, see Invariants) and everything it declares loads, as
+`pi install` would. Upstream dropped `librarian` in 0.14.0, so the extension ships its own copy: adapted from `pi-web-access` 0.13.0 (MIT,
 Nico Bailon; the license sits beside it) to the current package — clones are read at the path
 `fetch_content` returns rather than a fixed `/tmp/pi-github-repos/<owner>/<repo>`, and recovery advice
 follows the opt-in hosted fallbacks below. Being a registry extension is what lets Settings → Extensions
@@ -67,7 +67,9 @@ host's default renderer. The server imports `@thinkrail/extension-sdk/server` ty
 - Each extension instance (one per session) owns its session's background fetches and its holds on
   stored results. Starting, reloading or ending another instance leaves them alive; upstream drops a
   result once no live session holds it (forked histories share holds) and removes clones only when no
-  live session can have been given their paths. ThinkRail duplicates none of that state or cleanup.
+  live session can have been given their paths. An open search review belongs to its instance too, through
+  `patches/pi-web-access@0.45.0.patch`: unpatched, any instance's start or end cancels every review in the
+  process ([[pi-compatibility]]). ThinkRail duplicates none of that state or cleanup.
 - Switched off, a session loads none of it: no factories (new loads), its tools withheld (live), and
   its skill folder left out of pi's skill inputs, so `librarian` is gone from the session, the
   slash-command list and Settings → Skills — and a user's own `librarian` it would have shadowed loads
@@ -82,6 +84,6 @@ host's default renderer. The server imports `@thinkrail/extension-sdk/server` ty
 `server/index.test.ts` pins the descriptor, deferred configuration resolution, registration of the
 package's tools, and session isolation against the real package: two instances over a local HTTP server
 and a stub SearXNG, where one ending and another starting leave the first's stored results and in-flight
-background fetch intact. Composition, skill ownership and live toggling are covered in
+background fetch intact, and its open search review waiting. Composition, skill ownership and live toggling are covered in
 `packages/server/src/extensions` and `packages/server/src/agent` tests; the artifact probes check that the
 bundled entry registers its tools and that the skill is staged under its owner folder.

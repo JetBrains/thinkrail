@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Pi compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [submodule-server-artifacts, submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
+references: [submodule-server-artifacts, submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights, module-ext-web-access]
 tags: [pi, compatibility]
 ---
 
@@ -355,6 +355,12 @@ restart and toggle-reload regressions on upgrades.
   queues still carry `extensionPath` and are filled before `extensionsOverride` runs; run the provider-owner
   regressions in `agent/extensions.test.ts`, `agent/delegation.test.ts` and `pi-delegation`'s
   `service.test.ts` on every upgrade.
+- **Search reviews per session** — [[module-ext-web-access]], `patches/pi-web-access@0.45.0.patch` on
+  `dist/index.js`. Upstream keeps open search reviews (curators) in one map per process and closes all of
+  them whenever any extension instance starts or shuts down, so a child or another chat would cancel a
+  review as stale. The patch closes only the reviews an instance opened. **Removal gate:** upstream scopes
+  that cleanup to its instance. Regenerate the patch on every `pi-web-access` bump and run
+  `thinkrail-extensions/web-access/server/index.test.ts`.
 - **Extension providers in the shared catalog** — [[submodule-server-agent]], the user-extension pass in
   `piRuntime.ts` (`registerUserExtensionProviders`, #1351). Pi applies the queued
   `pendingProviderRegistrations` / `pendingNativeProviderRegistrations` / `pendingVirtualModelRegistrations`
