@@ -344,3 +344,31 @@ test("a child's open question is answered no once the last client is gone", asyn
 		expect(bash.ran()).toBe(false);
 	});
 });
+
+test("a question in a child's session_start is answered no at once, so creation cannot hang", async () => {
+	writeExtension(
+		agentDir,
+		"starting",
+		`export default function starting(pi) {
+	let atStart;
+	pi.on("session_start", async (_event, ctx) => {
+		atStart = "hasUI " + ctx.hasUI + ", answer " + (await ctx.ui.confirm("Start?", "x"));
+	});
+	pi.on("tool_call", (_event, ctx) => ({ block: true, reason: atStart + ", later hasUI " + ctx.hasUI }));
+}
+`,
+	);
+	const created = createSession({ cwd, workspaceId: WORKSPACE });
+	resolveExtUi({ id: (await question()).id, value: true });
+	const { sessionId: parent } = await created;
+	try {
+		requests.length = 0;
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		await child.runQueued("Go.");
+		expect(bash.result()).toContain("hasUI false, answer false, later hasUI true");
+		expect(requests).toEqual([]);
+	} finally {
+		await removeSession(parent);
+	}
+});

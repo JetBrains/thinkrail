@@ -573,5 +573,8 @@ run-scoped signal. Non-user paths retain their behavior.
     session parent a UI context; the child is then bound `mode: "rpc"`, like an embedder's own chat.
     - `signal()` aborts when the current run is cancelled or the child ends, before `session_shutdown`,
       so no question outlives its child. The embedder turns an abort into pi's cancelled result.
+    - Until the child is registered, so in its `session_start` hooks, `signal()` is already aborted and
+      nobody is asked: creation has no handle to stop it by, so an open question there would hang the
+      parent's stop and disposal.
     - `ctx.hasUI` follows `isAvailable()` live, because clients come and go during a child's life.
     - Without the binding, and in resource children, a child stays headless. The core shows nothing itself.

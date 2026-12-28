@@ -987,7 +987,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		let registered: ChildEntry | undefined;
 		const ended = new AbortController();
 		const signal = () => {
-			const run = registered?.activeRun?.controller.signal;
+			if (!registered) return AbortSignal.abort();
+			const run = registered.activeRun?.controller.signal;
 			return run ? AbortSignal.any([run, ended.signal]) : ended.signal;
 		};
 		const session = await assemble(
@@ -1012,7 +1013,6 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const trustChanged =
 			current !== undefined && session.settingsManager.isProjectTrusted() !== trustOf(current);
 		if (parentClosed || trustChanged) {
-			ended.abort();
 			await shutDownSession(session);
 			throw new DelegationError(
 				"unknown-parent",
