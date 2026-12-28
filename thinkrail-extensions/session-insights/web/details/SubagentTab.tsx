@@ -5,19 +5,19 @@ import {
 	RiNodeTree,
 	RiRobot2Line,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	RationaleSource,
 	ResultVia,
 	SubagentDetail,
 	SubagentEvent,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useState } from "react";
 import { isBadged } from "../copy";
 import { FigureBadge, FigureDetails, type FigureView, type Sources } from "../FigureCell";

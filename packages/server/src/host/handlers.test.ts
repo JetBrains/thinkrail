@@ -1581,6 +1581,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 			description: expect.any(String),
 			enabled: true,
 			tools: ["present_files"],
+			publishes: true,
 			hasParentExtensions: true,
 			hasChildExtensions: false,
 			kind: "builtin",
@@ -1595,6 +1596,7 @@ test("extension.list reflects disabledExtensions written through settings.update
 			hasChildExtensions: false,
 			apiVersion: serverExtensions().find((entry) => entry.extension.name === "session-insights")
 				?.extension.apiVersion,
+			history: true,
 			kind: "builtin",
 		},
 	]);

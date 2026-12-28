@@ -1,4 +1,4 @@
-export const EXTENSION_API_VERSION = "1.0";
+export const EXTENSION_API_VERSION = "1.1";
 
 export const EXTENSION_KEYWORD = "thinkrail-extension";
 

@@ -1,6 +1,6 @@
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { Origin } from "@thinkrail/pi-session-insights/core";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { FigureDetails, FigureValue, type FigureView, type Sources } from "../FigureCell";
 
 /** A figure inside a statistics table or line: its text, a badge when inexact, its provenance tooltip. */

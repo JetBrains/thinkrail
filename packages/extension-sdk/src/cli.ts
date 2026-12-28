@@ -16,8 +16,9 @@ stylesheet to "styles". Extension API ${EXTENSION_API_VERSION}.
 
 Options:
   --prefix <letters>  Tailwind prefix for the extension's utilities (a–z only).
-                      Required when the manifest declares "styles"; write
-                      classes as <prefix>:p-8.
+                      Write classes as <prefix>:p-8.
+  --host-utilities    Instead of --prefix, emit native utilities, which the
+                      app orders among its own. Cannot be combined with --css.
   --entry <file>      Web entry (default: ${DEFAULT_ENTRIES.join(" or ")}).
   --css <file>        Extra stylesheet appended to the generated one.
   --cwd <dir>         Extension folder (default: the current folder).
@@ -31,6 +32,7 @@ function parse(argv: string[]) {
 		allowNegative: true,
 		options: {
 			prefix: { type: "string" },
+			"host-utilities": { type: "boolean" },
 			entry: { type: "string" },
 			css: { type: "string" },
 			cwd: { type: "string" },
@@ -65,10 +67,12 @@ async function main(argv: string[]): Promise<number> {
 	const result = await buildExtension({
 		root: values.cwd ?? process.cwd(),
 		prefix: values.prefix,
+		hostUtilities: values["host-utilities"],
 		entry: values.entry,
 		css: values.css,
 		minify: values.minify,
 		assetsDir: new URL("../assets/", import.meta.url),
+		hostClasses: new URL("./host-classes.json", import.meta.url),
 	});
 	for (const warning of result.warnings) console.warn(`warning: ${warning}`);
 	if (result.files.length === 0) {

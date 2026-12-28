@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/extension-sdk",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Build ThinkRail extensions: the server and web contracts, type declarations for the UI the app shares with extensions, and the `thinkrail-extension build` command.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -59,7 +59,75 @@
 		},
 		"./shared-modules.json": "./assets/shared-modules.json",
 		"./theme.css": "./assets/thinkrail-theme.css",
-		"./package.json": "./package.json"
+		"./package.json": "./package.json",
+		"./i18n": {
+			"types": "./dist/types/i18n.d.ts",
+			"default": "./dist/host/i18n.js"
+		},
+		"./ui/attention-line": {
+			"types": "./dist/types/ui/attention-line.d.ts",
+			"default": "./dist/host/ui/attention-line.js"
+		},
+		"./ui/dialog": {
+			"types": "./dist/types/ui/dialog.d.ts",
+			"default": "./dist/host/ui/dialog.js"
+		},
+		"./ui/diff-stat-badge": {
+			"types": "./dist/types/ui/diff-stat-badge.d.ts",
+			"default": "./dist/host/ui/diff-stat-badge.js"
+		},
+		"./ui/dropdown-menu": {
+			"types": "./dist/types/ui/dropdown-menu.d.ts",
+			"default": "./dist/host/ui/dropdown-menu.js"
+		},
+		"./ui/focus": {
+			"types": "./dist/types/ui/focus.d.ts",
+			"default": "./dist/host/ui/focus.js"
+		},
+		"./ui/fonts": {
+			"types": "./dist/types/ui/fonts.d.ts",
+			"default": "./dist/host/ui/fonts.js"
+		},
+		"./ui/input": {
+			"types": "./dist/types/ui/input.d.ts",
+			"default": "./dist/host/ui/input.js"
+		},
+		"./ui/keyboard": {
+			"types": "./dist/types/ui/keyboard.d.ts",
+			"default": "./dist/host/ui/keyboard.js"
+		},
+		"./ui/keycaps": {
+			"types": "./dist/types/ui/keycaps.d.ts",
+			"default": "./dist/host/ui/keycaps.js"
+		},
+		"./ui/local-keys": {
+			"types": "./dist/types/ui/local-keys.d.ts",
+			"default": "./dist/host/ui/local-keys.js"
+		},
+		"./ui/popover": {
+			"types": "./dist/types/ui/popover.d.ts",
+			"default": "./dist/host/ui/popover.js"
+		},
+		"./ui/skeleton": {
+			"types": "./dist/types/ui/skeleton.d.ts",
+			"default": "./dist/host/ui/skeleton.js"
+		},
+		"./ui/textarea": {
+			"types": "./dist/types/ui/textarea.d.ts",
+			"default": "./dist/host/ui/textarea.js"
+		},
+		"./ui/toggle-segment": {
+			"types": "./dist/types/ui/toggle-segment.d.ts",
+			"default": "./dist/host/ui/toggle-segment.js"
+		},
+		"./ui/toolbar": {
+			"types": "./dist/types/ui/toolbar.d.ts",
+			"default": "./dist/host/ui/toolbar.js"
+		},
+		"./ui/tooltip": {
+			"types": "./dist/types/ui/tooltip.d.ts",
+			"default": "./dist/host/ui/tooltip.js"
+		}
 	},
 	"publishConfig": {
 		"access": "public",
@@ -106,6 +174,7 @@
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"rolldown-plugin-dts": "0.30.2",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"@thinkrail/locales": "workspace:*"
 	}
 }

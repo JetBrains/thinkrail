@@ -1,8 +1,8 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { ProjectOverviewResult } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { type ReactNode, useEffect, useState } from "react";
 import { listScope, type ScopeKind } from "../../load";
 import { type Polled, usePolled } from "../../usePolled";

@@ -119,7 +119,7 @@ describe("server-rendered install controls", () => {
 		expect(markup).toContain('aria-label="macOS desktop downloads"');
 		expect(markup).not.toContain("<details");
 		expect(markup).not.toContain("Browser UI via command line");
-		expect(markup).not.toContain("raw.githubusercontent.com/JetBrains/thinkrail");
+		expect(markup).not.toContain("install.thinkrail.ai");
 		expect(markup).toContain('href="#quick-start"');
 		expect(markup).toContain("View desktop downloads");
 		expect(markup).not.toContain("All platforms");

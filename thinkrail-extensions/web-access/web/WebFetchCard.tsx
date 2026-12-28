@@ -1,7 +1,7 @@
 import { RiLinksLine as LinkIcon } from "@remixicon/react";
-import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { ToolFileLink } from "../ToolFileLink";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { ToolFileLink } from "@thinkrail/extension-sdk/resources";
+import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import { WebResultBody } from "./WebResultBody";
 
 function httpUrl(value: string): URL | null {

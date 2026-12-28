@@ -35,9 +35,9 @@ Users who also run plain `pi` in the terminal can install ThinkRail's interactiv
   **stable** and **nightly** channels and install updates in **Settings › Updates**.
 - **CLI:**
   - macOS / Linux / Git Bash:
-    `curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash`
+    `curl -fsSL https://install.thinkrail.ai | bash`
   - Windows PowerShell:
-    `powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"`
+    `powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"`
   - Supports `--channel stable|nightly` and `--version <ver>` (env vars `THINKRAIL_CHANNEL`,
     `THINKRAIL_VERSION` on Windows).
   - Run `thinkrail` (or `thinkrail ~/path/to/repo`), `thinkrail --version`, `thinkrail --help`, or

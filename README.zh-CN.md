@@ -31,13 +31,13 @@ ThinkRail 提供桌面应用和命令行启动器，两者使用同一套引擎�
 macOS / Linux，以及 Windows 的 Git Bash：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash
+curl -fsSL https://install.thinkrail.ai | bash
 ```
 
 Windows 的 PowerShell 或 cmd：
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"
+powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"
 ```
 
 安装后，运行 `thinkrail`，也可以直接传入要打开的 Git 仓库路径：

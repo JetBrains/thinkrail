@@ -5,6 +5,7 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { diffsStub } from "./diffsStub";
 import { posthogSourceMapUpload, sourceMapRelease } from "./sourceMapUpload";
+import { unbundledExtensions } from "./unbundledExtensions";
 
 function envPort(name: string): number | undefined {
 	const raw = process.env[name];
@@ -20,10 +21,12 @@ const webPort = envPort("THINKRAIL_WEB_PORT");
 
 export default defineConfig(({ mode }) => {
 	const profile = mode === "profile";
-	const release = profile ? null : sourceMapRelease();
+	const unbundled = mode === "unbundled";
+	const release = profile || unbundled ? null : sourceMapRelease();
 	return {
 		plugins: [
 			diffsStub(),
+			...(unbundled ? [unbundledExtensions()] : []),
 			react(),
 			babel({ presets: [reactCompilerPreset()] }),
 			tailwindcss(),
@@ -31,6 +34,12 @@ export default defineConfig(({ mode }) => {
 		],
 		resolve: {
 			alias: [
+				{
+					find: /^@thinkrail\/extension-sdk\/(.+)$/,
+					replacement: fileURLToPath(
+						new URL("../../packages/extension-sdk/src/types/$1.ts", import.meta.url),
+					),
+				},
 				{ find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
 				...(profile ? [{ find: /^react-dom\/client$/, replacement: "react-dom/profiling" }] : []),
 			],
@@ -59,6 +68,8 @@ export default defineConfig(({ mode }) => {
 		worker: { format: "es", plugins: () => [diffsStub()] },
 		build: profile
 			? { outDir: "dist-profile", minify: false }
-			: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) },
+			: unbundled
+				? { outDir: "dist-unbundled" }
+				: { outDir: "dist", ...(release ? { sourcemap: "hidden" as const } : {}) },
 	};
 });

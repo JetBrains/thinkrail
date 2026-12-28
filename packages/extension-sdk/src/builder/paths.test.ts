@@ -25,7 +25,7 @@ afterEach(() => {
 });
 
 function setup(thinkrail: Record<string, unknown>, files: Record<string, string>) {
-	current = fixture({ ...WEB_PACKAGE, thinkrail: { api: "1.0", ...thinkrail } }, files);
+	current = fixture({ ...WEB_PACKAGE, thinkrail: { api: "1.1", ...thinkrail } }, files);
 	return current;
 }
 

@@ -523,8 +523,7 @@ export async function validateBuild(distDirectory = `${import.meta.dir}/../dist`
 		const { body } = splitSiteHeader(pages[name]);
 		for (const [content, forbiddenCommandLineCopy] of [
 			[pages[name], "Browser UI via command line"],
-			[body, "raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh"],
-			[body, "raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1"],
+			[body, "install.thinkrail.ai"],
 		] as const) {
 			if (content.includes(forbiddenCommandLineCopy)) {
 				failures.push(`${name}: command-line option leaked: ${forbiddenCommandLineCopy}`);

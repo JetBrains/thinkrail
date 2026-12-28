@@ -1,4 +1,4 @@
-import type { Translator } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/extension-sdk/i18n";
 import type { SessionListRow } from "@thinkrail/pi-session-insights/core";
 import { sessionName } from "./copy";
 import type { HubLinks } from "./hub/intents";

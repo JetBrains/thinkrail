@@ -33,6 +33,7 @@ import {
 } from "./git";
 import { setSyncGitTimeoutForTests } from "./gitExec";
 import { isSafeRef } from "./refs";
+import { warmExecutable } from "./testFixtures";
 
 const posix = test.skipIf(process.platform === "win32");
 
@@ -256,6 +257,7 @@ posix("gitUncommittedPaths gives its whole-tree reads the slow budget, not the 1
 	);
 	chmodSync(join(bin, "git"), 0o755);
 	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	warmExecutable(join(bin, "git"));
 	setSyncGitTimeoutForTests(300);
 	try {
 		expect(gitUncommittedPaths("w1")).toEqual(["README.md", "new.txt"]);

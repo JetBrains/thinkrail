@@ -329,6 +329,7 @@ export function ResourcesRoster({ listRef, ...props }: ResourcesRosterProps) {
 						subject={subject}
 						target={target}
 						side="left"
+						onEscape={undefined}
 						now={props.now}
 					>
 						{trigger}

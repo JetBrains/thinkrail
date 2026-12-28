@@ -1,8 +1,8 @@
 import { RiCheckLine as Check, RiCloseLine as X } from "@remixicon/react";
-import { strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { MermaidView } from "@thinkrail/extension-sdk/resources";
+import { strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 import { parseComparisonOptions } from "./args";
-import { MermaidView } from "./MermaidView";
 
 export function ComparisonCard({ args }: ToolRenderProps) {
 	const t = useT();

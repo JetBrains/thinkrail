@@ -780,6 +780,7 @@ export async function listCommits(workspaceId: string): Promise<{ commits: GitCo
 		`${diffBaseRef(ws)}..HEAD`,
 		"--",
 	]);
+	throwOnTimeout(log, "list commits");
 	if (log.failure) throw new Error(`Could not list commits: ${log.err || "git failed"}`);
 	if (!log.ok || !log.out) return { commits: [] };
 	const commits: GitCommit[] = [];
@@ -818,6 +819,7 @@ export async function listCommitsSince(
 		`${sinceSha}..HEAD`,
 		"--",
 	]);
+	throwOnTimeout(log, `list commits since ${sinceSha}`);
 	if (log.failure)
 		throw new Error(`Could not list commits since ${sinceSha}: ${log.err || "git failed"}`);
 	if (!log.ok || !log.out) return [];
@@ -933,6 +935,7 @@ export async function countPushDivergence(
 		`${REMOTE_REF_PREFIX}origin/${branch}...HEAD`,
 		"--",
 	]);
+	throwOnTimeout(counted, "measure push divergence");
 	if (counted.failure)
 		throw new Error(`Could not measure push divergence: ${counted.err || "git failed"}`);
 	if (!counted.ok) {

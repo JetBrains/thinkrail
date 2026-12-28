@@ -6,7 +6,7 @@ import {
 	TODO_TOOLS,
 	type TodoRecord,
 } from "./core.ts";
-import { resolvePath, slashed, type WorkspacePaths, workspacePaths } from "./paths.ts";
+import { resolvePath, slashed, toolPath, type WorkspacePaths, workspacePaths } from "./paths.ts";
 import { maskSecretFields, type Redactor, safeCut } from "./redact.ts";
 import { shellWrites } from "./toolFamily.ts";
 import { isRecord } from "./totals.ts";
@@ -197,7 +197,8 @@ function skillOf(
 ): string | null {
 	if (name !== "read") return null;
 	const raw = text(args.path) ?? text(args.file_path);
-	const path = raw === null ? null : slashed(raw, paths);
+	const spelling = raw === null ? null : toolPath(raw, paths);
+	const path = spelling === null ? null : slashed(spelling, paths);
 	if (!path || !(paths.windows ? SKILL_FILE_ANY_CASE : SKILL_FILE).test(path)) return null;
 	const parts = path.split("/").filter(Boolean);
 	const folder = parts.at(-2);
@@ -216,11 +217,14 @@ function lineCount(value: string): number {
  * own path flavor) when inside it, else redacted.
  */
 export function fileKey(raw: string, paths: WorkspacePaths, redactor: Redactor): FileRef | null {
-	const trimmed = raw.trim().replace(/^@/, "");
-	if (!trimmed) return null;
-	const { relative, written } = resolvePath(trimmed, paths);
-	if (relative) return { path: redactor.label(relative, PATH_CHARS), inside: true, lines: null };
-	return { path: redactor.label(written, PATH_CHARS), inside: false, lines: null };
+	if (!raw) return null;
+	const { relative, written } = resolvePath(raw, paths);
+	const masked = redactor
+		.around(relative ?? written, 0, PATH_CHARS)
+		.text.replace(/[\t\n\u2028\u2029]/g, " ");
+	const path =
+		masked.length > PATH_CHARS ? `${masked.slice(0, safeCut(masked, PATH_CHARS - 1))}…` : masked;
+	return { path, inside: relative !== null, lines: null };
 }
 
 /** Added and removed lines of an `edit` result: its unified `patch`, else pi's numbered display `diff`. */
