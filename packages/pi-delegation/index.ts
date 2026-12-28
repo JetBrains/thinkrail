@@ -10,6 +10,8 @@ export {
 	type CapturedHistory,
 	type ChildHandle,
 	type ChildInfo,
+	type ChildUi,
+	type ChildUiRequest,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,

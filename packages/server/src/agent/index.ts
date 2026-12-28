@@ -10,6 +10,7 @@ export {
 	stopBackgroundCommand,
 	stopSubagent,
 } from "./chatResources";
+export { settleUnreachableChildQuestions } from "./childQuestions";
 export {
 	CONTINUE_IN_WORKSPACE_TOOL_NAME,
 	type ContinueToolHost,

@@ -33,6 +33,7 @@ import {
 	scheduleSessionStatePublish,
 } from "./agentSessionManager";
 import { archiveSubagentRun, publishSessionResourcesChanged } from "./chatResources";
+import { childQuestions } from "./childQuestions";
 import {
 	childBaseExtensionFactories,
 	childExtensionFactories,
@@ -125,6 +126,7 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 				if (canUseSessionResources(parentSessionId, workspaceId))
 					notifyExtensionError(parentSessionId, error);
 			},
+			childUi: (child) => childQuestions(workspaceId, child),
 		});
 		created.onLifecycle((event) => {
 			if (event.type === "run-progress") {

@@ -35,6 +35,7 @@ import {
 } from "./storage";
 import {
 	type ChildHandle,
+	type ChildUi,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,
@@ -96,6 +97,7 @@ interface ParentLink {
 	assertCurrent?: () => void;
 	extensionPaths: readonly string[];
 	onExtensionError?: (error: ExtensionError) => void;
+	ui?: ChildUi | undefined;
 }
 
 interface ChildEntry {
@@ -110,6 +112,7 @@ interface ChildEntry {
 	activeRun?: ActiveRun;
 	retired?: Promise<void>;
 	teardown?: Promise<void>;
+	readonly ended?: AbortController;
 	disposed: boolean;
 }
 
@@ -728,6 +731,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			await abortActiveRun(entry).catch(() => {});
 			await activeRun.settled;
 		}
+		entry.ended?.abort();
 		if (entry.session.isStreaming) await entry.session.abort().catch(() => {});
 		const lastStatus = entry.snapshot?.status;
 		const terminal: RunStatus =
@@ -917,10 +921,16 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				manager.appendModelChange(effectiveModel.provider, effectiveModel.id);
 			if (savedContext.thinkingLevel !== session.thinkingLevel)
 				manager.appendThinkingLevelChange(session.thinkingLevel);
+			const { ui } = link;
+			if (ui) {
+				const runner = session.extensionRunner;
+				const hasUI = runner.hasUI.bind(runner);
+				runner.hasUI = () => hasUI() && ui.isAvailable();
+			}
 			link.assertCurrent?.();
 			await withinPreparation(
 				session.bindExtensions({
-					mode: "print",
+					...(ui ? { mode: "rpc", uiContext: ui.context } : { mode: "print" }),
 					...(link.onExtensionError ? { onError: link.onExtensionError } : {}),
 				}),
 			);
@@ -1010,6 +1020,11 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			);
 		};
 		let registered: ChildEntry | undefined;
+		const ended = new AbortController();
+		const signal = () => {
+			const run = registered?.activeRun?.controller.signal;
+			return run ? AbortSignal.any([run, ended.signal]) : ended.signal;
+		};
 		const session = await assemble(
 			options,
 			parent.cwd,
@@ -1025,11 +1040,13 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				onExtensionError: (error) => {
 					if (!registered?.disposed) bindings.onExtensionError?.(parentSessionId, error);
 				},
+				ui: bindings.childUi?.({ parentSessionId, info: spec.info, signal }),
 			},
 		);
 		try {
 			assertCurrent();
 		} catch (error) {
+			ended.abort();
 			await shutDownSession(session);
 			throw error;
 		}
@@ -1041,6 +1058,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			record,
 			session,
 			semaphore: semaphoreFor(parentSessionId),
+			ended,
 			listeners: new Set(),
 			disposed: false,
 		};

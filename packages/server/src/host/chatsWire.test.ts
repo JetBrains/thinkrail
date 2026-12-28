@@ -14,6 +14,7 @@ import {
 import {
 	configurePiRuntime,
 	configurePiRuntimeFactory,
+	extUiReachesClient,
 	notifyExtUi,
 	promptSession,
 	setSessionManagerFactory,
@@ -241,6 +242,21 @@ test("an older socket hears nothing of a chat: not its records, its extension UI
 		expect(older.frames.filter(aboutTheChat)).toEqual([]);
 		expect(current.frames.filter(aboutTheChat).length).toBeGreaterThan(0);
 		await current.request("chat.delete", { workspaceId: workspace.id });
+	} finally {
+		older.close();
+		current.close();
+	}
+}, 30_000);
+
+test("a chat's extension UI reaches a client only while one that can show the chat is connected", async () => {
+	const older = await connect("older", CHATS_PROTOCOL_VERSION - 1);
+	const current = await connect("current", CHATS_PROTOCOL_VERSION);
+	try {
+		const { sessionId } = (await current.request("chat.create", {})) as ChatCreateResult;
+		expect(extUiReachesClient(sessionId)).toBe(true);
+		current.close();
+		for (let i = 0; i < 200 && extUiReachesClient(sessionId); i++) await Bun.sleep(5);
+		expect(extUiReachesClient(sessionId)).toBe(false);
 	} finally {
 		older.close();
 		current.close();

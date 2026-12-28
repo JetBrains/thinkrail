@@ -20,9 +20,10 @@ import {
 	setSessionManagerFactory,
 	setSkillAdmissionResolver,
 } from "./agentSessionManager";
+import { settleUnreachableChildQuestions } from "./childQuestions";
 import { delegationServiceFor, runReviewSubagent } from "./delegation";
 import { configurePiRuntime } from "./piRuntime";
-import { setExtUiPublisher } from "./webUiContext";
+import { resolveExtUi, setExtUiPublisher, setExtUiReach } from "./webUiContext";
 
 const WORKSPACE = "ws-child-ext";
 const GUARD = `export default function guard(pi) {
@@ -51,6 +52,7 @@ let root: string;
 let agentDir: string;
 let cwd: string;
 let trusted = false;
+let connected = true;
 const prior: Record<string, string | undefined> = {};
 const requests: ExtUiRequest[] = [];
 
@@ -83,6 +85,7 @@ beforeAll(async () => {
 	configurePiRuntime(runtime);
 	setSessionManagerFactory((dir) => SessionManager.inMemory(dir));
 	setExtUiPublisher((request) => requests.push(request));
+	setExtUiReach(() => connected);
 	setSkillAdmissionResolver(() => ({
 		trusted,
 		piResourceTrusted: trusted,
@@ -97,6 +100,7 @@ beforeAll(async () => {
 
 afterEach(() => {
 	trusted = false;
+	connected = true;
 	requests.length = 0;
 	for (const dir of [agentDir, join(cwd, ".pi")])
 		rmSync(join(dir, "extensions"), { recursive: true, force: true });
@@ -107,6 +111,7 @@ afterAll(() => {
 	configurePiRuntime(null);
 	setSkillAdmissionResolver(null);
 	setExtUiPublisher(() => {});
+	setExtUiReach(() => false);
 	for (const [name, value] of Object.entries(prior)) {
 		if (value === undefined) delete process.env[name];
 		else process.env[name] = value;
@@ -396,5 +401,82 @@ test("a user extension that fails in a child shows in the parent chat", async ()
 				message: "Extension failing.ts failed on agent_start: no luck",
 			},
 		]);
+	});
+});
+
+const ASKING_GUARD = `export default function guard(pi) {
+	pi.on("tool_call", async (event, ctx) => {
+		if (event.toolName !== "bash") return;
+		const ok = await ctx.ui.confirm("Run bash?", event.input.command);
+		if (!ok) return { block: true, reason: "not approved, hasUI " + ctx.hasUI };
+	});
+}
+`;
+
+async function question(): Promise<Extract<ExtUiRequest, { kind: "confirm" }>> {
+	for (const deadline = Date.now() + 4000; Date.now() < deadline; await Bun.sleep(5)) {
+		const asked = requests.find((request) => request.kind === "confirm");
+		if (asked) return asked;
+	}
+	throw new Error("the child never asked");
+}
+
+test.each([true, false])("a child's guard asks in the parent chat and gets %p", async (value) => {
+	writeExtension(agentDir, "asking", ASKING_GUARD);
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		const run = child.runQueued("Go.");
+		const asked = await question();
+		expect(asked).toMatchObject({
+			sessionId: parent,
+			title: 'Subagent "worker": Run bash?',
+			message: "touch marker",
+		});
+		resolveExtUi({ id: asked.id, value });
+		expect((await run).finalText).toBe("DONE");
+		expect(bash.ran()).toBe(value);
+		if (!value) expect(bash.result()).toContain("not approved, hasUI true");
+	});
+});
+
+test("stopping a child that asks answers no and closes the dialog", async () => {
+	writeExtension(agentDir, "asking", ASKING_GUARD);
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		const run = child.runQueued("Go.");
+		const { id } = await question();
+		await child.abort();
+		expect((await run).status).toBe("aborted");
+		expect(bash.ran()).toBe(false);
+		expect(requests).toContainEqual({ id, sessionId: parent, kind: "dismiss" });
+	});
+});
+
+test("a child asks nobody while no client is connected", async () => {
+	writeExtension(agentDir, "asking", ASKING_GUARD);
+	connected = false;
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		await child.runQueued("Go.");
+		expect(bash.ran()).toBe(false);
+		expect(bash.result()).toContain("not approved, hasUI false");
+		expect(requests.filter(({ kind }) => kind === "confirm")).toEqual([]);
+	});
+});
+
+test("a child's open question is answered no once the last client is gone", async () => {
+	writeExtension(agentDir, "asking", ASKING_GUARD);
+	await withParent(async (parent) => {
+		const bash = callBash();
+		const child = await spawn(parent, {});
+		const run = child.runQueued("Go.");
+		await question();
+		connected = false;
+		settleUnreachableChildQuestions();
+		expect((await run).finalText).toBe("DONE");
+		expect(bash.ran()).toBe(false);
 	});
 });
