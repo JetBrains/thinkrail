@@ -15,14 +15,13 @@ import {
 	type WorkspaceArtifactsSnapshot,
 } from "@thinkrail/contracts";
 import { strArg } from "@thinkrail/extension-api/web";
-import { projectRelativePath } from "../lib";
+import { isNoticeTurn, projectRelativePath } from "../lib";
 import type { ArtifactsRoundFilter } from "../store";
 import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
 import { editFilePath } from "./fileTargets";
 import { pulledResult, resultKey } from "./pulledResults";
-import { isNoticeTurn } from "./roundCloser";
 import { currentToolRegistry, resolveProminence, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, CompactionState, FailureRecovery, ToolResultState } from "./types";
 

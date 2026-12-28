@@ -53,13 +53,13 @@ import {
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
-import { lastNonNoticeTurn } from "../chat/roundCloser";
 import {
 	chatDisplayName,
 	compactAge,
 	isAbsolutePath,
 	isMcpActiveState,
 	type LayoutAttention,
+	lastNonNoticeTurn,
 	layoutResourceIdentity,
 	mcpNeedsAction,
 	normalizePath,

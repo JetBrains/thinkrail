@@ -89,7 +89,7 @@ import type { LoginState } from "../auth";
 import { assistantFailure } from "../chat/assistantFailure";
 import type { ChatMessageOrder } from "../chat/chatPreferences";
 import type { HydratedRuntime } from "../chat/hydrate";
-import { insertRoundCloser, lastNonNoticeTurn, settledRunSlice } from "../chat/roundCloser";
+import { insertRoundCloser, settledRunSlice } from "../chat/roundCloser";
 import type {
 	ChatAttachment,
 	ChatTurn,
@@ -103,6 +103,7 @@ import {
 	defaultTerminalTitle,
 	isPreviewCompatibleTabKind,
 	type LayoutAttention,
+	lastNonNoticeTurn,
 	layoutResourceIdentity,
 	matchesSkillInvocationCommand,
 	nullProto,

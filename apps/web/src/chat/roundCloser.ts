@@ -1,4 +1,5 @@
 import { completionDelivery } from "@thinkrail/contracts";
+import { isNoticeTurn } from "../lib";
 import type { ChatTurn } from "./types";
 
 function isUnansweredResult(turn: ChatTurn | undefined): boolean {
@@ -9,14 +10,6 @@ function isUnansweredResult(turn: ChatTurn | undefined): boolean {
 	return turn.kind === "backgroundCommandCompletion"
 		? turn.details.status === "stopped"
 		: turn.details.abortReason === "user";
-}
-
-export function isNoticeTurn(turn: ChatTurn): boolean {
-	return turn.kind === "system" && turn.label !== undefined;
-}
-
-export function lastNonNoticeTurn(turns: readonly ChatTurn[]): ChatTurn | undefined {
-	return turns.findLast((turn) => !isNoticeTurn(turn));
 }
 
 export function insertRoundCloser(turns: readonly ChatTurn[], closer: ChatTurn): ChatTurn[] {
