@@ -7,17 +7,26 @@ import { createWebUiContext, extUiReachesClient } from "./webUiContext";
 interface OpenQuestion {
 	isAvailable: () => boolean;
 	unreachable: AbortController;
+	grace?: ReturnType<typeof setTimeout>;
 }
+const REACH_GRACE_MS = 60_000;
 const open = new Set<OpenQuestion>();
 
-/** A client is gone for good: the questions nobody can see any more get their cancelled result. */
-export function settleUnreachableChildQuestions(): void {
-	for (const { isAvailable, unreachable } of open) if (!isAvailable()) unreachable.abort();
+export function trackChildQuestionReach(graceMs = REACH_GRACE_MS): void {
+	for (const question of open) {
+		if (question.isAvailable()) {
+			clearTimeout(question.grace);
+			delete question.grace;
+		} else
+			question.grace ??= setTimeout(() => {
+				delete question.grace;
+				if (!question.isAvailable()) question.unreachable.abort();
+			}, graceMs);
+	}
 }
 
 const ignore = (): void => {};
 
-/** A child's hook asks in its parent chat; without an answer the result is pi's cancelled one. */
 export function childQuestions(
 	workspaceId: string,
 	{ rootSessionId, info, signal }: ChildUiRequest,
@@ -35,12 +44,13 @@ export function childQuestions(
 		unanswered: T,
 	): Promise<T> => {
 		if (!isAvailable()) return unanswered;
-		const question = { isAvailable, unreachable: new AbortController() };
+		const question: OpenQuestion = { isAvailable, unreachable: new AbortController() };
 		open.add(question);
 		const signals = [signal(), question.unreachable.signal, ...(opts?.signal ? [opts.signal] : [])];
 		try {
 			return await dialog({ ...opts, signal: AbortSignal.any(signals) });
 		} finally {
+			clearTimeout(question.grace);
 			open.delete(question);
 		}
 	};

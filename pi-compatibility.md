@@ -4,7 +4,7 @@ type: architecture-design
 status: draft
 title: Pi compatibility — host adaptations and upgrade removal gates
 parent: architecture
-references: [submodule-server-artifacts, submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights]
+references: [submodule-server-artifacts, submodule-server-agent, submodule-server-agent-mcp, submodule-server-authoring, submodule-server-extensions-installed, module-artifact-tests, submodule-server-history, submodule-server-templates, module-cli, module-desktop, submodule-web-chat, module-pi-subagents, module-pi-background-commands, module-pi-delegation, module-pi-session-insights, module-ext-web-access]
 tags: [pi, compatibility]
 ---
 
@@ -357,16 +357,26 @@ restart and toggle-reload regressions on upgrades.
   guards its `set`, which `pi.registerTool` calls at any time; it empties `Extension.commands` and ignores
   its `set` the same way, since `prompt()` runs a command that a task's text starts with; and it drops the
   queued provider registrations, then wraps the provider methods `bindCore` installs on the shared
-  `ExtensionRuntime`. Loads take turns because pi's import cache holds one cwd. **Removal gate:** a
+  `ExtensionRuntime`. Loads take turns because pi's import cache holds one cwd. `emitToolCall` is wrapped on
+  the runner because pi throws a failing `tool_call` hook into the tool result without `emitError`; the
+  error's stack names the extension. Every child also sets the patched `claimExtensionInput` (Live
+  settlement window) so an extension's send joins a streaming run and never starts one. **Removal gate:** a
   per-extension tool and command filter and a load without provider registration. Re-verify that
   `registerTool` and `registerCommand` write through `extension.tools.set` and `extension.commands.set`,
-  that the runtime's provider methods still receive the extension path, and that `extensionsOverride` runs
-  before the session is built; run `parentExtensions.test.ts` on every upgrade.
+  that the runtime's provider methods still receive the extension path, that `extensionsOverride` runs
+  before the session is built, and that `claimExtensionInput` still gates custom and user sends; run
+  `parentExtensions.test.ts` and the server's `childExtensions.test.ts` on every upgrade.
 - **Live `hasUI` in children** — [[module-pi-delegation]], `assemble` in `src/service.ts` (decision #36). Pi
   derives `ctx.hasUI` from whether a UI context was bound, once. A child's questions reach somebody only
   while a client is connected, so the runner's public `hasUI` method is wrapped before bind. **Removal
   gate:** a UI context that can report its own availability. Re-verify that `createContext` reads
   `runner.hasUI()` on each access; `childExtensions.test.ts` covers both answers.
+- **Search reviews per session** — [[module-ext-web-access]], `patches/pi-web-access@0.45.0.patch` on
+  `dist/index.js`. Upstream keeps open search reviews (curators) in one map per process and closes all of
+  them whenever any extension instance starts or shuts down, so a child or another chat would cancel a
+  review as stale. The patch closes only the reviews an instance opened. **Removal gate:** upstream scopes
+  that cleanup to its instance. Regenerate the patch on every `pi-web-access` bump and run
+  `thinkrail-extensions/web-access/server/index.test.ts`.
 - **Extension providers in the shared catalog** — [[submodule-server-agent]], the user-extension pass in
   `piRuntime.ts` (`registerUserExtensionProviders`, #1351). Pi applies the queued
   `pendingProviderRegistrations` / `pendingNativeProviderRegistrations` / `pendingVirtualModelRegistrations`

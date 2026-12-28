@@ -506,7 +506,6 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			attachChild: (ctx) => attachChildResources(workspaceId, created, ctx),
 			runLimiter: hostLimiter,
 			onExtensionError: (rootSessionId, error) => {
-				// A child connects no MCP servers, so a server its extension registers is no failure.
 				if (error.event === "register_mcp_server") return;
 				log.warn(
 					`subagent extension ${error.extensionPath} failed on ${error.event}: ${error.error}`,
@@ -584,6 +583,16 @@ export function stopSessionChildren(
 		children.map((child) => child.abort(reason).catch(() => child.dispose())),
 	).then(() => {});
 	return { stopped: children.length, settled };
+}
+
+export async function retireSessionChildren(
+	workspaceId: string,
+	parentSessionId: string,
+	reason: string,
+): Promise<void> {
+	await stopSessionChildren(workspaceId, parentSessionId, reason).settled;
+	const children = services.get(workspaceId)?.childrenOf(parentSessionId) ?? [];
+	await Promise.allSettled(children.map((child) => child.retire()));
 }
 
 export const INTERRUPTED_ABORT_REASON = "interrupted";

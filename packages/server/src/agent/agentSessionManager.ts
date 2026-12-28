@@ -122,7 +122,7 @@ import {
 	isolatedAgentApply,
 	reconcileSessionSubagentUsage,
 	removeWorkspaceDelegation,
-	stopSessionChildren,
+	retireSessionChildren,
 	subagentCeilingFor,
 	subagentsFor,
 } from "./delegation";
@@ -1501,7 +1501,7 @@ export async function applyPiResourceTrust(
 	const dispositions: Record<string, TrustReloadDisposition> = {};
 	for (const [sessionId, entry] of stale) {
 		if (!piResourceTrustFor(entry.workspaceId))
-			await stopSessionChildren(entry.workspaceId, sessionId, "user").settled;
+			await retireSessionChildren(entry.workspaceId, sessionId, "user");
 		try {
 			dispositions[sessionId] = await requestSessionReload(sessionId);
 		} catch (error) {

@@ -332,7 +332,6 @@ export function extensionSettingsKey(values = extensionSettings()): string {
 	);
 }
 
-/** The user's and the trusted project's extension files a chat loaded: what its children load too. */
 export function childExtensionPaths(loader: ResourceLoader, projectTrusted: boolean): string[] {
 	const hostPaths = devExtensionPathsNow();
 	return loader

@@ -1548,7 +1548,8 @@ re-opened transcripts provider-valid.
     `Subagent "<role>": …`.
     The result is `false` / `undefined` when the child stops or is still being created (its `session_start`
     hooks), the parent is gone, or no connected client can show the chat; `ctx.hasUI` is then false too. An open question survives a short
-    disconnect: the host calls `settleUnreachableChildQuestions` when it forgets a client. What cancels
+    disconnect: the host calls `trackChildQuestionReach` when a client connects or closes, and a question no
+    client could show for 60 s on end is answered, whichever client left last. What cancels
     the parent's own dialogs (a new message there, an interrupt) cancels these too. Notifications,
     statuses and widgets of a child stay silent, and `editor` answers `undefined`, since pi gives it no
     signal to close it with.
@@ -1760,7 +1761,7 @@ re-opened transcripts provider-valid.
   (their shared `provider.changed` seam); `piLoginOptions` (pi login options
   carrying the lazily created installation device id, for `auth`);
   `completeOnce`/`pickModel` +
-  `OneShotRequest`/`OneShotResult`/`ModelTier`; `settleUnreachableChildQuestions`; the `webUiContext` seams (including `publishSessionNotice`);
+  `OneShotRequest`/`OneShotResult`/`ModelTier`; `trackChildQuestionReach`; the `webUiContext` seams (including `publishSessionNotice`);
   `recheckAnthropicExtraUsage` / `disableAnthropicExtraUsageWarning` / `globalProviderWarnings` (see
   Billing warnings); the `toolResponses` mailbox
   and pure helpers (`createToolResponseWaiters`/`toolResponseSessionServices`/`assessRespondability`/
@@ -2403,8 +2404,9 @@ the `/mcp` command stay pi's; ThinkRail owns what a multi-session GUI host owes 
     its parent (a grant deferred on a busy parent does not reach its new children before the parent
     reloads) nor more than the record (a revoke reaches new children at once).
   - **Revoke.** A child captures its trust at creation and `pi-subagents` retains children across a
-    parent reload, so a revoke also stops every live child of a stale parent (`stopSessionChildren`,
-    reason `"user"`: the revoke is the user's own action, and the parent is told without being woken). It
+    parent reload, so a revoke also stops every live child of a stale parent and ends the pi sessions of all its
+    children, finished ones too, whose timers would otherwise run on (`retireSessionChildren`: reports stay
+    available to `get_subagent_result`; reason `"user"`: the revoke is the user's own action, and the parent is told without being woken). It
     waits until those runs have actually ended — a child whose abort fails is disposed — before the
     parent's reload is requested. A **busy** parent is not interrupted: its current turn finishes with the
     resources it already loaded and it reloads at settlement (`"deferred"`), which the Stop-trusting

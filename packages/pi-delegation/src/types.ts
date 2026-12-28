@@ -137,6 +137,7 @@ export type DelegationErrorCode =
 	| "unknown-parent"
 	| "already-running"
 	| "disposed"
+	| "preparation-timeout"
 	| "resource-exists"
 	| "model-unavailable"
 	| "unsupported-auth"
@@ -168,6 +169,7 @@ export interface ChildHandle {
 	steer(text: string): Promise<void>;
 	/** Cancels this child's descendants first, then its own run, synchronously; the promise may await settlement. */
 	abort(reason?: string): Promise<void>;
+	retire(): Promise<void>;
 	dispose(): Promise<void>;
 	onEvent(l: (e: LifecycleEvent) => void): () => void;
 	collectResult(): RunSnapshot | undefined;
@@ -241,13 +243,11 @@ export interface ChildUiRequest {
 	/** The chat at the top of the tree, at any depth. */
 	readonly rootSessionId: string;
 	readonly info: Readonly<ChildInfo>;
-	/** Aborts once the child's current run is cancelled or the child is disposed; aborted until `createChild` has the child. */
 	signal(): AbortSignal;
 }
 
 export interface ChildUi {
 	context: ExtensionUIContext;
-	/** Whether a question would reach somebody now: the child's `ctx.hasUI`. */
 	isAvailable(): boolean;
 }
 
@@ -266,9 +266,7 @@ export interface DelegationBindings {
 	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
 	attachChild?: (ctx: ChildAttachmentContext) => readonly ChildAttachment[];
 	runLimiter?: RunLimiter;
-	/** An extension failed to load or run in a child, at any depth below this session. */
 	onExtensionError?: (rootSessionId: string, error: ExtensionError) => void;
-	/** Where the hooks of the children ask; absent, they run without a UI. */
 	childUi?: (child: ChildUiRequest) => ChildUi;
 }
 

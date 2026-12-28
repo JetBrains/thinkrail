@@ -128,6 +128,11 @@ test("a parent extension replaces the child's own tools and adds its new ones, u
 	expect(modified.active).toContain("code_search");
 	expect(modified.active).not.toContain("bash");
 	expect(modified.all).not.toContain("late_search");
+	expect(modified.all).not.toContain("bash");
+
+	const restored = await childTools([path], { tools: ["-bash", "+bash", "+grep", "-grep"] });
+	expect(restored.owner("bash")).toBe("user bash");
+	expect(restored.all).not.toContain("grep");
 });
 
 test("an embedder tool keeps its name over a parent extension's", async () => {
@@ -187,5 +192,73 @@ test("loads run one at a time and let other work in between two", async () => {
 
 test("a failed load gives its turn to the next one", async () => {
 	await expect(loadInTurn(() => Promise.reject(new Error("broken")))).rejects.toThrow("broken");
+	await loadInTurn(async () => {});
+});
+
+function parentOf(extensionPath: string) {
+	const parent = { live: true, trusted: true };
+	const service = createDelegationService({
+		resolveParent: () =>
+			parent.live
+				? {
+						cwd: root,
+						model: undefined,
+						thinkingLevel: "off",
+						isProjectTrusted: () => parent.trusted,
+						extensionPaths: [extensionPath],
+					}
+				: undefined,
+		delegationRoot: root,
+		modelRuntime: runtime,
+	});
+	const spawn = () =>
+		service.createChild({
+			parent: PARENT,
+			visibility: "hidden",
+			info: { createdBy: "test" },
+			session: {},
+		});
+	return { parent, service, spawn };
+}
+
+test("a child that waits for its load turn runs no project code once trust is revoked", async () => {
+	const path = extensionFile("revoked", `globalThis.__revokedLoads = 1;`);
+	const { parent, spawn } = parentOf(path);
+	const turn = Promise.withResolvers<void>();
+	const held = loadInTurn(() => turn.promise);
+	const creating = spawn();
+	creating.catch(() => {});
+	await Bun.sleep(20);
+	parent.trusted = false;
+	turn.resolve();
+	await held;
+	await expect(creating).rejects.toMatchObject({ code: "unknown-parent" });
+	expect(Reflect.get(globalThis, "__revokedLoads")).toBeUndefined();
+});
+
+test("a factory that never settles holds neither its parent's disposal nor a child", async () => {
+	const factory = Promise.withResolvers<void>();
+	Object.assign(globalThis, { __stalled: factory.promise, __stalledStarts: 0 });
+	const path = extensionFile(
+		"stalled",
+		`pi.on("session_start", () => { globalThis.__stalledStarts++; });
+	return globalThis.__stalled;`,
+	);
+	const { parent, service, spawn } = parentOf(path);
+	const creating = spawn();
+	creating.catch(() => {});
+	await Bun.sleep(50);
+	parent.live = false;
+	await service.disposeChildrenOf(PARENT);
+	factory.resolve();
+	await expect(creating).rejects.toMatchObject({ code: "unknown-parent" });
+	expect(Reflect.get(globalThis, "__stalledStarts")).toBe(0);
+	expect(service.childrenOf(PARENT)).toEqual([]);
+});
+
+test("a load that never settles fails at its limit", async () => {
+	await expect(loadInTurn(() => new Promise(() => {}), 20)).rejects.toMatchObject({
+		code: "preparation-timeout",
+	});
 	await loadInTurn(async () => {});
 });

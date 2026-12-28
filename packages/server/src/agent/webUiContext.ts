@@ -26,7 +26,6 @@ export function setExtUiReach(fn: (sessionId: string) => boolean): void {
 	reachesClient = fn;
 }
 
-/** Whether a dialog of this chat would reach a connected client now. */
 export function extUiReachesClient(sessionId: string): boolean {
 	return reachesClient(sessionId);
 }
