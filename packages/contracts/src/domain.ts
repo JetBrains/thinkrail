@@ -910,7 +910,6 @@ export interface McpServerResourceSummary {
 	registered?: true;
 }
 
-/** What the start-workspace tool returns and its chat card reads back. */
 export interface StartedWorkspace {
 	workspaceId: string;
 	projectId: string;
