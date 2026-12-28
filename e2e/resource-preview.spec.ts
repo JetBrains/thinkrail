@@ -339,7 +339,7 @@ test("Escape over a card row leaves the next preview its hover delay", async ({ 
 		await expect(card).toHaveCount(0);
 		await page.waitForTimeout(600);
 		await page
-			.locator('[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="option"]')
+			.locator('[data-tool-body="resources"] [data-resource-id="cmd-e2e"] [role="treeitem"]')
 			.hover();
 		await expect(preview).toHaveAttribute("data-state", "delayed-open");
 	} finally {
