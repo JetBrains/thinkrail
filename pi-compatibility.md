@@ -345,7 +345,7 @@ restart and toggle-reload regressions on upgrades.
   parity gate's command cases and `extension.test.ts` cover the modes.
 - **Parent extensions in children** — [[module-pi-delegation]], `src/parentExtensions.ts` (decision #32).
   Pi can load an extension file whole or not at all, and exclude tools only by names known up front. The
-  child's `extensionsOverride` therefore removes unnamed tools from the public `Extension.tools` map and
+  child's `extensionsOverride` therefore removes the tools a child's `tools` leaves out from the public `Extension.tools` map and
   guards its `set`, which `pi.registerTool` calls at any time; it empties `Extension.commands` and ignores
   its `set` the same way, since `prompt()` runs a command that a task's text starts with; and it drops the
   queued provider registrations, then wraps the provider methods `bindCore` installs on the shared

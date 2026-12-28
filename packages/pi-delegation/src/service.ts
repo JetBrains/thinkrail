@@ -13,10 +13,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { captureBranch, captureSession, forkCaptured } from "./history";
 import {
+	admitsTool,
 	ignoreProviderChanges,
 	limitParentExtensions,
 	loadInTurn,
-	namesTool,
 	parentExtensionOwners,
 } from "./parentExtensions";
 import { scanReplayTools } from "./replayTools";
@@ -836,7 +836,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			additionalExtensionPaths: [...parentExtensionPaths],
 			extensionsOverride: (result) => {
 				parentOwners = parentExtensionOwners(result, parentExtensionPaths);
-				limitParentExtensions(result, parentOwners, namesTool(options.tools, settingsManager));
+				limitParentExtensions(result, parentOwners, admitsTool(options.tools));
 				return withoutRegistrationsOf(result, parentOwners);
 			},
 			extensionFactories: childFactories,
