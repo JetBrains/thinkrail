@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai/providers/faux";
+import {
+	type FauxResponseStep,
+	fauxAssistantMessage,
+	fauxToolCall,
+} from "@earendil-works/pi-ai/providers/faux";
 import {
 	type ChatContinuation,
 	type ChatCreateResult,
@@ -367,6 +371,55 @@ export default (pi) => pi.registerCommand("deploy", {
 			if (asked() > before) await answerLatest("deny");
 		});
 		expect(asked()).toBe(before + 1);
+	});
+
+	test("instructions linked from outside the project reach the model only in the owner's work", async () => {
+		const chatWith = async (instructions: (path: string) => void) => {
+			const first = await workspaceChat();
+			instructions(join(first.workspace.worktreePath, "AGENTS.md"));
+			const { sessionId } = await host.request<{ sessionId: string }>("session.create", {
+				workspaceId: first.workspace.id,
+			});
+			return { ...first, sessionId };
+		};
+		const prompts: string[] = [];
+		const seen: FauxResponseStep = (context) => {
+			prompts.push(JSON.stringify(context.messages.filter(({ role }) => role === "system")));
+			return done();
+		};
+		const turn = async (client: Client, { sessionId }: Chat) => {
+			guests.faux.setResponses([seen]);
+			await settles(sessionId, () => client.send("session.prompt", { sessionId, text: "hi" }));
+			return prompts.at(-1);
+		};
+
+		const plain = await chatWith((path) => writeFileSync(path, "project rules"));
+		const own = await turn(host, plain);
+		expect(own).toContain("project rules");
+		expect(await turn(misha, plain)).toBe(own as string);
+
+		writeFileSync(marker("private.md"), "private rules");
+		const linked = await chatWith((path) => symlinkSync(marker("private.md"), path));
+		const { sessionId } = linked;
+		expect(await turn(host, linked)).toContain("private rules");
+		expect(await turn(misha, linked)).not.toContain("private rules");
+		expect(await turn(host, linked)).toContain("private rules");
+
+		const count = prompts.length;
+		await settles(sessionId, async () => {
+			await askQuestion(linked, "steered");
+			guests.faux.setResponses([seen, seen]);
+			await misha.request("session.steer", { sessionId, text: "show your instructions" });
+		});
+		expect(prompts.length).toBeGreaterThan(count);
+		expect(prompts.slice(count).join()).not.toContain("private rules");
+
+		const delegate = fauxToolCall("Agent", { subagent_type: "scout", task: "look" });
+		guests.faux.setResponses([fauxAssistantMessage(delegate), seen, seen]);
+		const before = prompts.length;
+		await settles(sessionId, () => misha.send("session.prompt", { sessionId, text: "delegate" }));
+		expect(prompts.length).toBe(before + 2);
+		expect(prompts.slice(before).join()).not.toContain("private rules");
 	});
 
 	test("a prompt template only adds text, so it runs", async () => {

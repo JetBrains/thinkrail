@@ -16,7 +16,7 @@ export const ARTIFACTS_RULE = [
 	"- Keep scratch work — scripts, intermediate renders, downloaded or generated data — in a `_`-prefixed folder next to the result it serves (for example `_work/`).",
 ].join("\n");
 
-function inside(root: string, path: string): boolean {
+export function inside(root: string, path: string): boolean {
 	const rel = relative(root, path);
 	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
