@@ -1598,12 +1598,11 @@ const handlers: WsHandlers = {
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
 	"session.abort": async (p) => {
 		const stopping = abortSession(p.sessionId, p.restoreQueue);
-		if (p.restoreQueue) {
-			runObservation.clearQueue(p.sessionId);
-			const workspaceId = getSessionWorkspaceId(p.sessionId);
-			if (workspaceId) stopPlanReviews(workspaceId, p.sessionId);
-		}
+		const planWorkspaceId = p.restoreQueue ? getSessionWorkspaceId(p.sessionId) : undefined;
+		if (p.restoreQueue) runObservation.clearQueue(p.sessionId);
+		if (planWorkspaceId) stopPlanReviews(planWorkspaceId, p.sessionId);
 		const restoredQueue = await stopping;
+		if (planWorkspaceId) stopPlanReviews(planWorkspaceId, p.sessionId);
 		return {
 			ok: true,
 			...(restoredQueue ? { restoredQueue } : {}),

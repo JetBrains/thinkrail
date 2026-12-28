@@ -44,9 +44,7 @@ export function onPlanChain<T>(
 			() => {},
 		)
 		.finally(() => {
-			if (chains.get(plan) !== next) return;
-			chains.delete(plan);
-			stops.delete(plan);
+			if (chains.get(plan) === next) chains.delete(plan);
 		});
 	chains.set(plan, next);
 	return result;
@@ -60,10 +58,8 @@ export function enqueuePlanReview(
 ): boolean {
 	const item = itemKey(sessionId, itemId);
 	if (!claimItemReview(sessionId, itemId)) return false;
-	const plan = planKey(workspaceId, sessionId);
-	const stop = stops.get(plan) ?? new AbortController();
-	stops.set(plan, stop);
-	onPlanChain(workspaceId, sessionId, () => run(stop.signal))
+	const signal = planStopSignal(workspaceId, sessionId);
+	onPlanChain(workspaceId, sessionId, () => run(signal))
 		.catch((err) => {
 			log.warn(`plan review failed (${itemId})`, err);
 		})
@@ -71,6 +67,13 @@ export function enqueuePlanReview(
 			active.delete(item);
 		});
 	return true;
+}
+
+export function planStopSignal(workspaceId: string, sessionId: string): AbortSignal {
+	const plan = planKey(workspaceId, sessionId);
+	const stop = stops.get(plan) ?? new AbortController();
+	stops.set(plan, stop);
+	return stop.signal;
 }
 
 export function stopPlanReviews(workspaceId: string, sessionId: string): void {

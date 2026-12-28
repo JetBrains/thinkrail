@@ -236,6 +236,7 @@ import { HeldSnapshots, terminalsMayResume } from "./heldSnapshots";
 import { initializeHostRuntime } from "./hostRuntime";
 import { provisionInitialTerminal } from "./initialTerminal";
 import { trackLoginOutcome } from "./loginAnalytics";
+import { planStopSignal } from "./planReviewQueue";
 import {
 	additionalCapture,
 	applyAdditionalAnalyticsSettings,
@@ -1228,11 +1229,13 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		if (isTodoToolEnd(payload.event)) {
 			const observeCompletion = taskObservation.toolFinished(payload.sessionId, payload.event);
 			if (isChatWorkspaceId(workspaceId)) void observeCompletion();
-			else
+			else {
+				const stopSignal = planStopSignal(workspaceId, payload.sessionId);
 				void maybeAttachChangeArtifacts(workspaceId, payload.sessionId).then(async () => {
 					await observeCompletion();
-					await maybeAutoReReview(workspaceId, payload.sessionId);
+					await maybeAutoReReview(workspaceId, payload.sessionId, undefined, stopSignal);
 				});
+			}
 		}
 	});
 

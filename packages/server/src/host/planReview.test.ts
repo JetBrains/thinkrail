@@ -43,7 +43,7 @@ import { getWorkspace } from "../workspaces";
 import * as acknowledgements from "./ackSend";
 import { handleRequest } from "./handlers";
 import { recordHostSend } from "./hostSendAnalytics.fixture";
-import { itemReviewActive } from "./planReviewQueue";
+import { itemReviewActive, planStopSignal } from "./planReviewQueue";
 import {
 	installRequestReviewSeam,
 	itemTitleOf,
@@ -729,6 +729,34 @@ test("the user's Stop ends the running plan review and the queued ones, and late
 	} finally {
 		setReviewFailedPublisher(() => {});
 	}
+});
+
+test("a Stop between the fix landing and its auto re-review skips that re-review only", async () => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	let reReviews = 0;
+	const runner = verdictRunner(approve, () => {
+		reReviews += 1;
+	});
+	startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+	await settle(sessionId, id);
+	new TodoStore(worktree, sessionId).update(id, {
+		status: "done",
+		artifacts: [
+			{ kind: "commit", sha: "sha1", label: "a" },
+			{ kind: "commit", sha: "sha2", label: "fix" },
+		],
+	});
+
+	const signal = planStopSignal(WS, sessionId);
+	await handleRequest("session.abort", { sessionId, restoreQueue: true }, { clientKey: "test" });
+	await maybeAutoReReview(WS, sessionId, runner, signal);
+	await settle(sessionId, id);
+	expect(reReviews).toBe(0);
+
+	await maybeAutoReReview(WS, sessionId, runner, planStopSignal(WS, sessionId));
+	await settle(sessionId, id);
+	expect(reReviews).toBe(1);
 });
 
 test("a subagent that returns no parsable verdict clears the reviewing mark instead of stranding it", async () => {

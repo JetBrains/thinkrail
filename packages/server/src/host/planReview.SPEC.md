@@ -183,14 +183,18 @@ resolution, failure is a rejection, and the whole recovery surface collapses int
   `restoreQueue` calls `stopPlanReviews`, which aborts the signal shared by the reviews enqueued so far; a
   surviving one could send an automatic fix and restart the stopped chat. A stopped review records no
   verdict, clears its `reviewing` mark and raises no failure toast. A verdict already being recorded when
-  Stop lands still completes. Reviews started after Stop run normally.
+  Stop lands still completes. An automatic re-review not enqueued yet is covered too: the todo tool's end
+  takes `planStopSignal` before the git status and commit, and `maybeAutoReReview` skips when it aborted
+  meanwhile (a later todo tool end can trigger it again). Stop aborts at once, and again when the chat is
+  idle, for a todo call that was ending. Reviews started after the Stop settles run normally.
 
 ## Boundary
 
 - **Owns / public surface:** `startPlanReview(workspaceId, sessionId, itemId, runSubagent?)`,
-  `maybeAutoReReview(workspaceId, sessionId)`, `installRequestReviewSeam()`,
+  `maybeAutoReReview(workspaceId, sessionId, runSubagent?, signal?)`, `installRequestReviewSeam()`,
   `setReviewFailedPublisher(fn)`, and the pure `parseVerdict` / `composeText`; `planReviewQueue`'s `enqueuePlanReview` / `onPlanChain` / `claimItemReview` /
-  `releaseItemReview` / `itemReviewActive` / `planReviewRunning` / `stopPlanReviews`.
+  `releaseItemReview` / `itemReviewActive` / `planReviewRunning` /
+  `planStopSignal` / `stopPlanReviews`.
 - **Allowed deps:** `agent` (`runReviewSubagent`, `sendReviewFixToSession`, `getSessionWorkspaceId`,
   `notifyExtUi`), `todos`, `reviews`, `settings`, and host siblings `ackSend` / `reviewLock` /
   `todoReview` (the fix latch + finding scoping) / `runAnalytics` (`runObservation.send` marks

@@ -599,9 +599,11 @@ export async function maybeAutoReReview(
 	workspaceId: string,
 	sessionId: string,
 	runSubagent: ReviewRunner = runReviewSubagent,
+	signal?: AbortSignal,
 ): Promise<void> {
 	try {
 		const plan = await listTodos({ workspaceId, sessionId });
+		if (signal?.aborted) return;
 		const items = [...plan.todos, ...plan.groups.flatMap((g) => g.todos)];
 		for (const item of items) {
 			const r = item.review;

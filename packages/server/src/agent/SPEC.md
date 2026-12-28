@@ -1978,8 +1978,8 @@ up (in flight, with its log so far). For subagents the closing cascade marks its
 `disposeChildrenOf` it aborts every child with the reason `interrupted`, and since [[module-pi-delegation]]
 keeps a run's first cancellation reason, only a run that teardown cancelled first is archived `interrupted`.
 A run already cancelled when teardown lands keeps its own provenance and reads Stopped — a user stop
-(`"user"`) as well as a foreground child the parent's own Stop cancelled through its tool signal, which
-carries no reason (an AIR review finding on PR #1004: inferring teardown from a missing reason mislabelled
+(`"user"`, which the user's Stop also gives foreground children) as well as a foreground child cancelled
+only through its tool signal (Interrupt, an internal abort), which carries no reason (an AIR review finding on PR #1004: inferring teardown from a missing reason mislabelled
 exactly that run). A user or tool stop that merely settles during teardown stays Stopped.
 Interrupted commands and detached subagents are reported to the parent on its next run the user started
 (#1000, 2026-11, replacing the earlier user-only rule; it still never wakes the parent). A parent-only
@@ -2049,8 +2049,8 @@ Main-turn Stop alone never closes Resource owners, and background commands keep 
 (`abortSession(..., true)`) does stop the chat's subagents (`stopSessionChildren`, reason `"user"`), so none
 wakes the chat later; the parent still receives each stopped result as context. It signals them twice: at
 once, and again when the parent is idle, for a child whose spawn was in flight. Running plan reviews
-are children, so they stop too; the host also cancels the queued ones (`host/planReview.SPEC.md`). The step
-can be reviewed again. Interrupt, steering, queueing, reloads and internal aborts leave
+are children, so they stop too; the host also cancels the queued ones and a pending automatic re-review
+(`host/planReview.SPEC.md`). The step can be reviewed again. Interrupt, steering, queueing, reloads and internal aborts leave
 children running.
 Command and detached-subagent completion delivery respect pending session deletion and its rollback;
 no notice may append or wake the parent behind a transcript being moved to trash. The tombstone is
