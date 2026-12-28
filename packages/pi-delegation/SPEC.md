@@ -138,8 +138,8 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   transcript repair; repair policy and synthesized tool results remain host-owned.
 - `DelegationBindings` — everything host-specific: `resolveParent` (optional for resource-only services; parent creation requires it and a live result; returns
   `ParentContext` — `Pick<ExtensionContext, "cwd" | "model" | "thinkingLevel">` plus optional
-  `isProjectTrusted`, `modelRuntime`, `modelRegistry` and `providerExtensionPaths` fields
-  (`providerExtensionPaths(provider)`: the parent's loaded extension paths that registered `provider`,
+  `isProjectTrusted`, `modelRuntime`, `modelRegistry` and `extensionPaths` fields
+  (`extensionPaths`: the extension files the parent has loaded, which every child loads too,
   decision #32). `isProjectTrusted` is the pi-level
   project trust a child's settings manager receives (asked at creation and again at the revalidation
   below): trust is part of the context a child derives from its parent, so a child never loads more of
@@ -167,7 +167,7 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   `InlineExtension`s, so an embedder passes bare factories or `{ name, factory }` and keeps the name
   in pi diagnostics — `buildChildSettings` (decision #31), and optional `isModelAllowed(model)` (host
   model-admission predicate enforced on explicit, inherited, pi-auto-picked and resource-child models;
-  absent allows every runtime model).
+  absent allows every runtime model), and `onExtensionError` (decision #32).
 - Storage helpers: `defaultDelegationRoot` / `delegationSessionDir` / `deriveChildSessionFile`
   (post-restart transcript reads) / `DEFAULT_SCOPE`.
 - The contract types themselves (incl. `DelegationError`/`DelegationErrorCode`) — enumerated and
@@ -296,8 +296,8 @@ to treat lifecycle snapshots as terminal authority.
 The child's resource loader is **narrow by default**: no discovered extensions, no prompt
 templates, no themes; context files, skills, and the embedder's curated extension set
 (`extensions: true` — decision #25) are explicit `SessionOptions` opt-ins, and only the embedder's
-hook-only base set (same decision) and the parent-projected owners of the child model's provider
-(decision #32) load unconditionally; `systemPrompt` maps to `systemPromptOverride`. Model/thinking
+hook-only base set (same decision) and the parent's projected extensions (decision #32) load
+unconditionally; `systemPrompt` maps to `systemPromptOverride`. Model/thinking
 default to the live parent's current values; `cwd` is the parent's. Runtime precedence is parent
 `modelRuntime` → service `modelRuntime` → cached self-created runtime. The self-created path caches a separate runtime and mirrored-registration set per parent
 lineage; `disposeChildrenOf(parent)` drops that cache entry with the lineage. It mirrors the parent's
@@ -473,8 +473,8 @@ run-scoped signal. Non-user paths retain their behavior.
 24. **`RunSnapshot.errorMessage`** (review round 2): the terminal snapshot keeps an errored run's
     reason — without it, a detached error collected later via `get_subagent_result` carried zero
     diagnostic (the completion message had it, the collection path didn't).
-25. **Child extensions: a curated, embedder-bound set — never inheritance, never disk discovery**
-    (user round). `SessionOptions.extensions: true` loads exactly
+25. **Embedder child extensions: a curated, bound set, never disk discovery** (user round; the user's
+    own extensions follow decision #32). `SessionOptions.extensions: true` loads exactly
     `DelegationBindings.childExtensionFactories` (pi's loader loads injected factories even under
     `noExtensions` — verified); the `tools` allowlist gates which of the set's tools are callable;
     a child loading any factory is bound `mode: "print"` (headless — `ctx.hasUI` false, dialogs
@@ -488,9 +488,9 @@ run-scoped signal. Non-user paths retain their behavior.
     oversized-image guard and the post-compaction skill carry-over; the guard was made necessary by decision #31's raw-image settings — PR #657 review:
     custom agents default to no extensions, so an opt-in guard left them unguarded). A tool
     registered there would reach children that never opted in, so keeping the set tool-free is the
-    embedder's contract; the core does not police it. Literal "inherit the parent's extensions" is
-    rejected: interactive tools (ask_user_question) hang a hidden non-interactive child, and blanket
-    loading multiplies heavy extensions per child (gotgenes' documented V8-heap incident class).
+    embedder's contract; the core does not police it. The parent's own *factories* are never inherited:
+    they are per-session host bindings, and interactive tools (ask_user_question) would hang a hidden
+    non-interactive child.
     **Subsessions still ride
     the delegation core** — a subsession IS `createChild({visibility: "listed", interactive: true,
     origin: fresh | fork})`, with the core owning creation, lineage, the registry, and lifecycle
@@ -534,21 +534,31 @@ run-scoped signal. Non-user paths retain their behavior.
     unbound, every child `read` of an image there returned pi's `[Image omitted…]` note. The hook
     sits on `DelegationBindings` beside the factory sets, keeping decision #3's firewall: the
     settings manager stays infrastructure no consumer shapes per child.
-32. **Provider owners follow the model** (2026-10, user-settled). Runtime sharing and registration
-    replay (#26) carry a provider's config, not behaviour its extension implements in session hooks. A
-    provider extension may serve only sessions it observed: one that keys each request by the session's
-    exact assembled system prompt (recorded by its own `before_agent_start` / `agent_start` /
-    `turn_start` hooks) and runs its backend in the cwd its `session_start` hook recorded refuses every
-    narrow child on its model. A child therefore also loads, by path, what its parent projects through
-    `ParentContext.providerExtensionPaths(model.provider)`, whether or not it opted into `extensions`:
-    that extension makes the model work rather than adding a capability. It loads for its hooks, not
-    its provider: the child drops the registrations its owners queue at load, so the borrowed runtime
-    keeps the parent's instead of switching the parent to the child's closures. The child loads nothing
-    its parent does not, and explicit paths are not trust-gated, so the projection honours the child's
-    trust; provenance is the embedder's, because pi exposes none once a runner binds
-    ([[submodule-server-agent]]). Rejected: inheriting the parent's extensions (#25's reasons stand), a
-    user-curated package list (the failure stays until configured), changing such an extension (it
-    cannot learn an unobserved session's cwd), reaching into its private state, and a child-scoped
-    runtime for the owner's own registration (it would lose the parent's runtime-only provider state).
-    Not covered: owners keeping per-instance session state (children reach the parent's instance), an
-    owner re-registering after binding, pure pi (its `ctx` carries no provenance) and resource contexts.
+32. **Every child loads its parent's extensions: hooks always, new tools only by name** (issue #545;
+    supersedes the first form of this decision, where only the owner of the model's provider followed,
+    and #25's "never inheritance"). A permission guard the user installed must stop a child too, at
+    every depth, whatever the role or its `extensions` flag. `ParentContext.extensionPaths` projects the
+    files the parent has loaded; `src/parentExtensions.ts` owns the rules:
+    - **Hooks run** ahead of the embedder's, as in the parent.
+    - **Tools:** a parent extension's tool is used when the child already has that name (a sandboxed
+      `bash`) or its `tools` names it. Any other is never registered, so no script reaches it either; a
+      registration at `session_start` or later passes the same check. "Already has" is the child's
+      default selection when `tools` is absent or only modifies it; a plain `tools` list is pi's own
+      allowlist. A tool one of the child's factories registered at load keeps its name.
+    - **Providers:** the child runs on the parent's runtime, so its instance of an extension changes no
+      provider or virtual model there, at load or later (a shutdown hook that unregisters its provider
+      would otherwise take the parent's away). A provider that serves only sessions its extension
+      observed works, because the hooks run in the child.
+    - **Loading:** loads take turns in the process, with other work between two, because pi caches imports
+      for one cwd at a time and an uncached import blocks the event loop. Children in one folder reuse the
+      cached import. A turn ends after 10 s even if a factory still waits.
+    - **Failure:** an extension that does not load or throws in the child is reported through
+      `onExtensionError`; the child still runs, since the core cannot tell a guard from any other extension.
+    - **Trust and provenance** are the embedder's: explicit paths are not trust-gated, so the projection
+      honours the child's trust ([[submodule-server-agent]]). A child loads nothing its parent does not.
+    Both reasons #25 gave against inheritance are met: a tool that waits for a human is a new tool and
+    stays out, and a second load in the same folder is a cached import. Rejected: an opt-in per agent
+    file (the guard is off until found), only extensions without tools (a sandboxed `bash` would be
+    lost), all tools (a second tree of agents the core cannot stop).
+    Not covered: instances in one folder share module state; `ctx.modelRegistry` still reaches the shared
+    runtime; pure pi (its `ctx` does not carry the loaded files) and resource contexts.

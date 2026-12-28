@@ -1306,12 +1306,9 @@ test("a child on a provider an extension registered loads that extension from it
 		const first = await createSession({ cwd: tmpDir("trdel-owner-"), workspaceId: "ws-owner" });
 		const second = await createSession({ cwd: tmpDir("trdel-owner-"), workspaceId: "ws-owner" });
 		sessionIds.push(first.sessionId, second.sessionId);
-		const ownerPaths = liveParentContext(first.sessionId)?.providerExtensionPaths?.("owned");
+		const ownerPaths = liveParentContext(first.sessionId)?.extensionPaths;
 		expect(ownerPaths).toHaveLength(1);
-		expect(liveParentContext(second.sessionId)?.providerExtensionPaths?.("owned")).toEqual(
-			ownerPaths,
-		);
-		expect(liveParentContext(second.sessionId)?.providerExtensionPaths?.("faux")).toEqual([]);
+		expect(liveParentContext(second.sessionId)?.extensionPaths).toEqual(ownerPaths);
 
 		for (const parent of sessionIds) {
 			faux.setResponses([
@@ -1335,7 +1332,7 @@ test("a child on a provider an extension registered loads that extension from it
 		rmSync(owner);
 		const unowned = await createSession({ cwd: tmpDir("trdel-owner-"), workspaceId: "ws-owner" });
 		sessionIds.push(unowned.sessionId);
-		expect(liveParentContext(unowned.sessionId)?.providerExtensionPaths?.("owned")).toEqual([]);
+		expect(liveParentContext(unowned.sessionId)?.extensionPaths).toEqual([]);
 	} finally {
 		for (const sessionId of sessionIds) await removeSession(sessionId);
 		rmSync(owner, { force: true });

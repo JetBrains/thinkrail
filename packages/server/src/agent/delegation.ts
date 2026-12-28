@@ -22,6 +22,7 @@ import {
 } from "pi-delegation";
 import { createSubagents, type Subagents } from "pi-subagents";
 import { projectImages } from "../images";
+import { logger } from "../log";
 import { dataDir } from "../persistence";
 import { trashFile } from "../trash";
 import {
@@ -46,6 +47,9 @@ import {
 	SUBAGENT_USAGE_KIND,
 	type SubagentUsage,
 } from "./subagentUsage";
+import { notifyExtensionError } from "./webUiContext";
+
+const log = logger("agent");
 
 export function delegationRootDir(): string {
 	return join(dataDir(), "delegation");
@@ -113,6 +117,15 @@ export function delegationServiceFor(workspaceId: string): DelegationService {
 			childInstalledExtensionFactories: childInstalledExtensionFactories(),
 			buildChildSettings: buildSessionSettings,
 			isModelAllowed: (model) => !isHiddenProvider(model.provider),
+			onExtensionError: (parentSessionId, error) => {
+				// A child connects no MCP servers, so a server its extension registers is no failure.
+				if (error.event === "register_mcp_server") return;
+				log.warn(
+					`subagent extension ${error.extensionPath} failed on ${error.event}: ${error.error}`,
+				);
+				if (canUseSessionResources(parentSessionId, workspaceId))
+					notifyExtensionError(parentSessionId, error);
+			},
 		});
 		created.onLifecycle((event) => {
 			if (event.type === "run-progress") {

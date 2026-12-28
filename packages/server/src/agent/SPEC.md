@@ -1442,15 +1442,15 @@ re-opened transcripts provider-valid.
     since a child's `read` returns raw images under the shared settings (see the `buildSessionSettings`
     bullet), `artifactsGuard`, since a child writes files like its parent, and `skillCarryover`, since
     children auto-compact under those settings too.
-    A child on an extension-registered provider's model also loads that provider's **owning
-    extension** (core decision #32: such a provider may serve only sessions its extension observed):
-    `liveParentContext.providerExtensionPaths(provider)` answers from a process-wide owner map that
-    `buildResourceLoader`'s `extensionsOverride` fills from pi's load-time registration queues
-    (provenance: [[pi-compatibility]]), intersected with the parent's own loaded extensions. Process-wide
-    because an extension may register its provider only on its first load in a process; the intersection
-    keeps a child from loading an extension its parent lacks. Inline factories are never owners. While the
-    child's trust (the same `isProjectTrusted`) is false, project-scoped owners are left out too: a revoke
+    Every child, `request_review`'s included, also loads the **user's extensions**, and the project's
+    while the child's trust (the same `isProjectTrusted`) is true (core decision #32 owns what they may
+    do there). `liveParentContext.extensionPaths` is `childExtensionPaths`: the files the parent's own
+    loader holds, minus the host's dev extension files. So a child has a chat's exclusions (the
+    generation's Central exclusion, switched-off and superseded packages) without a second resolve.
+    Project-scoped files are left out when trust is false even if the parent still holds them: a revoke
     deferred on a busy parent leaves them in its loader, and an explicit path would load them anyway.
+    `onExtensionError` logs a failure in a child and shows it in the parent chat, except
+    `register_mcp_server`: a child connects no MCP servers by design.
   - `packages/` ([[submodule-server-agent-packages]]) — pi packages as a thing the host can list and
     change: the read-only catalog (packages, loose extension files, the two host built-ins; chips and
     load errors are what a chat's loader last recorded — `buildResourceLoader`'s `extensionsOverride`
