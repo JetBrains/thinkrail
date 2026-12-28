@@ -566,8 +566,10 @@ async function start(): Promise<void> {
 							})
 						: Promise.resolve({ ok: false, error: "invalid-link" }),
 				sshHosts: () => hosts.sshHosts(),
-				addHostBySsh: ({ alias }) =>
-					text(alias) ? hosts.addBySsh(alias) : Promise.resolve({ ok: false, error: "ssh-failed" }),
+				addHostBySsh: ({ alias, update }) =>
+					text(alias)
+						? hosts.addBySsh(alias, { update: update === true })
+						: Promise.resolve({ ok: false, error: "ssh-failed" }),
 				cancelAddHost: (): undefined => {
 					hosts.cancelAdd();
 				},

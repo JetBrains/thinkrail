@@ -101,13 +101,15 @@ as the stream head), so the unchanged web app runs against the remote host:
   the page's socket with the reset's code; a page that closes resets its stream.
 - **Down link.** Requests and sockets wait for the link's next channel; once it stopped they answer 502
   or close with 1011. A dropped channel resets every stream, so the page reconnects as after any host
-  restart.
+  restart. A request may wait or stay silent as long as the link does, so the server sets no idle timeout
+  (`Bun.serve` cuts a silent request after 10 s by default).
 
 ## Verification
 
 `entryPoint.test.ts` sends credentialed requests of every method and both sockets to an entry point over
 an in-memory host: its own page and callers without an `Origin` are served; another loopback port, an
-opaque or foreign origin and a rebound `Host` get 403 and open no stream.
+opaque or foreign origin and a rebound `Host` get 403 and open no stream; a request
+that waits 12 s for the host still gets its answer.
 `pair.test.ts` claims a host that answers with its own id and fingerprint, and refuses one that answers
 with another host's.
 `hostLink.test.ts` drives the link against an in-memory host: jittered, doubling waits after drops and

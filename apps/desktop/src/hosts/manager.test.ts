@@ -13,7 +13,8 @@ import {
 	hostIdOfDigest,
 	type ShellState,
 } from "@thinkrail/contracts";
-import { HostManager, type HostManagerOptions, LOCAL_HOST_ID, olderRelease } from "./manager";
+import { HostManager, type HostManagerOptions, LOCAL_HOST_ID } from "./manager";
+import { olderRelease } from "./release";
 import type { SshProcess, SshRunner } from "./ssh";
 
 const RELEASE: ChannelRelease = { version: "0.5.0", protocolVersion: 152 };
@@ -30,7 +31,7 @@ afterEach(() => {
 });
 
 /** A host's access API as `fetch`: whoami, challenge, claim/join and the owner link, with a real identity. */
-async function fakeHost(hostName: string) {
+async function fakeHost(hostName: string, { joinWaits = false, publicUrls = [] as string[] } = {}) {
 	const pair = generateKeyPairSync("ed25519");
 	const hostPublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 	const raw = base64UrlToBytes(hostPublicKey) ?? new Uint8Array();
@@ -61,7 +62,7 @@ async function fakeHost(hostName: string) {
 					channelPublicKey: bytesToBase64Url(channel.staticPublicKey),
 					channelBinding: bytesToBase64Url(channel.binding),
 					protocolVersion: RELEASE.protocolVersion,
-					publicUrls: [],
+					publicUrls,
 					principal: { kind: "anonymous", role: null },
 				});
 			case "/access/challenge":
@@ -78,10 +79,14 @@ async function fakeHost(hostName: string) {
 			case "/access/join": {
 				const body = JSON.parse(String(init?.body)) as { deviceName: string };
 				host.joined.push(body.deviceName);
+				if (joinWaits)
+					return json({ status: "pending", joinId: "j", expiresAt: Date.now() + 60_000 });
 				return url.pathname === "/access/join"
 					? json({ status: "joined", principal: { kind: "person", role: "owner" } })
 					: json({ principal: { kind: "person", role: "owner" } });
 			}
+			case "/access/join-status":
+				return json({ status: "approved" });
 			default:
 				return json({ error: "invalid-request" }, 400);
 		}
@@ -178,8 +183,6 @@ describe("adding by link", () => {
 			release: RELEASE,
 			pins: { signingPublicKey: host.hostPublicKey },
 		});
-		const remote = state.hosts[1];
-		expect(remote?.surfaceOrigin).toBe("http://127.0.0.1:41001");
 		expect(hosts.hostForOrigin("http://127.0.0.1:41001")).toBe(host.hostId);
 		expect(hosts.hostForOrigin(LOCAL.surfaceOrigin)).toBe(LOCAL_HOST_ID);
 		expect(hosts.hostForOrigin("http://127.0.0.1:9")).toBeUndefined();
@@ -207,6 +210,20 @@ describe("adding by link", () => {
 			ok: false,
 			error: "already-added",
 		});
+	});
+
+	test("a join that waits for approval shows its six digits", async () => {
+		const { host, fetch } = await fakeHost("devbox", { joinWaits: true });
+		const { hosts } = manager({ fetch });
+		const shown: ShellState["adding"][] = [];
+		hosts.subscribe((state) => shown.push(state.adding));
+		const result = await hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		expect(result.ok).toBe(true);
+		expect(shown.map((adding) => adding?.step)).toEqual(["pairing", "pending", undefined]);
+		expect(shown[1]?.code).toMatch(/^\d{6}$/);
 	});
 
 	test("saved hosts reopen after a restart, and removing one forgets it", async () => {
@@ -263,6 +280,35 @@ describe("status", () => {
 		expect(statusOf(hosts.state(), host.hostId)).toBe("revoked");
 		link.set({ kind: "stopped", stop: { code: "identity_mismatch" } });
 		expect(statusOf(hosts.state(), host.hostId)).toBe("identity-changed");
+	});
+
+	test("a host has a surface only once it first connected, and keeps it when it drops", async () => {
+		const { hosts, link } = await added();
+		const surface = () => hosts.state().hosts[1]?.surfaceUrl;
+		link.set({ kind: "waiting", attempt: 0, delayMs: 10, error: new Error("off") as never });
+		expect(surface()).toBeUndefined();
+		link.set({ kind: "open", channel: {} as never });
+		expect(surface()).toBe("http://127.0.0.1:41001/?entry=e41001");
+		expect(hosts.state().hosts[1]?.surfaceOrigin).toBe("http://127.0.0.1:41001");
+		link.set({ kind: "waiting", attempt: 0, delayMs: 10, error: new Error("drop") as never });
+		expect(surface()).toBe("http://127.0.0.1:41001/?entry=e41001");
+	});
+
+	test("a host's surface URL stays the same while its surface moves to another route", async () => {
+		let route = "#/v1";
+		const { host, fetch } = await fakeHost("devbox");
+		const { hosts, links } = manager({ fetch, routeFor: () => route });
+		await hosts.addByLink({
+			link: `https://devbox.example/join#k=tok&fp=${host.linkFingerprint}`,
+			deviceName: "x",
+		});
+		links.opened[0]?.set({ kind: "open", channel: {} as never });
+		const surfaceUrl = () => hosts.state().hosts[1]?.surfaceUrl;
+		const first = surfaceUrl();
+		expect(first).toEndWith("#/v1");
+		route = "#/v1/projects/p1";
+		hosts.select(LOCAL_HOST_ID);
+		expect(surfaceUrl()).toBe(first);
 	});
 
 	test("another release needs an update; the action asks the host to update and reconnects", async () => {
@@ -328,19 +374,17 @@ describe("status", () => {
 });
 
 describe("adding by SSH", () => {
-	test("bootstraps the server, tunnels to its loopback, and pairs as the owner with its owner token", async () => {
+	test("tunnels to the port the server's host already uses, and pairs as the owner with its owner token", async () => {
 		const { host, fetch } = await fakeHost("gpu-box");
+		const looked =
+			'service=yes\nhost={"pid":7,"url":"http://127.0.0.1:4777"}\ntoken=owner-token-0123456789abcdef\n';
 		const calls: string[][] = [];
 		const killed: string[] = [];
 		const runner: SshRunner = {
 			async run(argv) {
 				calls.push([...argv]);
 				const words = argv.join(" ");
-				if (words.includes("--version")) return { code: 0, stdout: "0.5.0\n", stderr: "" };
-				if (words.includes("owner-token")) {
-					return { code: 0, stdout: "owner-token-0123456789abcdef", stderr: "" };
-				}
-				return { code: 0, stdout: "", stderr: "" };
+				return { code: 0, stdout: words.includes("serve.json") ? looked : "", stderr: "" };
 			},
 			spawn(argv): SshProcess {
 				calls.push([...argv]);
@@ -352,9 +396,13 @@ describe("adding by SSH", () => {
 		writeFileSync(join(dir, ".ssh", "config"), "Host gpu-box\n  HostName 203.0.113.9\n");
 		expect(hosts.sshHosts()).toEqual(["gpu-box"]);
 		expect(await hosts.addBySsh("not-in-config")).toEqual({ ok: false, error: "ssh-failed" });
+		const steps: (string | undefined)[] = [];
+		const unsubscribe = hosts.subscribe((state) => steps.push(state.adding?.step));
 		const result = await hosts.addBySsh("gpu-box");
+		unsubscribe();
+		expect(steps).toEqual(["connecting", "connecting", "pairing", undefined]);
 		expect(result).toEqual({ ok: true, hostId: host.hostId });
-		expect(calls.find((argv) => argv.includes("-L"))).toContain("127.0.0.1:51000:127.0.0.1:24242");
+		expect(calls.find((argv) => argv.includes("-L"))).toContain("127.0.0.1:51000:127.0.0.1:4777");
 		expect(host.ownerTokens).toEqual(["Bearer owner-token-0123456789abcdef"]);
 		expect(host.requests).toContain("POST /access/join");
 		expect(host.joined).toEqual(["Dana's Mac"]);
@@ -363,6 +411,40 @@ describe("adding by SSH", () => {
 		expect(shown).toMatchObject({ kind: "ssh", address: "ssh gpu-box", name: "gpu-box" });
 		expect(killed).toEqual([]);
 		hosts.remove(host.hostId);
+		expect(killed).toHaveLength(1);
+	});
+
+	test("a server that serves its own certificate is paired through the tunnel's TLS and kept at its public address", async () => {
+		const { host, fetch } = await fakeHost("team", { publicUrls: ["https://team.example"] });
+		const tls: string[] = [];
+		const checked = (async (input: string | URL | Request, init?: BunFetchRequestInit) => {
+			tls.push(`${new URL(String(input)).origin} ${init?.tls?.serverName ?? ""}`.trim());
+			return fetch(String(input), init);
+		}) as typeof fetch;
+		const killed: string[] = [];
+		const { hosts, dir, links } = manager({
+			fetch: checked,
+			ssh: {
+				run: async () => ({
+					code: 0,
+					stdout:
+						'host={"pid":7,"url":"https://127.0.0.1:443","serverName":"team.example"}\ntoken=owner-token-0123456789abcdef\n',
+					stderr: "",
+				}),
+				spawn: (argv) => ({
+					exited: new Promise(() => {}),
+					kill: () => killed.push(argv.join(" ")),
+				}),
+			},
+		});
+		mkdirSync(join(dir, ".ssh"), { recursive: true });
+		writeFileSync(join(dir, ".ssh", "config"), "Host team\n");
+		expect(await hosts.addBySsh("team")).toEqual({ ok: true, hostId: host.hostId });
+		expect(new Set(tls)).toEqual(
+			new Set(["https://127.0.0.1:51000 team.example", "https://team.example"]),
+		);
+		expect(links.opened[0]?.options.route).toBe("https://team.example");
+		expect(hosts.state().hosts[1]).toMatchObject({ kind: "link", address: "https://team.example" });
 		expect(killed).toHaveLength(1);
 	});
 });
