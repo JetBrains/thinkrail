@@ -189,6 +189,7 @@ onto a `PiPackagesTarget`; every other `agent/` module opens pi settings through
 ## Boundary
 
 - **Allowed deps:** the Node-only `src/piPaths.ts` path mirror, `@earendil-works/pi-coding-agent`, `@thinkrail/contracts`,
+  `pi-schema` and `@thinkrail/shared/checkedJson` (the installed package's `package.json`: a refused `name`, `version` or `description` falls back, as a missing one does),
   `@thinkrail/shared/codedError`, Node `fs` / `path` / `os` / `url`.
 - **Forbidden:** `host`, `settings`, sibling `agent` files (trust, the agent dir and excluded paths
   arrive as parameters; the disabled set arrives through `setDisabledPackagesResolver`), spawning npm/git

@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { compile, map, obj, str, unknown } from "@earendil-works/pi-schema";
+import { parseJson } from "@thinkrail/shared/checkedJson";
 
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
@@ -9,6 +11,9 @@ const PROJECT_SKILL_ALIASES = PROJECT_SKILL_DIRS.join("|");
 export const PROJECT_SKILL_ROOTS: readonly string[] = PROJECT_SKILL_DIRS.map(
 	(dir) => `.${dir}/skills`,
 );
+const claudePluginsFile = compile(obj({ plugins: map(unknown()) }, { open: true }));
+const claudePluginInstall = compile(obj({ installPath: str() }, { open: true }));
+
 const PROJECT_SKILL_PATH = new RegExp(`^\\.(${PROJECT_SKILL_ALIASES})/skills(?:/|$)`);
 const PROJECT_SKILL_FOLDER = new RegExp(
 	`^\\.(${PROJECT_SKILL_ALIASES})(?:/skills(?:/[^./][^/]*)*)?$`,
@@ -55,19 +60,18 @@ function readClaudePluginSkillDirs(claudeConfigDir: string): { path: string; plu
 	if (!existsSync(manifest)) return [];
 	let parsed: unknown;
 	try {
-		parsed = JSON.parse(readFileSync(manifest, "utf8"));
+		parsed = parseJson(readFileSync(manifest, "utf8"));
 	} catch {
 		return [];
 	}
-	const plugins = (parsed as { plugins?: Record<string, unknown> } | null)?.plugins;
-	if (!plugins || typeof plugins !== "object") return [];
+	if (!claudePluginsFile.check(parsed)) return [];
 	const dirs: { path: string; plugin: string }[] = [];
-	for (const [key, installs] of Object.entries(plugins)) {
+	for (const [key, installs] of Object.entries(parsed.plugins)) {
 		if (!Array.isArray(installs)) continue;
 		const plugin = key.split("@")[0] || key;
 		for (const install of installs) {
-			const installPath = (install as { installPath?: unknown } | null)?.installPath;
-			if (typeof installPath === "string") dirs.push({ path: join(installPath, "skills"), plugin });
+			if (claudePluginInstall.check(install))
+				dirs.push({ path: join(install.installPath, "skills"), plugin });
 		}
 	}
 	return dirs;

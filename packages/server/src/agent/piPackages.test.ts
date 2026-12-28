@@ -69,6 +69,21 @@ describe("pi package settings changes", () => {
 		expect(handlePiSettingsFileChanged(settingsPath)).toBe(true);
 	});
 
+	it("reads a settings file that is not an object as declaring nothing, bad JSON as different", () => {
+		writeFileSync(settingsPath, "{}");
+		primeUserPiSettings();
+		for (const content of ["[]", "null", "5", '"text"', "\uFEFF{}", '{"packages":null}']) {
+			writeFileSync(settingsPath, content);
+			expect(handlePiSettingsFileChanged(settingsPath)).toBe(false);
+		}
+		writeFileSync(settingsPath, '{"skills":[]}');
+		expect(handlePiSettingsFileChanged(settingsPath)).toBe(true);
+		writeFileSync(settingsPath, "null");
+		expect(handlePiSettingsFileChanged(settingsPath)).toBe(true);
+		writeFileSync(settingsPath, "nope");
+		expect(handlePiSettingsFileChanged(settingsPath)).toBe(true);
+	});
+
 	it("marks an installed package a ThinkRail extension replaces while that extension is on", async () => {
 		const extensionEntry = createRequire(import.meta.url).resolve(
 			"@thinkrail/ext-session-insights/server",

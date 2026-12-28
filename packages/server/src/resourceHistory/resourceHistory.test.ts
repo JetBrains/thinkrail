@@ -184,6 +184,57 @@ test("a torn or foreign line is skipped and the next record still lands on its o
 	]);
 });
 
+test("a line needs every required field, and the record keeps the fields the check ignores", async () => {
+	const dir = join(resourceHistoryRoot(), "w1", "chat-1");
+	mkdirSync(dir, { recursive: true });
+	const base = command("base").summary;
+	const sub = subagent("child").summary;
+	const lines = [
+		{ kind: "command", summary: { ...base, id: "kept", exitCode: "x", extra: 1 }, tag: "t" },
+		{ kind: "command", summary: { ...base, id: "no-name", name: undefined } },
+		{ kind: "command", summary: { ...base, id: "bad-start", startedAt: "1" } },
+		{ kind: "command", summary: { ...base, id: "null-cmd", command: null } },
+		{ kind: "command", summary: [] },
+		{ kind: "command" },
+		{ kind: "subagent", summary: { ...sub, status: "running" } },
+		{ kind: "subagent", summary: { ...sub, childSessionId: "bad-status", status: "stopped" } },
+		{ kind: "subagent", summary: { ...sub, childSessionId: "bad-date", createdAt: 5 } },
+		{ kind: "command", summary: { ...sub } },
+		[],
+		null,
+		"text",
+	].map((line) => JSON.stringify(line));
+	writeFileSync(join(dir, "index.jsonl"), `${lines.join("\n")}\n`);
+
+	const restarted = await restartedArchive();
+	const all = [
+		...restarted.finishedResources(scope, "command", none),
+		...restarted.finishedResources(scope, "subagent", none),
+	];
+	expect(all.map(resourceRecordId).sort()).toEqual(["child", "kept"]);
+	const kept = all.find((record) => resourceRecordId(record) === "kept");
+	expect(kept).toMatchObject({ tag: "t", summary: { exitCode: "x", extra: 1 } });
+});
+
+test("an archived log needs a string text and a boolean flag", async () => {
+	recordResource(scope, command("ok"), { text: "out", truncated: false });
+	const logs = join(resourceHistoryRoot(), "w1", "chat-1", "logs");
+	for (const [id, body] of [
+		["a", { text: "t", truncated: false, extra: 1 }],
+		["b", { text: 1, truncated: false }],
+		["c", { text: "t", truncated: "no" }],
+		["d", { text: "t" }],
+		["e", []],
+		["f", null],
+	] as const)
+		writeFileSync(join(logs, `${id}.json`), JSON.stringify(body));
+	writeFileSync(join(logs, "g.json"), "not json");
+	const restarted = await restartedArchive();
+	const read = (id: string) => restarted.archivedCommandOutput(scope, id);
+	expect(read("a")).toEqual({ text: "t", truncated: false });
+	expect(["b", "c", "d", "e", "f", "g"].map(read)).toEqual(Array(6).fill(undefined));
+});
+
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 	"a failed append never glues the next record onto a possibly torn line",
 	async () => {

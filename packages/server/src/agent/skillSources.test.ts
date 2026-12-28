@@ -122,6 +122,44 @@ describe("discoverCompatibilitySkillSources", () => {
 		expect(sources.map((source) => source.path)).not.toContain(join(project, ".cursor", "skills"));
 	});
 
+	it("keeps the good installs when installed_plugins.json has entries of another shape", () => {
+		const root = temporaryRoot();
+		const project = directory(join(root, "project"));
+		const claudeConfig = directory(join(root, "claude-config"));
+		const installPath = directory(join(root, "plugin"));
+		directory(join(installPath, "skills"));
+		directory(join(claudeConfig, "plugins"));
+		const manifest = join(claudeConfig, "plugins", "installed_plugins.json");
+		const env = { HOME: directory(join(root, "home")), CLAUDE_CONFIG_DIR: claudeConfig };
+		const plugins = () =>
+			discoverCompatibilitySkillSources(project, { env }).flatMap((s) => s.plugin ?? []);
+
+		writeFileSync(
+			manifest,
+			JSON.stringify({
+				plugins: {
+					"a@m": [null, { installPath: 1 }, "x", [], { installPath }],
+					"b@m": "not a list",
+					"c@m": null,
+				},
+			}),
+		);
+		expect(plugins()).toEqual(["a"]);
+
+		for (const content of [
+			"null",
+			"[]",
+			'"x"',
+			"not json",
+			'{"plugins":null}',
+			'{"plugins":"x"}',
+			JSON.stringify({ plugins: [[{ installPath }]] }),
+		]) {
+			writeFileSync(manifest, content);
+			expect(plugins()).toEqual([]);
+		}
+	});
+
 	it("discovers installed Claude plugins' skills from installed_plugins.json, not a cache sweep", () => {
 		const root = temporaryRoot();
 		const project = directory(join(root, "project"));

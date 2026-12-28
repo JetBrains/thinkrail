@@ -279,6 +279,45 @@ describe("listPiPackageCatalog", () => {
 		expect(byName["single.ts"]?.resources[0]).toMatchObject({ type: "extensions" });
 	});
 
+	it("reads a package's name, version and description field by field", async () => {
+		const manifests: Record<string, unknown> = {
+			good: { name: "@fixture/good", version: "1.0.0", description: "Good", extra: 1 },
+			wrong: { name: 4, version: 2, description: ["x"] },
+			empty: { name: "", version: "", description: "" },
+			nothing: null,
+			list: [],
+		};
+		const dirs = Object.entries(manifests).map(([key, manifest]) => {
+			const dir = join(root, "pkgs", key);
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "package.json"), JSON.stringify(manifest));
+			return dir;
+		});
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: dirs }));
+		const catalog = await listPiPackageCatalog({
+			agentDir,
+			projectTrusted: false,
+			builtinExtensions: [],
+			disabledPackages: new Set(),
+		});
+		const byDir = Object.fromEntries(
+			catalog.packages.map((p) => [p.installedPath?.split("/").pop(), p]),
+		);
+		expect(byDir.good).toMatchObject({
+			name: "@fixture/good",
+			version: "1.0.0",
+			description: "Good",
+		});
+		for (const key of ["wrong", "nothing", "list"]) {
+			expect(byDir[key]?.name).toBe(key);
+			expect(byDir[key]?.version).toBeUndefined();
+			expect(byDir[key]?.description).toBeUndefined();
+		}
+		expect(byDir.empty?.name).toBe("empty");
+		expect(byDir.empty?.version).toBe("");
+		expect(byDir.empty?.description).toBeUndefined();
+	});
+
 	it("keeps a user declaration pi shadows behind the repository's, marked as such", async () => {
 		const project = join(root, "project");
 		mkdirSync(join(project, ".pi"), { recursive: true });

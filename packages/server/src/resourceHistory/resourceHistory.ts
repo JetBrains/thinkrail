@@ -8,7 +8,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join, sep } from "node:path";
+import { bool, compile, lit, num, obj, oneOf, str, union } from "@earendil-works/pi-schema";
 import {
+	type BackgroundCommandSummary,
 	compareResourceHistory,
 	interruptedResource,
 	isLiveResource,
@@ -17,7 +19,9 @@ import {
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceRecordId,
+	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
+import { fieldsOf, parseJson } from "@thinkrail/shared/checkedJson";
 import { logger } from "../log";
 import { dataDir } from "../persistence";
 
@@ -25,8 +29,45 @@ const log = logger("resource-history");
 
 const STORAGE_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,198}[A-Za-z0-9])?$/;
 const CACHED_CHATS = 64;
-const COMMAND_STATUSES = new Set(["running", "stopping", "completed", "error", "stopped"]);
-const SUBAGENT_STATUSES = new Set(["queued", "running", "completed", "error", "aborted"]);
+const open = { open: true } as const;
+const indexLine = compile(
+	union([
+		obj(
+			{
+				kind: lit("command"),
+				summary: obj(
+					fieldsOf<BackgroundCommandSummary>()({
+						id: str(),
+						sessionId: str(),
+						name: str(),
+						command: str(),
+						status: oneOf(["running", "stopping", "completed", "error", "stopped"]),
+						startedAt: num(),
+					}),
+					open,
+				),
+			},
+			open,
+		),
+		obj(
+			{
+				kind: lit("subagent"),
+				summary: obj(
+					fieldsOf<SubagentResourceSummary>()({
+						childSessionId: str(),
+						parentSessionId: str(),
+						task: str(),
+						status: oneOf(["queued", "running", "completed", "error", "aborted"]),
+						createdAt: str(),
+					}),
+					open,
+				),
+			},
+			open,
+		),
+	]),
+);
+const archivedLog = compile(obj({ text: str(), truncated: bool() }, open));
 
 export interface ResourceHistoryScope {
 	workspaceId: string;
@@ -60,37 +101,6 @@ function keyOf(record: ResourceRecord): string {
 	return `${record.kind}:${resourceRecordId(record)}`;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function parseRecord(value: unknown): ResourceRecord | null {
-	if (!isRecord(value) || !isRecord(value.summary)) return null;
-	const summary = value.summary;
-	if (
-		value.kind === "command" &&
-		typeof summary.id === "string" &&
-		typeof summary.sessionId === "string" &&
-		typeof summary.name === "string" &&
-		typeof summary.command === "string" &&
-		typeof summary.status === "string" &&
-		COMMAND_STATUSES.has(summary.status) &&
-		typeof summary.startedAt === "number"
-	)
-		return value as ResourceRecord;
-	if (
-		value.kind === "subagent" &&
-		typeof summary.childSessionId === "string" &&
-		typeof summary.parentSessionId === "string" &&
-		typeof summary.task === "string" &&
-		typeof summary.status === "string" &&
-		SUBAGENT_STATUSES.has(summary.status) &&
-		typeof summary.createdAt === "string"
-	)
-		return value as ResourceRecord;
-	return null;
-}
-
 function readIndex(dir: string): ChatHistory {
 	const history: ChatHistory = { records: new Map(), serialized: new Map(), needsNewline: false };
 	let text: string;
@@ -104,13 +114,8 @@ function readIndex(dir: string): ChatHistory {
 	history.needsNewline = text.length > 0 && !text.endsWith("\n");
 	for (const line of text.split("\n")) {
 		if (!line) continue;
-		let record: ResourceRecord | null;
-		try {
-			record = parseRecord(JSON.parse(line));
-		} catch {
-			record = null;
-		}
-		if (!record) continue;
+		const record = parseJson(line);
+		if (!indexLine.check(record)) continue;
 		history.records.set(keyOf(record), record);
 		history.serialized.set(keyOf(record), JSON.stringify(record.summary));
 	}
@@ -213,9 +218,7 @@ export function archivedCommandOutput(
 		const parsed: unknown = JSON.parse(
 			readFileSync(join(dir, "logs", `${commandId}.json`), "utf8"),
 		);
-		return isRecord(parsed) &&
-			typeof parsed.text === "string" &&
-			typeof parsed.truncated === "boolean"
+		return archivedLog.check(parsed)
 			? { text: parsed.text, truncated: parsed.truncated }
 			: undefined;
 	} catch (error) {
