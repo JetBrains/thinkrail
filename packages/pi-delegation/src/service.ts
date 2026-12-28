@@ -14,7 +14,7 @@ import {
 import { captureBranch, captureSession, forkCaptured } from "./history";
 import {
 	ignoreProviderChanges,
-	limitParentTools,
+	limitParentExtensions,
 	loadInTurn,
 	namesTool,
 	parentExtensionOwners,
@@ -836,7 +836,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			additionalExtensionPaths: [...parentExtensionPaths],
 			extensionsOverride: (result) => {
 				parentOwners = parentExtensionOwners(result, parentExtensionPaths);
-				limitParentTools(result, parentOwners, namesTool(options.tools, settingsManager));
+				limitParentExtensions(result, parentOwners, namesTool(options.tools, settingsManager));
 				return withoutRegistrationsOf(result, parentOwners);
 			},
 			extensionFactories: childFactories,
