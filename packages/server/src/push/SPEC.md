@@ -31,7 +31,7 @@ a push goes to and what it says.
   `WebPushSubscription`, `parseWebPushSubscription`, `isKnownPushService`, `createPushTriggers`,
   `PushTrigger`, `PushTriggers`.
 - **Allowed deps:** `persistence` (only `dataDir`, for the default folder); `@thinkrail/contracts`
-  (session state types); `@thinkrail/shared/secretFile`; `node:crypto`, `node:fs`, `node:path`. The caller injects `fetch` and the clock.
+  (session state types); `@thinkrail/shared/secretFile`; `node:crypto`, `node:fs`, `node:path`, `node:util`. The caller injects `fetch` and the clock.
 - **Forbidden:**
   - importing `host` or any feature module;
   - deciding who is notified or what a notification says, because the caller builds the payload;
@@ -103,7 +103,8 @@ that a push comes from the key the subscription was created with.
     stored as `{ version: 1, subscriptions: [{ deviceId, endpoint, keys: { p256dh, auth } }] }` with mode 0600.
   - The store reads the file once when it is created and atomically replaces it on each change.
   - `upsert` accepts only what `parseWebPushSubscription` accepts and throws a `TypeError`
-    otherwise. It moves an endpoint another device holds to this one, so re-pairing a browser never
+    otherwise. One it already holds, with the same device and keys, writes nothing, so a browser may hand
+    its own over again at any time. It moves an endpoint another device holds to this one, so re-pairing a browser never
     produces double notifications.
   - `remove(deviceId, endpoint)` removes that one subscription, and only while that device owns it. The
     device's other browsers, and one that re-subscribed meanwhile, keep theirs.
@@ -139,6 +140,6 @@ that a push comes from the key the subscription was created with.
 - **The first record of a chat primes** without a trigger, as the web notifications do, so a host that
   starts, or a chat a client attaches, never pushes for what was already waiting.
 
-`stillDue(trigger)` says whether the chat is still in that episode or still shows that completion
-unread, so a caller that delays a push (to let a watching client read it first) can drop it; `titleOf`
+`stillDue(trigger)` says whether the chat is still in that episode or has shown that completion
+unread ever since (once read it is never due again, even relit by hand), so a caller that delays a push (to let a watching client read it first) can drop it; `titleOf`
 is the chat's last title (or first prompt); `forget` drops a deleted chat.

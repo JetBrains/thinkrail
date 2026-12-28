@@ -56,7 +56,7 @@ export interface PendingJoin {
 	personName: string;
 	/** The joining device's name; for a tailnet login its machine, empty when `tailscale serve` named none. */
 	deviceName: string;
-	/** Present when the invite adds a device to this existing person. */
+	/** Present when approval adds a device to this existing person: it gets all their access, besides `role` on `scope`. */
 	forPersonId?: string;
 	role: AccessRole;
 	/** The six digits both the joining device and the owner see, from the join handshake; absent for a tailnet login. */
@@ -65,6 +65,7 @@ export interface PendingJoin {
 	tailnetLogin?: string;
 	/** What a share invite grants `role` on, instead of the whole host. */
 	scope?: AccessScope;
+	grantExpiresAt?: number;
 	createdAt: number;
 	expiresAt: number;
 }
@@ -268,6 +269,7 @@ export interface AccessWhoami {
 	tailnet?: AccessTailnetWait;
 	/** The request is signed by this host's team gateway for another person: they open an invite through `POST /access/gateway-join`, without a device key. */
 	gatewayGuest?: true;
+	fromTailnet?: true;
 }
 
 /** `POST /access/claim-link`, host admin only: a fresh claim token while the host has no owner person. */
@@ -317,6 +319,7 @@ export interface AccessJoinRequest {
 	devicePublicKey: string;
 	deviceName: string;
 	personName?: string;
+	signedIn?: true;
 	signature: string;
 	mac: string;
 }

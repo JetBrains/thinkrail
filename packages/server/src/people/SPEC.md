@@ -91,14 +91,22 @@ outcome, never reported to Error Tracking.
   the device (or the invite's name). A share's join creates the person with just the scoped grant; one for an
   existing person adds the grant to them. A **device already on this host** may open a share (a guest
   given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
-  invite without it) adds the share's grant to that device's person. A device not on this host yet, on a
-  request that is already somebody's (a tailnet login), opens a share as that person and is added to them,
-  so nobody becomes two people. A share for no more than the opener's role on the host adds nothing to them:
-  it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just gets the chat.
+  invite without it) adds the share's grant to that device's person. So does a page whose body says `signedIn`
+  and whose request is already somebody's (a tailnet login): it needs no device, so its key is not registered,
+  and a request that is nobody's is refused. A share for no more than the role such an opener holds on the host
+  adds nothing: it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just
+  gets the chat.
+  Any other **new device on somebody's request** is a client pairing itself: it is added to that person, so
+  nobody becomes two people. It gets all their access, not only the share's, so it always waits for an owner,
+  also when the invite needs no approval, and is told `joined` only once it is added. When their host role
+  covers the share, the join is for that role on the whole host, without scope or end, and approving it
+  changes none of their grants or guest approvals.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
-- **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device (a tailnet login, or a
+- **Pending joins**: 10 minutes to decide, a share's never past its `grantExpiresAt`; `approveJoin` adds the person and device in one write, so a failed one leaves the join waiting and a claim or invite link unspent (a tailnet login, or a
   gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
-  `denyJoin` refuses. A decided or expired join still answers
+  `denyJoin` refuses. A share given to someone already here first forgets their guest approvals there, then
+  writes the grant (and device): a failed write of either gives no access and leaves the join or link to use again.
+  A decided or expired join still answers
   `join-status` for 10 more minutes.
 - **Only `signIn` makes a session.** A claim or join answers who the device now is and no credential,
   whoever asked: an installed client pairs over plain HTTP routes a relay can read, and then proves its
@@ -146,7 +154,7 @@ outcome, never reported to Error Tracking.
 `tailnet.ts`, when the host runs next to `tailscaled` ([[submodule-server-tailscale]] answers who a peer
 is; `host` asks it). The setting is `{ enabled, newPeople, serve }` (contracts'
 `AccessTailscaleSettings`, default off / `ask` / off); the owner's own tailnet logins are the owner
-person's `tailscale:` identities.
+person's `tailscale:` identities, saved with the setting in one write.
 
 - **Keys.** A login is keyed `tailscale:<login>`, the login trimmed and lowercased
   (`normalizeTailnetLogin`); two logins differing only in case are one person.
@@ -158,7 +166,8 @@ person's `tailscale:` identities.
   gives), named by its display name; or, with `ask`, a **tailnet join** — the same pending join an owner
   approves or denies in People & devices, without a code (`tailnetLogin` instead), approved as
   `TAILNET_APPROVED_ROLE` (`viewer`). One join per login waits at a time; a denied login stays refused for
-  the decided join's 10-minute retention, then may ask again. The answer says whether a person or join was
+  the decided join's 10-minute retention, whatever `newPeople` says meanwhile, then may ask or join again. A
+  login that becomes somebody without an approval (provisioned, or named an owner login) leaves no join behind. The answer says whether a person or join was
   added (`changed`, so People & devices is told) and, for an anonymous login, `waiting: { loginName,
   status: "pending" | "denied" }`, which whoami passes on.
 - A removed tailnet person is provisioned or asked about again on their next visit: Tailscale's ACLs
@@ -219,14 +228,15 @@ guest whose share is revoked is anonymous again, devices and sessions gone), `re
 `signOutPerson` (all of their access, the person stays listed), `removePerson`, `rotateOwnerToken` (which drops every owner session) and
 `setTailscale` (any of `enabled`, `newPeople`, `serve`, and `ownerLogins`, which replaces the owner person's
 tailnet logins and takes each from whoever held it; at most 32). `accessState` carries the setting, each
-person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions;
+person's `tailnetLogins` and the tailnet joins. Revoking a device drops its sessions and denies the share it waits for;
 removing a person drops theirs and forgets their invites and waiting joins. A change that ends something
 returns a `Revoked` (`{ deviceId }`, `{ personId }` — a role change and a share given to someone already here
 (`approvePendingJoin`, `Joined.revoked`) too, since a connection carries the grants it was admitted
 with —, `{ signInIds }` from `signOut`, `{ ownerToken }`, or `{ tailnet }` when Tailscale mode, serve trust or the
 owner's logins change), by which `host` closes the live connections it carried.
 `peopleDevices` lists each person as a principal of their grants, whether they are the owner person, and
-the ids their connections carry as `deviceId` (devices and tailnet keys), for what the host sends on its
+the ids their connections carry as `deviceId` (devices, and tailnet keys only while Tailscale mode is on: the
+next push drops a tailnet login's subscription once it is off, and that browser hands it over again when its Settings show push), for what the host sends on its
 own: a Web Push reaches the devices of the people whose grants read the chat ([[submodule-server-host]]
 § Web Push). A request naming a person, device, invite or join that is gone throws `AccessTargetGoneError`
 (`CodedError("ACCESS_UNKNOWN")`): another owner changed it meanwhile.

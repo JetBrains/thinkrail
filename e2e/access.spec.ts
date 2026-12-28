@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { type AccessState, PROTOCOL_VERSION } from "@thinkrail/contracts";
+import { type AccessState, type AccessWhoami, PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	defaultWorkspaceRow,
@@ -208,7 +208,13 @@ test("an owner learns of a request for access from a toast and the Settings badg
 			await expect(owner.getByTestId("access-requests-badge")).toHaveText("1");
 			const toast = owner.getByTestId("toast").filter({ hasText: "Sam asks for access" });
 			await expect(toast).toHaveCount(1);
+			if (owner === page) {
+				await page.getByTestId("open-settings").click();
+				await page.getByTestId("settings-search").fill("theme");
+				await expect(page.getByTestId("settings-search-result").first()).toBeVisible();
+			}
 			await toast.getByTestId("toast-action").click();
+			await shot(owner, `review-${owner === phone ? "phone" : "after-search"}`);
 			await expect(owner.getByTestId("access-pending")).toContainText("Sam");
 			if (owner === phone) await phone.getByTestId("settings-sheet-back").tap();
 			await expect(owner.getByTestId("settings-people-badge")).toHaveText("1");
@@ -257,12 +263,56 @@ test("a browser without credentials sees only the Locked page, and never opens t
 	}
 });
 
+test("an invite survives a host that does not answer: the page keeps the link, and signing in is tried again alone", async ({
+	browser,
+}) => {
+	mkdirSync(SHOTS, { recursive: true });
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error("access.spec needs the project's host baseURL");
+	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
+	const context = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE, baseURL });
+	try {
+		const invite = await wire.request("access.invite", { role: "viewer", requireApproval: false });
+		const { linkFingerprint } = await wire.request("access.state", {});
+		const vera = await context.newPage();
+		await vera.route("**/access/whoami", (route) => route.abort());
+		await vera.goto(`/join#${new URLSearchParams({ k: invite.token, fp: linkFingerprint })}`);
+		await expect(vera.getByTestId("access-unanswered")).toBeVisible();
+		await shot(vera, "link-unanswered");
+		await vera.unroute("**/access/whoami");
+		await expect(vera.getByTestId("access-person-name")).toBeVisible({ timeout: 15_000 });
+
+		await vera.route("**/access/session", (route) => route.abort());
+		await vera.getByTestId("access-person-name").fill("Vera");
+		await vera.getByTestId("access-device-name").fill("Vera's laptop");
+		await vera.getByTestId("access-submit").click();
+		await expect(vera.getByTestId("access-error")).toContainText("did not answer");
+		await shot(vera, "sign-in-retry");
+		await vera.unroute("**/access/session");
+		await vera.getByTestId("access-retry").click();
+		await expect(vera.getByTestId("connection-status")).toHaveAttribute(
+			"data-status",
+			"connected",
+			{
+				timeout: 15_000,
+			},
+		);
+	} finally {
+		await context.close();
+		wire.close();
+	}
+});
+
 test("behind tailscale serve, a new tailnet login waits for the owner, then opens the host until the mode is off", async ({
 	browser,
 	page,
 }) => {
 	mkdirSync(SHOTS, { recursive: true });
-	await openAppFresh(page);
+	await openFixtureProject(page);
+	await defaultWorkspaceRow(page).click();
+	await expect(page.getByTestId("workspace-ready")).toBeVisible();
+	const { hash } = new URL(page.url());
+	expect(hash).toContain("/workspaces/");
 	const settings = await openSettingsSection(page, "people");
 	const panel = settings.getByTestId("access-tailscale-group");
 	await expect(panel.getByTestId("access-tailscale-status")).not.toContainText("Looking for");
@@ -285,7 +335,7 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 	const olyaContext = await browser.newContext({ storageState: ANONYMOUS_STORAGE_STATE });
 	try {
 		const olya = await olyaContext.newPage();
-		await olya.goto(`${serve.origin}/`);
+		await olya.goto(`${serve.origin}/${hash}`);
 		await expect(olya.getByTestId("access-tailnet-pending")).toContainText("olya@example.com");
 		const pending = settings.getByTestId("access-pending");
 		await expect(pending).toContainText("olya@example.com");
@@ -293,12 +343,26 @@ test("behind tailscale serve, a new tailnet login waits for the owner, then open
 		await shot(olya, "tailscale-pending");
 		await pending.scrollIntoViewIfNeeded();
 		await shot(page, "tailscale-people-pending");
+		await olya.route("**/access/whoami", async (route) => {
+			const response = await route.fetch();
+			const who = (await response.json()) as AccessWhoami;
+			await route.fulfill({
+				response,
+				json: { ...who, tailnet: { loginName: "dana@example.com", status: "pending" } },
+			});
+		});
+		await expect(olya.getByTestId("access-tailnet-pending")).toContainText("dana@example.com", {
+			timeout: 10_000,
+		});
+		await olya.unroute("**/access/whoami");
 		await pending.getByTestId("access-approve").click();
 		await expect(olya.getByTestId("connection-status")).toHaveAttribute(
 			"data-status",
 			"connected",
 			{ timeout: 15_000 },
 		);
+		await expect(olya.getByTestId("workspace-ready")).toBeVisible();
+		expect(new URL(olya.url()).hash).toBe(hash);
 		const person = settings.getByTestId("access-person").filter({ hasText: "Olya" });
 		await expect(person).toContainText("olya@example.com");
 		expect(await pageRequest(olya, "access.state")).toEqual({

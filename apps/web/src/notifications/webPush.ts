@@ -80,10 +80,14 @@ export function webPushDevice(port: WebPushPort, env: WebPushEnvironment): WebPu
 		async state() {
 			if (env.permission() === "denied") return "denied";
 			const [subscription, applicationServerKey] = await Promise.all([current(), hostKey()]);
-			return subscription &&
-				sameKey(subscription.options.applicationServerKey, applicationServerKey)
-				? "on"
-				: "off";
+			if (
+				!subscription ||
+				!sameKey(subscription.options.applicationServerKey, applicationServerKey)
+			) {
+				return "off";
+			}
+			await port.subscribe(subscriptionJson(subscription));
+			return "on";
 		},
 		async subscribe() {
 			const before = env.permission();

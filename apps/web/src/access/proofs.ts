@@ -87,7 +87,7 @@ export async function joinRequest(
 	hostPublicKey: string,
 	challenge: string,
 	token: string,
-	names: { personName?: string; deviceName: string },
+	names: { personName?: string; deviceName: string; signedIn?: true },
 ): Promise<{ request: AccessJoinRequest; code: string }> {
 	const inviteId = await tokenIdOf(token);
 	const digest = await crypto.subtle.digest(
@@ -101,6 +101,7 @@ export async function joinRequest(
 			devicePublicKey: key.publicKey,
 			deviceName: names.deviceName,
 			...(names.personName ? { personName: names.personName } : {}),
+			...(names.signedIn ? { signedIn: true } : {}),
 			signature: await signed(key, joinTranscript(hostPublicKey, challenge, inviteId)),
 			mac: await tokenMac(token, key.publicKey, challenge),
 		},

@@ -2,8 +2,8 @@ import "./index.css";
 import { useT } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { type ReactNode, StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { type AccessBoot, AccessScreen, bootAccess, KeptLock, watchAccess } from "./access";
+import { createRoot, type Root } from "react-dom/client";
+import { AccessScreen, AccessUnanswered, bootAccess, KeptLock, watchAccess } from "./access";
 import { initChatPreferencesPersistence } from "./chat/chatPreferences";
 import { initModelVisibilityPersistence } from "./chat/modelVisibility";
 import { getStablePreferenceAdapter } from "./clientPreferences";
@@ -67,24 +67,39 @@ function App() {
 	);
 }
 
-function AccessApp({ boot }: { boot: Exclude<AccessBoot, { kind: "app" }> }) {
+function AccessApp({ children }: { children: ReactNode }) {
 	useLocaleSync();
 	return (
 		<TooltipProvider delayDuration={250} skipDelayDuration={400}>
-			<AccessScreen boot={boot} />
+			{children}
 		</TooltipProvider>
 	);
 }
 
+let root: Root | null = null;
+
 function render(element: ReactNode): void {
-	const root = document.getElementById("root");
-	if (!root) return;
-	createRoot(root).render(<StrictMode>{element}</StrictMode>);
+	const container = document.getElementById("root");
+	if (!container) return;
+	root ??= createRoot(container);
+	root.render(<StrictMode>{element}</StrictMode>);
 }
 
-function startApp(): void {
+const LINK_RETRY_MS = 3_000;
+
+function waitWithLink(holdsLink: boolean): Promise<void> | null {
+	if (!holdsLink) return null;
+	render(
+		<AccessApp>
+			<AccessUnanswered />
+		</AccessApp>,
+	);
+	return new Promise((resolve) => setTimeout(resolve, LINK_RETRY_MS));
+}
+
+function startApp(hostId: string | null): void {
 	initTransport();
-	watchAccess();
+	watchAccess(hostId);
 	installClientErrorReporting();
 	setErrorBoundaryReporter((error, reportId) =>
 		reportClientError(clientErrorReport("render", error, reportId)),
@@ -132,6 +147,12 @@ function startApp(): void {
 	void installedWebHalvesReady.finally(() => render(<App />));
 }
 
-const access = await bootAccess();
-if (access.kind === "app") startApp();
-else render(<AccessApp boot={access} />);
+const access = await bootAccess(waitWithLink);
+if (access.kind === "app") startApp(access.who?.hostId ?? null);
+else {
+	render(
+		<AccessApp>
+			<AccessScreen boot={access} />
+		</AccessApp>,
+	);
+}

@@ -6,6 +6,8 @@ import { useNow } from "../components/useNow";
 import type { ActionBadge } from "../lib";
 import { SettingsSection, selectWaitingJoins, useAppStore } from "../store";
 
+export const PENDING_LIST_ID = "access-pending";
+
 const TOAST_SLOT = "access-requests";
 const TOAST_DURATION_MS = 20_000;
 const announced = new Set<string>();
@@ -19,19 +21,21 @@ export function announceAccessRequests(waiting: readonly PendingJoin[], onScreen
 		for (const toast of toasts) if (toast.slot === TOAST_SLOT) dismissToast(toast.id);
 		return;
 	}
-	if (!fresh) return;
+	const title =
+		waiting.length === 1
+			? t("panels.accessRequests.toastTitleNamed", { name: first.personName })
+			: t("panels.accessRequests.waiting", { count: waiting.length });
+	const shown = toasts.find((toast) => toast.slot === TOAST_SLOT);
+	if (!fresh && (!shown || shown.title === title)) return;
 	pushToast({
 		variant: "info",
 		slot: TOAST_SLOT,
-		title:
-			waiting.length === 1
-				? t("panels.accessRequests.toastTitleNamed", { name: first.personName })
-				: t("panels.accessRequests.waiting", { count: waiting.length }),
+		title,
 		message: t("panels.accessRequests.toastMessage"),
 		durationMs: TOAST_DURATION_MS,
 		action: {
 			label: t("panels.accessRequests.review"),
-			onClick: () => useAppStore.getState().openSettings(SettingsSection.People),
+			onClick: () => useAppStore.getState().openSettings(SettingsSection.People, PENDING_LIST_ID),
 		},
 	});
 }

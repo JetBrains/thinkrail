@@ -92,6 +92,8 @@ describe("push triggers", () => {
 		expect(triggers.stillDue(done)).toBe(true);
 		triggers.observe(record(finished("c1", "succeeded", false)));
 		expect(triggers.stillDue(done)).toBe(false);
+		expect(triggers.observe(record(finished("c1")))).toBeNull();
+		expect(triggers.stillDue(done)).toBe(false);
 	});
 
 	test("relighting a completion the user read by hand never pushes", () => {
