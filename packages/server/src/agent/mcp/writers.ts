@@ -13,7 +13,8 @@ import {
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { McpExposure } from "@earendil-works/pi-coding-agent";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
-import { isOverrideEntry, isRecord } from "./config";
+import { isMcpServerOverride } from "@earendil-works/pi-mcp";
+import { isJsonObject, isMcpFile } from "./schemas";
 
 export class McpConfigPathUnsafeError extends Error {
 	readonly code = "MCP_PATH_UNSAFE" as const;
@@ -73,10 +74,10 @@ function editMcpServers(
 	const mode = (target === path ? file : lstatSync(target))?.mode;
 	const text = file ? readFileSync(target, "utf8").replace(/^\uFEFF/, "") : undefined;
 	const parsed: unknown = text === undefined ? {} : JSON.parse(text);
-	if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
+	if (!isMcpFile(parsed)) {
 		throw new Error(`${path}: expected an object with an "mcpServers" object`);
 	}
-	const servers = isRecord(parsed.mcpServers) ? parsed.mcpServers : undefined;
+	const servers = parsed.mcpServers;
 	if (!edit(servers, parsed)) return;
 	const indent = (text && /^([ \t]+)\S/m.exec(text)?.[1]) || "  ";
 	mkdirSync(dirname(target), { recursive: true });
@@ -112,8 +113,8 @@ export function updateMcpServerConfig(
 			setOwnEntry(target, name, server);
 			parsed.mcpServers = target;
 		}
-		if (!isRecord(server)) throw new Error(`${path} does not define MCP server "${name}"`);
-		const keepDefaults = isOverrideEntry(server);
+		if (!isJsonObject(server)) throw new Error(`${path} does not define MCP server "${name}"`);
+		const keepDefaults = isMcpServerOverride(server);
 		if (patch.enabled !== undefined) {
 			if (patch.enabled && !keepDefaults) delete server.enabled;
 			else server.enabled = patch.enabled;

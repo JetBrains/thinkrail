@@ -99,12 +99,12 @@ The step-by-step upgrade procedure lives in the repo skill
 
 **Owner:** [[submodule-server-agent-mcp]], `agent/mcp/config.ts` and `writers.ts`.
 Pi's public `loadConfig` hook replaces its loader wholesale; its loader and writers are not public
-exports, and since pi 1.5.1 only the shared *entry* validator is (`@earendil-works/pi-mcp`'s
-`validateMcpServerConfig`, which leaves pi's `exposure` / `toolExposure` / `auth` checks private). The
-host ports their file semantics to apply project policy and perform safe multi-client writes.
+exports. The host calls the shared *entry* validator (`@earendil-works/pi-mcp`'s
+`validateMcpServerConfig`) and ports only what pi keeps private: the `exposure` / `toolExposure` / `auth`
+checks and the `cimd` callback rule. It also ports the file semantics to apply project policy and perform
+safe multi-client writes.
 **Removal gate:** a public loader/validator/writer surface preserving entry provenance and allowing
-admission before project overrides merge; adopting pi-mcp's partial validator alone would add a direct
-dependency for half the rules and is deferred until the loader follows. Verify the port against the
+admission before project overrides merge. Verify the port against the
 installed `core/mcp-servers` and `extensions/mcp/config`; run `agent/mcp/config.test.ts` and
 `host/mcp.test.ts`. The parity fixture lists one entry per validation rule pi has, so a new config
 field (pi 1.5 added `oauth.clientRegistration: "auto"`) shows up as a parity failure before it reaches

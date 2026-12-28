@@ -1,17 +1,17 @@
 import { existsSync, readFileSync } from "node:fs";
 import { getAgentDir, type McpServerConfig } from "@earendil-works/pi-coding-agent";
+import { isMcpServerOverride } from "@earendil-works/pi-mcp";
 import type { McpExposure, McpProjectOverride } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import {
 	fingerprintMcpEntry,
 	globalMcpConfigPath,
-	isOverrideEntry,
-	isRecord,
 	loadHostMcpConfig,
 	type McpProjectPolicy,
 	projectMcpConfigPath,
 	validateMcpServerConfig,
 } from "./config";
+import { isJsonObject, isMcpFile } from "./schemas";
 import {
 	addMcpServerConfig,
 	assertProjectMcpConfigWritable,
@@ -53,8 +53,8 @@ function readRawEntry(path: string, name: string): unknown {
 	if (!existsSync(path)) return undefined;
 	try {
 		const parsed: unknown = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-		const servers = isRecord(parsed) ? parsed.mcpServers : undefined;
-		return isRecord(servers) && Object.hasOwn(servers, name) ? servers[name] : undefined;
+		const servers = isMcpFile(parsed) ? parsed.mcpServers : undefined;
+		return servers && Object.hasOwn(servers, name) ? servers[name] : undefined;
 	} catch {
 		return undefined;
 	}
@@ -62,7 +62,7 @@ function readRawEntry(path: string, name: string): unknown {
 
 function readEntry(path: string, name: string): Record<string, unknown> | undefined {
 	const entry = readRawEntry(path, name);
-	return isRecord(entry) ? entry : undefined;
+	return isJsonObject(entry) ? entry : undefined;
 }
 
 function invalid(message: string): CodedError {
@@ -83,7 +83,7 @@ export function writeMcpServerEntry(
 	const existing = readRawEntry(path, name);
 	if (mode === "add" && existing !== undefined)
 		throw invalid(`An MCP server named "${name}" already exists`);
-	if (mode === "update" && !isRecord(existing))
+	if (mode === "update" && !isJsonObject(existing))
 		throw invalid(`No MCP server named "${name}" in ${path}`);
 	addMcpServerConfig(path, name, entry);
 	return file.scope === "project" ? fingerprintMcpEntry(name, entry) : undefined;
@@ -107,7 +107,7 @@ export function setUserMcpEntryFields(
 ): void {
 	if (patch.enabled === undefined && patch.exposure === undefined) return;
 	const path = filePath({ scope: "user" });
-	if (!isRecord(readRawEntry(path, name)))
+	if (!isJsonObject(readRawEntry(path, name)))
 		throw invalid(`No MCP server named "${name}" in ${path}`);
 	updateMcpServerConfig(path, name, patch);
 }
@@ -120,12 +120,12 @@ export function shareMcpOverrideWithRepo(options: {
 }): string {
 	const { name } = options;
 	const userEntry = readEntry(filePath({ scope: "user" }), name);
-	if (!userEntry || isOverrideEntry(userEntry)) {
+	if (!userEntry || isMcpServerOverride(userEntry)) {
 		throw invalid(`"${name}" is no longer defined in your mcp.json — nothing to share.`);
 	}
 	const path = writablePath({ scope: "project", worktree: options.worktree });
 	const existing = readRawEntry(path, name);
-	if (existing !== undefined && (!isRecord(existing) || !isOverrideEntry(existing))) {
+	if (existing !== undefined && (!isJsonObject(existing) || !isMcpServerOverride(existing))) {
 		throw invalid(
 			`The repository's .pi/mcp.json already defines "${name}" — edit that entry instead.`,
 		);

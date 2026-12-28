@@ -376,6 +376,17 @@ test("the host loader admits repo entries only at their approved fingerprint and
 	expect(load(approvals).entries.filter((entry) => entry.scope === "project")).toHaveLength(2);
 });
 
+test("a writer refuses a file whose mcpServers is not an object and leaves it unchanged", () => {
+	const path = join(mkdtempSync(join(root, "refused-")), "mcp.json");
+	for (const text of ['{"mcpServers":null}', '{"mcpServers":[]}', "[]"]) {
+		writeFileSync(path, text);
+		expect(() => addMcpServerConfig(path, "a", { url: "https://a/mcp" })).toThrow(
+			'expected an object with an "mcpServers" object',
+		);
+		expect(readFileSync(path, "utf8")).toBe(text);
+	}
+});
+
 test("writers keep unknown keys and indentation, drop global defaults, and replace the file atomically", () => {
 	const dir = join(root, "writers");
 	mkdirSync(dir, { recursive: true });
@@ -569,4 +580,47 @@ test("an approved invalid project entry cannot replace the valid effective user 
 	expect(loaded.errors).toEqual([
 		`${join(cwd, ".pi", "mcp.json")}: server "docs": enabled must be a boolean`,
 	]);
+});
+
+test("field mistakes keep pi's message and order; infinite timeout stays valid", () => {
+	const cases: [Record<string, unknown>, string | "ok"][] = [
+		[{ command: "x", enabled: null, timeout: -1 }, 'server "s": enabled must be a boolean'],
+		[{ command: "x", protocol: "v1" }, 'server "s": protocol must be "auto" or "2026-07-28"'],
+		[{ command: "x", timeout: Number.POSITIVE_INFINITY }, "ok"],
+		[{ command: "x", timeout: 0 }, 'server "s": timeout must be a positive number of seconds'],
+		[{ command: "x", args: ["a", 1], cwd: 3 }, 'server "s": args must be an array of strings'],
+		[{ command: "x", env: { A: 1 } }, 'server "s": env must map names to strings'],
+		[{ command: "x", env: [] }, 'server "s": env must map names to strings'],
+		[{ url: "https://x/m", headers: { A: null } }, 'server "s": headers must map names to strings'],
+		[
+			{ url: "https://x/m", oauth: { clientId: 1, callbackPort: 0 } },
+			'server "s": oauth.clientId must be a string',
+		],
+		[
+			{ url: "https://x/m", oauth: { callbackPort: 1.5 } },
+			'server "s": oauth.callbackPort must be a port number',
+		],
+		[
+			{ url: "https://x/m", oauth: { callbackPort: 0 } },
+			'server "s": oauth.callbackPort must be a port number',
+		],
+		[{ url: "https://x/m", oauth: [] }, 'server "s": oauth must be an object'],
+		[{ url: "https://x/m", extra: [1, null] }, "ok"],
+	];
+	for (const [entry, expected] of cases) {
+		const result = validateMcpServerConfig("s", entry);
+		expect(typeof result === "string" ? result : "ok").toBe(expected);
+	}
+});
+
+test("files with a null mcpServers or a non-object root are reported as before", () => {
+	for (const text of ['{"mcpServers":null}', "[]", "null", '{"mcpServers":[]}']) {
+		const dir = mkdtempSync(join(tmpdir(), "mcp-file-"));
+		writeFileSync(join(dir, "mcp.json"), text);
+		const loaded = loadMcpConfigFiles({ agentDir: dir, cwd: dir, projectTrusted: false });
+		expect(loaded.errors).toEqual([
+			`${join(dir, "mcp.json")}: expected an object with an "mcpServers" object`,
+		]);
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
