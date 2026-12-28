@@ -29,6 +29,7 @@ import {
 	selectArtifactsRoundFilter,
 	selectChatAttended,
 	selectChatsContainer,
+	selectHiddenTools,
 	selectReadyCompletionAck,
 	selectWorkspaceById,
 	toast,
@@ -652,9 +653,13 @@ const ChatTranscript = forwardRef<
 		},
 		[onOpenChanges, onOpenFile, workspaceId],
 	);
+	const readsFiles = useAppStore((s) => !selectHiddenTools(s, workspaceId).includes("files"));
+	const readsSpecs = useAppStore((s) => !selectHiddenTools(s, workspaceId).includes("specs"));
 	const onReveal = useCallback(
 		(tool: DividerReveal) => {
 			const store = useAppStore.getState();
+			if (selectHiddenTools(store, workspaceId).includes(tool === "changes" ? "files" : tool))
+				return;
 			const route = revealRoute(tool, onOpenChanges !== undefined);
 			if (route === "changes-screen") onOpenChanges?.(null, null);
 			else if (route === "changes-panel") store.revealChanges(workspaceId, { focus: false });
@@ -905,10 +910,10 @@ const ChatTranscript = forwardRef<
 															messageActions.agentRespondedByUserId.get(row.id) ?? false
 														}
 														isFinalAnswer={messageActions.finalAnswerRowIds.has(row.id)}
-														onOpenSpec={onOpenSpec}
-														onOpenChange={onOpenChange}
+														onOpenSpec={readsSpecs ? onOpenSpec : undefined}
+														onOpenChange={readsFiles ? onOpenChange : undefined}
 														onReveal={onReveal}
-														onReviewTurn={onReviewTurn}
+														onReviewTurn={readsFiles ? onReviewTurn : undefined}
 														onTryAgain={onTryAgain}
 														stillRunning={row.id === latestDividerRowId ? stillRunning : undefined}
 													/>

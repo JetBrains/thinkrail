@@ -282,7 +282,10 @@ const NO_EDITORS: EditorInfo[] = [];
 /** The host's editors to open a workspace in, when this connection may list them and open one. */
 export function useEditors(): EditorInfo[] {
 	const opens = useAppStore(
-		(s) => selectAllows(s, "editor.list") && selectAllows(s, "workspace.openIn"),
+		(s) =>
+			s.protocolVersion !== null &&
+			selectAllows(s, "editor.list") &&
+			selectAllows(s, "workspace.openIn"),
 	);
 	const [editors, setEditors] = useState<EditorInfo[]>(NO_EDITORS);
 	useEffect(() => {

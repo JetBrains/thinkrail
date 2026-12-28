@@ -57,6 +57,7 @@ import {
 	selectChatWorkspaceFirstPrompt,
 	selectChatWorkspaceTitle,
 	selectContextProject,
+	selectHiddenTools,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
@@ -82,6 +83,7 @@ import {
 	Workbench,
 	type WorkbenchChromeShortcuts,
 	withoutTerminals,
+	withoutTools,
 } from "./layout";
 import {
 	commitWorkspaceLayout,
@@ -259,16 +261,19 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 	const runsTerminals = useAppStore((state) =>
 		selectAllows(state, "terminal.attach", { workspaceId }),
 	);
+	const hiddenTools = useAppStore(useShallow((state) => selectHiddenTools(state, workspaceId)));
 	const startsChats = useAppStore((state) =>
 		selectAllows(state, "session.create", { workspaceId }),
 	);
 	const rendered = useMemo(() => {
 		const projected = document && attention ? { document, attention } : pendingProjection;
 		if (!projected) return null;
-		return runsTerminals
-			? projected
-			: { ...projected, document: withoutTerminals(projected.document) };
-	}, [attention, document, pendingProjection, runsTerminals]);
+		const offered = withoutTools(projected.document, hiddenTools);
+		return {
+			...projected,
+			document: runsTerminals ? offered : withoutTerminals(offered),
+		};
+	}, [attention, document, hiddenTools, pendingProjection, runsTerminals]);
 
 	const renderResourceBody = useCallback(
 		(tab: LayoutCenterTab | Extract<LayoutTab, { kind: "terminal" }>) => {

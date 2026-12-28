@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { selectArtifactsTick, supportsArtifacts, useAppStore } from "../store";
 import { getTransport } from "../transport";
-import { useWorkspaceRead } from "./useWorkspaceRead";
+import { useReadableWorkspace, useWorkspaceRead } from "./useWorkspaceRead";
 
 export function useWorkspaceArtifacts(workspaceId: string): {
 	failed: boolean;
@@ -10,7 +10,7 @@ export function useWorkspaceArtifacts(workspaceId: string): {
 	const supported = useAppStore((s) => supportsArtifacts(s.protocolVersion));
 	const [failedFor, setFailedFor] = useState<string | null>(null);
 	const { reload } = useWorkspaceRead(
-		supported ? workspaceId : null,
+		useReadableWorkspace(supported ? workspaceId : null, "artifacts.list"),
 		(id) => getTransport().request("artifacts.list", { workspaceId: id }),
 		{
 			onResult: (snapshot, id) => {
