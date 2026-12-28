@@ -414,9 +414,7 @@ export function deriveRows(
 			}
 		}
 		const next = turns[i + 1];
-		const roundEnded =
-			latest !== undefined && !opensRound(latest) && (next ? opensRound(next) : !isStreaming);
-		if (roundEnded) {
+		if (latest && !opensRound(latest) && (next ? opensRound(next) : !isStreaming)) {
 			flushRun();
 			const data = turnDivider(
 				turns,
@@ -428,7 +426,7 @@ export function deriveRows(
 				toolResults,
 				registry,
 			);
-			if (data) rows.push({ kind: "divider", id: `${turn.id}:divider`, data });
+			if (data) rows.push({ kind: "divider", id: `${latest.id}:divider`, data });
 		}
 	}
 	flushRun(isStreaming);
