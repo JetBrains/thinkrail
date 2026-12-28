@@ -106,6 +106,105 @@ test("a wide v4 listing checks for index-only rules once and confirms only match
 	expect(spy.mock.calls[2]?.[1].slice(4)).toEqual(["./dist", "./src/x.log"]);
 });
 
+test("dense v4 listings balance indexed checks and respect tracked files and exceptions", async () => {
+	const dir = repo();
+	writeFileSync(join(dir, ".gitignore"), "*.log\n!keep.log\n");
+	git(dir, "add", "-f", ".gitignore", "src/x.log");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit();
+	const logs = Array.from({ length: 1023 }, (_, i) => `src/${i}.log`);
+	const paths = [...logs, "src/keep.log", "src/x.log"];
+	expect(await ignoredPaths(dir, paths)).toEqual(new Set(logs));
+	const commands = spy.mock.calls.map(([, args]) => args);
+	expect(commands.map((args) => args.length - 4)).toEqual([513, 512]);
+	expect(commands.flatMap((args) => args.slice(4))).toEqual(paths.map((path) => `./${path}`));
+});
+
+test("a single likely match in a wide v4 directory keeps the rule filter", async () => {
+	const dir = repo();
+	git(dir, "add", ".gitignore");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit();
+	const clean = Array.from({ length: 1024 }, (_, i) => `src/${i}.ts`);
+	expect(await ignoredPaths(dir, ["src/x.log", ...clean])).toEqual(new Set(["src/x.log"]));
+	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls[0]?.[1]).toContain("ls-files");
+	expect(spy.mock.calls[1]?.[1]).toContain("--no-index");
+	expect(spy.mock.calls[2]?.[1].slice(4)).toEqual(["./src/x.log"]);
+});
+
+test.each(["GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS"])(
+	"v4 discovery still finds nested index-only rules with %s",
+	async (flag) => {
+		const dir = repo();
+		const rule = "dist/sub/.gitignore";
+		writeFileSync(join(dir, rule), "*.tmp\n");
+		git(dir, "add", "-f", rule);
+		git(dir, "update-index", "--skip-worktree", rule);
+		git(dir, "update-index", "--index-version=4");
+		rmSync(join(dir, rule));
+		const spy = watchGit();
+		const paths = Array.from({ length: 1025 }, (_, i) => `src/${i}.ts`);
+		const previous = process.env[flag];
+		try {
+			process.env[flag] = "1";
+			await ignoredPaths(dir, paths);
+		} finally {
+			if (previous === undefined) delete process.env[flag];
+			else process.env[flag] = previous;
+		}
+		expect(spy.mock.calls[0]?.[1]).toContain("ls-files");
+		expect(spy.mock.calls.every(([, args]) => !args.includes("--no-index"))).toBe(true);
+	},
+);
+
+test("dense v4 siblings keep their indexed results independent", async () => {
+	const dir = repo();
+	git(dir, "add", "-f", ".gitignore", "src/x.log");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit();
+	const logs = Array.from({ length: 1024 }, (_, i) => `other/${i}.log`);
+	const lookup = await prepareSiblingIgnores(dir, ["src/x.log", ...logs]);
+	expect(await lookup(["src/x.log"])).toEqual(new Set());
+	expect(await lookup(logs)).toEqual(new Set(logs));
+	expect(spy.mock.calls).toHaveLength(2);
+	expect(spy.mock.calls.every(([, args]) => args.includes("--"))).toBe(true);
+});
+
+test("a wide v4 sibling can take several commands within one group", async () => {
+	const dir = repo();
+	writeFileSync(join(dir, ".gitignore"), "*.log\n!*.log\n");
+	git(dir, "add", ".gitignore");
+	git(dir, "update-index", "--index-version=4");
+	const spy = watchGit();
+	const siblings = ["a", "b", "c"].map((dir) =>
+		Array.from({ length: 1025 }, (_, i) => `${dir}/${i}.log`),
+	);
+	const lookup = await prepareSiblingIgnores(dir, siblings.flat());
+	for (const paths of siblings) expect(await lookup(paths)).toEqual(new Set());
+	expect(spy.mock.calls).toHaveLength(2);
+	expect(spy.mock.calls[1]?.[1]).toContain("--no-index");
+});
+
+test.each([
+	{ count: 4097, width: 1 },
+	{ count: 1025, width: 100 },
+])(
+	"dense v4 hints cannot bypass filtering beyond one parallel wave (%o)",
+	async ({ count, width }) => {
+		const dir = repo();
+		writeFileSync(join(dir, ".gitignore"), "*.log\n!*.log\n");
+		git(dir, "add", ".gitignore");
+		git(dir, "update-index", "--index-version=4");
+		const spy = watchGit();
+		const paths = Array.from({ length: count }, (_, i) => `src/${"x".repeat(width)}${i}.log`);
+		expect(await ignoredPaths(dir, paths)).toEqual(new Set());
+		expect(spy.mock.calls).toHaveLength(2);
+		expect(spy.mock.calls[0]?.[1]).toContain("ls-files");
+		expect(spy.mock.calls[1]?.[1]).toContain("--no-index");
+	},
+);
+
 test("a wide v4 listing falls back to indexed checks when rule discovery fails", async () => {
 	const dir = repo();
 	git(dir, "add", ".gitignore");
@@ -116,9 +215,10 @@ test("a wide v4 listing falls back to indexed checks when rule discovery fails",
 		err: "timeout",
 		failure: "timeout",
 	});
-	const paths = Array.from({ length: 1025 }, (_, i) => `src/${i}.log`);
-	expect(await ignoredPaths(dir, paths)).toEqual(new Set(paths));
+	const paths = Array.from({ length: 1024 }, (_, i) => `src/${i}.log`);
+	expect(await ignoredPaths(dir, [...paths, "src/y.ts"])).toEqual(new Set(paths));
 	expect(spy.mock.calls).toHaveLength(3);
+	expect(spy.mock.calls[0]?.[1]).toContain("ls-files");
 	expect(spy.mock.calls.every(([, args]) => !args.includes("--no-index"))).toBe(true);
 });
 

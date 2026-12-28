@@ -65,18 +65,15 @@ async function enclosingGitDir(worktreePath: string) {
 
 type LargeIndexPlan = "index" | "rules" | { probe: string[] };
 
-async function largeIndexPlan(
-	worktreePath: string,
-	paths: readonly string[],
-): Promise<LargeIndexPlan> {
+async function rootIgnoreHint(worktreePath: string) {
 	const ignoreFile = join(worktreePath, ".gitignore");
-	if (!constants.O_NOFOLLOW && !(await lstat(ignoreFile)).isFile()) return "rules";
+	if (!constants.O_NOFOLLOW && !(await lstat(ignoreFile)).isFile()) return;
 	const file = await open(
 		ignoreFile,
 		constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
 	);
 	try {
-		if (!(await file.stat()).isFile()) return "rules";
+		if (!(await file.stat()).isFile()) return;
 		const { buffer, bytesRead } = await file.read(Buffer.alloc(HINT_BYTES));
 		const patterns = new Set<string>();
 		const globs: Bun.Glob[] = [];
@@ -87,19 +84,28 @@ async function largeIndexPlan(
 			if (/[?*]/.test(pattern) && !pattern.includes("{")) globs.push(new Bun.Glob(pattern));
 		}
 		const matches = (name: string) => patterns.has(name) || globs.some((glob) => glob.match(name));
-		const likely = new Set<string>();
-		for (const path of paths) {
-			const dir = directory(path);
-			if (likely.has(dir)) continue;
-			if (matches(path) || matches(dir.slice(0, -1)) || matches(path.slice(dir.length)))
-				likely.add(dir);
-		}
-		if (!likely.size) return "rules";
-		const probe = paths.filter((path) => !likely.has(directory(path)));
-		return probe.length ? { probe } : "index";
+		return (path: string, dir = directory(path)) => {
+			return matches(path) || matches(dir.slice(0, -1)) || matches(path.slice(dir.length));
+		};
 	} finally {
 		await file.close();
 	}
+}
+
+async function largeIndexPlan(
+	worktreePath: string,
+	paths: readonly string[],
+): Promise<LargeIndexPlan> {
+	const matches = await rootIgnoreHint(worktreePath);
+	if (!matches) return "rules";
+	const likely = new Set<string>();
+	for (const path of paths) {
+		const dir = directory(path);
+		if (!likely.has(dir) && matches(path, dir)) likely.add(dir);
+	}
+	if (!likely.size) return "rules";
+	const probe = paths.filter((path) => !likely.has(directory(path)));
+	return probe.length ? { probe } : "index";
 }
 
 function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
@@ -138,11 +144,35 @@ function inspectIndex(gitDir: string, smallGroup?: readonly string[]) {
 	}
 }
 
+async function directV4Plan(
+	worktreePath: string,
+	paths: readonly string[],
+	shared: boolean,
+): Promise<"index" | { batches: string[][] } | undefined> {
+	if (paths.length > PARALLEL_RUNS * PATHS_PER_RUN) return;
+	const runs = Math.max(
+		Math.ceil(paths.length / PATHS_PER_RUN),
+		Math.ceil(argSize(paths) / MAX_ARGS_CHARS),
+	);
+	if (runs > PARALLEL_RUNS) return;
+	const matches = await rootIgnoreHint(worktreePath).catch(() => undefined);
+	if (!matches || !paths.every((path) => matches(path))) return;
+	if (shared) {
+		const commands = groupDirectories(paths).reduce(
+			(total, group) => total + argBatches(group.paths).length,
+			0,
+		);
+		return commands <= PARALLEL_RUNS ? "index" : undefined;
+	}
+	const batches = argBatches(paths, Math.ceil(paths.length / runs));
+	return batches.length === runs ? { batches } : undefined;
+}
+
 async function checkPlan(
 	worktreePath: string,
 	paths: readonly string[],
 	shared: boolean,
-): Promise<LargeIndexPlan | "discover" | { separate: string }> {
+): Promise<LargeIndexPlan | "discover" | { separate: string } | { batches: string[][] }> {
 	if (process.env.GIT_DIR || process.env.GIT_INDEX_FILE || process.env.GIT_WORK_TREE)
 		return "index";
 	const small = shared && smallListing(paths) ? paths : undefined;
@@ -155,19 +185,24 @@ async function checkPlan(
 	const plan = inspectIndex(gitDir, small);
 	if (plan !== "check-split" && plan !== "check-v4") return plan;
 	if (plan === "check-v4" && fitsCommand(paths.length, argSize(paths))) return "index";
-	try {
-		if ((await readdir(gitDir)).some((file) => file.startsWith("sharedindex."))) return "index";
-	} catch {
-		return "index";
-	}
+	const [direct, files] = await Promise.all([
+		plan === "check-v4" ? directV4Plan(worktreePath, paths, shared) : undefined,
+		readdir(gitDir).catch(() => undefined),
+	]);
+	if (direct) return direct;
+	if (!files || files.some((file) => file.startsWith("sharedindex."))) return "index";
 	if (plan === "check-v4") {
+		const rules =
+			process.env.GIT_GLOB_PATHSPECS || process.env.GIT_NOGLOB_PATHSPECS
+				? [":(top,glob,icase)**/.gitignore"]
+				: [":(top,icase).gitignore", ":(top,icase)*/.gitignore"];
 		const run = await runIgnore(worktreePath, [
 			"--no-literal-pathspecs",
 			"ls-files",
 			"-t",
 			"-z",
 			"--",
-			":(top,glob,icase)**/.gitignore",
+			...rules,
 		]);
 		const entries = run.out.split("\0");
 		return run.ok && !run.err && entries.pop() === "" && entries.every((s) => s.startsWith("H "))
@@ -199,17 +234,17 @@ function unquoteGitPath(line: string): string {
 	return decoder.decode(new Uint8Array(bytes));
 }
 
-function fitsCommand(count: number, chars: number) {
-	return count <= PATHS_PER_RUN && chars <= MAX_ARGS_CHARS;
+function fitsCommand(count: number, chars: number, limit = PATHS_PER_RUN) {
+	return count <= limit && chars <= MAX_ARGS_CHARS;
 }
 
-function argBatches(paths: readonly string[]): string[][] {
+function argBatches(paths: readonly string[], limit = PATHS_PER_RUN): string[][] {
 	const batches: string[][] = [];
 	let current: string[] = [];
 	let length = 0;
 	for (const path of paths) {
 		const size = path.length + 3;
-		if (current.length && !fitsCommand(current.length + 1, length + size)) {
+		if (current.length && !fitsCommand(current.length + 1, length + size, limit)) {
 			batches.push(current);
 			current = [];
 			length = 0;
@@ -351,10 +386,9 @@ async function checkBatch(
 	return { matched };
 }
 
-async function checkIndex(worktreePath: string, paths: readonly string[], shared: boolean) {
+async function checkIndex(worktreePath: string, batches: string[][], shared: boolean) {
 	const ignored = new Set<string>();
 	let failedRun: GitResult | undefined;
-	const batches = argBatches(paths);
 	for (let at = 0; at < batches.length; at += PARALLEL_RUNS) {
 		const runs = batches
 			.slice(at, at + PARALLEL_RUNS)
@@ -377,7 +411,9 @@ export async function ignoredPaths(worktreePath: string, paths: readonly string[
 		if (plan === "discover") return new Set(matched);
 		candidates = matched;
 	}
-	return (await checkIndex(worktreePath, candidates, false)).ignored;
+	const batches =
+		typeof plan === "object" && "batches" in plan ? plan.batches : argBatches(candidates);
+	return (await checkIndex(worktreePath, batches, false)).ignored;
 }
 
 type Lookup = (listing: readonly string[]) => Set<string> | Promise<Set<string>>;
@@ -389,7 +425,7 @@ async function sharedChecks(
 ): Promise<Lookup> {
 	async function isolated(listing: readonly string[]) {
 		if (listing.length === 1 && smallListing(listing))
-			return (await checkIndex(worktreePath, listing, false)).ignored;
+			return (await checkIndex(worktreePath, argBatches(listing), false)).ignored;
 		return ignoredPaths(worktreePath, listing);
 	}
 
@@ -419,7 +455,7 @@ async function sharedChecks(
 	}
 
 	async function confirm(group: readonly string[]): Promise<Lookup> {
-		const { ignored, failedRun } = await checkIndex(worktreePath, group, true);
+		const { ignored, failedRun } = await checkIndex(worktreePath, argBatches(group), true);
 		return failedRun ? recover(failedRun, group) : () => ignored;
 	}
 
@@ -444,7 +480,7 @@ async function sharedChecks(
 			paths.filter((path) => !path.startsWith(plan.separate)),
 			"index",
 		);
-	if (plan === "index") return indexed(paths);
+	if (plan === "index" || (typeof plan === "object" && "batches" in plan)) return indexed(paths);
 	if (typeof plan === "object") {
 		if (retry || activeChecks || preparingGroups > 1) return indexed(paths);
 		const result = indexed(paths);

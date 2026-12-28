@@ -402,8 +402,10 @@ additions remain visible; the host never rewrites the user's repository or globa
   - **Index safety.** A `--no-index --stdin -z` rule pass can miss an index-only `.gitignore`.
     New repositories without an index and ordinary v2 indexes can use it directly. Extended flags
     require v3 or later. A complete small v2 index without a `link` extension cannot be split.
-    When a v4 listing would need multiple indexed commands, ask Git once for the status of all
+    Before filtering a wide v4 listing, ask Git once for the status of all
     tracked `.gitignore` files from the repository root, including ancestors of a nested workspace.
+    Match the root and nested names separately to avoid a recursive glob across the index.
+    With overridden Git glob settings, use an explicit recursive glob to preserve the same scope.
     Use the filter only if that check succeeds and every entry is ordinary (no skip-worktree).
     Sparse, split (including v2 deltas), redirected and uncertain indexes use indexed checks.
     Look for the enclosing Git directory in nested workspaces. With no known root, one indexed
@@ -418,7 +420,10 @@ additions remain visible; the host never rewrites the user's repository or globa
     A match, incomplete output or failure uses the original indexed result. No probe is queued
     or retried.
     For tiny groups, a gitlink mode and matching directory name in the index prefix can schedule
-    a separate check. These hints only affect scheduling. Git decides every path's status.
+    a separate check. For wide v4 listings, go straight to indexed checks when the root hint
+    matches every path and the batches fit in one parallel wave. Balance standalone batches
+    within the argument limits. A single likely match never selects this route for its siblings.
+    These hints only affect scheduling. Git decides every path's status.
   - **Limits.** After a successful filter, clean listings return immediately. Pack candidates by
     whole directory so a multi-command directory can finish independently. Indexed checks pass
     arguments in batches of 1,024 paths or 24,000 characters to avoid rescanning the index per
