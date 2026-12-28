@@ -135,7 +135,9 @@ Then:
   CSRF rule as fonts and attachments) or is 403 `missing-header`, and a `POST` (any method but `GET` /
   `HEAD`) whose `Origin` is present but not its own `Host` is refused by the request guard first (§ Get
   right). A refusal is `{ error: AccessErrorCode }` with 400 / 401 / 403 / 404 / 409 / 410 / 413 / 429. A
-  session or claim answer sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days). A
+  session answer, and no other, sets `tr_session_<port>` (`HttpOnly; SameSite=Strict; Path=/`, 14 days):
+  a claim or join answer passes through a relay in the clear, and an installed client never needs a
+  session ([[submodule-server-people]] § Flows). A
   body is read chunk by chunk from `req.body` and cancelled the moment it passes 16 KiB (413
   `too-large`), and refused before reading when `Content-Length` already says so: a chunked upload
   declares nothing. An anonymous address gets 30 requests a minute and 10 failed proofs
@@ -280,9 +282,12 @@ websocket handler feeds, or over a relay's `client` stream (§ Relay). Its strea
   host's accept payload is a `ChannelAdmission` carrying the host's own (`appVersion`, or `source` for a
   build without one, and `PROTOCOL_VERSION`) ([[module-contracts]] § Channel). A release that does not
   match exactly ([[remote-access]] Decision 9) still completes the handshake with
-  `refused: "version_mismatch"` in the admission, and the host closes the channel at once (4403
-  `version_mismatch`) without serving a stream. *Why:* an IK refusal carries no reason, and the device
-  needs both versions to say which side to update.
+  `refused: "version_mismatch"` in the admission. *Why:* an IK refusal carries no reason, and the device
+  needs both versions to say which side to update. Such a channel is registered for revocation and stays
+  open for 30 seconds for one `update` stream, which runs `host.update` with that method's own
+  authorization (host `admin`) and answers `HostUpdateAnswer`; any other stream, a second one or the end
+  of the wait closes it (4403 `version_mismatch`). *Why:* the handshake already proved the device, so
+  asking an older host to update needs no session, which a plain HTTP route would show to a relay.
 - **`wire` streams** are wire clients. The OPEN header is the `/ws` upgrade's request head; only its
   `?client=` / `?protocol=` count (`clientDataOf`, shared with `/ws`). `StreamClient` is the stream's
   `HostClient` adapter and drives the same `ClientLifecycle`, so the registry, replay cache, held

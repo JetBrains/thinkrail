@@ -10,6 +10,7 @@ import {
 	GATEWAY_PRINCIPAL_HEADER,
 	type GatewayModelsPush,
 	type GatewayState,
+	sessionTranscript,
 } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
@@ -143,24 +144,32 @@ beforeAll(async () => {
 	const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 	const claim = gateway.claimToken;
 	if (!claim) throw new Error("a fresh gateway has a claim token");
-	const { challenge } = (await (await fetch(`${origin}/gateway/access/challenge`)).json()) as {
-		challenge: string;
-	};
+	const nextChallenge = async () =>
+		(
+			(await (await fetch(`${origin}/gateway/access/challenge`)).json()) as {
+				challenge: string;
+			}
+		).challenge;
+	const signed = (transcript: Uint8Array) =>
+		sign(null, transcript, pair.privateKey).toString("base64url");
+	const challenge = await nextChallenge();
 	const tokenId = tokenIdOf(claim.token);
-	const claimed = await post("/gateway/access/claim", {
+	await post("/gateway/access/claim", {
 		tokenId,
 		challenge,
 		devicePublicKey,
 		deviceName: "Laptop",
 		personName: "Ada",
-		signature: sign(
-			null,
-			claimTranscript(who.hostPublicKey, challenge, tokenId),
-			pair.privateKey,
-		).toString("base64url"),
+		signature: signed(claimTranscript(who.hostPublicKey, challenge, tokenId)),
 		mac: tokenMac(claim.token, devicePublicKey, challenge),
 	});
-	cookie = (claimed.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+	const sessionChallenge = await nextChallenge();
+	const session = await post("/gateway/access/session", {
+		devicePublicKey,
+		challenge: sessionChallenge,
+		signature: signed(sessionTranscript(who.hostPublicKey, sessionChallenge)),
+	});
+	cookie = (session.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 });
 
 afterAll(() => {

@@ -23,10 +23,13 @@ import {
 	type ChannelRelease,
 	decodeChannelRelease,
 	encodeChannelAdmission,
+	encodeHostUpdateAnswer,
+	type HostUpdateAnswer,
 	SPEECH_PROTOCOL_VERSION,
 	SPEECH_SOCKET_ROUTE,
 	SPEECH_STREAM_KIND,
 	sameRelease,
+	UPDATE_STREAM_KIND,
 	WIRE_STREAM_KIND,
 	WS_MAX_FRAME_BYTES,
 } from "@thinkrail/contracts";
@@ -53,6 +56,7 @@ const PROTOCOL_ERROR = 1002;
 const POLICY_VIOLATION = 1008;
 const FORBIDDEN = 4403;
 const TERMINATED = 1011;
+const UPDATE_WINDOW_MS = 30_000;
 
 /** Request headers a channel never passes on: credentials (the channel is the principal) and hop-by-hop. */
 const DROPPED_REQUEST_HEADERS: ReadonlySet<string> = new Set([
@@ -78,6 +82,7 @@ export interface ChannelServing {
 	/** Awaited before a wire client opens, as the `/ws` upgrade awaits it. */
 	prepareWire(): Promise<void>;
 	handle(request: Request, principal: Principal, address: string): Promise<Response>;
+	update(principal: Principal): void;
 }
 
 /** A wire client carried by a channel stream; its messages are length-prefixed frames. */
@@ -337,6 +342,34 @@ function serveStream(stream: ChannelStream, principal: Principal, serving: Chann
 	}
 }
 
+function serveUpdateOnly(
+	channel: SecureChannel,
+	principal: Principal,
+	serving: ChannelServing,
+): void {
+	const refuse = (): void => channel.close(CHANNEL_REFUSED_CODE, CHANNEL_VERSION_MISMATCH);
+	const timer = setTimeout(refuse, UPDATE_WINDOW_MS);
+	channel.onClose(() => clearTimeout(timer));
+	let asked = false;
+	channel.onStream((stream) => {
+		if (asked || stream.kind !== UPDATE_STREAM_KIND) {
+			refuse();
+			return;
+		}
+		asked = true;
+		let answer: HostUpdateAnswer = { ok: true };
+		try {
+			serving.update(principal);
+		} catch (error) {
+			answer = { ok: false, error: error instanceof Error ? error.message : String(error) };
+		}
+		writeStreamMessage(stream, encodeHostUpdateAnswer(answer)).then(
+			() => stream.end(),
+			() => {},
+		);
+	});
+}
+
 /** Answers a `/channel` socket's handshake and serves its streams as the device it proves. */
 export async function serveChannel(
 	transport: ChannelTransport,
@@ -383,10 +416,6 @@ export async function serveChannel(
 		channel.close();
 		return;
 	}
-	if (admitted.mismatch) {
-		channel.close(CHANNEL_REFUSED_CODE, CHANNEL_VERSION_MISMATCH);
-		return;
-	}
 	if (!isCurrentPrincipal(state, principal)) {
 		channel.close(CHANNEL_REFUSED_CODE, CHANNEL_REVOKED);
 		return;
@@ -397,6 +426,10 @@ export async function serveChannel(
 	};
 	serving.connections.add(served);
 	channel.onClose(() => serving.connections.delete(served));
+	if (admitted.mismatch) {
+		serveUpdateOnly(channel, principal, serving);
+		return;
+	}
 	if (principal.deviceId) deviceSeen(state, principal.deviceId);
 	publishAccessChanged();
 	channel.onStream((stream) => serveStream(stream, principal, serving));

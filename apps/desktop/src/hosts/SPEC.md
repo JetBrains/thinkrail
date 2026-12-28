@@ -26,7 +26,8 @@ key lives in `keys/<hostId>.json` — the Ed25519 key (PKCS#8 PEM), its public k
 secret. Both files are written 0600 through a temporary file and a rename; the key is written before the
 entry that names it. An entry or key that does not validate (a route that is not an http(s) origin, an
 alias that could be an option, a key file whose halves do not match) is left out, never repaired. The
-pins are the host keys the pairing link named (below); a changed host key stops the link.
+pins are the host keys the pairing link named (below); a changed host key stops the link, and saving a
+host never replaces an entry pinned to another key.
 
 ## Status
 
@@ -39,17 +40,16 @@ its host can serve one.
 
 ## Update action
 
-For `update: "host"` the device signs in over the host's plain HTTP route (challenge, `sessionTranscript`,
-`POST /access/session`) and sends one `host.update` on a wire socket with that session: the channel
-refuses another release before anything runs, so the update cannot travel over it. The link is then
+For `update: "host"` the desktop calls `requestHostUpdate` ([[submodule-channel-link]] § Host update): the
+host keeps a mismatched channel open for that one request, so the device never signs in over HTTP. The link is then
 reopened every 5 s, at most 24 times, until the host answers with this release or stops differently; a
 host still on the old release marks the attempt failed. For `update: "client"` it asks the desktop's own
 update controller to check.
 
 ## Add server
 
-- **Link.** A pasted claim or join link. The host's `whoami` names its `hostId` first, so a host that is
-  already listed is refused before anything pairs; then `pairDevice` with a fresh device identity, which
+- **Link.** A pasted claim or join link. Its `fp` gives the `hostId` (`hostIdOfDigest`), so a host that is
+  already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
   join that waits for approval shows its six digits.
 - **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
@@ -68,8 +68,8 @@ update controller to check.
 
 - **Public surface:** the `index.ts` barrel — `HostManager`, `HostManagerOptions`, `LOCAL_HOST_ID`,
   `LocalHost`, `SshRunner`, `systemSshRunner`.
-- **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, entry
-  points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
+- **Allowed deps:** `@thinkrail/channel` (keys) and `@thinkrail/channel/link` (pairing, links, the
+  update request, entry points), `@thinkrail/contracts` (access and host-shell types), Bun and Node built-ins.
 - **Forbidden:** Electrobun, the server, the web app; storing an owner token; building a shell string
   from user input.
 

@@ -3,6 +3,8 @@ import {
 	base64UrlToBytes,
 	bytesToBase64Url,
 	claimTranscript,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	isAccessKey,
 	joinCode,
 	joinCodeInput,
@@ -46,6 +48,14 @@ test("the join code is six digits from the digest's first four bytes", () => {
 	expect(joinCode(new Uint8Array([0, 0, 0, 7]))).toBe("000007");
 	expect(joinCode(new Uint8Array([0xff, 0xff, 0xff, 0xff]))).toBe("967295");
 	expect(() => joinCode(new Uint8Array(3))).toThrow();
+});
+
+test("a host's id and display fingerprint are cut from its key's digest", () => {
+	const digest = Uint8Array.from({ length: 32 }, (_, index) => index * 8);
+	expect(hostIdOfDigest(digest)).toBe("aaebagbafaydqqci");
+	expect(hostFingerprintOfDigest(digest)).toBe("0008 1018 2028 3038");
+	expect(() => hostIdOfDigest(new Uint8Array(9))).toThrow();
+	expect(() => hostFingerprintOfDigest(new Uint8Array(7))).toThrow();
 });
 
 test("names are one trimmed line of at most 64 characters", () => {

@@ -1,17 +1,7 @@
-import {
-	base64UrlToBytes,
-	CHANNEL_ROUTE,
-	type ChannelRelease,
-	decodeChannelAdmission,
-	encodeChannelRelease,
-	sameRelease,
-} from "@thinkrail/contracts";
+import { type ChannelRelease, decodeChannelAdmission, sameRelease } from "@thinkrail/contracts";
 import type { SecureChannel } from "../channel";
 import { ChannelError } from "../errors";
-import { connectChannel } from "../handshake";
-import type { ChannelKeys } from "../keys";
-import { type ChannelTransport, wsTransport } from "../transport";
-import type { HostPins } from "./pair";
+import { type HostDialOptions, hostDialer } from "./dial";
 
 export interface HostLinkBackoff {
 	/** The first retry waits up to this long; each failed attempt doubles it. */
@@ -19,22 +9,10 @@ export interface HostLinkBackoff {
 	readonly maxMs?: number;
 }
 
-export interface HostLinkOptions {
-	/** The host's origin (`https://host:port`) or its channel WebSocket URL (`wss://host/channel`). */
-	readonly route: string;
-	readonly pins: HostPins;
-	/** This device's channel keys: its Ed25519 identity and the X25519 secret it keeps. */
-	readonly deviceKeys: ChannelKeys;
-	/** This client's release; the host refuses another. */
-	readonly release: ChannelRelease;
+export interface HostLinkOptions extends HostDialOptions {
 	readonly backoff?: HostLinkBackoff;
 	/** A uniform number in [0, 1), for the jitter. */
 	readonly random?: () => number;
-	readonly timeoutMs?: number;
-	readonly keepaliveMs?: number;
-	readonly deadMs?: number;
-	/** Opens the transport to `url`; a WebSocket by default. */
-	readonly connect?: (url: string) => ChannelTransport;
 }
 
 /** Why a link stopped for good: closed here, refused by the host, or not the pinned host. */
@@ -92,32 +70,10 @@ export function reconnectDelay(
 	return Math.floor(random() * Math.min(max, initial * 2 ** attempt));
 }
 
-function channelUrl(route: string): string {
-	const url = new URL(route);
-	if (url.protocol === "http:" || url.protocol === "https:") {
-		url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-		url.pathname = CHANNEL_ROUTE;
-		url.search = "";
-		url.hash = "";
-	}
-	return url.toString();
-}
-
-function pinned(text: string): Uint8Array {
-	const bytes = base64UrlToBytes(text);
-	if (!bytes) throw new ChannelError("identity_mismatch", "a pinned key is not base64url");
-	return bytes;
-}
-
 /** Keeps a channel to one paired host up, reconnecting with jittered backoff until it is refused or closed. */
 export function openHostLink(options: HostLinkOptions): HostLink {
-	const url = channelUrl(options.route);
+	const dial = hostDialer(options);
 	const random = options.random ?? Math.random;
-	const connect = options.connect ?? ((target: string) => wsTransport(new WebSocket(target)));
-	const expect = {
-		signingPublicKey: pinned(options.pins.signingPublicKey),
-		staticPublicKey: pinned(options.pins.channelPublicKey),
-	};
 	const listeners = new Set<(state: HostLinkState) => void>();
 	let waiters: { resolve(channel: SecureChannel): void; reject(error: Error): void }[] = [];
 	let state: HostLinkState = { kind: "connecting", attempt: 0 };
@@ -152,15 +108,7 @@ export function openHostLink(options: HostLinkOptions): HostLink {
 		set({ kind: "connecting", attempt });
 		let channel: SecureChannel;
 		try {
-			channel = await connectChannel({
-				transport: connect(url),
-				keys: options.deviceKeys,
-				expect,
-				payload: encodeChannelRelease(options.release),
-				...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-				...(options.keepaliveMs === undefined ? {} : { keepaliveMs: options.keepaliveMs }),
-				...(options.deadMs === undefined ? {} : { deadMs: options.deadMs }),
-			});
+			channel = await dial();
 		} catch (error) {
 			if (stopped()) return;
 			const failure =

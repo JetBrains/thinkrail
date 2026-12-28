@@ -20,6 +20,7 @@ import {
 	GATEWAY_HOST_SIGN_IN_PATH,
 	GATEWAY_MODELS_ROUTE,
 	type GatewayHandoff,
+	sessionTranscript,
 } from "@thinkrail/contracts";
 import { findFreePort } from "@thinkrail/shared/freePort";
 import type { Server } from "bun";
@@ -236,22 +237,31 @@ async function openHost(on: Machine, spawner: HostSpawner) {
 	const cookieOf = (answer: Response) =>
 		(answer.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
 	const who = await get<AccessWhoami>("/gateway/access/whoami");
-	const { challenge } = await get<{ challenge: string }>("/gateway/access/challenge");
+	const nextChallenge = async () =>
+		(await get<{ challenge: string }>("/gateway/access/challenge")).challenge;
+	const challenge = await nextChallenge();
 	const pair = generateKeyPairSync("ed25519");
 	const devicePublicKey = String(pair.publicKey.export({ format: "jwk" }).x);
 	const token = gateway.claimToken?.token ?? "";
 	const tokenId = tokenIdOf(token);
-	const transcript = claimTranscript(who.hostPublicKey, challenge, tokenId);
-	const claimed = await post("/gateway/access/claim", {
+	const signed = (transcript: Uint8Array) =>
+		sign(null, transcript, pair.privateKey).toString("base64url");
+	await post("/gateway/access/claim", {
 		tokenId,
 		challenge,
 		devicePublicKey,
 		deviceName: "Laptop",
 		personName: "Ada",
-		signature: sign(null, transcript, pair.privateKey).toString("base64url"),
+		signature: signed(claimTranscript(who.hostPublicKey, challenge, tokenId)),
 		mac: tokenMac(token, devicePublicKey, challenge),
 	});
-	const handedOff = await post(GATEWAY_HANDOFF_ROUTE, {}, cookieOf(claimed));
+	const sessionChallenge = await nextChallenge();
+	const session = await post("/gateway/access/session", {
+		devicePublicKey,
+		challenge: sessionChallenge,
+		signature: signed(sessionTranscript(who.hostPublicKey, sessionChallenge)),
+	});
+	const handedOff = await post(GATEWAY_HANDOFF_ROUTE, {}, cookieOf(session));
 	const handoff = (await handedOff.json()) as GatewayHandoff;
 	const signedIn = await fetch(`${handoff.origin}${GATEWAY_HOST_SIGN_IN_PATH}`, {
 		method: "POST",

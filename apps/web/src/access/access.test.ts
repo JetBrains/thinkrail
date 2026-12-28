@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+	type AccessWhoami,
 	base64UrlToBytes,
 	bytesToBase64Url,
 	chatRoute,
@@ -12,9 +13,9 @@ import {
 import { t } from "@thinkrail/locales/react";
 import { AccessRequestError } from "./api";
 import { inviteLink, linkOrigin, takeAccessLink } from "./boot";
-import type { DeviceKey } from "./deviceKey";
+import { type DeviceKey, indexedDbKeyStore, setDeviceKeyStore } from "./deviceKey";
 import { deviceNameGuess } from "./deviceName";
-import { accessErrorKey } from "./linkFlows";
+import { accessErrorKey, claimHost, requestJoin } from "./linkFlows";
 import {
 	gatewayJoinRequest,
 	joinRequest,
@@ -152,6 +153,44 @@ test("proofs sign the shared transcripts and MAC with the link token", async () 
 		),
 	).toBe(true);
 	expect(code).toMatch(/^\d{6}$/);
+});
+
+test("a claim and a join without approval both end with the browser signed in by its key", async () => {
+	const key = await newKey();
+	setDeviceKeyStore({ load: async () => key, keep: async () => key });
+	Object.defineProperty(globalThis, "indexedDB", { value: {}, configurable: true });
+	const realFetch = globalThis.fetch;
+	const posted: string[] = [];
+	globalThis.fetch = Object.assign(
+		async (input: string | URL | Request, init?: RequestInit) => {
+			const route = String(input).replace(/^.*\/access\//, "");
+			if (init?.method === "POST") posted.push(route);
+			return Response.json(route === "challenge" ? { challenge: key32(2) } : { status: "joined" });
+		},
+		{ preconnect: realFetch.preconnect },
+	);
+	try {
+		const who: AccessWhoami = {
+			hostId: "abcdefghijklmnop",
+			fingerprint: "ABCD EF01 2345 6789",
+			hostName: "devbox",
+			hostPublicKey: key32(1),
+			channelPublicKey: key32(3),
+			channelBinding: "",
+			protocolVersion: 1,
+			publicUrls: [],
+			principal: { kind: "anonymous", role: null },
+		};
+		const link = { token: "link-token", fingerprint: null, forPerson: false } as const;
+		const names = { personName: "Olivia", deviceName: "Phone" };
+		await claimHost(who, { ...link, kind: "claim" }, names);
+		expect(await requestJoin(who, { ...link, kind: "join" }, names)).toEqual({ status: "joined" });
+		expect(posted).toEqual(["claim", "session", "join", "session"]);
+	} finally {
+		globalThis.fetch = realFetch;
+		Reflect.deleteProperty(globalThis, "indexedDB");
+		setDeviceKeyStore(indexedDbKeyStore);
+	}
 });
 
 test("a gateway person's join carries no device key: the token MACs the gateway transcript, whose hash is the code", async () => {

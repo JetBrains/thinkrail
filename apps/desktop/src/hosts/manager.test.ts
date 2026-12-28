@@ -9,6 +9,8 @@ import {
 	base64UrlToBytes,
 	bytesToBase64Url,
 	type ChannelRelease,
+	hostFingerprintOfDigest,
+	hostIdOfDigest,
 	type ShellState,
 } from "@thinkrail/contracts";
 import { HostManager, type HostManagerOptions, LOCAL_HOST_ID, olderRelease } from "./manager";
@@ -38,7 +40,7 @@ async function fakeHost(hostName: string) {
 		sign: async (message) => new Uint8Array(sign(null, message, pair.privateKey)),
 	});
 	const host = {
-		hostId: digest.toString("hex").slice(0, 16).replace(/[0-9]/g, "a"),
+		hostId: hostIdOfDigest(digest),
 		linkFingerprint: digest.toString("base64url"),
 		hostPublicKey,
 		requests: [] as string[],
@@ -53,7 +55,7 @@ async function fakeHost(hostName: string) {
 			case "/access/whoami":
 				return json({
 					hostId: host.hostId,
-					fingerprint: "ABCD",
+					fingerprint: hostFingerprintOfDigest(digest),
 					hostName,
 					hostPublicKey,
 					channelPublicKey: bytesToBase64Url(channel.staticPublicKey),
@@ -269,7 +271,7 @@ describe("status", () => {
 		const made = manager({
 			fetch,
 			requestUpdate: async (request) => {
-				updates.push(request.origin);
+				updates.push(request.route);
 			},
 		});
 		await made.hosts.addByLink({
