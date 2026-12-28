@@ -1,5 +1,12 @@
-import type { WsMethodName, WsParams, WsResult, WsServerMessage } from "@thinkrail/contracts";
+import type {
+	WsErrorCode,
+	WsMethodName,
+	WsParams,
+	WsResult,
+	WsServerMessage,
+} from "@thinkrail/contracts";
 import { PROTOCOL_VERSION, WS_CHANNELS, WS_MAX_FRAME_BYTES } from "@thinkrail/contracts";
+import type { MessageKey } from "@thinkrail/locales";
 import { t } from "@thinkrail/locales/react";
 import { randomId } from "../lib";
 import { RequestError, RequestTimeoutError } from "./requestError";
@@ -15,6 +22,11 @@ export interface TransportOptions {
 interface TransportDispatchHooks {
 	beforeDispatch?: (message: WsServerMessage) => void;
 }
+
+const REFUSALS: { readonly [C in WsErrorCode]?: MessageKey } = {
+	ACCESS_DENIED: "access.denied",
+	COMMAND_NEEDS_OWNER: "access.commandNeedsOwner",
+};
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const RECONNECT_INITIAL_MS = 500;
@@ -315,10 +327,8 @@ export class WsTransport {
 			entry.resolve(msg.result);
 			return;
 		}
-		const message =
-			msg.errorCode === "ACCESS_DENIED"
-				? t("access.denied")
-				: (msg.error ?? t("app.transport.requestFailed"));
+		const refusal = msg.errorCode && REFUSALS[msg.errorCode];
+		const message = refusal ? t(refusal) : (msg.error ?? t("app.transport.requestFailed"));
 		entry.reject(
 			msg.errorCode
 				? new RequestError(msg.errorCode, message, msg.errorDetail)

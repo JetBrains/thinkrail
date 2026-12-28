@@ -82,6 +82,19 @@ describe("guestCallNeedsOwner", () => {
 		}
 	});
 
+	test("a spec created where the host or git loads code from asks; elsewhere it does not", () => {
+		expect(guestCallNeedsOwner("spec_create", { path: "src/a/SPEC.md" }, workspace)).toBe(false);
+		expect(guestCallNeedsOwner("spec_create", { path: ".agents/skills/a.md" }, workspace)).toBe(
+			true,
+		);
+	});
+
+	test("a subagent's task that pi would read as a slash command asks", () => {
+		const call = (task: string) => guestCallNeedsOwner("Agent", { task }, workspace);
+		expect(call("/deploy now")).toBe(true);
+		expect(call("Read /deploy and report")).toBe(false);
+	});
+
 	test("shell and background commands, MCP, web, host and unknown tools ask; chat tools do not", () => {
 		for (const tool of [
 			"bash",
@@ -89,9 +102,12 @@ describe("guestCallNeedsOwner", () => {
 			"tool_search",
 			"web_search",
 			"start_workspace",
+			"workspace_status",
 			"continue_in_workspace",
 			"open_project",
 			"some_installed_tool",
+			"todo_installed_tool",
+			"spec_installed_tool",
 		]) {
 			expect([tool, guestCallNeedsOwner(tool, { command: "ls" }, workspace)]).toEqual([tool, true]);
 		}

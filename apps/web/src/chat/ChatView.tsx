@@ -945,7 +945,13 @@ export default function ChatView({
 			onOpenMessage={openMessage}
 			onSaveAsTemplate={onSaveAsTemplateHit}
 			onDeleteChat={(wsId, id) => void onDeleteHistoryChat(wsId, id)}
-			canDeleteChat={(wsId) => selectWorkspaceById(useAppStore.getState(), wsId)?.kind !== "chat"}
+			canDeleteChat={(wsId, id) => {
+				const state = useAppStore.getState();
+				return (
+					selectWorkspaceById(state, wsId)?.kind !== "chat" &&
+					selectAllows(state, "session.delete", { workspaceId: wsId, sessionId: id })
+				);
+			}}
 		/>
 	);
 	const bubbles = (placement: BubblePlacement, opensDown: boolean) => (

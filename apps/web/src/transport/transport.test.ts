@@ -119,6 +119,27 @@ test("a coded rejection keeps the host's reason, and an older host's reply simpl
 	expect(wsErrorDetail(olderError)).toBeUndefined();
 });
 
+test("a refused request says why in the page's own words", async () => {
+	const transport = new WsTransport({ url: "ws://localhost:24242/ws" });
+	transport.connect();
+	const socket = TestWebSocket.instances[0];
+	socket?.open();
+	const refuse = (errorCode: string) => {
+		const refused = transport
+			.request("session.prompt", { sessionId: "s", text: "/deploy" })
+			.catch((err: unknown) => err);
+		const id = requestsIn(socket?.sent ?? []).at(-1)?.id;
+		socket?.message(JSON.stringify({ id, ok: false, error: "from the host", errorCode }));
+		return refused;
+	};
+	expect(await refuse("ACCESS_DENIED")).toMatchObject({
+		message: "You don't have access to do this",
+	});
+	expect(await refuse("COMMAND_NEEDS_OWNER")).toMatchObject({
+		message: "This command runs on the host, outside this chat. Ask the host's owner to run it.",
+	});
+});
+
 describe("WsTransport channel replay", () => {
 	test.each([
 		[

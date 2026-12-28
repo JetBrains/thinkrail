@@ -120,7 +120,7 @@ export const METHOD_POLICIES: {
 	"workspace.turns": on("read", WORKSPACE_ID),
 
 	"chat.create": host("write"),
-	"chat.delete": on("write", WORKSPACE_ID),
+	"chat.delete": on("execute", WORKSPACE_ID),
 	"chat.inspect": on("read", WORKSPACE_ID),
 	"chat.continue": on("write", WORKSPACE_ID, PROJECT_ID),
 	"chat.continuationStatus": host("read"),
@@ -178,12 +178,12 @@ export const METHOD_POLICIES: {
 	"todo.reviewAll": on("write", WORKSPACE_ID, SESSION_ID),
 	"todo.generateSummary": on("write", WORKSPACE_ID, SESSION_ID),
 
-	"terminal.reserve": on("write", WORKSPACE_ID),
+	"terminal.reserve": on("execute", WORKSPACE_ID),
 	"terminal.attach": on("execute", WORKSPACE_ID),
 	"terminal.list": on("read", WORKSPACE_ID),
 	"terminal.write": on("execute", TERMINAL_BY_ID),
 	"terminal.resize": on("execute", TERMINAL_BY_ID),
-	"terminal.close": on("write", WORKSPACE_ID),
+	"terminal.close": on("execute", WORKSPACE_ID),
 	"terminal.resolvePaths": on("read", TERMINAL_BY_ID),
 
 	"dialog.selectDirectory": host("execute"),
@@ -223,7 +223,7 @@ export const METHOD_POLICIES: {
 	"session.removeQueued": on("write", SESSION_ID),
 	"session.abort": on("write", SESSION_ID),
 	"session.dispose": on("write", SESSION_ID),
-	"session.delete": on("write", WORKSPACE_ID, SESSION_ID),
+	"session.delete": on("execute", WORKSPACE_ID, SESSION_ID),
 	"session.rename": on("write", WORKSPACE_ID, SESSION_ID),
 	"session.setModel": on("write", SESSION_ID),
 	"session.disableServerFallback": on("write", SESSION_ID),

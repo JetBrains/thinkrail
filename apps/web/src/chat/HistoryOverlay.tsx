@@ -98,10 +98,10 @@ function DeleteChatButton({
 	sessionId: string;
 	isSelected: boolean;
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
-	canDeleteChat: (workspaceId: string) => boolean;
+	canDeleteChat: (workspaceId: string, sessionId: string) => boolean;
 }) {
 	const t = useT();
-	if (!workspaceId || !canDeleteChat(workspaceId)) return null;
+	if (!workspaceId || !canDeleteChat(workspaceId, sessionId)) return null;
 	return (
 		<IconTooltip label={t("chat.history.deleteChat")}>
 			<button
@@ -213,7 +213,7 @@ function PromptRow({
 	onSaveAsTemplate: () => void;
 	onOpenMessage: (target: ChatLocationRequest) => void;
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
-	canDeleteChat: (workspaceId: string) => boolean;
+	canDeleteChat: (workspaceId: string, sessionId: string) => boolean;
 	entryMenu: ReactNode;
 }) {
 	const t = useT();
@@ -326,7 +326,7 @@ function MessageRow({
 	isSelected: boolean;
 	onPick: () => void;
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
-	canDeleteChat: (workspaceId: string) => boolean;
+	canDeleteChat: (workspaceId: string, sessionId: string) => boolean;
 	entryMenu: ReactNode;
 }) {
 	const t = useT();
@@ -448,7 +448,7 @@ export interface HistoryOverlayProps {
 	onOpenMessage: (target: ChatLocationRequest) => void;
 	onSaveAsTemplate: (hit: PromptHit) => void;
 	onDeleteChat: (workspaceId: string, sessionId: string) => void;
-	canDeleteChat: (workspaceId: string) => boolean;
+	canDeleteChat: (workspaceId: string, sessionId: string) => boolean;
 	onSetScope: (kind: HistoryScope["kind"]) => void;
 	side?: "above" | "below";
 }
@@ -536,7 +536,7 @@ function HistoryPicker({
 
 	const deletableChat = (item: HistorySelection | null): DeletableChat | null => {
 		const workspaceId = item?.hit.workspaceId;
-		return item && workspaceId && canDeleteChat(workspaceId)
+		return item && workspaceId && canDeleteChat(workspaceId, item.hit.sessionId)
 			? { workspaceId, sessionId: item.hit.sessionId }
 			: null;
 	};

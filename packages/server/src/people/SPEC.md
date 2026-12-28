@@ -90,7 +90,10 @@ outcome, never reported to Error Tracking.
   the device (or the invite's name). A share's join creates the person with just the scoped grant; one for an
   existing person adds the grant to them. A **device already on this host** may open a share (a guest
   given a second chat): it is not refused as `device-registered`, no device is added, and approval (or the
-  invite without it) adds the share's grant to that device's person.
+  invite without it) adds the share's grant to that device's person. A device not on this host yet, on a
+  request that is already somebody's (a tailnet login), opens a share as that person and is added to them,
+  so nobody becomes two people. A share for no more than the opener's role on the host adds nothing to them:
+  it answers `joined`, asks no owner and stays unused, so a teammate who opens a guest's link just gets the chat.
   A waiting share join carries its `scope`, so the Share dialog lists it beside its chat.
 - **Pending joins**: 10 minutes to decide; `approveJoin` adds the person and device (a tailnet login, or a
   gateway person's key, § Gateway-spawned hosts), after which the waiting device signs in with its own key;
@@ -234,7 +237,7 @@ shape and the mtime-cached registry, without the Nostr derivation.
 - **Public surface:** the `index.ts` barrel. Besides the flows, it lends `loadIdentity`,
   `HostChannelKey`, `hostIdOf` and `fingerprintOf` to
   [[submodule-server-relay]], whose own identity is the same kind of key in `<dataDir>/relay/`.
-- **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `hostRoleOf`), `persistence`
+- **Allowed deps:** `access` (types, `ANONYMOUS` / `LOCAL_OWNER`, `ROLE_ACCESS`, `hostRoleOf`, `hasHostAccess`), `persistence`
   (`dataDir`), `log`, `@thinkrail/contracts`, `@thinkrail/channel` (`channelKeysFrom`, the binding),
   `@thinkrail/shared` (`CodedError`, the secret-file helpers), `node:crypto`, `node:fs`, `node:os` (the host name).
 - **Forbidden:** transports, requests, sockets and the client registry (`host` owns them); deciding what a

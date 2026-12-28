@@ -25,3 +25,7 @@ export function deviceNameGuess(t: Translator, agent: string): string {
 	if (browser && system) return t("access.deviceGuess", { browser, system });
 	return browser ?? system ?? "";
 }
+
+export function plainDeviceName(agent: string): string {
+	return [browserName(agent), systemName(agent)].filter(Boolean).join(" · ") || "Browser";
+}
