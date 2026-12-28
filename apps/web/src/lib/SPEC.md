@@ -29,6 +29,8 @@ not this module; the theme-aware highlighter remains app-local.
   **`joinWorkspacePath()`** (a worktree-relative path as the absolute path Copy path hands out, in the
   worktree's own separators: a Windows or UNC root joins with `\`, a POSIX root keeps a name's literal `\`;
   a path already outside the worktree passes through),
+  **`isLoopbackHost(hostname)`** tells a name or address of this computer itself, for the login dialog, the
+  invite link dialogs (can another device open the link?) and the Locked page's words;
   **`viewport.ts`** → `isPhoneViewport()` plus the live `usePhoneViewport()` projection (coarse pointer
   or a viewport below 768px is phone-class; one combined media query is observed), built on the general
   **`useMediaQuery(query)`** (false where `matchMedia` is missing), and **`shallowEqualArrays()`** (element-wise `Object.is` — the "did this really change?" test behind the

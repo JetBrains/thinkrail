@@ -49,11 +49,10 @@ not here — `auth` stays presentational + types, so nothing here imports `store
   - `loginOptions` — `loginSelectMessage` / `loginOptionParts` / `loginPromptMessage`: the pure presentation split above;
     `loginOptionParts` takes the caller's translator for the notes it rewrites, while pi's own labels and messages pass
     through in pi's language.
-  - `uiOrigin` — `isLoopbackHost` / `uiServedFromLoopback`: whether the UI was opened via a loopback host,
+  - `uiOrigin` — `uiServedFromLoopback` (over `lib`'s `isLoopbackHost`): whether the UI was opened via a loopback host,
     the dialog's proxy for "the browser runs on the ThinkRail host machine"; `redirectsToLoopback`:
     whether an authorize URL's `redirect_uri` / `callback_url` is an `http:` loopback address.
-- **Public surface (barrel `index.ts`):** `LoginDialog`; `LoginState`/`LoginInput*` (types);
-  `isLoopbackHost`, which the invite link dialogs in `panels` ask whether another device can open a link.
+- **Public surface (barrel `index.ts`):** `LoginDialog`; `LoginState`/`LoginInput*` (types).
 - **Allowed deps:** `@thinkrail/ui/dialog`, `@thinkrail/ui/button`, `@thinkrail/ui/input` (field chrome) and `@thinkrail/ui/utils` (`cn`); `lib` (`copyText`);
   `@thinkrail/locales/react` (`useT`/`<T>` for the dialog's own copy). (The state types need no imports.)
 - **Forbidden:** importing `store`/`transport` (the dialog stays presentational — the **panel** is the

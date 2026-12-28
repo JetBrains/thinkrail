@@ -34,8 +34,8 @@ export interface Principal {
 	readonly deviceId?: string;
 	readonly signInId?: string;
 	/**
-	 * The authentication generation it was resolved at: its person's, or the owner token's. A revocation,
-	 * removal, role change or rotation moves it on, and a connection still carrying the old one is closed.
+	 * The authentication generation it was resolved at: its person's, or the owner token's. A sign-out
+	 * everywhere, removal, role change or rotation moves it on, and a connection still carrying the old one is closed.
 	 */
 	readonly generation?: number;
 }

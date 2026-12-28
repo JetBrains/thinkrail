@@ -43,6 +43,7 @@ import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
 import { OWNER_TOKEN_ENV, ownerSignIn, peopleState } from "../people";
 import { resetConfigCache } from "../settings";
+import { accessWire } from "./accessWire";
 import { createServer, type RunningServer } from "./server";
 import { until } from "./testFixtures";
 
@@ -330,6 +331,30 @@ test("revoking the device closes its channel, and it is refused from then on", a
 	expect(replies[0]?.ok).toBe(true);
 	expect(await ended).toMatchObject({ code: 4403, reason: "revoked" });
 	await expect(connect(keys)).rejects.toMatchObject({ code: "refused" });
+});
+
+test("revoking one device cuts it alone: the person's other device keeps its channel and opens new streams", async () => {
+	const phone = await pairedDevice("Mira");
+	const laptop = await deviceKeys();
+	peopleState().store.addDevice(phone.person.id, {
+		name: "Mira's other laptop",
+		publicKey: laptop.publicKey,
+	});
+	const phoneChannel = await connect(phone.keys);
+	const laptopChannel = await connect(laptop.keys);
+	const cut = closed(phoneChannel);
+	expect(accessWire.revokeDevice({ deviceId: phone.device.id })).toEqual({ ok: true });
+	expect(await cut).toMatchObject({ code: 4403, reason: "revoked" });
+	const reloaded = wireStream(laptopChannel, "mira-laptop");
+	await until(() => reloaded.messages.length > 0, "the welcome after the revoke");
+	expect(await reloaded.request("m1", "project.list")).toMatchObject({ ok: true });
+
+	const reRoled = closed(laptopChannel);
+	accessWire.setRole({ personId: phone.person.id, role: "viewer" });
+	expect(await reRoled).toMatchObject({ code: 4403, reason: "revoked" });
+	const viewer = wireStream(await connect(laptop.keys), "mira-laptop");
+	await until(() => viewer.messages.length > 0, "the welcome with the new role");
+	expect(viewer.messages[0]?.data).toMatchObject({ access: { principal: { role: "viewer" } } });
 });
 
 const OLDER: ChannelRelease = { version: "0.1.0", protocolVersion: PROTOCOL_VERSION - 1 };

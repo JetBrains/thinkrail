@@ -161,8 +161,15 @@ export function isCurrentPrincipal(state: PeopleState, principal: Principal): bo
 	}
 	if (principal.kind === "owner") return principal.generation === state.ownerToken.generation;
 	if (hasLapsed(principal, state.now())) return false;
-	if (principal.personId === undefined) return true;
-	return principal.generation === state.store.generation(principal.personId);
+	const { personId, deviceId } = principal;
+	if (personId === undefined) return true;
+	if (principal.generation !== state.store.generation(personId)) return false;
+	return (
+		deviceId === undefined ||
+		isTailnetKey(deviceId) ||
+		isGatewayKey(deviceId) ||
+		state.store.findDevice(deviceId)?.person.id === personId
+	);
 }
 
 export function principalFor(state: PeopleState, credentials: AccessCredentials): Principal {

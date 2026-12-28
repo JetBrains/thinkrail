@@ -22,6 +22,7 @@ import {
 	readLayoutNavigationClock,
 	readLayoutSelection,
 	tupleKey,
+	useMediaQuery,
 } from "../../lib";
 import { projectWorkbenchRatio, restoreWorkbenchRatio } from "./auxiliaryPresentation";
 import {
@@ -630,16 +631,27 @@ export function Workbench({
 			panes.at(-1)?.id
 		);
 	})();
+	const touch = useMediaQuery("(pointer: coarse)");
+	const bottomCeiling =
+		touch && bottomBodyHeight > 0
+			? Math.min(
+					0.9,
+					Math.max(
+						LAYOUT_LIMITS.auxiliaryHeaderHeight,
+						bottomBodyHeight - LAYOUT_LIMITS.minCenterHeight,
+					) / bottomBodyHeight,
+				)
+			: 0.9;
 	const bottomCurrent = useMemo(() => {
 		if (!bottomVisible) return [100];
 		const height = Math.min(
-			0.9,
+			bottomCeiling,
 			projectWorkbenchRatio(document.bottom.height, workbenchHeight, bottomBodyHeight),
 		);
 		return [(1 - height) * 100, height * 100];
-	}, [bottomVisible, document.bottom.height, workbenchHeight, bottomBodyHeight]);
+	}, [bottomVisible, bottomCeiling, document.bottom.height, workbenchHeight, bottomBodyHeight]);
 	const bottomMaximumPercent = Math.min(
-		90,
+		bottomCeiling * 100,
 		projectWorkbenchRatio(LAYOUT_LIMITS.maxBottomHeight, workbenchHeight, bottomBodyHeight) * 100,
 	);
 	const bottomGroupRef = useRef<ImperativePanelGroupHandle>(null);

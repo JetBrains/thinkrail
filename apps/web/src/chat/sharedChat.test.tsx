@@ -4,7 +4,7 @@ import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ExtUiPrompt } from "./ExtUiPrompt";
-import { ChatPeople, ChatSelfContext, TypingLine } from "./sharedChat";
+import { AnsweredBy, ChatPeople, ChatSelfContext, TypingLine } from "./sharedChat";
 import { ChatTurnView } from "./turns";
 
 const misha = { personId: "p_misha", name: "Misha", deviceId: "d1", device: "Laptop" };
@@ -33,6 +33,17 @@ describe("shared chat", () => {
 		expect(renderAs("p_owner", misha)).toContain(">Misha · Laptop</span>");
 		expect(renderAs("p_misha", misha)).not.toContain("message-author");
 		expect(renderAs("p_owner")).not.toContain("message-author");
+	});
+
+	it("names who answered a question for everyone but the one who answered", () => {
+		const answeredAs = (self: string | null) =>
+			renderToStaticMarkup(
+				<ChatSelfContext.Provider value={self}>
+					<AnsweredBy author={misha} />
+				</ChatSelfContext.Provider>,
+			);
+		expect(answeredAs("p_owner")).toContain("Answered by Misha");
+		expect(answeredAs("p_misha")).toBe("");
 	});
 
 	it("shows the other viewers' initials and who is typing", () => {

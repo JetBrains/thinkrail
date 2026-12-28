@@ -1,6 +1,7 @@
 export * from "./chatActions";
 export * from "./idle";
 export * from "./layoutAttention";
+export * from "./loopback";
 export * from "./mcpState";
 export * from "./nativePageZoom";
 export * from "./nullProto";

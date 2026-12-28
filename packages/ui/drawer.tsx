@@ -1,10 +1,16 @@
 import type * as React from "react";
 import { Drawer as DrawerPrimitive } from "vaul";
 import { keepOpenOnToast } from "./dialog";
-import { yieldEscapeToIme } from "./keyboard";
+import { isApplePlatform, yieldEscapeToIme } from "./keyboard";
 import { cn } from "./utils";
 
-const Drawer = DrawerPrimitive.Root;
+/**
+ * vaul fits the sheet above the on-screen keyboard only on iOS, where the page keeps its height. Elsewhere the page
+ * shrinks and grows with the keyboard, and vaul would keep the shrunken height.
+ */
+function Drawer(props: React.ComponentProps<typeof DrawerPrimitive.Root>) {
+	return <DrawerPrimitive.Root repositionInputs={isApplePlatform()} {...props} />;
+}
 const DrawerTrigger = DrawerPrimitive.Trigger;
 const DrawerClose = DrawerPrimitive.Close;
 const DrawerTitle = DrawerPrimitive.Title;

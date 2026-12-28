@@ -36,7 +36,7 @@ e2e).
   login-shell environment only when the launcher opts in with `resolveShellEnv: true`, applies the stored
   host environment ([[submodule-server-environment]]), pre-warms the
   same initialization before choosing a port, awaits `createServer`, and installs SIGINT/SIGTERM graceful-shutdown handlers), both re-exported from
-  `host/` with `ownerUrl` / `claimUrl` (the package re-exports exactly these launcher names, not `host`'s
+  `host/` with `ownerUrl` / `claimUrl` / `ownerLinkUrl` (the package re-exports exactly these launcher names, not `host`'s
   HTTP layer); `bootGateway` + `BootGatewayOptions` + `RunningGateway` + `gatewayClaimUrl` (from
   `gateway/`, for `thinkrail gateway`) and `createGateway` + `GatewayOptions` (an embedder's, and the
   e2e admin-page fixture's, gateway over its own spawner); `detectPublicIp` + `CertificateIdentifier` (from `tls/`, for
