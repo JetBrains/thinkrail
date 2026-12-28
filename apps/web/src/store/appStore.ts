@@ -879,7 +879,9 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				const message = event.message;
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
-				const last = rt.turns[rt.turns.length - 1];
+				const last = rt.turns.findLast(
+					(turn) => turn.kind !== "system" || turn.label === undefined,
+				);
 				if (last?.kind === "user") {
 					const optimisticText = userText(last.message.content);
 					const invocation = parseSkillInvocation(text);
@@ -889,7 +891,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					) {
 						return {
 							...rt,
-							turns: [...rt.turns.slice(0, -1), { ...last, message }],
+							turns: [...rt.turns.filter((turn) => turn !== last), { ...last, message }],
 						};
 					}
 				}

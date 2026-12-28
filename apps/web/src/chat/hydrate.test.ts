@@ -539,6 +539,29 @@ test("an unknown custom message shows as a labelled notice, live and after reloa
 	]);
 });
 
+test("a notice posted while the prompt starts goes before the one user bubble, as after reload", () => {
+	const notice = {
+		role: "custom",
+		customType: "someone-elses-extension",
+		content: "checking the prompt",
+		display: true,
+		timestamp: 2,
+	} as Message;
+	const user = { role: "user" as const, content: "hello", timestamp: 3 };
+	const { turns } = messagesToRuntime([{ ...user, timestamp: 1 }]);
+	const live = (
+		[
+			{ type: "message_end", message: notice },
+			{ type: "message_start", message: user },
+		] as const
+	).reduce(reduceSessionEvent, { ...EMPTY_RUNTIME, turns, isStreaming: true });
+
+	expect(live.turns).toEqual(
+		messagesToRuntime([notice, user]).turns.map((turn) => ({ ...turn, id: expect.any(String) })),
+	);
+	expect(live.turns[1]?.id).toBe(turns[0]?.id);
+});
+
 test("a compaction summary becomes its own turn without claiming a jump anchor", () => {
 	const { turns, turnIdByMessageIndex } = messagesToRuntime([
 		{ role: "user", content: "start", timestamp: 1 },
