@@ -22,9 +22,9 @@ Upgrade removal gates live in [[pi-compatibility]]; the contracts below own the 
 
 ## pi facts (`@earendil-works/pi-coding-agent`, the catalog-pinned version)
 
-pi does not export `loadMcpConfig` / `validateMcpServerConfig` / its writers, and a host-supplied
+pi does not export `loadMcpConfig` / its own `validateMcpServerConfig` / its writers, and a host-supplied
 `loadConfig` replaces pi's loader wholesale — so `config.ts` is a **port** of `dist/core/mcp-servers.js`
-and `dist/extensions/mcp/config.js` (MIT). The rules that matter for safety are the same by
+and `dist/extensions/mcp/config.js` (MIT) around pi-mcp's exported validator of the shared fields. The rules that matter for safety are the same by
 construction and pinned by `config.test.ts`, which runs the same fixtures through pi's installed loader
 (reached by its dist path, since the package `exports` map hides it) and ours: server-name charset,
 the shared `enabled` / `protocol` / `description` / `timeout` fields,
@@ -229,7 +229,7 @@ without bypassing approvals or treating an occupied name as absent.
 ## Boundary
 
 - **Public surface (barrel):** `loadMcpConfigFiles`, `validateMcpServerConfig`,
-  `mcpNamespace`, `isOverrideEntry`, `fingerprintMcpEntry`, `normalizeExposureForHost`,
+  `fingerprintMcpEntry`, `normalizeExposureForHost`,
   `globalMcpConfigPath`, `projectMcpConfigPath`, `addMcpServerConfig`, `updateMcpServerConfig`,
   `removeMcpServerConfig`, `assertProjectMcpConfigWritable`, `McpConfigPathUnsafeError`,
   `createMcpSessionHost` + `McpSessionHost` and the option labels `MCP_CONFIRM_DENY` / `MCP_CONFIRM_ONCE` /
@@ -244,5 +244,12 @@ without bypassing approvals or treating an occupied name as absent.
   `McpConfigFileEntry`, `McpConfigScope`, `McpServerConfigPatch`.
 - **Allowed deps:** `@earendil-works/pi-coding-agent` (types, `CONFIG_DIR_NAME`, `getAgentDir`, and the
   engine factories `createMcpExtension` / `createToolSearchExtension`); `@thinkrail/contracts` (types);
-  `@thinkrail/shared/codedError`; Node `fs`/`path`/`crypto`.
+  `@earendil-works/pi-mcp` (the shared entry validator, `isMcpServerOverride`, `mcpNamespace`, and the result types);
+  `@earendil-works/pi-schema` (private `schemas.ts` and `results.ts`); `@thinkrail/shared/codedError`, `@thinkrail/shared/checkedJson`; Node `fs`/`path`/`crypto`.
+- **Outside data:** `schemas.ts` checks the shape of `mcp.json` once (object root, `mcpServers` an object). An entry's
+  shared fields are checked by pi-mcp's own `validateMcpServerConfig`, the function pi calls; `config.ts` adds only what
+  pi adds and does not export: exposure aliases, `exposure` / `toolExposure`, `auth`, and the `cimd` callback rule. The
+  result is pi's `McpServerConfig` by inference, without a cast, and the error order stays pi's. Raw entries are never
+  rewritten, so fingerprints and unknown fields are unchanged. `results.ts` reads a server's result with
+  `keepValidFields`: a field of the wrong type counts as absent; its fields are held to pi-mcp's result types.
 - **Forbidden:** `host`, `projects`, the web; no connection, OAuth or transport code — those stay in pi.

@@ -402,6 +402,7 @@
       "dependencies": {
         "@earendil-works/pi-ai": "catalog:",
         "@earendil-works/pi-coding-agent": "catalog:",
+        "@earendil-works/pi-mcp": "catalog:",
         "@earendil-works/pi-schema": "catalog:",
         "@posthog/core": "1.60.1",
         "@stroncium/procfs": "1.2.1",
@@ -711,6 +712,7 @@
     "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-mcp": "1.11.0",
     "@earendil-works/pi-schema": "1.11.0",
     "@earendil-works/pi-tui": "1.11.0",
     "@fontsource-variable/geist": "5.3.0",

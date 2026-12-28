@@ -105,3 +105,38 @@ test("one byte budget bounds blocks and structured content together", () => {
 	expect(read?.omittedBlocks).toBe(200 - (read?.blocks.length ?? 0));
 	expect(Buffer.byteLength(JSON.stringify(read))).toBeLessThanOrEqual(MCP_SUMMARY_BYTES + 64);
 });
+
+test("fields of the wrong type are ignored, as if absent", () => {
+	const summary = summarizeMcpResult(
+		"mcp__docs__search",
+		{
+			content: [
+				{ type: "text", text: 5 },
+				{ type: "image", mimeType: null },
+				{ type: "resource_link", uri: 3, name: "", mimeType: ["x"] },
+				{ type: "resource", resource: [] },
+				{ type: "resource", resource: { uri: 1, text: null, mimeType: "text/plain" } },
+				{ type: 4 },
+				"text",
+				null,
+			],
+			structuredContent: null,
+		},
+		false,
+	);
+	expect(summary).toEqual({
+		blocks: [
+			{ kind: "text", chars: 0 },
+			{ kind: "image", mimeType: "image/*" },
+			{ kind: "resource_link", uri: "" },
+			{ kind: "resource", uri: "", mimeType: "text/plain" },
+		],
+		structuredContent: null,
+	});
+	expect(summarizeMcpResult("mcp__a__b", { content: "x", structuredContent: 1 }, false)).toEqual({
+		blocks: [],
+		structuredContent: 1,
+	});
+	expect(summarizeMcpResult("read_mcp_resource", { contents: {} }, false)).toEqual({ blocks: [] });
+	expect(summarizeMcpResult("mcp__a__b", [], false)).toBeNull();
+});

@@ -2,7 +2,6 @@ import type { McpConfigFileError, McpExposure, McpServerSummary } from "@thinkra
 import {
 	fingerprintMcpEntry,
 	grantedMcpTools,
-	isRecord,
 	type LoadedMcpFiles,
 	loadHostMcpConfig,
 	loadMcpConfigFiles,
@@ -12,6 +11,7 @@ import {
 	validateMcpServerConfig,
 } from "./config";
 import { maskMcpEndpoint, redactMcpText } from "./redact";
+import { isJsonObject } from "./schemas";
 
 const EXPOSURES: readonly McpExposure[] = ["deferred", "direct", "hidden", "codemode"];
 
@@ -22,7 +22,8 @@ function configuredExposure(raw: Record<string, unknown>): McpExposure {
 
 function hasAuthorizationHeader(raw: Record<string, unknown>): boolean {
 	return (
-		isRecord(raw.headers) && Object.keys(raw.headers).some((key) => /^authorization$/i.test(key))
+		isJsonObject(raw.headers) &&
+		Object.keys(raw.headers).some((key) => /^authorization$/i.test(key))
 	);
 }
 
@@ -74,7 +75,7 @@ export function summarizeMcpServers(options: {
 	const summaries: McpServerSummary[] = [];
 	for (const entry of written.entries) {
 		if (entry.override && globalNames.has(entry.name)) continue;
-		const raw = isRecord(entry.raw) ? entry.raw : {};
+		const raw = isJsonObject(entry.raw) ? entry.raw : {};
 		const live = effective.get(entry.name);
 		const isEffective = live !== undefined && live.scope === entry.scope;
 		const projectOverride = entry.scope === "global" ? policy.overrides[entry.name] : undefined;
