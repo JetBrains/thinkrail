@@ -1571,7 +1571,7 @@ test("a child loads the parent extension that owns its model's provider, opted i
 	}
 });
 
-test("a child's owner extension never replaces the provider its parent registered", async () => {
+test("a child's owner extension neither replaces nor removes the provider its parent registered", async () => {
 	const globals = globalThis as Record<symbol, unknown>;
 	const fauxKey = Symbol.for("pi-delegation-test:faux");
 	globals[fauxKey] = faux;
@@ -1583,6 +1583,7 @@ test("a child's owner extension never replaces the provider its parent registere
 	pi.on("before_agent_start", (_event, ctx) => {
 		seen.add(ctx.sessionManager.getSessionId());
 	});
+	pi.on("session_shutdown", () => pi.unregisterProvider("replayed"));
 	const faux = globalThis[Symbol.for("pi-delegation-test:faux")];
 	pi.registerProvider("replayed", {
 		api: faux.api,
@@ -1648,7 +1649,7 @@ test("a child's owner extension never replaces the provider its parent registere
 		faux.setResponses([servesObserved]);
 		await owning.prompt("Go.");
 		expect(answer()).toBe("SERVED");
-		await children.createChild({
+		const child = await children.createChild({
 			parent: owning.sessionId,
 			visibility: "hidden",
 			info: { createdBy: "tool:Agent", roleName: "worker", roleSource: "builtin" },
@@ -1660,6 +1661,10 @@ test("a child's owner extension never replaces the provider its parent registere
 		});
 		faux.setResponses([servesObserved]);
 		await owning.prompt("Again.");
+		expect(answer()).toBe("SERVED");
+		await child.dispose();
+		faux.setResponses([servesObserved]);
+		await owning.prompt("Once more.");
 		expect(answer()).toBe("SERVED");
 	} finally {
 		await children.disposeChildrenOf(owning.sessionId);

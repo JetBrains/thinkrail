@@ -11,6 +11,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { captureBranch, captureSession, forkCaptured } from "./history";
+import { ignoreProviderChanges, parentExtensionOwners } from "./parentExtensions";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
 import { shutDownSession } from "./shutdown";
@@ -119,15 +120,8 @@ function repairResourceTranscript(manager: SessionManager): void {
 
 function withoutRegistrationsOf(
 	result: LoadExtensionsResult,
-	paths: readonly string[],
+	owners: ReadonlySet<string>,
 ): LoadExtensionsResult {
-	const owners = new Set(
-		result.extensions.flatMap((extension) =>
-			paths.includes(extension.resolvedPath) || paths.includes(extension.path)
-				? [extension.path]
-				: [],
-		),
-	);
 	const queued = ({ extensionPath }: { extensionPath: string }) => !owners.has(extensionPath);
 	const { runtime } = result;
 	runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter(queued);
@@ -820,6 +814,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			...(options.extensions === true ? (bindings.childInstalledExtensionFactories ?? []) : []),
 			dropCancelledPrompt,
 		];
+		let parentOwners: ReadonlySet<string> = new Set();
 		const resourceLoader = new DefaultResourceLoader({
 			cwd,
 			agentDir: getAgentDir(),
@@ -828,8 +823,10 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			additionalExtensionPaths: [...providerExtensionPaths],
 			...(providerExtensionPaths.length > 0
 				? {
-						extensionsOverride: (result: LoadExtensionsResult) =>
-							withoutRegistrationsOf(result, providerExtensionPaths),
+						extensionsOverride: (result: LoadExtensionsResult) => {
+							parentOwners = parentExtensionOwners(result, providerExtensionPaths);
+							return withoutRegistrationsOf(result, parentOwners);
+						},
 					}
 				: {}),
 			extensionFactories: childFactories,
@@ -866,6 +863,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			...(options.tools !== undefined ? { tools: options.tools } : {}),
 			...(options.excludeTools !== undefined ? { excludeTools: options.excludeTools } : {}),
 		});
+		if (parentOwners.size > 0)
+			ignoreProviderChanges(resourceLoader.getExtensions().runtime, parentOwners);
 		try {
 			const effectiveModel = session.model;
 			if (effectiveModel && !isModelAllowed(effectiveModel))
