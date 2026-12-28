@@ -196,7 +196,6 @@ describe("sub-agent tool owner", () => {
 		(await createSession({ cwd, workspaceId: "ws", model: toWireModel(parent.getModel()) }))
 			.sessionId;
 
-	/** The sub-agent tools the model gets on the next turn, each with the source that serves it. */
 	const turn = async (sessionId: string): Promise<Record<string, string>> => {
 		let offered: Record<string, string> = {};
 		parent.setResponses([

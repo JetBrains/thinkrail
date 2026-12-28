@@ -83,7 +83,6 @@ function foreignHolder(extensions: readonly LoadedExtension[]): LoadedExtension 
 }
 
 const switchedOffSessions = new WeakSet<AgentSession>();
-/** The source each name's active state in pi belongs to. */
 const activationSources = new WeakMap<AgentSession, Map<string, string>>();
 
 export function isWithheldSubagentTool(
