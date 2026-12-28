@@ -22,7 +22,7 @@ import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { claimLinkText, removeServeRecord, writeServeRecord } from "./claimLink";
 import { keepRelayRecord, pairingText } from "./relay";
 import { relayReporter } from "./relayReport";
-import { installUserService } from "./service";
+import { installUserService, restartAfterUpdate } from "./service";
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
 const CHALLENGE_PORT = 80;
@@ -73,10 +73,11 @@ export function servePlan(
 	};
 }
 
+const lowestPortOf = ({ mode, port }: ServeOptions): number =>
+	mode === "public" ? Math.min(port, CHALLENGE_PORT) : port;
+
 function install(options: ServeOptions, socket: string | undefined, build: BuildKind): number {
-	const lowestPort =
-		options.mode === "public" ? Math.min(options.port, CHALLENGE_PORT) : options.port;
-	return installUserService("serve", build, serveArgv(options, socket), lowestPort);
+	return installUserService("serve", build, serveArgv(options, socket), lowestPortOf(options));
 }
 
 /** `thinkrail serve`: returns an exit code, or null while the host keeps running. */
@@ -110,6 +111,7 @@ export async function runServe(
 		);
 	}
 
+	const restart = restartAfterUpdate(options.service, lowestPortOf(options));
 	const acmeDirectory = process.env[ACME_DIRECTORY_ENV]?.trim();
 	const { server } = await bootHost({
 		port: options.port,
@@ -126,7 +128,9 @@ export async function runServe(
 			...(context.build === "binary" ? { remapBase: BINARY_SOURCE_MAP_BASE } : {}),
 			mute: options.noAnalytics,
 		},
-		...(context.hostUpdate ? { hostUpdate: context.hostUpdate } : {}),
+		...(context.hostUpdate
+			? { hostUpdate: { ...context.hostUpdate, ...(restart ? { restart } : {}) } }
+			: {}),
 		...(options.mode === "public"
 			? {
 					acme: {

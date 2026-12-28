@@ -20,6 +20,8 @@ export interface ShellHostMismatch {
 	update: "host" | "client";
 }
 
+export type ShellUpdateOutcome = "failed" | "unavailable" | "restart" | "restart-port";
+
 /** One host as the shell lists it: the local host first, then the saved ones. */
 export interface ShellHost {
 	hostId: string;
@@ -35,8 +37,8 @@ export interface ShellHost {
 	mismatch?: ShellHostMismatch;
 	/** The host update the update action started is running. */
 	updating?: boolean;
-	/** The last update attempt failed. */
-	updateFailed?: boolean;
+	/** Why the last update attempt did not end with a host of this release. */
+	updateOutcome?: ShellUpdateOutcome;
 }
 
 export type ShellAddStep = "connecting" | "installing" | "starting" | "pairing" | "pending";
@@ -136,9 +138,12 @@ export interface SurfaceOverview {
 
 export type SurfaceMessage =
 	| { type: "overview"; overview: SurfaceOverview }
-	| { type: "route"; route: string };
+	| { type: "route"; route: string }
+	| { type: "add-server" };
 
-export type ShellMessage = { type: "navigate"; route: string };
+export type ShellMessage =
+	| { type: "navigate"; route: string }
+	| { type: "hosts"; column: boolean; addServer: boolean };
 
 export interface SurfaceEnvelope {
 	protocol: typeof HOST_SHELL_PROTOCOL;
@@ -250,11 +255,18 @@ function surfaceMessage(value: unknown): SurfaceMessage | null {
 		const parsed = route(value.route);
 		return parsed === null ? null : { type: "route", route: parsed };
 	}
-	return null;
+	return value.type === "add-server" ? { type: "add-server" } : null;
 }
 
 function shellMessage(value: unknown): ShellMessage | null {
-	if (!isRecord(value) || value.type !== "navigate") return null;
+	if (!isRecord(value)) return null;
+	if (value.type === "hosts") {
+		const { column, addServer } = value;
+		return typeof column === "boolean" && typeof addServer === "boolean"
+			? { type: "hosts", column, addServer }
+			: null;
+	}
+	if (value.type !== "navigate") return null;
 	const parsed = route(value.route);
 	return parsed === null ? null : { type: "navigate", route: parsed };
 }

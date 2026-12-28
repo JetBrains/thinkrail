@@ -42,6 +42,7 @@ function catalogEntries(): CatalogEntry[] {
 
 const NOT_OFFERED_HERE: Readonly<Record<string, string>> = {
 	"software-updates": "Updates is injected only by the desktop app",
+	"add-server": "servers are added only from the desktop app (host-shell.spec.ts)",
 	"interface-zoom": "the page zoom bridge exists only in the desktop app",
 	"windows-shell": "the Windows shell is offered only on a Windows host",
 	"signed-in-providers": "offered only while a provider is signed in (provider-login.spec.ts)",

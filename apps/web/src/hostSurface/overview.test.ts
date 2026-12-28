@@ -66,10 +66,14 @@ test("the overview lists repository projects and their known workspaces with the
 					},
 				},
 			},
+			workspaceSettlingSupported: true,
+			settleIdleDays: null,
+			activeWorkspaceLiveLatch: false,
 			selectedProjectId: "p1",
 			activeWorkspaceId: "w1",
 		},
 		t,
+		1,
 	);
 	expect(overview).toEqual({
 		connection: "connected",
@@ -90,12 +94,41 @@ test("the overview lists repository projects and their known workspaces with the
 	});
 });
 
+test("a settled workspace is left out, unless it is the open one", () => {
+	const settled = (id: string): Workspace => ({
+		...workspace(id, "p1", id),
+		settledOverride: "settled",
+		settledAt: 1,
+	});
+	const listed = (activeWorkspaceId: string | null) =>
+		surfaceOverview(
+			{
+				status: "connected",
+				projects: [project("p1", "backend")],
+				workspaces: { p1: [workspace("w1", "p1", "fix-login"), settled("w2"), settled("w3")] },
+				sessionStateByWorkspace: {},
+				workspaceSettlingSupported: true,
+				settleIdleDays: null,
+				activeWorkspaceLiveLatch: false,
+				selectedProjectId: "p1",
+				activeWorkspaceId,
+			},
+			t,
+			1,
+		).projects[0]?.workspaces.map(({ id }) => id);
+	expect(listed(null)).toEqual(["w1"]);
+	expect(listed("w3")).toEqual(["w1", "w3"]);
+});
+
 test("the selected repository project is unlisted until its workspaces are loaded", () => {
 	const base = {
 		status: "connected" as const,
 		projects: [project("chats", "Chats", "chats"), project("p1", "backend")],
 		workspaces: {},
 		sessionStateByWorkspace: {},
+		workspaceSettlingSupported: true,
+		settleIdleDays: null,
+		activeWorkspaceLiveLatch: false,
 		activeWorkspaceId: null,
 	};
 	expect(unlistedSelectedProject({ ...base, selectedProjectId: "p1" })).toBe("p1");

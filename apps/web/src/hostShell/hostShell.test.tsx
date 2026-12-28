@@ -3,6 +3,7 @@ import type { ShellHost, SurfaceOverview } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Progress } from "./AddServerDialog";
+import { StatusCard } from "./HostShell";
 import { HostTree } from "./HostTree";
 
 const host: ShellHost = {
@@ -40,7 +41,6 @@ const tree = () =>
 				views={new Map([["h1", { overview }]])}
 				onSelect={() => {}}
 				onOpen={() => {}}
-				onUpdate={() => {}}
 				onRemove={() => {}}
 			/>
 		</TooltipProvider>,
@@ -67,4 +67,37 @@ test("the pairing progress and its code are announced as a status", () => {
 	);
 	expect(html).toContain('role="status"');
 	expect(html).toContain("123456");
+});
+
+const outdated: ShellHost = {
+	...host,
+	status: "needs-update",
+	mismatch: {
+		host: { version: "0.4.0", protocolVersion: 1 },
+		client: { version: "0.5.0", protocolVersion: 2 },
+		update: "host",
+	},
+};
+const card = (shown: ShellHost) =>
+	renderToStaticMarkup(
+		<TooltipProvider>
+			<StatusCard host={shown} onUpdate={() => {}} />
+		</TooltipProvider>,
+	);
+
+test("an update says that agents stop before it starts, and that it runs while it does", () => {
+	expect(card(outdated)).toContain("Agents and terminals running there stop.");
+	const running = card({ ...outdated, status: "connecting", updating: true });
+	expect(running).toContain("Updating shop-server…");
+	expect(running).not.toContain("Agents and terminals running there stop.");
+});
+
+test("an installed release that needs a person names the command and offers to check again", () => {
+	const manual = card({ ...outdated, updateOutcome: "restart" });
+	expect(manual).toContain(">thinkrail serve</code>");
+	expect(manual).toContain("Check again");
+	expect(card({ ...outdated, updateOutcome: "restart-port" })).toContain("sudo setcap");
+	const failed = card({ ...outdated, updateOutcome: "failed" });
+	expect(failed).not.toContain("<code");
+	expect(failed).toContain("Update host");
 });

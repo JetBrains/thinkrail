@@ -7,6 +7,7 @@ import {
 	encodeChannelAdmission,
 	encodeChannelRelease,
 	encodeHostUpdateAnswer,
+	type HostUpdateAnswer,
 	sameRelease,
 } from "./channel";
 
@@ -28,10 +29,17 @@ test("a missing or malformed payload is no release", () => {
 });
 
 test("an update answer survives its message, and anything else is no answer", () => {
-	const failed = { ok: false, error: "Host update is unavailable." } as const;
-	expect(decodeHostUpdateAnswer(encodeHostUpdateAnswer({ ok: true }))).toEqual({ ok: true });
-	expect(decodeHostUpdateAnswer(encodeHostUpdateAnswer(failed))).toEqual(failed);
-	for (const text of ["", "[]", "{}", '{"ok":false}']) {
+	const answers: HostUpdateAnswer[] = [
+		{ ok: true, restart: "self" },
+		{ ok: true, restart: "manual" },
+		{ ok: true, restart: "port" },
+		{ ok: false, error: "unavailable" },
+		{ ok: false, error: "failed" },
+	];
+	for (const answer of answers) {
+		expect(decodeHostUpdateAnswer(encodeHostUpdateAnswer(answer))).toEqual(answer);
+	}
+	for (const text of ["", "[]", "{}", '{"ok":true}', '{"ok":false}', '{"ok":false,"error":"x"}']) {
 		expect(decodeHostUpdateAnswer(text)).toBeNull();
 	}
 });

@@ -389,11 +389,11 @@ test("a device of another release is told both versions, and any stream but an u
 
 test("an admin's device of another release may ask for the host's update once; a prompter's may not", async () => {
 	const prompter = await connect((await pairedDevice("Prompter old")).keys, OLDER);
-	expect(await updateAnswer(prompter)).toMatchObject({ ok: false });
+	expect(await updateAnswer(prompter)).toEqual({ ok: false, error: "unavailable" });
 	expect(updateRuns).toBe(0);
 
 	const admin = await connect((await pairedDevice("Admin old", "owner")).keys, OLDER);
-	expect(await updateAnswer(admin)).toEqual({ ok: true });
+	expect(await updateAnswer(admin)).toEqual({ ok: true, restart: "manual" });
 	expect(updateRuns).toBe(1);
 	const ended = closed(admin);
 	admin.openStream(UPDATE_STREAM_KIND);
