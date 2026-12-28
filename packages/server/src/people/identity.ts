@@ -14,7 +14,7 @@ import {
 	hostIdOfDigest,
 	isAccessKey,
 } from "@thinkrail/contracts";
-import { readSecretFile, writeSecretFile } from "./secretFile";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 
 const IDENTITY_FILE = "identity.json";
 const IDENTITY_VERSION = 1;

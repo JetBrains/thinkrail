@@ -21,6 +21,9 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
 - **Public surface:** `@thinkrail/shared/shellEnv` → `resolveShellEnv()`, `repairShellEnv()`, `mergePath()`,
   `loginShellImports()`, `parseLoginShellEnv()`, `LOGIN_ENV_MARKER`, `localeRepair()`, `launchEnvKeys()`;
   `@thinkrail/shared/freePort` → `findFreePort()`, `isPortFree()`, `parsePort()`;
+  `@thinkrail/shared/loopback` → `isLoopbackAddress()` (a peer's IP) and `isLoopbackUrl()` (where a request
+  goes), the one answer to whether something is this machine, which decides whose forwarded headers count and
+  where an owner token may be sent;
   `@thinkrail/shared/startupMark` → the static recursive wordmark plus the pure responsive/ANSI renderer
   and interactive-output gate used by every launcher;
   `@thinkrail/shared/version` → the baked `{ version, channel, commit }` release identity shared by CLI,
@@ -48,6 +51,11 @@ paste into the folder, and extensions
   PI's complete ambient provider/cloud credential environment surface (names matched case-insensitively) —
   the single list both the provider-backed e2e runner and the server unit-test preload strip, so neither
   sees a developer's exported keys;
+  `@thinkrail/shared/secretFile` → `writeSecretFile()`, `createSecretFile()` (never overwrites) and
+  `readSecretFile()` (null when missing): the one atomic writer for keys, tokens and app state of the host,
+  the CLI and the desktop. It writes a sibling temporary file, 0600 unless a mode is given, flushes it and
+  only then gives it the name, in a directory it makes 0700, so neither a reader nor a power cut finds half
+  a file;
   `@thinkrail/shared/removeTree` → `removeTree()`, the retrying recursive remove every teardown of a tree
   a child process ran from goes through;
   `@thinkrail/shared/spawn` → `spawnSyncCaptured()` + `spawnSyncCapturedBytes()` + `spawnDetached()`, the

@@ -4,7 +4,7 @@ import {
 	JOIN_PATH,
 	normalizeAccessName,
 } from "@thinkrail/contracts";
-import { readFlagValue } from "../args";
+import { localOriginOf, readFlagValue } from "../args";
 
 export interface AttachOptions {
 	/** A paired host's name, id or origin; absent attaches to the host on this machine. */
@@ -32,8 +32,9 @@ Options:
                     A #fp=<fingerprint> in the link is checked before anything is sent.
   --name <name>     This device's name on the host when pairing (default: CLI on <machine>).
   --person <name>   Your name, when the link claims the host or adds a new person.
-  --url <origin>    The local host to attach to (default: the running \`thinkrail serve\`,
-                    else http://127.0.0.1:24242).
+  --url <origin>    The host on this computer to attach to (default: the running
+                    \`thinkrail serve\`, else http://127.0.0.1:24242). For a host elsewhere,
+                    use --pair.
   -h, --help        Show this help.`;
 
 function parsePairLink(raw: string): string {
@@ -52,18 +53,6 @@ function parsePairLink(raw: string): string {
 		throw new Error(`Invalid --pair: expected a claim or invite link (…/claim#k=… or …/join#k=…)`);
 	}
 	return url.toString();
-}
-
-function parseOrigin(raw: string): string {
-	let url: URL;
-	try {
-		url = new URL(raw);
-	} catch {
-		throw new Error(`Invalid --url: ${raw}`);
-	}
-	if (url.protocol !== "http:" && url.protocol !== "https:")
-		throw new Error(`Invalid --url: ${raw}`);
-	return url.origin;
 }
 
 function parseName(flag: string, raw: string): string {
@@ -88,8 +77,12 @@ export function parseAttachArgs(argv: readonly string[]): AttachOptions {
 		};
 		if (arg === "-h" || arg === "--help") help = true;
 		else if (arg === "--pair" || arg.startsWith("--pair=")) pair = parsePairLink(value());
-		else if (arg === "--url" || arg.startsWith("--url=")) url = parseOrigin(value());
-		else if (arg === "--name" || arg.startsWith("--name="))
+		else if (arg === "--url" || arg.startsWith("--url=")) {
+			url = localOriginOf(
+				value(),
+				"To use a host elsewhere, pair with its claim or invite link: thinkrail attach --pair <link>.",
+			);
+		} else if (arg === "--name" || arg.startsWith("--name="))
 			deviceName = parseName("--name", value());
 		else if (arg === "--person" || arg.startsWith("--person=")) {
 			personName = parseName("--person", value());

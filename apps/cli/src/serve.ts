@@ -21,6 +21,7 @@ import {
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
 import { claimLinkText, removeServeRecord, writeServeRecord } from "./claimLink";
 import { keepRelayRecord, pairingText } from "./relay";
+import { relayReporter } from "./relayReport";
 import { installUserService } from "./service";
 
 const ACME_DIRECTORY_ENV = "THINKRAIL_ACME_DIRECTORY";
@@ -189,37 +190,18 @@ export async function runServe(
 	return null;
 }
 
-/** Tells the terminal when the link to this host's relay opens or is refused, with a claim link through it. */
+/** Keeps the terminal informed about the link to this host's relay. */
 function reportRelayLink(server: BootedHost["server"]): void {
-	let reported: string | undefined;
-	const report = (link: ReturnType<typeof server.relayLink>): void => {
-		if (!link || link.status === reported) return;
-		if (link.status === "connected" && link.browserUrl) {
-			reported = link.status;
-			console.log(`through the relay → ${link.browserUrl}`);
-			if (link.clientUrl) console.log(`installed clients → ${link.clientUrl}`);
+	const report = relayReporter({
+		log: (line) => console.log(line),
+		error: (line) => console.error(line),
+		claimText: async (origin) => {
 			const claim = server.claimToken;
-			if (claim) {
-				void claimLinkText(
-					claimUrl(link.browserUrl, claim.token, server.linkFingerprint),
-					claim.expiresAt,
-				).then((text) => console.log(text));
-			}
-		} else if (link.status === "refused") {
-			reported = link.status;
-			console.error(
-				"The relay refused this host: pass a fresh --relay-token (`thinkrail relay-token` on the relay).",
-			);
-		} else if (link.status === "mismatch") {
-			reported = link.status;
-			console.error("The relay is not the one its URL names: check the --relay-url.");
-		} else if (link.status === "replaced") {
-			reported = link.status;
-			console.error(
-				"Another ThinkRail with this data folder took over the relay link. This one takes it back when the other closes; to take it back now, use Settings → People & devices or restart this one.",
-			);
-		}
-	};
+			return claim
+				? claimLinkText(claimUrl(origin, claim.token, server.linkFingerprint), claim.expiresAt)
+				: null;
+		},
+	});
 	report(server.relayLink());
 	server.onRelayLink(report);
 }

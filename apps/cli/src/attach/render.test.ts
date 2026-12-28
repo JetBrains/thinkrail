@@ -125,8 +125,40 @@ describe("lists", () => {
 	});
 
 	test("host names never carry terminal control sequences", () => {
-		const hostile = { ...listed, projects: [{ ...project, name: "evil\x1b]0;pwned\x07" }] };
-		expect(projectItems(hostile)[0]?.label).not.toContain("\x1b");
+		const evil = "evil\x1b]0;pwned\x07";
+		const hostile: AttachState = {
+			...listed,
+			host: evil,
+			notice: evil,
+			projects: [{ ...project, name: evil }],
+			workspaces: [{ ...workspace, name: evil, branch: evil }],
+			chats: [summary("s3", { title: evil })],
+			screen: { kind: "chats", project: { ...project, name: evil }, workspace },
+		};
+		const drawn = [
+			...[projectItems, workspaceItems, chatItems]
+				.flatMap((items) => items(hostile))
+				.flatMap((item) => [item.label, item.description ?? ""]),
+			...headerLines(hostile, 200),
+			...footerLines(hostile, 200),
+			...transcriptLines(
+				{
+					messages: [
+						{ role: "user", content: evil, timestamp: 1 },
+						assistant([
+							{ type: "text", text: evil },
+							{ type: "toolCall", id: "c", name: evil, arguments: {} },
+						]),
+						assistant([], { stopReason: "error", errorMessage: evil }),
+					],
+					streaming: null,
+				},
+				200,
+			),
+		].join("\n");
+		expect(drawn.match(/evil/g)).toHaveLength(11);
+		expect(drawn).not.toContain("\x1b]");
+		expect(drawn).not.toContain("\x07");
 	});
 });
 

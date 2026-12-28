@@ -433,7 +433,7 @@ or a path that is not in that method's params fails to compile.
 [[submodule-server-host]] § Share), from **`SHARE_PROTOCOL_VERSION`** (153):
 
 - **Scopes.** `AccessScope { kind: "project" | "workspace" | "session", id }` (`ACCESS_SCOPE_KINDS`,
-  `isAccessScope`, `sameScope`); `AccessScopedGrant { role, scope, expiresAt? }`, listed on
+  `isAccessScope`); `AccessScopedGrant { role, scope, expiresAt? }`, listed on
   `AccessPerson.grants` and `AccessPrincipalSummary.grants` (live ones only). `AccessInviteParams` gains
   `scope` (a share: one of `SHARE_ROLES`, `viewer` or `prompter`, `isShareRole`, on that scope only) and `grantTtlMinutes` (the access ends
   that long after the invite; absent, never); `AccessInviteSummary` and `PendingJoin` carry the `scope`

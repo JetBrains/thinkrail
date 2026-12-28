@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { type ChannelKeys, channelKeysFrom } from "@thinkrail/channel";
 import { base64UrlToBytes, bytesToBase64Url } from "@thinkrail/contracts";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 import type { HostIdentity } from "./identity";
-import { readSecretFile, writeSecretFile } from "./secretFile";
 
 const CHANNEL_KEY_FILE = "channel-key.json";
 const CHANNEL_KEY_VERSION = 1;

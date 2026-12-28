@@ -199,7 +199,7 @@ the host from env via `bootHost` for dev/e2e; `src/devRelay.ts` boots a relay wi
 - `tls` → `persistence` (`dataDir`), `log`
 - `relay` → `people` (the identity, its channel key, `hostIdOf` / `fingerprintOf` and the 0600 secret
   file — the relay's own key is the same kind, in `<dataDir>/relay/`), `persistence` (`dataDir`), `log`;
-  the `@thinkrail/channel` package (and its link subpath's `reconnectDelay`). It never imports `host` or
+  the `@thinkrail/channel` package (and its link subpath's `keepChannel`). It never imports `host` or
   `tls`: `host` hands it a `listen` that serves its ports with the certificate
 - `push` → `persistence` (`dataDir`), `contracts` (session state types); it never logs: `host` decides who a push reaches and what it says, and logs what failed
 - `gateway` → `host` (its HTTP layer only: `listen`, `certifiedServer`, the request guard,

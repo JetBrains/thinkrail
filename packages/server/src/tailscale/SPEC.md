@@ -24,7 +24,7 @@ never decides whether Tailscale mode is on, provisions people or grants anything
 - **Public surface:** `createLocalApi`, `LocalApi`, `LocalApiOptions`, `TailscaleStatus`, `TailscaleWhois`,
   `identityFromServeHeaders`, `ServeIdentity`, `isTailnetAddress`, `tailnetWhoisAddress`,
   `createTailscaleDetector`, `TailscaleDetection`, `TailscaleDetector`.
-- **Allowed deps:** `log` (the throttled warning), Node/Bun built-ins (`node:fs`, Bun `fetch` with
+- **Allowed deps:** `log` (the throttled warning), `@thinkrail/shared/loopback`, Node/Bun built-ins (`node:fs`, Bun `fetch` with
   `unix`). A leaf: never `host`, `access` or a feature module.
 - **Forbidden:** shelling out to the `tailscale` CLI, talking to the Tailscale control plane, persisting
   anything.

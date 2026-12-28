@@ -25,9 +25,9 @@ the remembered link). It never decrypts an installed client's traffic and keeps 
   `type RelayListen`, `type RelayLimits`, `type PortRange`, `type RelayLink`, `type RelayLinkState`,
   `type RelayLinkRecord`, `type RelayAssignment`.
 - **Allowed deps:** `@thinkrail/channel` (the channel, `ServerSocketTransport`, the HTTP and message
-  conventions) and `@thinkrail/channel/link` (`reconnectDelay`), `@thinkrail/contracts` (the relay URL,
+  conventions) and `@thinkrail/channel/link` (`keepChannel`), `@thinkrail/contracts` (the relay URL,
   routes, `WS_MAX_FRAME_BYTES`), `people` (`loadIdentity`, `HostChannelKey`, `hostIdOf`, `fingerprintOf`,
-  the 0600 secret-file writer — the relay's identity is the same kind of key, in its own directory),
+  the relay's identity is the same kind of key, in its own directory), `@thinkrail/shared/secretFile`,
   `persistence` (`dataDir`), `log`, Bun.
 - **Forbidden:** `host` and every feature module; TLS, certificates and choosing ports to bind (the
   caller's `listen` decides; [[submodule-server-host]] composes it with [[submodule-server-tls]]); reading
@@ -63,14 +63,15 @@ A host dials `RELAY_LINK_ROUTE` and runs the channel's XX handshake against the 
 (no static key to pin; the binding proves the X25519 key). Its handshake payload is the hello
 `{ name, token?, standby? }`; the relay's `admit` takes a paired key at once, ignoring any token, and an unpaired
 key only with a live token, which pairs it then. Anything else is `refused`. The accept payload is the
-assignment `{ hostId, browserUrl, clientUrl }`. A new link for a host replaces its old one (closed
+assignment `{ hostId, browserUrl, clientUrl }`; a host refuses one whose addresses hold control or format
+characters or white space (`assignmentFrom`). A new link for a host replaces its old one (closed
 4409 `replaced`, `REPLACED_CLOSE_CODE`), but a `standby` hello is refused while the host's link is up. The relay opens streams; the one stream a host may open is `unpair`
 (`UNPAIR_STREAM_KIND`), which unpairs it (above) and closes the link 4410 `unpaired`
 (`UNPAIRED_CLOSE_CODE`); any other is reset. *Why the link:* only the host's own channel proves its key, so
 nobody but the host can unpair it, and no relay-side command or file edit is needed.
 
 `openRelayLink` keeps the link up: `connecting` → `open` (with the assignment) → (drop) `waiting` → …,
-full-jitter backoff from `reconnectDelay`, and the terminal `stopped` for `refused` (not paired, a bad
+full-jitter backoff, the loop being `keepChannel` ([[submodule-channel-link]]), and the terminal `stopped` for `refused` (not paired, a bad
 token), `identity_mismatch` (not the relay the URL pins), `unpaired` (a 4410 close) or `closed`.
 After a 4409 close it is `replaced`: another process with this host's key holds the link, and dialing as
 usual would cut it off in turn. It asks with a `standby` hello once a minute, so it comes back when the
@@ -122,7 +123,9 @@ written by [[submodule-server-host]] once the link opened.
   guessed cookie or a revoked one gains nothing. A first request, and an installed client until its
   handshake is done, draws on its address's share; many addresses together can still use those up.
 - Past a limit a request or upgrade gets 503, and the stream whose bytes cross it ends — a response body
-  errors, a socket closes 1013, a request body resets. *Why cut, not throttle:* the bound protects the
+  errors, a socket closes 1013, a request body resets. An errored response, here or when the host's link
+  drops, also gets a one-second idle timeout, since Bun does not always close its connection: the client
+  sees a failed download, never one that hangs. *Why cut, not throttle:* the bound protects the
   owner's server from abuse, not fairness between a host's streams, and Bun's server sockets cannot be
   paused.
 - **Unauthenticated handshakes per address**: host-link handshakes and client connections share 30 a

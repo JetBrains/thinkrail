@@ -24,6 +24,12 @@ test("an assignment round-trips and refuses anything but its URLs", () => {
 	expect(decodeAssignment(encodeAssignment(assignment))).toEqual(assignment);
 	expect(decodeAssignment(bytes({ ...assignment, browserUrl: "javascript:alert(1)" }))).toBeNull();
 	expect(decodeAssignment(bytes({ ...assignment, clientUrl: "https://x" }))).toBeNull();
+	for (const hidden of ["\u001b]0;title\u0007", "\u001b[2J", "\n", " ", "\u202e"]) {
+		const browserUrl = `${assignment.browserUrl}/${hidden}x`;
+		expect(decodeAssignment(bytes({ ...assignment, browserUrl }))).toBeNull();
+		const clientUrl = `${assignment.clientUrl}${hidden}x`;
+		expect(decodeAssignment(bytes({ ...assignment, clientUrl }))).toBeNull();
+	}
 	expect(decodeAssignment(bytes({ ...assignment, hostId: "" }))).toBeNull();
 	expect(decodeAssignment(new Uint8Array([0xff]))).toBeNull();
 });

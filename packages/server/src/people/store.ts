@@ -8,8 +8,8 @@ import {
 	isAccessRole,
 	isTailnetNewPeople,
 } from "@thinkrail/contracts";
+import { readSecretFile, writeSecretFile } from "@thinkrail/shared/secretFile";
 import type { AccessResource, Grant, Role } from "../access";
-import { readSecretFile, writeSecretFile } from "./secretFile";
 
 const PEOPLE_FILE = "people.json";
 const PEOPLE_VERSION = 1;
