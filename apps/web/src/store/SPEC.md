@@ -413,10 +413,13 @@ roster's catalog reads ([[submodule-web-panels]]).
   (ahead of trailing results that woke nobody, the same rule hydration uses). That settlement-created error turn alone carries the
   web-local `recovery: "try-again"` marker; hydration gives the same marker only to its synthesized current
   final failure. **`returnPromptToComposer`** gives a message that did not run back to the session's `draft` and
-  `promptImages` in one write, so it returns whole while its composer is unmounted; `unconfirmed` also sets
-  `sendUnconfirmed`, the warning that it may have run, which a transcript re-read keeps until
-  `dismissSendUnconfirmed` clears it. Each warning is its own object and the call names the one it clears, so a send captures the
-  warning its draft had when it was submitted, and one that comes back meanwhile stays. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
+  `promptImages` in one write, so it returns whole while its composer is unmounted; its `notice` becomes
+  `sendNotice` (`SendNotice`: why it came back; `mayHaveRun` tells the kinds that may have run), which a transcript re-read keeps until
+  `dismissSendNotice` clears it, and `sentTurnId` removes its bubble while that is still `optimistic`. Several returned messages stand in the order they were sent (`sentAt`, not
+  the order they failed in), above what was typed since; text held for an upload starts a new group, so a
+  return never lands inside the text being sent. While a may-have-run notice stands, a harmless one does not
+  replace it. Each notice is its own object and the call names the one it clears, so a send captures the
+  notice its draft had when it was submitted, and one that comes back meanwhile stays. `appendUserMessage` consumes every prior marker in the same optimistic write that adds the
   follow-on user turn, while `agent_start` consumes it for work begun by another client or a custom message.
   Thus the renderer can offer one ordinary `Try again.` send without parsing errors or leaving an actionable
   historical failure. `agent_end` is attempt-level and never clears `isStreaming`; settlement alone finishes

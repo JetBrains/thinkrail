@@ -621,6 +621,10 @@ test("a chat whose deletion did not finish refuses attach, terminals, sessions a
 		["session.create", { workspaceId: workspace.id }],
 		["terminal.attach", { workspaceId: workspace.id, tabKey: "after-restart" }],
 		["terminal.reserve", { workspaceId: workspace.id, tabKey: "after-restart", title: "Shell" }],
+		["session.prompt", { sessionId, text: "go on" }],
+		["session.steer", { sessionId, text: "go on" }],
+		["session.followUp", { sessionId, text: "go on" }],
+		["session.abort", { sessionId }],
 	] as const) {
 		await expect(handleRequest(method, params, CTX)).rejects.toMatchObject({
 			code: "CHAT_DELETION_PENDING",
@@ -633,6 +637,43 @@ test("a chat whose deletion did not finish refuses attach, terminals, sessions a
 	expect(trashed).toContain(workspace.worktreePath);
 	expect(trashed.some((path) => path.endsWith(`_${sessionId}.jsonl`))).toBe(true);
 	expect(loadChats().chats.some((chat) => chat.id === workspace.id)).toBe(false);
+}, 30_000);
+
+test("a message or a stop that is opening a closed chat is refused when the chat's deletion starts first", async () => {
+	const { workspace, sessionId } = (await handleRequest(
+		"chat.create",
+		{},
+		CTX,
+	)) as ChatCreateResult;
+	faux.setResponses([fauxAssistantMessage("kept")]);
+	await promptSession(sessionId, "host", "keep this");
+	const answered = async () => {
+		const [chat] = await listSessions(workspace.id, workspace.worktreePath);
+		return chat?.state?.completion?.outcome === "succeeded";
+	};
+	while (!(await answered())) await Bun.sleep(5);
+	await handleRequest("session.dispose", { sessionId }, CTX);
+	const hold = holdSessionPreparations();
+	try {
+		const opening = Promise.allSettled([
+			handleRequest("session.abort", { sessionId }, CTX),
+			handleRequest("session.prompt", { sessionId, text: "go on" }, CTX),
+		]);
+		await hold.entered;
+		const deleting = handleRequest("chat.delete", { workspaceId: workspace.id }, CTX);
+		const late = Promise.allSettled([
+			handleRequest("session.steer", { sessionId, text: "go on" }, CTX),
+		]);
+		hold.release();
+		for (const result of [...(await opening), ...(await late)]) {
+			expect(result).toMatchObject({ status: "rejected", reason: { code: "CHAT_DELETING" } });
+		}
+		await deleting;
+		expect(hasSession(sessionId)).toBe(false);
+		expect(existsSync(workspace.worktreePath)).toBe(false);
+	} finally {
+		hold.restore();
+	}
 }, 30_000);
 
 test("a chat's delegated conversations go to the Trash with it", async () => {

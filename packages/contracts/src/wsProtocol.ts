@@ -194,7 +194,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 154;
+export const PROTOCOL_VERSION = 155;
+export const CONNECTION_PING_PROTOCOL_VERSION = 155;
 export const RELAY_UNPAIR_PROTOCOL_VERSION = 154;
 export const SHARE_PROTOCOL_VERSION = 153;
 export const PUSH_PROTOCOL_VERSION = 152;
@@ -327,6 +328,7 @@ export interface ServerWelcome {
 	speech?: SpeechStatus;
 	/** Who this connection acts as, from `ACCESS_PROTOCOL_VERSION`. */
 	access?: ServerWelcomeAccess;
+	pings?: true;
 }
 
 /** A projectless chat: its `kind: "chat"` workspace in the Chats container plus the one session it owns. */
@@ -1859,7 +1861,11 @@ export interface WsResume {
 	resume: string[];
 }
 
-export type WsClientMessage = WsRequest | WsAck | WsResume;
+export interface WsPing {
+	ping: true;
+}
+
+export type WsClientMessage = WsRequest | WsAck | WsResume | WsPing;
 
 export const WS_MAX_FRAME_BYTES = 16 * 1024 * 1024;
 
@@ -1913,6 +1919,7 @@ export type WsErrorCode =
 	| "EXTENSION_CATALOG_INVALID"
 	| "CACHE_WARMING_WRITE_FAILED"
 	| "REQUEST_REPLAY_OVERFLOW"
+	| "REQUEST_REPLY_NOT_KEPT"
 	| "SEND_ALREADY_RECEIVED"
 	| "INSTALLED_FONTS_UNAVAILABLE"
 	| "GIT_TIMEOUT"
@@ -2009,3 +2016,13 @@ export interface WsPush {
 }
 
 export type WsServerMessage = WsResponse | WsPush;
+
+export interface WsPong {
+	pong: true;
+}
+
+export interface WsIncoming {
+	incoming: number;
+}
+
+export type WsLivenessMessage = WsPong | WsIncoming;

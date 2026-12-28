@@ -643,7 +643,7 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   handler, since a response's size is unknowable at admission (`fs.readFile` returns a whole file) and in-flight
   work weighs nothing, so an admission-time byte check would bound the count and nothing else. A result that
   would breach the byte budget is not retained: the entry stays as proof the work ran, so its replay fails
-  (`RequestReplayUnretainedError`) rather than re-executing, and the response the caller was already sent is
+  (`RequestReplayUnretainedError`, `REQUEST_REPLY_NOT_KEPT`) rather than re-executing, and the response the caller was already sent is
   unaffected. Neither limit can cost exactly-once — one refuses work that has not started, the other keeps the
   record of work that finished and drops only its answer. A refusal is `CodedError("REQUEST_REPLAY_OVERFLOW")`
   in the reply's `errorCode`, its message free of the client key because it reaches the page's toast. The
@@ -1338,7 +1338,7 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   `recentProjects` (all known records, with closed records whose folder is definitively
   gone omitted). The `/ws` upgrade first awaits `refreshRecentProjectFolders` for at most
   250 ms, so an unresponsive mount delays a connect by that budget at most and an unfinished check leaves
-  its record at its last completed result; `open` itself never yields, so `server.welcome` stays the socket's first frame and
+  its record at its last completed result; `open` itself never yields, so `server.welcome` stays the socket's first message (only its size, `incoming`, may go ahead of a large one) and
   both views are read from the current registry in the same tick they are sent. The one full-snapshot
   channel is idempotent and avoids separate opened/closed streams replaying out of order. Every client
   converges its rail + Recents from it; only
@@ -1434,7 +1434,8 @@ Sharing one chat, workspace or project with another person ([[remote-access]] De
   finish (`CHAT_DELETION_PENDING`, persisted, so also after a restart) every door that would start or
   attach something in the chat refuses before dispatch (`CHAT_RESOURCE_DOORS`: `chat.continue`,
   `session.create`, `session.getMessages`, `session.nudge`, the session-resource reads and stops — they attach a persisted
-  parent — `terminal.reserve`, `terminal.attach`), and initial-terminal provisioning skips the record.
+  parent — `terminal.reserve`, `terminal.attach`; `session.prompt` / `steer` / `followUp` / `abort` name only a
+  session, so `withOpenSession` finds its chat and refuses, again after the chat opened), and initial-terminal provisioning skips the record.
   The host never sweeps unknown folders under the chats root. `chat.inspect` counts the folder's files
   for the confirmation as an **asynchronous, yielding walk** (`opendir`, so a directory-heavy scratch tree
   cannot stall the in-process host) within `CHAT_INSPECT_BUDGET` — entries visited, folders included,
@@ -1893,6 +1894,11 @@ enabled/confirmed choice before entering analytics attribution.
   conflicts are accepted rather than serialized by the host.
 - `shutdown()` is safe under concurrent signal/native-quit calls: callers receive one promise, lifecycle
   work runs once, and resource disposal remains ordered after session settling and turn-receipt draining.
+- **A client learns that its connection died** (v155, [[submodule-web-transport]]). The upgrade of `/ws`, directly
+  or through a relay, marks the client `pings`: its welcome says so, a `ping` frame is answered with `pong`
+  before any request handling, and a frame over 256 KB (its bytes, not its length), terminal output too, is announced with `incoming`. A wire
+  stream of a paired device's channel is not marked, because the channel pings itself; only a large welcome is announced there too, since every page bounds the wait for its first message. `thinkrail attach`
+  uses WebSocket pings on `/ws` and ignores both.
 - **A message is run at most once, over a host restart too** (`receivedSends.ts`). The replay cache dies with
   the process, while a client resends every request that has no reply yet: after a crash the same prompt
   would run again. So `session.prompt` / `steer` / `followUp` record a hash of client, request id and
@@ -1901,6 +1907,14 @@ enabled/confirmed choice before entering analytics attribution.
   record cannot tell whether the crash came before the message reached the transcript, so the sender gets
   the text back and is asked to look, instead of a prompt that vanished in silence. A record that cannot be
   written is logged and the message still runs.
+- **A message reaches a chat this process has not opened yet** (`reopenSession.ts`). A client resends its
+  waiting message right after the reconnect, before any transcript read has opened the chat, so a restarted
+  host used to refuse it as an unknown session and the message was gone. `session.prompt` / `steer` /
+  `followUp` / `abort` (Interrupt stops before it sends) first open the chat from disk; requests that wait
+  for the same chat share one opening and continue in arrival order, and an open chat is never waited for: Stop
+  must reach its run before the request after it. The access check has already passed by
+  then, on the chat's place on disk, so a guest of the chat gets the same. A chat that is not on disk (a new
+  one that never got an answer) or was deleted is still refused.
 - **A send (prompt/steer/followUp/respondToTool) is acked when ACCEPTED, not when the turn ends**
   (`ackSend`): pi's send methods resolve only at turn end, and a turn can outlive the client's request
   timeout (long tool rounds and multi-minute reasoning turns are routine) — awaiting completion would

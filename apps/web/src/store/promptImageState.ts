@@ -5,6 +5,7 @@ import { randomId, randomUuid } from "../lib";
 export interface PromptImage extends AttachedImage {
 	id: string;
 	name: string;
+	sentAt?: number | undefined;
 }
 
 export type PromptFileSource = { kind: "blob"; blob: Blob } | { kind: "local"; path: string };
@@ -46,10 +47,14 @@ export function newPromptImagesState(): PromptImagesState {
 export function withRestoredImages(
 	state: PromptImagesState,
 	attachments: readonly ChatAttachment[],
+	sentAt?: number,
 ): PromptImagesState {
 	if (attachments.length === 0) return state;
-	const restored = attachments.map((attachment) => ({ id: randomUuid(), ...attachment }));
-	return { ...state, images: [...restored, ...state.images] };
+	const restored = attachments.map((attachment) => ({ id: randomUuid(), ...attachment, sentAt }));
+	const older = (image: PromptImage) =>
+		sentAt !== undefined && image.sentAt !== undefined && image.sentAt <= sentAt;
+	const at = state.images.findLastIndex(older) + 1;
+	return { ...state, images: state.images.toSpliced(at, 0, ...restored) };
 }
 
 export function withoutPromptChips(

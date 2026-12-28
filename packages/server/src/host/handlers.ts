@@ -397,6 +397,7 @@ import {
 	providerAvailability,
 } from "./productAnalytics";
 import { pushWire } from "./push";
+import { withOpenSession } from "./reopenSession";
 import {
 	appendRuleFor,
 	authoringTargetsFor,
@@ -1699,35 +1700,39 @@ const handlers: WsHandlers = {
 		}
 		return startChatSession(ws, p, { pick: true });
 	},
-	"session.prompt": (p, ctx) => {
-		const sender = messageSender(p.sessionId, ctx.principal);
-		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			promptSession(p.sessionId, sender, p.text, p.images, { stage }),
-		);
-	},
-	"session.steer": (p, ctx) => {
-		const sender = messageSender(p.sessionId, ctx.principal);
-		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			steerSession(p.sessionId, sender, p.text, p.images, { stage }),
-		);
-	},
-	"session.followUp": (p, ctx) => {
-		const sender = messageSender(p.sessionId, ctx.principal);
-		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			followUpSession(p.sessionId, sender, p.text, p.images, { stage }),
-		);
-	},
+	"session.prompt": (p, ctx) =>
+		withOpenSession(p.sessionId, () => {
+			const sender = messageSender(p.sessionId, ctx.principal);
+			return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
+				promptSession(p.sessionId, sender, p.text, p.images, { stage }),
+			);
+		}),
+	"session.steer": (p, ctx) =>
+		withOpenSession(p.sessionId, () => {
+			const sender = messageSender(p.sessionId, ctx.principal);
+			return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
+				steerSession(p.sessionId, sender, p.text, p.images, { stage }),
+			);
+		}),
+	"session.followUp": (p, ctx) =>
+		withOpenSession(p.sessionId, () => {
+			const sender = messageSender(p.sessionId, ctx.principal);
+			return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
+				followUpSession(p.sessionId, sender, p.text, p.images, { stage }),
+			);
+		}),
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),
-	"session.abort": async (p) => {
-		const stopping = abortSession(p.sessionId, p.restoreQueue);
-		if (p.restoreQueue) runObservation.clearQueue(p.sessionId);
-		const restoredQueue = await stopping;
-		return {
-			ok: true,
-			...(restoredQueue ? { restoredQueue } : {}),
-		} as const;
-	},
+	"session.abort": (p) =>
+		withOpenSession(p.sessionId, async () => {
+			const stopping = abortSession(p.sessionId, p.restoreQueue);
+			if (p.restoreQueue) runObservation.clearQueue(p.sessionId);
+			const restoredQueue = await stopping;
+			return {
+				ok: true,
+				...(restoredQueue ? { restoredQueue } : {}),
+			} as const;
+		}),
 	"session.dispose": async (params) => {
 		const { sessionId } = params;
 		await removeSession(sessionId);

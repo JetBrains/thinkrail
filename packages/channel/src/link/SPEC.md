@@ -65,7 +65,7 @@ device (`refused`: unknown or revoked), when the host is not the pinned one (`id
 the host's admission names another release or refuses it (`version_mismatch`, with both releases, so
 the caller can say which side to update), or on `close()`. A revoked device's channel closes, the link
 reconnects, and the refusal stops it; a role change reconnects with the new grants. `channel()` answers
-the open channel or waits for the next one, and rejects with `HostLinkStoppedError` once stopped.
+the open channel or waits for the next one until its `signal` aborts (a page gives a slow opening up and tries again), and rejects with `HostLinkStoppedError` once stopped.
 
 ## Host update
 

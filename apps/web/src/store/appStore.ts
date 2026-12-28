@@ -112,13 +112,16 @@ import {
 	matchesSkillInvocationCommand,
 	nullProto,
 	parseSkillInvocation,
+	type ReturnedText,
 	randomId,
 	randomUuid,
 	readLayoutNavigationClock,
 	shallowEqualArrays,
+	stillReturned,
 	tupleKey,
 	userText,
 	withRestoredDraft,
+	withReturnedText,
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,
@@ -698,8 +701,9 @@ export interface SessionRuntime {
 	draft: string;
 	composerEdit: ComposerEdit | null;
 	promptImages: PromptImagesState;
-	/** Set while the draft holds a message the host took but could not confirm: it may have run. A new one each time. */
-	sendUnconfirmed: object | null;
+	/** Why the draft holds a message that was sent and came back. A new one each time. */
+	sendNotice: SendNotice | null;
+	returnedTexts: readonly ReturnedText[];
 	readingAnchor: ChatReadingAnchor | null;
 	composerFocusWonOver: string | null;
 	pendingExtUi: ExtUiDialogRequest | null;
@@ -708,6 +712,29 @@ export interface SessionRuntime {
 	extUiWidget: Record<string, string[]>;
 	notice: ProviderWarning | null;
 	hostState: SessionState | null;
+}
+
+export type SendNotice =
+	| { kind: "unconfirmed" | "unanswered" | "unreachable" }
+	| { kind: "refused"; reason: string };
+
+export const mayHaveRun = (notice: SendNotice | null): boolean =>
+	notice?.kind === "unconfirmed" || notice?.kind === "unanswered";
+
+/** A new object each time, so dismissing the earlier notice does not clear this one. */
+const strongerNotice = (current: SendNotice | null, next: SendNotice): SendNotice => ({
+	...(current && mayHaveRun(current) && !mayHaveRun(next) ? current : next),
+});
+
+function withReturnedMessage(
+	{ draft, returnedTexts }: SessionRuntime,
+	text: string,
+	sentAt: number | undefined,
+): Pick<SessionRuntime, "draft" | "returnedTexts"> {
+	if (!text.trim()) return { draft, returnedTexts };
+	if (sentAt === undefined) return { draft: withRestoredDraft(text, draft), returnedTexts };
+	const placed = withReturnedText(draft, returnedTexts, { text, sentAt });
+	return { draft: placed.draft, returnedTexts: placed.returned };
 }
 
 const EMPTY_QUEUE: SessionQueueState = { steering: [], followUp: [] };
@@ -740,7 +767,8 @@ function newRuntime(
 		draft: "",
 		composerEdit: null,
 		promptImages: newPromptImagesState(),
-		sendUnconfirmed: null,
+		sendNotice: null,
+		returnedTexts: [],
 		readingAnchor: null,
 		composerFocusWonOver: null,
 		pendingExtUi: null,
@@ -1822,9 +1850,15 @@ interface AppState {
 	appendErrorTurn: (sessionId: string, text: string, refusedTurnId?: string) => void;
 	returnPromptToComposer: (
 		sessionId: string,
-		prompt: { text: string; attachments: readonly ChatAttachment[]; unconfirmed?: boolean },
+		prompt: {
+			text: string;
+			attachments: readonly ChatAttachment[];
+			notice?: SendNotice | null;
+			sentAt?: number;
+			sentTurnId?: string | undefined;
+		},
 	) => void;
-	dismissSendUnconfirmed: (sessionId: string, warning: object | null) => void;
+	dismissSendNotice: (sessionId: string, notice: SendNotice | null) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -5322,19 +5356,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 				],
 			})),
 		),
-	returnPromptToComposer: (sessionId, { text, attachments, unconfirmed }) =>
+	returnPromptToComposer: (sessionId, { text, attachments, notice, sentAt, sentTurnId }) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => ({
 				...rt,
-				draft: text.trim() ? withRestoredDraft(text, rt.draft) : rt.draft,
-				promptImages: withRestoredImages(rt.promptImages, attachments),
-				sendUnconfirmed: unconfirmed ? {} : rt.sendUnconfirmed,
+				...withReturnedMessage(rt, text, sentAt),
+				promptImages: withRestoredImages(rt.promptImages, attachments, sentAt),
+				sendNotice: notice ? strongerNotice(rt.sendNotice, notice) : rt.sendNotice,
+				turns: rt.turns.filter(
+					(turn) => turn.id !== sentTurnId || turn.kind !== "user" || !turn.optimistic,
+				),
 			})),
 		),
-	dismissSendUnconfirmed: (sessionId, warning) =>
+	dismissSendNotice: (sessionId, notice) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>
-				rt.sendUnconfirmed === warning ? { ...rt, sendUnconfirmed: null } : rt,
+				rt.sendNotice === notice ? { ...rt, sendNotice: null } : rt,
 			),
 		),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
@@ -5451,7 +5488,13 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
 	setChatDraft: (sessionId, draft) =>
-		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => ({
+				...rt,
+				draft,
+				returnedTexts: stillReturned(draft, rt.returnedTexts),
+			})),
+		),
 	consumeComposerEdit: (sessionId, editId) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) =>
@@ -5466,7 +5509,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => {
 				const promptImages = update(rt.promptImages);
-				return promptImages === rt.promptImages ? rt : { ...rt, promptImages };
+				if (promptImages === rt.promptImages) return rt;
+				const heldForUpload = promptImages.upload !== null && rt.promptImages.upload === null;
+				return { ...rt, promptImages, returnedTexts: heldForUpload ? [] : rt.returnedTexts };
 			}),
 		),
 	setChatReadingAnchor: (sessionId, readingAnchor) =>

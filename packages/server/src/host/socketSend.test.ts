@@ -97,3 +97,16 @@ test("a socket that is already closing or throws is closed without a warning", (
 		expect(warnings).toEqual([]);
 	}
 });
+
+test("a frame is announced by its size on the wire, not its length", () => {
+	const announced = (frame: string) => {
+		const socket = { ...fakeSocket(1), data: { pings: true } };
+		sendOrQuarantine(socket, frame, "reply", collectWarnings().warn);
+		return socket.sent.length === 2 ? JSON.parse(socket.sent[0] ?? "") : null;
+	};
+	const limit = 256 * 1024;
+	expect(announced("界".repeat(240_000))).toEqual({ incoming: 720_000 });
+	expect(announced("a".repeat(limit + 1))).toEqual({ incoming: limit + 1 });
+	expect(announced("a".repeat(limit))).toBeNull();
+	expect(announced("é".repeat(limit / 2))).toBeNull();
+});
