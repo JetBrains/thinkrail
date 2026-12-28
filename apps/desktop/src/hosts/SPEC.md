@@ -59,7 +59,8 @@ update controller to check.
   already listed is refused before anything is sent; then `pairDevice` with a fresh device identity, which
   checks the host key against the link's `fp` before it pins anything ([[submodule-channel-link]]). A
   join that waits for approval shows its six digits.
-- **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out). The system
+- **SSH.** A `Host` alias of `~/.ssh/config` and the files it `Include`s (patterns left out), read as OpenSSH reads them: quoted names work, a `#`
+  starts a comment, and an `Include` of a missing file or folder is ignored. The system
   `ssh` runs with argv arrays only and never prompts (`BatchMode`). It looks first (`lookCommand`, which
   changes nothing): the installed version, the `serve --install` service, and a running host from its
   `serve.json` with its owner token, in the data directory the service names. The server may serve other
@@ -78,6 +79,18 @@ update controller to check.
   often needs no administrator for one's own user); where it stays off the result carries the exact `sudo`
   command (`keepRunning`), which the dialog shows. A host that was already there is not touched.
 
+  Cancel works until the host is saved, pairing included: the attempt's abort signal kills the running `ssh`
+  child, is checked before each step and once more before the save, so a cancelled host is never listed. Only
+  `serve --install` runs to its end (at most 30 s), so the undo never works beside it. When the attempt began
+  on a bare server, `undoCommand` then removes what it made: the service, `~/.local/bin/thinkrail` and
+  `install.json`. It never runs `thinkrail uninstall`, which also cleans up after other installs. Bare is what
+  the look reports only when it finds no service, nothing at the binary's path (a broken program counts), no
+  `install.json` (written for an install in any folder) and no `thinkrail` on the `PATH`; any other server is
+  never undone. When in doubt something is left behind: the data directory and lingering stay, a cancel during
+  the install leaves everything when a service appeared meanwhile, and an `install.sh` whose `ssh` was killed
+  as it moved the binary into place may still leave that binary. While the attempt unwinds, another Add server
+  answers `busy`, not `failed`.
+
   `install.sh` gets `--channel`, `--version` and `--no-modify-path`; a development build has no release to
   install and stops there. A paired host of another release shows "Needs update", whose action asks as for
   any other host. Each remote command is `sh -c` over a constant script whose only values are that validated
@@ -85,7 +98,7 @@ update controller to check.
   `ssh -N -L 127.0.0.1:<free>:127.0.0.1:<port>` tunnel becomes the host's route, kept up while the host is
   saved (respawned on the same port when it exits). A host with its own certificate (`serve --public`) is
   asked through the tunnel with TLS checked against its `serverName`, then paired and saved as a `link` host
-  at its public URL. Over the tunnel the owner token mints an owner link (`POST /access/owner-link`,
+  at its public URL. Requests into the tunnel never use a proxy. Over the tunnel the owner token mints an owner link (`POST /access/owner-link`,
   [[submodule-server-people]]): the SSH user is the host's OS user, so this device joins the owner person.
   The token is never stored.
 

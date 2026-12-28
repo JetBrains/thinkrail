@@ -37,6 +37,7 @@ import {
 import { type DeviceIdentity, loadDeviceIdentity, newDeviceIdentity } from "./deviceKeys";
 import { olderRelease } from "./release";
 import {
+	type BootstrappedHost,
 	bootstrapOverSsh,
 	SshBootstrapError,
 	type SshProcess,
@@ -367,6 +368,9 @@ export class HostManager {
 		if (running.status !== before || state.kind === "stopped") this.#emit();
 	}
 
+	readonly #tunnelFetch = ((input: Parameters<typeof fetch>[0], init?: BunFetchRequestInit) =>
+		this.#fetch(input, { ...init, proxy: false })) as typeof fetch;
+
 	async #whoami(origin: string, init: BunFetchRequestInit): Promise<AccessWhoami> {
 		const response = await this.#fetch(`${origin}${ACCESS_ROUTE}whoami`, init);
 		if (!response.ok) throw new PairingError("unreachable");
@@ -423,7 +427,7 @@ export class HostManager {
 		if (!target) return { ok: false, error: "invalid-link" };
 		if (this.#known(target.hostId)) return { ok: false, error: "already-added" };
 		const adding = this.#begin("link", "pairing");
-		if (!adding) return { ok: false, error: "failed" };
+		if (!adding) return { ok: false, error: "busy" };
 		try {
 			const identity = await newDeviceIdentity();
 			const paired = await pairDevice({
@@ -437,6 +441,7 @@ export class HostManager {
 				fetch: this.#fetch,
 				signal: adding.abort.signal,
 			});
+			adding.abort.signal.throwIfAborted();
 			this.#save(paired, identity, { kind: "link" });
 			return { ok: true, hostId: paired.hostId };
 		} catch (error) {
@@ -474,8 +479,10 @@ export class HostManager {
 	async addBySsh(alias: string, options: ShellSshOptions = {}): Promise<ShellAddResult> {
 		if (!this.sshHosts().includes(alias)) return { ok: false, error: "ssh-failed" };
 		const adding = this.#begin("ssh", "connecting");
-		if (!adding) return { ok: false, error: "failed" };
+		if (!adding) return { ok: false, error: "busy" };
 		let tunnel: Tunnel | undefined;
+		let undo: BootstrappedHost["undo"];
+		let saved = false;
 		let kept = false;
 		try {
 			const remote = await bootstrapOverSsh({
@@ -483,13 +490,16 @@ export class HostManager {
 				alias,
 				release: this.#options.release,
 				update: options.update === true,
+				signal: adding.abort.signal,
 				onStep: (step) => this.#step(adding, step),
 				sleep: (ms) => this.#sleep(ms),
 			});
+			undo = remote.undo;
 			this.#step(adding, "pairing");
 			tunnel = this.#spawnTunnel(alias, this.#freePort(), remote.port);
 			const origin = `${remote.protocol}//127.0.0.1:${tunnel.port}`;
 			const init = {
+				proxy: false as const,
 				signal: adding.abort.signal,
 				...(remote.serverName ? { tls: { serverName: remote.serverName } } : {}),
 			};
@@ -518,9 +528,11 @@ export class HostManager {
 				...(ownerLink.kind === "claim" ? { claimUrl: url } : { joinUrl: url }),
 				deviceKey: identity.deviceKey,
 				names: { personName: userInfo().username || alias, deviceName: this.#options.deviceName },
-				fetch: this.#fetch,
+				fetch: publicOrigin ? this.#fetch : this.#tunnelFetch,
 				signal: adding.abort.signal,
 			});
+			adding.abort.signal.throwIfAborted();
+			saved = true;
 			if (publicOrigin) this.#save(paired, identity, { kind: "link" });
 			else {
 				const ssh = { alias, remotePort: remote.port };
@@ -536,6 +548,7 @@ export class HostManager {
 			return { ok: false, ...addError(error) };
 		} finally {
 			if (!kept) tunnel?.process.kill();
+			if (adding.abort.signal.aborted && !saved) await undo?.();
 			this.#end(adding);
 		}
 	}

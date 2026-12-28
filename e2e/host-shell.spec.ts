@@ -356,4 +356,40 @@ test.describe("the desktop shell over several hosts", () => {
 		await page.getByTestId("keep-running-done").click();
 		await expect(page.getByRole("dialog")).toHaveCount(0);
 	});
+
+	test("an error of the Link tab is gone when the SSH tab opens", async ({ page }) => {
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		await page.getByTestId("add-server").click();
+		const link = page.getByTestId("add-server-link");
+		await expect(link).toBeEditable();
+		await link.fill("https://example.test/join");
+		await expect(link).toHaveValue("https://example.test/join");
+		await page.getByTestId("add-server-submit").click();
+		await expect(page.getByTestId("add-server-error")).toBeVisible();
+		await page.getByTestId("add-server-mode-ssh").click();
+		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
+		await page.getByTestId("add-server-mode-link").click();
+		await expect(page.getByTestId("add-server-error")).toHaveCount(0);
+	});
+
+	test("a server's selected project lists its workspaces as soon as it is opened", async ({
+		page,
+	}) => {
+		test.setTimeout(120_000);
+		if (!harness) throw new Error("no harness");
+		await installBridges(page, harness);
+		await page.goto(`${laneOrigin()}/shell.html`);
+		const second = page.locator(
+			`[data-testid="host-section"][data-host-id="${harness.secondHostId}"]`,
+		);
+		await expect(second).toHaveAttribute("data-status", "connected", { timeout: 30_000 });
+		await second.getByTestId("host-select").click();
+		const project = second.getByTestId("host-project");
+		await expect(project).toBeVisible({ timeout: 30_000 });
+		await project.click();
+		await expect(project).toHaveAttribute("data-active", "true");
+		await expect(second.getByTestId("host-workspace").first()).toBeVisible({ timeout: 30_000 });
+	});
 });

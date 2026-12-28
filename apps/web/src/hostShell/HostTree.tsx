@@ -81,6 +81,8 @@ function ProjectRows({
 				data-testid="host-project"
 				data-project-id={project.id}
 				data-active={active || undefined}
+				aria-current={active || undefined}
+				aria-expanded={active}
 				className={cn(ROW, "px-8", active ? "text-text-default" : "text-text-muted")}
 				onClick={() => onOpen(host.hostId, projectRoute)}
 			>
@@ -101,6 +103,7 @@ function ProjectRows({
 									data-testid="host-workspace"
 									data-workspace-id={workspace.id}
 									data-active={selected || undefined}
+									aria-current={selected || undefined}
 									className={cn(
 										ROW,
 										"pr-8 pl-24",
