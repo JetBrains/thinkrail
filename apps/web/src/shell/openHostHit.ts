@@ -1,14 +1,7 @@
 import type { SearchHit, Workspace } from "@thinkrail/contracts";
+import type { ChatLocationRequest } from "../store";
 
 type WorkspaceTarget = Pick<Workspace, "id" | "projectId">;
-
-export interface ChatLocation {
-	readonly workspaceId: string;
-	readonly projectId: string;
-	readonly sessionId: string;
-	readonly messageIndex: number;
-	readonly anchorText: string;
-}
 
 export interface HostHitTargets {
 	readonly navigateToWorkspace: (
@@ -18,7 +11,7 @@ export interface HostHitTargets {
 	readonly loadWorkspaceRow: (workspace: WorkspaceTarget) => Promise<boolean>;
 	readonly openFile: (workspaceId: string, path: string) => Promise<void>;
 	readonly openSpec: (workspaceId: string, path: string, line?: number) => void;
-	readonly openChatLocation: (location: ChatLocation) => void;
+	readonly openChatLocation: (location: ChatLocationRequest) => void;
 	readonly openPlan: (workspaceId: string) => void;
 }
 

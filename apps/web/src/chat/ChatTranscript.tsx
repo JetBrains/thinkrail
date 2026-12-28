@@ -106,20 +106,9 @@ function StreamHeader({ context }: { context: ChatListContext }) {
 
 function StreamFooter({ context }: { context: ChatListContext }) {
 	const { messageOrder, runwayActive, runwayRef, streamEdgeRef } = context;
-	if (messageOrder === "newest-first") {
-		return (
-			<div
-				ref={runwayRef}
-				data-testid="chat-stream-runway"
-				data-active={runwayActive}
-				className="h-0"
-				aria-hidden
-			/>
-		);
-	}
 	return (
 		<>
-			{runwayActive ? (
+			{messageOrder === "oldest-first" && runwayActive ? (
 				<div ref={streamEdgeRef} data-testid="chat-stream-edge" className="h-0" />
 			) : null}
 			<div
@@ -406,7 +395,6 @@ const ChatTranscript = forwardRef<
 
 	const virtuosoRef = useRef<VirtuosoHandle>(null);
 	const {
-		followOutput,
 		handleContentHeight,
 		handleScrollerRef,
 		headerRef,
@@ -837,7 +825,6 @@ const ChatTranscript = forwardRef<
 													? "w-full [container-type:inline-size]"
 													: "w-[var(--chat-transcript-width)] min-w-full max-w-none",
 											)}
-											followOutput={followOutput}
 											rangeChanged={({ startIndex }) => {
 												const localIndex = startIndex - firstItemIndex;
 												visibleAnchorRowId.current = rows[localIndex]?.id ?? null;

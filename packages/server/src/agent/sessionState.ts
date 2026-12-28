@@ -4,7 +4,7 @@ import {
 	type AgentSettlement,
 	type AssistantMessage,
 	CHAT_HANDOFF_CUSTOM_TYPE,
-	type ExtUiRequest,
+	type ExtUiDialogRequest,
 	isToolResponsePending,
 	readToolResponseMessage,
 	type SessionCompletion,
@@ -28,7 +28,7 @@ export interface SessionStateInputs {
 	liveInteraction: LiveInteractionState | null;
 	liveRegistry: boolean;
 	interactiveTools: InteractiveTools;
-	pendingDialog: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }> | null;
+	pendingDialog: ExtUiDialogRequest | null;
 	handledCompletionId: string | undefined;
 	cancelledRunId: string | undefined;
 }

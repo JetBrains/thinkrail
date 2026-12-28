@@ -42,6 +42,15 @@ const MCP_STATE_TONE: Readonly<Record<McpServerState, McpStateTone>> = {
 	unknown: "neutral",
 };
 
+export const MCP_STATE_DOT: Readonly<Record<McpStateTone, string>> = {
+	success: "bg-feedback-success",
+	working: "bg-primary motion-safe:animate-working",
+	warning: "bg-feedback-warning",
+	error: "bg-feedback-error",
+	info: "bg-feedback-info",
+	neutral: "bg-text-subtle",
+};
+
 export function mcpStateTone(state: McpServerState, toolCount?: number): McpStateTone {
 	return state === "connected" && toolCount === 0 ? "warning" : MCP_STATE_TONE[state];
 }

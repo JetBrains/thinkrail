@@ -505,8 +505,6 @@ export default function ChatView({
 		};
 	}, [mentionQuery, workspaceId]);
 
-	const onMentionQuery = useCallback((q: string | null) => setMentionQuery(q), []);
-
 	const liveRuntime = () => useAppStore.getState().sessions[sessionId];
 	const pairSelection = useRef(0);
 
@@ -722,11 +720,8 @@ export default function ChatView({
 				return disposition;
 			});
 		noteSent();
-		if (behavior !== "interrupt") {
-			performSend(text, attachments, behavior);
-			return { accepted: true };
-		}
-		abortThenSend(text, attachments);
+		if (behavior !== "interrupt") performSend(text, attachments, behavior);
+		else abortThenSend(text, attachments);
 		return { accepted: true };
 	};
 
@@ -939,7 +934,7 @@ export default function ChatView({
 			currentModel={currentModel}
 			thinkingLevel={thinkingLevel}
 			modelPreferences={modelPreferences}
-			onMentionQuery={onMentionQuery}
+			onMentionQuery={setMentionQuery}
 			onSlashActive={setSlashActive}
 			onSelectModel={onSelectModel}
 			onSelectThinking={onSelectThinking}

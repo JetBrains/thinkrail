@@ -7,7 +7,15 @@ export {
 	registerResourceRenderer,
 	resolveRenderers,
 } from "./registry";
-export { anchorLabel, isPlaceable, outdatedReason, threadLabel } from "./review";
+export {
+	anchorLabel,
+	anchorMissesLines,
+	draftLineLabel,
+	isPlaceable,
+	outdatedReason,
+	threadLabel,
+	threadLineRange,
+} from "./review";
 export { rendererImplementationKey, rendererTestId, selectResourceRenderer } from "./selection";
 export type {
 	AnchorDraft,

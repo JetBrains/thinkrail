@@ -16,7 +16,7 @@ import {
 } from "@thinkrail/ui/dialog";
 import { type ReactNode, useRef, useState } from "react";
 import { copyText } from "../lib";
-import { useAppStore } from "../store";
+import { toast, useAppStore } from "../store";
 import { errorText, getTransport, wsErrorCode } from "../transport";
 import type { BranchFacts } from "./branchStatusState";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -137,11 +137,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 			preview({ source, ...(template ? { template } : {}) }).then(
 				(next) => next.body,
 				(err) => {
-					pushToast({
-						variant: "error",
-						title: t("panels.ship.sourceFailed"),
-						message: errorText(err),
-					});
+					toast.error(errorText(err), t("panels.ship.sourceFailed"));
 					return null;
 				},
 			),
@@ -155,20 +151,12 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 				.then(
 					({ body }) => {
 						if (body === null) {
-							pushToast({
-								variant: "info",
-								title: t("panels.ship.noDraft.title"),
-								message: t("panels.ship.noDraft.message"),
-							});
+							toast.info(t("panels.ship.noDraft.message"), t("panels.ship.noDraft.title"));
 						}
 						return body;
 					},
 					(err) => {
-						pushToast({
-							variant: "error",
-							title: t("panels.ship.draftFailed"),
-							message: errorText(err),
-						});
+						toast.error(errorText(err), t("panels.ship.draftFailed"));
 						return null;
 					},
 				),
@@ -176,11 +164,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 
 	const toastDirty = (dirtyFiles: number) => {
 		if (dirtyFiles === 0) return;
-		pushToast({
-			variant: "info",
-			title: t("panels.ship.dirty.title"),
-			message: t("panels.ship.dirty.message", { count: dirtyFiles }),
-		});
+		toast.info(t("panels.ship.dirty.message", { count: dirtyFiles }), t("panels.ship.dirty.title"));
 	};
 
 	const onPrOpened = (submit: PrSubmit, result: OpenPrResult): void => {
@@ -314,11 +298,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 							: {}),
 					}),
 				(err) => {
-					pushToast({
-						variant: "error",
-						title: t("panels.ship.pr.prepareFailed"),
-						message: errorText(err),
-					});
+					toast.error(errorText(err), t("panels.ship.pr.prepareFailed"));
 				},
 			)
 			.finally(() => setPending(null));
@@ -375,7 +355,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 		)
 			.then(
 				() => pushToast({ variant: "success", ...success(label) }),
-				(err) => pushToast({ variant: "error", title: failure, message: errorText(err) }),
+				(err) => toast.error(errorText(err), failure),
 			)
 			.finally(() => {
 				setPending(null);
@@ -451,12 +431,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 								: t("panels.ship.merge.merged"),
 					});
 				},
-				(err) =>
-					pushToast({
-						variant: "error",
-						title: t("panels.ship.merge.failed"),
-						message: errorText(err),
-					}),
+				(err) => toast.error(errorText(err), t("panels.ship.merge.failed")),
 			)
 			.finally(() => {
 				setPending(null);
@@ -474,11 +449,10 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 			)
 			.then(
 				() => {
-					pushToast({
-						variant: "success",
-						title: t("panels.ship.deleteRemote.doneTitle"),
-						message: t("panels.ship.deleteRemote.doneMessage", { branch: target }),
-					});
+					toast.success(
+						t("panels.ship.deleteRemote.doneMessage", { branch: target }),
+						t("panels.ship.deleteRemote.doneTitle"),
+					);
 				},
 				(err) =>
 					onPushFailed(t("panels.ship.deleteRemote.failed"), err, {
@@ -494,7 +468,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 
 	const askAgent = (text: string): void => {
 		void promptWorkspaceChat(workspaceId, sessionId, text).catch((err) =>
-			pushToast({ variant: "error", title: t("panels.ship.askFailed"), message: errorText(err) }),
+			toast.error(errorText(err), t("panels.ship.askFailed")),
 		);
 	};
 

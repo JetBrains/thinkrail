@@ -15,10 +15,7 @@ import { useEffect } from "react";
 import { toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { openChatInTab } from "./openChat";
-import { treeRowControlProps } from "./treeNavigation";
-
-const HOVER_CONTROL_CLASS =
-	"shrink-0 opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 focus-visible:opacity-100";
+import { HOVER_CONTROL_CLASS, treeRowControlProps } from "./treeNavigation";
 
 function percentOf(creation: WorkspaceCreation): number | null {
 	const progress = creation.progress;

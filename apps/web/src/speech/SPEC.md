@@ -35,7 +35,7 @@ sends it.
   - **The mic-state derivation** (`micState.ts`).
   - **The dictation layer** (`DictationLayer.tsx` + `control.ts`), mounted once in `main.tsx`: it is the
     only mic UI and the owner of the dictation chord (`hotkey.ts`).
-- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `dictationShortcutLabel`.
+- **Public surface (barrel):** `DictationLayer`, `DICTATION_EVENT`, `speechErrorKey`, `megabytes`, `dictationShortcutLabel`.
 - **Internal:** capture, the controller, the field writers, the text rule, the mic-state derivation, and
   the chord.
 - **Forbidden:**

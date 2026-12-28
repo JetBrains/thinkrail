@@ -8,13 +8,7 @@ import { languageName, SYSTEM_LOCALE } from "@thinkrail/locales";
 import { T, useT } from "@thinkrail/locales/react";
 import { type ReactNode, useMemo } from "react";
 import { REPO_URL } from "@/constants/branding";
-import {
-	effectiveLocale,
-	type LanguageOption,
-	type LanguageSource,
-	languageOptions,
-	useSystemLanguages,
-} from "@/i18n";
+import { effectiveLocale, type LanguageSource, languageOptions, useSystemLanguages } from "@/i18n";
 import {
 	SETTINGS_ROWS,
 	SettingsChoice,
@@ -98,14 +92,6 @@ function useErrorLabel(): (error: LocalLocaleFileErrorCode) => string {
 	};
 }
 
-function choiceId(option: LanguageOption): string {
-	return option.kind === "language"
-		? option.tag
-		: option.kind === "missing"
-			? `missing:${option.tag}`
-			: `broken:${option.fileName}`;
-}
-
 export function LanguageSettings() {
 	const t = useT();
 	const preference = useAppStore((s) => s.locale);
@@ -168,7 +154,7 @@ export function LanguagePage({
 		...options.map((option): SettingsChoiceOption<string> => {
 			if (option.kind === "language") {
 				return {
-					id: choiceId(option),
+					id: option.tag,
 					label: option.name,
 					hint: sourceLabel(option.source),
 					description: option.tag,
@@ -177,7 +163,7 @@ export function LanguagePage({
 			}
 			if (option.kind === "missing") {
 				return {
-					id: choiceId(option),
+					id: `missing:${option.tag}`,
 					label: languageName(option.tag),
 					hint: t("settings.language.source.missing"),
 					description: t("settings.language.missingDescription", { tag: option.tag }),
@@ -186,7 +172,7 @@ export function LanguagePage({
 				};
 			}
 			return {
-				id: choiceId(option),
+				id: `broken:${option.fileName}`,
 				label: option.fileName,
 				hint: t("settings.language.source.broken"),
 				description: option.detail

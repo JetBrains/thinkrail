@@ -4,7 +4,12 @@ import { RiChatNewLine as MessageSquarePlus } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import type { AnchorDraft, ResourceViewProps } from "../../registry";
+import {
+	type AnchorDraft,
+	draftLineLabel,
+	type ResourceViewProps,
+	threadLineRange,
+} from "../../registry";
 import { ReviewComposer } from "../../support/ReviewComposer";
 import { ReviewThreadCard } from "../../support/ReviewThreadCard";
 import { useScrollViewState } from "../../support/useScrollViewState";
@@ -12,13 +17,7 @@ import { type AnnotationSlot, reconcileAnnotationSlots } from "./annotationSlots
 import PierreProvider, { usePierrePlain } from "./PierreProvider";
 import { PierreScroller } from "./PierreScroller";
 import { PlainCode } from "./PlainCode";
-import {
-	composerLineLabel,
-	draftLineLabel,
-	filePlacedThreadIds,
-	threadLineRange,
-	usePierreFocus,
-} from "./pierreReview";
+import { composerLineLabel, filePlacedThreadIds, usePierreFocus } from "./pierreReview";
 import { usePierreVirtualizer } from "./pierreVirtualizer";
 import { plainFileRuns } from "./plainRuns";
 

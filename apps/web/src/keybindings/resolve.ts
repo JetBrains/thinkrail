@@ -119,27 +119,14 @@ export interface ResolvedKeybindings {
 	readonly extendsWithShift: ReadonlySet<string>;
 }
 
-interface Draft {
-	readonly id: string;
-	readonly extension: string | null;
-	readonly title: MessageKey | null;
-	readonly scope: string | null;
-	readonly enabled: boolean;
+type Candidate = Omit<ResolvedCommand, "custom" | "plain" | "chords">;
+
+interface Draft extends Candidate {
 	readonly custom: boolean;
 	readonly plain: boolean;
 	readonly chords: readonly KeyChord[];
-	readonly defaults: readonly KeyChord[];
 	readonly lostTo: Map<number, string>;
 	readonly lostIn: Map<number, LostIn[]>;
-}
-
-interface Candidate {
-	readonly id: string;
-	readonly extension: string | null;
-	readonly title: MessageKey | null;
-	readonly scope: string | null;
-	readonly enabled: boolean;
-	readonly defaults: readonly KeyChord[];
 }
 
 function distinct(chords: readonly KeyChord[], apple: boolean): KeyChord[] {

@@ -1,23 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createPtySizeSync, type PtyGrid, runAfterTerminalRelayout } from "./ptySizeSync";
 
-function deferred() {
-	let resolve: (value?: unknown) => void = () => {};
-	let reject: (error: Error) => void = () => {};
-	const promise = new Promise<unknown>((onResolve, onReject) => {
-		resolve = onResolve;
-		reject = onReject;
-	});
-	return { promise, reject, resolve };
-}
-
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("terminal attach layout", () => {
 	const neverTimeOut = { timeoutMs: 60_000, onTimeout: () => {} };
 
 	test("starts only after web-font relayout settles", async () => {
-		const fontLayout = deferred();
+		const fontLayout = Promise.withResolvers<void>();
 		let started = false;
 		const startup = runAfterTerminalRelayout(
 			() => fontLayout.promise,
@@ -83,8 +73,8 @@ describe("terminal attach layout", () => {
 describe("PTY size synchronization", () => {
 	test("a grid is acknowledged only after the host request succeeds", async () => {
 		const attempts: PtyGrid[] = [];
-		const first = deferred();
-		const second = deferred();
+		const first = Promise.withResolvers<void>();
+		const second = Promise.withResolvers<void>();
 		const requests = [first, second];
 		const sync = createPtySizeSync((size) => {
 			attempts.push(size);
@@ -110,8 +100,8 @@ describe("PTY size synchronization", () => {
 
 	test("coalesces layout changes behind one in-flight resize and sends only the newest", async () => {
 		const attempts: PtyGrid[] = [];
-		const first = deferred();
-		const second = deferred();
+		const first = Promise.withResolvers<void>();
+		const second = Promise.withResolvers<void>();
 		const requests = [first, second];
 		const sync = createPtySizeSync((size) => {
 			attempts.push(size);

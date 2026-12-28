@@ -3,11 +3,11 @@ import { currentTranslator } from "@thinkrail/locales/react";
 import type { ResourceRenderer, ReviewThread } from "../../registry";
 import { registerResourceRenderer, resolveRenderers } from "../../registry";
 import { placedRegionThreadIds } from "../regionReview";
+import { visualDiffViewState } from "../VisualDiff";
 import { imageRenderer } from ".";
 import {
 	clampImageZoom,
 	formatByteLength,
-	imageDiffViewState,
 	imageSourceUrl,
 	imageViewState,
 	nextWheelZoom,
@@ -93,8 +93,8 @@ test("image zoom state is bounded and defaults to 2-up diffs", () => {
 	expect(clampImageZoom(0)).toBe(0.1);
 	expect(nextWheelZoom(1, -100)).toBeGreaterThan(1);
 	expect(imageViewState({ mode: "zoom", zoom: 2 })).toEqual({ mode: "zoom", zoom: 2 });
-	expect(imageDiffViewState(undefined)).toBe("2-up");
-	expect(imageDiffViewState({ mode: "onion" })).toBe("onion");
+	expect(visualDiffViewState(undefined)).toBe("2-up");
+	expect(visualDiffViewState({ mode: "onion" })).toBe("onion");
 	expect(formatByteLength(currentTranslator(), 1536)).toBe("1.5 KB");
 });
 

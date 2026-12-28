@@ -10,6 +10,13 @@ const onDisk = (path: string): string => (existsSync(path) ? readFileSync(path, 
 export const isStale = ({ path, content }: GeneratedFile): boolean =>
 	normalizeEol(onDisk(path)) !== normalizeEol(content);
 
+export function exitOnErrors(label: string, errors: string[]): void {
+	if (errors.length === 0) return;
+	console.error(`${label}: invalid source (${errors.length})`);
+	for (const e of errors) console.error(`  - ${e}`);
+	process.exit(1);
+}
+
 export function writeOrCheck({
 	label,
 	version,

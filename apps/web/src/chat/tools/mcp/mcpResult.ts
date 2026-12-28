@@ -4,14 +4,11 @@ import type {
 	McpToolDetails,
 } from "@thinkrail/contracts";
 import { resultText } from "@thinkrail/extension-api/web";
+import { isRecord } from "@/lib";
 
 export const MCP_TOOL_PREFIX = "mcp__";
 
 type JsonRecord = Record<string, unknown>;
-
-export function isRecord(value: unknown): value is JsonRecord {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const stringOf = (value: unknown): string | undefined =>
 	typeof value === "string" ? value : undefined;

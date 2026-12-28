@@ -3581,7 +3581,7 @@ test("updateWorkspace applies the pushed snapshot by id, keeping the computed di
 });
 
 test("a list asked without stats keeps each row's known diffStats; any other list replaces them", () => {
-	const { diffStats: _none, ...listed } = { ...pushedWorkspace(), diffStats: undefined };
+	const listed = pushedWorkspace();
 	const counted = { ...pushedWorkspace({ name: "old name" }), diffStats: { added: 3, removed: 1 } };
 	useAppStore.setState({ workspaces: { p1: [counted] } });
 	useAppStore.getState().setWorkspaces("p1", [listed], { withoutStats: true });
@@ -3593,7 +3593,7 @@ test("a list asked without stats keeps each row's known diffStats; any other lis
 });
 
 test("a stats reply sets or clears diffStats for the rows it returns and touches nothing else", () => {
-	const { diffStats: _none, ...omitted } = { ...pushedWorkspace(), diffStats: undefined };
+	const omitted = pushedWorkspace();
 	const other = { ...pushedWorkspace({ id: "w-other" }), diffStats: { added: 9, removed: 9 } };
 	useAppStore.setState({
 		workspaces: { p1: [{ ...pushedWorkspace(), diffStats: { added: 3, removed: 1 } }, other] },
@@ -3702,7 +3702,6 @@ test("applyWorkspaceRemoved restores the most-recent workspace across projects",
 				navigationClockByGroup: { center: 0 },
 			},
 		},
-		toasts: [],
 	});
 
 	useAppStore.getState().applyWorkspaceRemoved("p1", "w1");
@@ -3766,7 +3765,6 @@ test("applyWorkspaceRemoved drops the row, clears its tabs, and returns the acti
 		closedChatsByWorkspace: {
 			w1: [{ sessionId: "removed-chat", title: "Removed", closedAt: 1 }],
 		},
-		toasts: [],
 	});
 	let cleanupSubscriberAttempted = false;
 	const unsubscribe = useAppStore.subscribe((state, previous) => {
@@ -3852,7 +3850,6 @@ test("applyWorkspaceRemoved on a non-active workspace drops the row silently (no
 		workspaces: { p1: [pushedWorkspace(), keep] },
 		activeWorkspaceId: "other",
 		workspaceSelectionHistory: ["other", "w1"],
-		toasts: [],
 	});
 
 	useAppStore.getState().applyWorkspaceRemoved("p1", "w1");
@@ -3870,7 +3867,6 @@ test("applyWorkspaceRemoved drops the removed workspace's cached spec graph", ()
 		workspaces: { p1: [pushedWorkspace(), keep] },
 		activeWorkspaceId: "other",
 		specsByWorkspace: { w1: [], other: [] },
-		toasts: [],
 	});
 
 	useAppStore.getState().applyWorkspaceRemoved("p1", "w1");
@@ -3884,7 +3880,6 @@ test("files tree state keeps per-workspace folders and scroll, and drops a remov
 	useAppStore.setState({
 		filesTreeByWorkspace: {},
 		fileClipboard: { workspaceId: "w1", path: "src/a.ts" },
-		removedWorkspaceIds: nullProto<Record<string, true>>(),
 		workspaces: { p1: [pushedWorkspace()] },
 	});
 	const view = () => selectFilesTreeView(useAppStore.getState(), "w1");
@@ -3917,7 +3912,6 @@ test("files tree state keeps per-workspace folders and scroll, and drops a remov
 test("revealInFiles expands every ancestor folder and records the revealed file", () => {
 	useAppStore.setState({
 		filesTreeByWorkspace: {},
-		removedWorkspaceIds: nullProto<Record<string, true>>(),
 	});
 	useAppStore.getState().setFilesTreeExpanded("w1", ["docs"], true);
 	useAppStore.getState().revealInFiles("w1", "src/auth/login.ts");
@@ -3933,8 +3927,6 @@ test("revealFolderInFiles shows the folder in All files without touching the act
 		filesTreeByWorkspace: {},
 		filesMode: "changed",
 		filesRevealRequest: null,
-		layoutIntents: [],
-		removedWorkspaceIds: nullProto<Record<string, true>>(),
 	});
 	useAppStore.getState().revealFolderInFiles("w1", "src/auth");
 	const state = useAppStore.getState();
@@ -3961,7 +3953,6 @@ test("a pending folder reveal is dropped once another workspace becomes active",
 		workspaces: { p1: [pushedWorkspace(), other] },
 		activeWorkspaceId: "w1",
 		filesRevealRequest: null,
-		removedWorkspaceIds: nullProto<Record<string, true>>(),
 	});
 	useAppStore.getState().revealFolderInFiles("w1", "src");
 	useAppStore.getState().activateWorkspace(pushedWorkspace());
@@ -4039,9 +4030,7 @@ test("requestChangesView / requestSpecView pair independent path requests with r
 		path: ".thinkrail/context/TASK-x.md",
 		navigation: null,
 	});
-	expect(
-		s.layoutIntents.map(({ kind, workspaceId, ...intent }) => ({ kind, workspaceId, ...intent })),
-	).toMatchObject([
+	expect(s.layoutIntents).toMatchObject([
 		{ kind: "reveal-tool", workspaceId: "w1", tool: "files" },
 		{ kind: "reveal-tool", workspaceId: "w1", tool: "specs" },
 	]);

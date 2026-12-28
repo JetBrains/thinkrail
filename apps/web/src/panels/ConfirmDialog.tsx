@@ -17,7 +17,6 @@ export function ConfirmDialog({
 	title,
 	description,
 	confirmLabel,
-	cancelLabel,
 	destructive = false,
 	confirmTestId,
 	onConfirm,
@@ -28,7 +27,6 @@ export function ConfirmDialog({
 	title: string;
 	description?: ReactNode;
 	confirmLabel?: string;
-	cancelLabel?: string;
 	destructive?: boolean;
 	confirmTestId?: string;
 	onConfirm: () => void;
@@ -62,7 +60,7 @@ export function ConfirmDialog({
 				</DialogHeader>
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
-						{cancelLabel ?? t("common.cancel")}
+						{t("common.cancel")}
 					</Button>
 					<Button
 						variant={destructive ? "destructive" : "primary"}

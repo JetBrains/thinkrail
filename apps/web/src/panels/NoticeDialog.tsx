@@ -16,17 +16,13 @@ export function NoticeDialog({
 	onOpenChange,
 	title,
 	description,
-	dismissLabel,
-	tone = "error",
-	testId = "notice-dialog",
+	testId,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	title: string;
 	description?: ReactNode;
-	dismissLabel?: string;
-	tone?: "error" | "info";
-	testId?: string;
+	testId: string;
 }) {
 	const t = useT();
 	return (
@@ -34,16 +30,14 @@ export function NoticeDialog({
 			<DialogContent size="xs" hideClose data-testid={testId}>
 				<DialogHeader>
 					<div className="flex items-center gap-8">
-						{tone === "error" ? (
-							<TriangleAlert className="size-16 shrink-0 text-feedback-error" />
-						) : null}
+						<TriangleAlert className="size-16 shrink-0 text-feedback-error" />
 						<DialogTitle>{title}</DialogTitle>
 					</div>
 					{description ? <DialogDescription>{description}</DialogDescription> : null}
 				</DialogHeader>
 				<DialogFooter>
 					<Button data-testid="notice-dismiss" onClick={() => onOpenChange(false)}>
-						{dismissLabel ?? t("panels.noticeDialog.ok")}
+						{t("panels.noticeDialog.ok")}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

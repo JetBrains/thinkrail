@@ -3,7 +3,7 @@ import {
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
 	type JbcentralQuotaSnapshot,
 } from "@thinkrail/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import {
@@ -88,6 +88,7 @@ export function JbcentralQuotaTopbar() {
 		};
 	}, [centralConnected, connectionStatus, enabled, refreshSeconds, visible]);
 
-	const retry = useCallback(() => pollingRef.current?.retry(), []);
-	return <JbcentralQuotaIndicator snapshot={snapshot} onRetry={retry} />;
+	return (
+		<JbcentralQuotaIndicator snapshot={snapshot} onRetry={() => pollingRef.current?.retry()} />
+	);
 }

@@ -2193,7 +2193,7 @@ a project picker, the prompt hero, and the reused
   the add-task input (a hover `+ Add a task` hint) to bootstrap the plan. A **`Done` section**
   (`plan-done-section`, always expanded — the page is the review trail) holds the completed groups then
   done loose. Both blocks share ONE `PLAN_CARD_CLASS` card shape with a `glyph + title` header — Session
-  (`CircleDot`), Done (`CircleCheck`, via `PlanCardSection`) — so the plan reads as one consistent card
+  (`CircleDot`), Done (`CircleCheck`) — so the plan reads as one consistent card
   stack. **Heading scale (top-down, no inversion):** page title `tr-heading-sm` → card + group-task
   headings `tr-title-dialog` (14/600) → item titles `tr-title-section` (14/500) → metadata
   `tr-text-metadata` — a group heading is never smaller than the items it holds. The Now block header carries the plan page's **add-task control**

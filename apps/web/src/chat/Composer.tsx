@@ -374,7 +374,7 @@ interface ComposerProps {
 	onAbort: () => void;
 	onEnterTranscript?: () => void;
 	onShiftTabOut?: () => boolean;
-	onScrollTranscript?: (direction: -1 | 1) => void;
+	onScrollTranscript: (direction: -1 | 1) => void;
 	onHistoryOpen?: () => void;
 	onPickTemplate?: (name: string) => void;
 	onManageTemplates?: () => void;
@@ -872,12 +872,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			e.preventDefault();
 			return;
 		}
-		if (
-			onScrollTranscript &&
-			fixed &&
-			(e.key === "PageUp" || e.key === "PageDown") &&
-			!e.shiftKey
-		) {
+		if (fixed && (e.key === "PageUp" || e.key === "PageDown") && !e.shiftKey) {
 			e.preventDefault();
 			onScrollTranscript(e.key === "PageUp" ? -1 : 1);
 			return;

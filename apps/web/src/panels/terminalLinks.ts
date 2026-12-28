@@ -155,10 +155,7 @@ export function createTerminalLinkProvider(options: TerminalLinkProviderOptions)
 		}
 		const misses = paths.filter((path) => !resolutions.has(path));
 		if (misses.length > 0) {
-			const answered = options.resolve(misses).then(
-				(targets) => targets,
-				(): TerminalPathTarget[] => [],
-			);
+			const answered = options.resolve(misses).catch((): TerminalPathTarget[] => []);
 			for (const [index, path] of misses.entries()) {
 				resolutions.set(path, {
 					at,

@@ -106,16 +106,10 @@ export interface ChatPageProps {
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
 	collapse?: SwitchControl | undefined;
-	repeatHints?: RepeatHintsControl | undefined;
+	repeatHints?: SwitchControl | undefined;
 }
 
 export interface SwitchControl {
-	enabled: boolean;
-	onChange: (enabled: boolean) => void;
-	reset: SettingsReset;
-}
-
-export interface RepeatHintsControl {
 	enabled: boolean;
 	onChange: (enabled: boolean) => void;
 	reset: SettingsReset;

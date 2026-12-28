@@ -138,10 +138,8 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 						title={t("review.panel.clearTitle")}
 						description={t("review.panel.clearDescription")}
 						confirmLabel={t("review.panel.clear")}
-						destructive
 						confirmTestId="review-clear-confirm"
 						onConfirm={() => void clearReview()}
-						align="end"
 					>
 						<IconTooltip label={t("review.panel.clearTooltip")} wrapTrigger>
 							<PopoverTrigger asChild>
@@ -466,10 +464,8 @@ function CommentRow({
 							onOpenChange={setConfirmDelete}
 							title={t("review.panel.deleteTitle")}
 							confirmLabel={t("common.delete")}
-							destructive
 							confirmTestId="review-comment-delete-confirm"
 							onConfirm={() => void removeDraft()}
-							align="end"
 						>
 							<IconTooltip label={t("review.comment.deleteDraft")} wrapTrigger>
 								<PopoverTrigger asChild>

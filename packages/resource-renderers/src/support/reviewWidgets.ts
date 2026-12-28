@@ -3,7 +3,7 @@ import { buttonDataAttributes, buttonVariants } from "@thinkrail/ui/button";
 import * as monaco from "monaco-editor/editor/editor.api.js";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReviewThread } from "../registry";
+import { type ReviewThread, threadLineRange } from "../registry";
 import { commentLines } from "./commentLines";
 import { emitChangedZones } from "./reviewZoneEmit";
 
@@ -28,15 +28,6 @@ export interface MonacoReviewZoneState {
 
 function cardMaxWidth(codeEditor: monaco.editor.ICodeEditor): number {
 	return Math.max(280, Math.min(CARD_MAX_WIDTH, codeEditor.getLayoutInfo().contentWidth - 24));
-}
-
-export function threadLineRange(
-	thread: ReviewThread,
-): { startLine: number; endLine: number } | null {
-	const range = thread.anchor.selectors.find((selector) => selector.kind === "lineRange");
-	return range?.kind === "lineRange"
-		? { startLine: range.startLine, endLine: range.endLine }
-		: null;
 }
 
 export function applyReviewDecorations(

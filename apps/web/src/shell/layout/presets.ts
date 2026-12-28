@@ -361,16 +361,6 @@ export function captureWorkbenchPreset(
 	id: string,
 	name: string,
 ): LayoutPreset {
-	const center = (node: WorkbenchCenterNode): LayoutPresetCenterNode =>
-		node.kind === "group"
-			? { kind: "group", id: node.id }
-			: {
-					kind: "split",
-					id: node.id,
-					direction: node.direction,
-					weights: node.weights,
-					children: [center(node.children[0]), center(node.children[1])],
-				};
 	const groups = (values: readonly WorkbenchAuxiliaryGroup[]) =>
 		values.map((group) => ({
 			id: group.id,
@@ -381,7 +371,7 @@ export function captureWorkbenchPreset(
 	return {
 		id,
 		name,
-		center: center(frame.center),
+		center: frame.center,
 		left: {
 			visible: frame.left.visible,
 			width: frame.left.width,

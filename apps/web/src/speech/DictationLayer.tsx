@@ -16,11 +16,17 @@ import { createPortal } from "react-dom";
 import { toast, useAppStore } from "@/store";
 import { getTransport } from "@/transport";
 import { micAvailability } from "./capture";
-import { dictatingElement, startDictation, stopDictation, useDictatingElement } from "./control";
+import {
+	dictatingElement,
+	ownerOf,
+	startDictation,
+	stopDictation,
+	useDictatingElement,
+} from "./control";
 import { dictation, useDictationSnapshot } from "./dictation";
 import { dictationFieldOf } from "./field";
 import { dictationShortcutLabel, installDictationChord, installDictationEscape } from "./hotkey";
-import { BLOCKED_LABEL, speechErrorKey, UNAVAILABLE_LABEL } from "./labels";
+import { BLOCKED_LABEL, megabytes, speechErrorKey, UNAVAILABLE_LABEL } from "./labels";
 import { type MicState, micState } from "./micState";
 import type { DictationError, DictationPhase } from "./session";
 
@@ -43,10 +49,6 @@ function cancelInstall(): void {
 	void getTransport()
 		.request("speech.cancelInstall", {})
 		.catch(() => {});
-}
-
-function megabytes(bytes: number): string {
-	return String(Math.max(1, Math.round(bytes / 1_000_000)));
 }
 
 function insideLayer(target: EventTarget | null): boolean {
@@ -171,19 +173,6 @@ const COMPOSER = "[data-dictation-fallback]";
 
 /** A chat composer's resting mic, or the one that follows focus to any other field. */
 type MicAnchor = "composer" | "field";
-const fieldKeys = new WeakMap<HTMLElement, string>();
-let nextFieldKey = 0;
-
-function fieldKey(field: HTMLElement): string {
-	let key = fieldKeys.get(field);
-	if (!key) {
-		nextFieldKey += 1;
-		key = `mic-${nextFieldKey}`;
-		fieldKeys.set(field, key);
-	}
-	return key;
-}
-
 function isComposer(field: HTMLElement): boolean {
 	return field.matches(COMPOSER);
 }
@@ -331,7 +320,7 @@ function ActiveDictationLayer() {
 
 	const mic = (target: HTMLElement, kind: MicAnchor, following: boolean) => (
 		<FieldMic
-			key={kind === "field" ? kind : fieldKey(target)}
+			key={kind === "field" ? kind : ownerOf(target)}
 			field={target}
 			kind={kind}
 			following={following}

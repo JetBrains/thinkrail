@@ -47,6 +47,7 @@ const render = (
 				onChange={() => {}}
 				onSave={() => {}}
 				onDiscard={() => {}}
+				onRetry={() => {}}
 			/>
 		</TooltipProvider>,
 	);
@@ -118,21 +119,9 @@ test("the whole form is locked while a save is in flight, so no edit can be over
 
 test("loading renders nothing and failure renders a notice with Retry", () => {
 	expect(render("loading")).toBe("");
-	expect(render("failed")).toContain('data-testid="settings-environment-failed"');
-	const retry = renderToStaticMarkup(
-		<EnvironmentForm
-			status="failed"
-			draft={{ agentDir: "", vars: [] }}
-			issues={NO_ISSUES}
-			saving={false}
-			saveFailed={false}
-			onChange={() => {}}
-			onSave={() => {}}
-			onDiscard={() => {}}
-			onRetry={() => {}}
-		/>,
-	);
-	expect(retry).toContain('data-testid="settings-environment-retry"');
+	const failed = render("failed");
+	expect(failed).toContain('data-testid="settings-environment-failed"');
+	expect(failed).toContain('data-testid="settings-environment-retry"');
 });
 
 test("the draft drops blank rows and maps server issue indexes back to rows", () => {
@@ -247,6 +236,7 @@ test("Esc in an edited field reverts that field and is consumed; in a clean fiel
 		onChange: () => {},
 		onSave: () => {},
 		onDiscard: () => {},
+		onRetry: () => {},
 	};
 	const value = pressEscape(props, "settings-environment-var-value");
 	expect(value.prevented).toBe(true);

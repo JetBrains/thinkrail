@@ -6,7 +6,7 @@ const owners = new WeakMap<HTMLElement, string>();
 let nextOwner = 0;
 let active: { owner: string; element: HTMLElement; release: () => void } | null = null;
 
-function ownerOf(element: HTMLElement): string {
+export function ownerOf(element: HTMLElement): string {
 	let owner = owners.get(element);
 	if (!owner) {
 		nextOwner += 1;

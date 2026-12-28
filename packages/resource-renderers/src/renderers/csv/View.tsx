@@ -14,6 +14,7 @@ import {
 	type CsvRow,
 	type CsvSelection,
 	csvSelectionDraft,
+	isCellSelected,
 	parseCsv,
 	placedTableThreadIds,
 	sniffDelimiter,
@@ -21,15 +22,6 @@ import {
 } from "./csvModel";
 
 const NO_THREADS: ReadonlySet<string> = new Set();
-
-function selected(selection: CsvSelection | null, row: number, col: number): boolean {
-	if (!selection) return false;
-	const firstRow = Math.min(selection.anchor.row, selection.focus.row);
-	const lastRow = Math.max(selection.anchor.row, selection.focus.row);
-	const firstCol = Math.min(selection.anchor.col, selection.focus.col);
-	const lastCol = Math.max(selection.anchor.col, selection.focus.col);
-	return row >= firstRow && row <= lastRow && col >= firstCol && col <= lastCol;
-}
 
 export default function CsvView({
 	resource,
@@ -113,7 +105,7 @@ export default function CsvView({
 	};
 	const renderCell = (row: CsvRow, col: number, header: boolean) => {
 		const entries = threadsByCell.get(`${row.index}:${col}`) ?? [];
-		const active = selected(selection, row.index, col);
+		const active = isCellSelected(selection, row.index, col);
 		const className = [
 			"relative min-w-96 max-w-[360px] border border-border-muted px-8 py-4 text-left align-top tr-code-text text-text-default",
 			header ? "bg-container-header-bg" : "bg-container-workspace-bg",

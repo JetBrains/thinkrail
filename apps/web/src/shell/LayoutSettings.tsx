@@ -656,7 +656,6 @@ function PresetsGroup() {
 				confirmTestId="layout-apply-confirm"
 				onConfirm={() => {
 					if (applying) apply(applying);
-					setApplying(null);
 				}}
 			/>
 			<ConfirmDialog
@@ -673,7 +672,6 @@ function PresetsGroup() {
 				confirmTestId="layout-delete-confirm"
 				onConfirm={() => {
 					if (deleting) remove(deleting);
-					setDeleting(null);
 				}}
 			/>
 		</SettingsGroup>

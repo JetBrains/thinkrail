@@ -1,18 +1,14 @@
 import type { LineSpan } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { structuredPatch } from "diff";
-import type { AnchorDraft } from "../../registry";
+import { draftLineLabel, type HunkActions } from "../../registry";
 
 export interface ChangeBlock {
 	original: LineSpan;
 	modified: LineSpan;
 }
 
-export interface AskAgentRequest {
-	draft: AnchorDraft;
-	initialText: string;
-	notice?: string;
-}
+type AskAgentRequest = ReturnType<HunkActions["askAgent"]>;
 
 export function computeChangeBlocks(
 	original: string,
@@ -104,11 +100,7 @@ export function createAskAgentRequest(block: ChangeBlock, modifiedText: string):
 	return {
 		draft: {
 			selectors: lineRange ? [lineRange, hunk] : [hunk],
-			label: lineRange
-				? lineRange.startLine === lineRange.endLine
-					? `L${lineRange.startLine}`
-					: `L${lineRange.startLine}–${lineRange.endLine}`
-				: "file",
+			label: lineRange ? draftLineLabel(lineRange.startLine, lineRange.endLine) : "file",
 		},
 		initialText: "Please revise this change: ",
 		...(block.modified.count === 0 ? { notice: t("viewer.hunk.removedLinesNotice") } : {}),

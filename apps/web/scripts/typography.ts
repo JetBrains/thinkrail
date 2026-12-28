@@ -35,7 +35,7 @@ export interface Style {
 export interface Typography {
 	$schema: string;
 	metadata: { version: string; cssVarPrefix: string; classPrefix: string };
-	fontFamilies: Record<string, FontFamily | StyleRef>;
+	fontFamilies: Record<string, FontFamily>;
 	fontWeights: Record<string, number>;
 	fontWeightOffset: { exclude: string[] };
 	fontSizes: Record<string, number>;
@@ -80,24 +80,17 @@ export function resolveStyle(t: Typography, id: string): Style {
 export function resolveFamily(t: Typography, id: string): FontFamily {
 	const entry = t.fontFamilies?.[id];
 	if (!entry) throw new Error(`unknown font family '${id}'`);
-	if (!isRef(entry)) return entry;
-	const target = t.fontFamilies?.[entry.$ref];
-	if (!target) throw new Error(`fontFamilies.${id}: $ref to unknown family '${entry.$ref}'`);
-	if (isRef(target))
-		throw new Error(
-			`fontFamilies.${id}: $ref to '${entry.$ref}', which is itself a reference (chains are invalid)`,
-		);
-	return target;
+	return entry;
 }
 
 export function isUserSelectable(t: Typography, id: string): boolean {
 	const entry = t.fontFamilies?.[id];
-	return entry !== undefined && !isRef(entry) && entry.userSelectable === true;
+	return entry?.userSelectable === true;
 }
 
 export function familyLigatures(t: Typography, id: string): FontFamily["ligatures"] {
 	const entry = t.fontFamilies?.[id];
-	return entry && !isRef(entry) ? entry.ligatures : undefined;
+	return entry?.ligatures;
 }
 
 export const CODE_SIZE = "code";
@@ -125,9 +118,7 @@ function declaredDependencies(): Set<string> {
 }
 
 export function renderFontsCss(t: Typography): string {
-	const imports = Object.values(t.fontFamilies ?? {})
-		.filter((f): f is FontFamily => !isRef(f))
-		.flatMap((f) => f.selfHosted ?? []);
+	const imports = Object.values(t.fontFamilies ?? {}).flatMap((f) => f.selfHosted ?? []);
 	return `${FONTS_HEADER(t.metadata.version)}${imports.map((i) => `@import "${i}";`).join("\n")}\n`;
 }
 
@@ -257,13 +248,6 @@ export function validate(t: Typography): string[] {
 			if (!ID.test(id)) fail(`${group}.${id}: invalid token id`);
 	}
 	for (const [id, f] of Object.entries(t.fontFamilies ?? {})) {
-		if (isRef(f)) {
-			if (Object.keys(f).length > 1)
-				fail(`fontFamilies.${id}: a $ref may not carry other properties`);
-			if (!(f.$ref in (t.fontFamilies ?? {})))
-				fail(`fontFamilies.${id}: $ref to unknown family '${f.$ref}'`);
-			continue;
-		}
 		if (!Array.isArray(f.stack) || f.stack.length === 0) fail(`fontFamilies.${id}: empty stack`);
 		if (f.kind !== "proportional" && f.kind !== "monospace") fail(`fontFamilies.${id}: bad kind`);
 		if (f.userSelectable !== undefined && typeof f.userSelectable !== "boolean")
@@ -279,22 +263,13 @@ export function validate(t: Typography): string[] {
 		}
 	}
 	const claimed = new Set(
-		Object.values(t.fontFamilies ?? {})
-			.filter((f): f is FontFamily => !isRef(f))
-			.flatMap((f) => (f.selfHosted ?? []).map(packageRoot)),
+		Object.values(t.fontFamilies ?? {}).flatMap((f) => (f.selfHosted ?? []).map(packageRoot)),
 	);
 	for (const dep of declaredDependencies()) {
 		if (/fontsource/.test(dep) && !claimed.has(dep)) {
 			fail(`${dep} is installed but no fontFamily declares it in selfHosted`);
 		}
 	}
-	if (errors.length > 0) return errors;
-	for (const id of Object.keys(t.fontFamilies ?? {}))
-		try {
-			resolveFamily(t, id);
-		} catch (e) {
-			fail(`fontFamilies.${id}: ${(e as Error).message}`);
-		}
 	if (errors.length > 0) return errors;
 	for (const [id, w] of Object.entries(t.fontWeights ?? {}))
 		if (!Number.isInteger(w) || w < 100 || w > 900) fail(`fontWeights.${id}: out of range`);
@@ -321,18 +296,14 @@ export function validate(t: Typography): string[] {
 	if (Object.keys(t.proseSystems ?? {}).length === 0) fail("proseSystems must not be empty");
 	if (errors.length > 0) return errors;
 
-	const rawEntries: [string, Style | StyleRef][] = [
-		...Object.entries(t.textStyles ?? {}).flatMap(([group, styles]) =>
-			Object.entries(styles).map(
-				([name, entry]) => [`${group}.${name}`, entry] as [string, Style | StyleRef],
-			),
+	const rawEntries: [string, Style | StyleRef][] = Object.entries({
+		...t.textStyles,
+		...t.proseSystems,
+	}).flatMap(([group, styles]) =>
+		Object.entries(styles).map(
+			([name, entry]) => [`${group}.${name}`, entry] as [string, Style | StyleRef],
 		),
-		...Object.entries(t.proseSystems ?? {}).flatMap(([system, styles]) =>
-			Object.entries(styles).map(
-				([name, entry]) => [`${system}.${name}`, entry] as [string, Style | StyleRef],
-			),
-		),
-	];
+	);
 	for (const [id, entry] of rawEntries) {
 		if (!isRef(entry)) continue;
 		if (Object.keys(entry).length > 1) fail(`${id}: a $ref may not carry other properties`);

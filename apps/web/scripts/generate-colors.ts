@@ -1,15 +1,10 @@
 #!/usr/bin/env bun
 import { type Colors, GENERATED_CSS_PATH, loadColors, renderCss, validate } from "./colors";
-import { writeOrCheck } from "./generatedFiles";
+import { exitOnErrors, writeOrCheck } from "./generatedFiles";
 
 const colors: Colors = loadColors();
 
-const errors = validate(colors);
-if (errors.length > 0) {
-	console.error(`colors: invalid source (${errors.length})`);
-	for (const e of errors) console.error(`  - ${e}`);
-	process.exit(1);
-}
+exitOnErrors("colors", validate(colors));
 
 writeOrCheck({
 	label: "colors",

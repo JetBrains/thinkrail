@@ -2,8 +2,8 @@ import { RiArrowRightSLine as ChevronRight } from "@remixicon/react";
 import type { McpResultSummary } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
+import { isRecord } from "@/lib";
 import { useFold } from "../../foldState";
-import { isRecord } from "./mcpResult";
 
 const CHILD_LIMIT = 100;
 const SMALL_TREE_NODES = 40;

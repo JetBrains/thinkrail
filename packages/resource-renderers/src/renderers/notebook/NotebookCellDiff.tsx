@@ -6,9 +6,10 @@ import { usePierrePlain } from "../code/PierreProvider";
 import { PlainCode } from "../code/PlainCode";
 import { plainDiffRuns } from "../code/plainRuns";
 import type { Size } from "../regionReview";
+import { SvgFrame } from "../svg/SvgFrame";
 import { svgIntrinsicSize } from "../svg/svgDocument";
 import { VisualDiff, type VisualDiffSide } from "../VisualDiff";
-import { NotebookFrame, NotebookOutputItem, NotebookOutputs } from "./NotebookOutputView";
+import { NotebookOutputItem, NotebookOutputs } from "./NotebookOutputView";
 import { type NotebookCell, type NotebookOutput, notebookOutputText } from "./notebookModel";
 import { buildNotebookSvgDocument, notebookImageDataUrl } from "./outputDocument";
 
@@ -75,7 +76,7 @@ function OutputImage({
 	title: string;
 }) {
 	if (output.mime === "image/svg+xml") {
-		return <NotebookFrame title={title} document={buildNotebookSvgDocument(output.data)} fill />;
+		return <SvgFrame title={title} document={buildNotebookSvgDocument(output.data)} />;
 	}
 	return (
 		<img

@@ -31,3 +31,7 @@ const ERROR_MESSAGE = {
 export function speechErrorKey(code: DictationError): MessageKey {
 	return ERROR_MESSAGE[code];
 }
+
+export function megabytes(bytes: number): string {
+	return String(Math.max(1, Math.round(bytes / 1_000_000)));
+}

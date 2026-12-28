@@ -1,6 +1,6 @@
 import type { ReviewAnchor } from "@thinkrail/contracts";
 import { diffArrays } from "diff";
-import type { AnchorDraft, ReviewThread } from "../../registry";
+import { type AnchorDraft, anchorMissesLines, type ReviewThread } from "../../registry";
 import { scanJson } from "../json/jsonScanner";
 
 export type NotebookCellType = "markdown" | "code" | "raw";
@@ -52,22 +52,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function stringValue(value: unknown): string | null {
+function stringValue(value: unknown, separator = ""): string | null {
 	if (typeof value === "string") return value;
 	if (Array.isArray(value) && value.every((part) => typeof part === "string")) {
-		return value.join("");
-	}
-	return null;
-}
-
-function notebookSource(value: unknown): string | null {
-	return stringValue(value);
-}
-
-function tracebackValue(value: unknown): string | null {
-	if (typeof value === "string") return value;
-	if (Array.isArray(value) && value.every((part) => typeof part === "string")) {
-		return value.join("\n");
+		return value.join(separator);
 	}
 	return null;
 }
@@ -154,7 +142,7 @@ function parseOutput(value: unknown): NotebookOutput | null {
 		return text === null ? null : { kind: "text", outputType: "stream", text: stripAnsi(text) };
 	}
 	if (value.output_type === "error") {
-		const traceback = tracebackValue(value.traceback);
+		const traceback = stringValue(value.traceback, "\n");
 		const name = typeof value.ename === "string" ? value.ename : "Error";
 		const message = typeof value.evalue === "string" ? value.evalue : "";
 		return {
@@ -184,7 +172,7 @@ export function parseNotebook(
 		if (!isRecord(raw) || !node) return null;
 		const type = raw.cell_type;
 		if (type !== "markdown" && type !== "code" && type !== "raw") return null;
-		const source = notebookSource(raw.source);
+		const source = stringValue(raw.source);
 		if (source === null) return null;
 		const id = minor >= 5 && typeof raw.id === "string" && raw.id ? raw.id : undefined;
 		const executionCount =
@@ -244,14 +232,7 @@ export function notebookCellOfAnchor(
 		? (document.cells[Number(indexed[1])] ?? null)
 		: (document.cells.find((candidate) => candidate.ref === selector.ref) ?? null);
 	if (!cell) return null;
-	const lines = anchor.selectors.find((candidate) => candidate.kind === "lineRange");
-	if (
-		lines?.kind === "lineRange" &&
-		(cell.endLine < lines.startLine || cell.startLine > lines.endLine)
-	) {
-		return null;
-	}
-	return cell;
+	return anchorMissesLines(anchor, cell) ? null : cell;
 }
 
 export function placedNotebookThreadIds(

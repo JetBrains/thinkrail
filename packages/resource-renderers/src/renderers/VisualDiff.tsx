@@ -20,6 +20,12 @@ const MODES: readonly { mode: VisualDiffMode; label: MessageKey }[] = [
 ];
 const ALL_MODES = MODES.map(({ mode }) => mode);
 
+export function visualDiffViewState(state: unknown): VisualDiffMode {
+	if (typeof state !== "object" || state === null) return "2-up";
+	const mode = Reflect.get(state, "mode");
+	return ALL_MODES.find((candidate) => candidate === mode) ?? "2-up";
+}
+
 export type VisualDiffNoun = "image" | "vector" | "document" | "page" | "output";
 
 const DIVIDER_LABELS = {

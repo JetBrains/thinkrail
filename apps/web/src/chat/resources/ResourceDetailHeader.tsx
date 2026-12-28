@@ -21,6 +21,7 @@ import {
 	resourceName,
 	resourceState,
 	StateText,
+	startedAt,
 } from "./resourceRow";
 
 export type ResourceDetailSubject =
@@ -66,10 +67,7 @@ function WorkDetailHeader({
 	const state = resourceState(resource);
 	const live = isLiveState(state);
 	const action = actions[actionKey(resource)];
-	const started =
-		resource.kind === "command"
-			? resource.summary.startedAt
-			: Date.parse(resource.summary.createdAt);
+	const started = startedAt(resource);
 	const elapsed = elapsedLabel(t, resource, now);
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
 	const reason =

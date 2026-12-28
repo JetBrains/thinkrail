@@ -1,6 +1,14 @@
+import type { Translator } from "@thinkrail/locales/react";
+
 export interface SourceLineRange {
 	startLine: number;
 	endLine: number;
+}
+
+export function linesLabel(t: Translator, lines: SourceLineRange): string {
+	return lines.startLine === lines.endLine
+		? t("panels.reviewZones.line", { line: lines.startLine })
+		: t("panels.reviewZones.lines", { start: lines.startLine, end: lines.endLine });
 }
 
 interface HastNode {

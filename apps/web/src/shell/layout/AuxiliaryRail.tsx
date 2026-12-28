@@ -190,6 +190,16 @@ export function AuxiliaryRail({
 			</div>
 		) : null;
 	};
+	const separator = (
+		<hr
+			aria-orientation={horizontal ? "vertical" : "horizontal"}
+			data-testid="rail-separator"
+			className={cn(
+				"shrink-0 border-0 bg-border-muted",
+				horizontal ? "mx-2 h-20 w-px" : "my-2 h-px w-20",
+			)}
+		/>
+	);
 	return (
 		<div
 			role="toolbar"
@@ -215,16 +225,7 @@ export function AuxiliaryRail({
 			{clusters.map((cluster, clusterIndex) => (
 				<Fragment key={cluster.key}>
 					{cluster.groupId !== null ? boundary(clusterIndex) : null}
-					{clusterIndex > 0 ? (
-						<hr
-							aria-orientation={horizontal ? "vertical" : "horizontal"}
-							data-testid="rail-separator"
-							className={cn(
-								"shrink-0 border-0 bg-border-muted",
-								horizontal ? "mx-2 h-20 w-px" : "my-2 h-px w-20",
-							)}
-						/>
-					) : null}
+					{clusterIndex > 0 ? separator : null}
 					{cluster.entries.map((entry) => (
 						<div key={entry.key} className="relative flex shrink-0 items-center justify-center">
 							{renderEntry(entry, {
@@ -237,16 +238,7 @@ export function AuxiliaryRail({
 				</Fragment>
 			))}
 			{paneCount === 0 ? boundary(0) : null}
-			{topItems.length > 0 && clusters.length > 0 ? (
-				<hr
-					aria-orientation={horizontal ? "vertical" : "horizontal"}
-					data-testid="rail-separator"
-					className={cn(
-						"shrink-0 border-0 bg-border-muted",
-						horizontal ? "mx-2 h-20 w-px" : "my-2 h-px w-20",
-					)}
-				/>
-			) : null}
+			{topItems.length > 0 && clusters.length > 0 ? separator : null}
 			{topItems.map(renderItem)}
 			{trailing}
 			{footerItems.length > 0 ? (

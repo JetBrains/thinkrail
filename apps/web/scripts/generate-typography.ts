@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { writeOrCheck } from "./generatedFiles";
+import { exitOnErrors, writeOrCheck } from "./generatedFiles";
 import {
 	GENERATED_FONTS_PATH,
 	GENERATED_PATH,
@@ -11,12 +11,7 @@ import {
 
 const typography = loadTypography();
 
-const errors = validate(typography);
-if (errors.length > 0) {
-	console.error(`typography: invalid source (${errors.length})`);
-	for (const e of errors) console.error(`  - ${e}`);
-	process.exit(1);
-}
+exitOnErrors("typography", validate(typography));
 
 writeOrCheck({
 	label: "typography",

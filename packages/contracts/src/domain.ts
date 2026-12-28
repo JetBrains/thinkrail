@@ -910,6 +910,17 @@ export interface McpServerResourceSummary {
 	registered?: true;
 }
 
+export interface StartedWorkspace {
+	workspaceId: string;
+	projectId: string;
+	sessionId: string;
+	name: string;
+	branch: string;
+	baseBranch: string;
+	model: string | null;
+	effort: string;
+}
+
 /** Mirror of pi's `McpToolDetails` as it arrives in `mcp__*` and the three MCP resource tools' results. */
 export interface McpToolDetails {
 	server: string;

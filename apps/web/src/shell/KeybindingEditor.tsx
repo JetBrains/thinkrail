@@ -56,6 +56,7 @@ import {
 	keybindingAreas,
 	resetArea,
 	scopeRuns,
+	shownLabels,
 } from "./keybindingAreas";
 import { commandTitle, entryTitle, scopeText, useKeybindingList } from "./keybindingState";
 import { isDesktopShortcut } from "./shortcutCommands";
@@ -158,14 +159,10 @@ function useKeyboardClaim(active: boolean): void {
 	}, [active]);
 }
 
-function entryLabels(entry: KeybindingEntry): string[] {
-	return [...entry.fixed, ...entry.chords].flatMap(({ label, shown }) => (shown ? [label] : []));
-}
-
 function matchesQuery(t: Translator, entry: KeybindingEntry, needle: string): boolean {
 	return (
 		entryTitle(t, entry).toLocaleLowerCase().includes(needle) ||
-		entryLabels(entry).some((label) => label.toLocaleLowerCase().includes(needle))
+		shownLabels(entry).some((label) => label.toLocaleLowerCase().includes(needle))
 	);
 }
 
@@ -538,7 +535,7 @@ export function KeybindingEditor() {
 	const filtering = keyLabel !== null || needle !== "";
 	const matches = (entry: KeybindingEntry) =>
 		keyLabel !== null
-			? entryLabels(entry).includes(keyLabel)
+			? shownLabels(entry).includes(keyLabel)
 			: needle === "" || matchesQuery(t, entry, needle);
 	const visible = areas
 		.map((area) => ({ area, rows: area.entries.filter(matches) }))

@@ -2,13 +2,12 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { useMemo } from "react";
 import type { DiffSideLabels, ResourceContent, ResourceDiffProps } from "../../registry";
 import { diffContentStamp } from "../reviewComposerState";
-import { sideCaption, VisualDiff, type VisualDiffSide } from "../VisualDiff";
+import { sideCaption, VisualDiff, type VisualDiffSide, visualDiffViewState } from "../VisualDiff";
 import { SvgFrame } from "./SvgFrame";
 import {
 	buildSvgDocument,
 	type SvgThemeTokens,
 	svgByteLength,
-	svgDiffViewState,
 	svgIntrinsicSize,
 } from "./svgDocument";
 import { useSvgTheme } from "./useSvgTheme";
@@ -91,7 +90,7 @@ export default function SvgDiff({
 			modified={modifiedSide}
 			contentStamp={diffContentStamp(original, modified)}
 			onPlacedThreadIds={onPlacedThreadIds}
-			initialMode={svgDiffViewState(viewState)}
+			initialMode={visualDiffViewState(viewState)}
 			onViewState={onViewState}
 			labels={sideLabels}
 		/>

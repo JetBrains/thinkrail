@@ -81,7 +81,7 @@ export type SessionInputState =
 	| {
 			interactionId: string;
 			kind: "dialog";
-			request: Extract<ExtUiRequest, { kind: "select" | "confirm" | "input" | "editor" }>;
+			request: ExtUiDialogRequest;
 	  };
 
 export type SessionCompletion =
@@ -358,6 +358,11 @@ export type ExtUiRequest =
 	| { id: string; sessionId: string; kind: "setEditorText" | "pasteToEditor"; text: string }
 	| { id: string; sessionId: string; kind: "notice"; notice: ProviderWarning }
 	| { id: string; sessionId: string; kind: "dismiss" };
+
+export type ExtUiDialogRequest = Extract<
+	ExtUiRequest,
+	{ kind: "select" | "confirm" | "input" | "editor" }
+>;
 
 export interface ExtUiResponse {
 	id: string;

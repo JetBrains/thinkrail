@@ -81,16 +81,15 @@ export function scrollBeforeStep(
 	view: ReadingSpan,
 	item: ReadingSpan,
 	direction: ReadingDirection,
-	line = READING_LINE,
 ): number {
 	const rest = direction > 0 ? item.bottom - view.bottom : view.top - item.top;
-	return rest > 1 ? direction * Math.min(line, rest) : 0;
+	return rest > 1 ? direction * Math.min(READING_LINE, rest) : 0;
 }
 
-export function stepRevealDelta(view: ReadingSpan, item: ReadingSpan, line = READING_LINE): number {
+export function stepRevealDelta(view: ReadingSpan, item: ReadingSpan): number {
 	if (item.bottom - item.top <= view.bottom - view.top) return revealDelta(view, item);
-	if (item.top > view.bottom - line) return item.top + line - view.bottom;
-	if (item.bottom < view.top + line) return item.bottom - line - view.top;
+	if (item.top > view.bottom - READING_LINE) return item.top + READING_LINE - view.bottom;
+	if (item.bottom < view.top + READING_LINE) return item.bottom - READING_LINE - view.top;
 	return 0;
 }
 

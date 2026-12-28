@@ -1,5 +1,5 @@
 import type { ReviewAnchor } from "@thinkrail/contracts";
-import type { AnchorDraft, ReviewThread } from "../../registry";
+import { type AnchorDraft, anchorMissesLines, type ReviewThread } from "../../registry";
 
 export type JsonNodeType = "object" | "array" | "string" | "number" | "boolean" | "null";
 
@@ -29,7 +29,7 @@ interface ParsedValue {
 	end: number;
 }
 
-function escapePointerSegment(segment: string): string {
+export function escapePointerSegment(segment: string): string {
 	return segment.replaceAll("~", "~0").replaceAll("/", "~1");
 }
 
@@ -264,14 +264,7 @@ export function jsonNodeOfAnchor(anchor: ReviewAnchor, document: JsonDocument): 
 	if (selector?.kind !== "structural") return null;
 	const node = document.nodes.get(selector.ref);
 	if (!node) return null;
-	const lines = anchor.selectors.find((candidate) => candidate.kind === "lineRange");
-	if (
-		lines?.kind === "lineRange" &&
-		(node.endLine < lines.startLine || node.startLine > lines.endLine)
-	) {
-		return null;
-	}
-	return node;
+	return anchorMissesLines(anchor, node) ? null : node;
 }
 
 export function placedJsonThreadIds(

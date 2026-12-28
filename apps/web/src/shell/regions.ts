@@ -101,7 +101,7 @@ export function resolveLanding<T>(lookup: LandingLookup<T>): T | null {
 	);
 }
 
-function firstFocusableIn(container: HTMLElement, selector: string): HTMLElement | null {
+export function firstFocusableIn(container: HTMLElement, selector: string): HTMLElement | null {
 	for (const candidate of container.querySelectorAll<HTMLElement>(selector)) {
 		if (canFocus(candidate)) return candidate;
 	}

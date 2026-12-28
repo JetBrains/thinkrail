@@ -136,8 +136,6 @@ export function useTranscriptSync({
 		const waiting = waitingForIdle.current;
 		if (waiting?.key === needKey) {
 			if (waiting.eventRevision === runtime.eventRevision || runtime.isStreaming) return;
-		} else if (waiting) {
-			waitingForIdle.current = null;
 		}
 		waitingForIdle.current = null;
 		let current = true;

@@ -95,7 +95,7 @@ export function resetArea(
 	);
 }
 
-function shownLabels(entry: KeybindingEntry): string[] {
+export function shownLabels(entry: KeybindingEntry): string[] {
 	const chords = [...entry.fixed, ...entry.chords];
 	return [...new Set(chords.flatMap(({ label, shown }) => (shown ? [label] : [])))];
 }
