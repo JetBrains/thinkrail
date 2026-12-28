@@ -276,7 +276,9 @@ key for the on/off switch and its settings) and must not equal a built-in's `nam
   which pi loads before every inline extension, likewise keeps a tool name it shares with an installed
   extension, and each keeps its other tools ([[submodule-server-extensions]]). Settings and the status
   file list an installed extension's tool only when no built-in or static host tool has its name; such
-  a name is listed as `shadowed` in the status file instead.
+  a name is listed as `shadowed` in the status file instead. **One exception:** an extension that
+  registers `Agent`, `get_subagent_result` or `steer_subagent` replaces ThinkRail's whole sub-agent tool
+  group, like a pi package that does ([[submodule-server-agent]] § Sub-agent tool owner).
 - A load failure (syntax error, throwing top level, missing dependency) is a row state, never a host
   failure. Extensions load individually.
 

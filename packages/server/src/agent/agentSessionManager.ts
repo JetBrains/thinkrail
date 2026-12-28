@@ -66,7 +66,7 @@ import {
 	createBackgroundCommandsExtension,
 } from "pi-background-commands";
 import type { ParentContext } from "pi-delegation";
-import { RECURSION_GUARD_TOOLS, type Subagents } from "pi-subagents";
+import type { Subagents } from "pi-subagents";
 import {
 	interactiveTools,
 	registryExtensionName,
@@ -158,6 +158,13 @@ import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
+import {
+	announceSubagentOwner,
+	availableSubagentTools,
+	foreignSubagentOwner,
+	guardSubagentTools,
+	isSubagentTool,
+} from "./subagentOwner";
 import {
 	assessRespondability,
 	buildToolResponseMessage,
@@ -553,6 +560,8 @@ function stateFromEntry(entry: Entry): SessionState {
 	) {
 		input.blocksTurn = true;
 	}
+	const subagentOwner = foreignSubagentOwner(entry.session);
+	if (subagentOwner !== undefined) state.subagentOwner = subagentOwner;
 	return state;
 }
 
@@ -945,20 +954,25 @@ function subagentsEnabled(workspaceId: string): boolean {
 	}
 }
 
-function isSubagentTool(name: string): boolean {
-	return RECURSION_GUARD_TOOLS.some((toolName) => toolName === name);
+function guardEntrySubagentTools(entry: Entry): void {
+	guardSubagentTools(entry.session, () =>
+		queueMicrotask(() => {
+			if (sessions.get(entry.session.sessionId) === entry && !entry.reloadRunning)
+				applySubagentTools(entry);
+		}),
+	);
 }
 
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
 		.filter((name) => !isSubagentTool(name));
+	const enabled = subagentsEnabled(entry.workspaceId);
 	entry.session.setActiveToolsByName(
-		subagentsEnabled(entry.workspaceId)
-			? [...withoutSubagents, ...RECURSION_GUARD_TOOLS]
-			: withoutSubagents,
+		enabled ? [...withoutSubagents, ...availableSubagentTools(entry.session)] : withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;
+	if (enabled) announceSubagentOwner(entry.session);
 }
 
 export function refreshSubagentTools(workspaceId?: string): void {
@@ -1037,6 +1051,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
+	applySubagentTools(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
 		enabledExtensionMissing(session, disabled) ||
@@ -1256,7 +1271,12 @@ function runGatedReload(entry: Entry): Promise<void> {
 				runner.createContext(),
 			);
 			beforeSessionStart();
-			await entry.session.reload({ beforeSessionStart });
+			await entry.session.reload({
+				beforeSessionStart: () => {
+					beforeSessionStart();
+					guardEntrySubagentTools(entry);
+				},
+			});
 			beforeSessionStart();
 			reloaded = true;
 		} catch (error) {
@@ -1615,6 +1635,7 @@ async function prepareSessionEntry(
 
 	try {
 		watchMcpStatus(sessionId);
+		guardEntrySubagentTools(entry);
 		await session.bindExtensions({
 			mode: "rpc",
 			uiContext: createWebUiContext(sessionId, () => soleRunningToolCall(session)),

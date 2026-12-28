@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 import {
 	SettingsChoice,
 	SettingsGroup,
+	SettingsNotice,
 	SettingsNumberField,
 	SettingsPage,
 	type SettingsReset,
@@ -28,6 +29,7 @@ export function SubagentSettings({
 	globalEnabled,
 	globalLimit,
 	workspace,
+	toolOwner,
 	globalEnabledReset,
 	globalLimitReset,
 	onGlobalEnabledChange,
@@ -40,6 +42,7 @@ export function SubagentSettings({
 	globalEnabled: boolean;
 	globalLimit: number;
 	workspace: Workspace | null;
+	toolOwner?: string | undefined;
 	globalEnabledReset?: SettingsReset | undefined;
 	globalLimitReset?: SettingsReset | undefined;
 	onGlobalEnabledChange: (enabled: boolean) => void;
@@ -69,6 +72,11 @@ export function SubagentSettings({
 			title={t("settings.nav.subagents")}
 			description={t("settings.subagents.description")}
 		>
+			{toolOwner ? (
+				<SettingsNotice variant="info" testId="subagents-tool-owner">
+					{t("settings.subagents.toolOwner", { name: toolOwner })}
+				</SettingsNotice>
+			) : null}
 			<SettingsGroup testId="subagents-global" title={t("settings.subagents.globalHeading")}>
 				<SettingsRow
 					{...settingProps(t, SETTING.subagentsAllow)}

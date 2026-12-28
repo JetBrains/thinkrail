@@ -5174,6 +5174,7 @@
 	"settings.subagents.source.personal": "Персональний",
 	"settings.subagents.source.project": "Проєктний",
 	"settings.subagents.source.useGlobal": "Використовувати глобальне",
+	"settings.subagents.toolOwner": "У відкритих чатах цього робочого простору субагентів надає {{name}}. «Ресурси» та «Зупинити» в ThinkRail можуть на них не діяти. Щоб використовувати субагентів ThinkRail, вимкніть {{name}} і почніть новий чат.",
 	"settings.subagents.workspaceDescription": "{{name}} дотримується глобальних налаштувань, доки ви не зміните значення.",
 	"settings.subagents.workspaceGroup": "Перевизначення для робочого простору",
 	"settings.subagents.workspaceHint": "Перевизначення робочого простору з’являються, коли відкрито робочий простір.",

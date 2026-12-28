@@ -2415,6 +2415,7 @@
 	"settings.subagents.perChat": "Por chat a la vez",
 	"settings.subagents.perChatDescription": "Más subagentes esperan en cola.",
 	"settings.subagents.source.useGlobal": "Usar global",
+	"settings.subagents.toolOwner": "{{name}} proporciona los subagentes en los chats abiertos de este espacio de trabajo. Recursos y Detener de ThinkRail podrían no abarcarlos. Para usar los de ThinkRail, desactiva {{name}} e inicia un chat nuevo.",
 	"settings.subagents.workspaceDescription": "{{name}} sigue los ajustes globales hasta que cambies algún valor.",
 	"settings.subagents.workspaceLimitLabel": "Subagentes por chat en {{name}}",
 	"settings.templates.addStarters": "Añadir plantillas de inicio",

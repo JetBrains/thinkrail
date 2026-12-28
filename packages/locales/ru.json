@@ -5077,6 +5077,7 @@
 	"settings.subagents.source.personal": "Личный",
 	"settings.subagents.source.project": "Проектный",
 	"settings.subagents.source.useGlobal": "Использовать глобальное",
+	"settings.subagents.toolOwner": "В открытых чатах этого рабочего пространства субагентов предоставляет {{name}}. «Ресурсы» и «Остановить» в ThinkRail могут на них не действовать. Чтобы использовать субагентов ThinkRail, отключите {{name}} и начните новый чат.",
 	"settings.subagents.workspaceDescription": "{{name}} использует глобальные настройки, пока вы не измените значение.",
 	"settings.subagents.workspaceGroup": "Настройка рабочей области",
 	"settings.subagents.workspaceHint": "Настройки рабочей области появятся, когда она будет открыта.",
