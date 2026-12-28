@@ -13,7 +13,6 @@ const LANE_COUNT_ENV = "THINKRAIL_E2E_LANE_COUNT";
 
 export interface ArtifactRun {
 	playwrightArgs: string[];
-	/** Lanes this process still has to start; 1 means it runs its own slice. */
 	lanes: number;
 	insideLane: boolean;
 	shard: LaneShard | undefined;
@@ -61,7 +60,6 @@ export function laneEnvironment(
 	};
 }
 
-/** Runs one copy of `script` per lane, each with its own host, ports and state. */
 export async function runArtifactLanes(
 	script: string,
 	{ lanes, playwrightArgs }: ArtifactRun,
