@@ -6,7 +6,7 @@ import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { type KeyboardEvent, useCallback, useEffect } from "react";
 import { useNow } from "@/components/useNow";
 import { resourceTabName } from "@/lib";
-import { SettingsSection, selectLayoutTabPreview, useAppStore } from "@/store";
+import { SettingsSection, selectAllows, selectLayoutTabPreview, useAppStore } from "@/store";
 import { watchMcpWorkspace } from "@/transport";
 import { McpServerDetail } from "./McpServerDetail";
 import { RunModelLabel } from "./ModelEffortLabel";
@@ -75,6 +75,9 @@ export default function ResourceTabBody({
 	const preview = useAppStore((state) => selectLayoutTabPreview(state, workspaceId, tab.id));
 	const connectionGeneration = useAppStore((state) => state.connectionGeneration);
 	const now = useNow();
+	const mayReconnect = useAppStore((state) =>
+		selectAllows(state, "mcp.reconnect", { workspaceId, sessionId: tab.sessionId }),
+	);
 	const { groups, projection } = resources;
 	const rosterSubject = findSubject(groups, tab);
 	const commandLog = useCommandLog(
@@ -110,7 +113,7 @@ export default function ResourceTabBody({
 			onStopSubagent={resources.stopSubagent}
 			renderSubagentModel={renderSubagentModel}
 			onMcpSetEnabled={resources.setMcpEnabled}
-			onMcpReconnect={resources.reconnectMcp}
+			onMcpReconnect={mayReconnect ? resources.reconnectMcp : undefined}
 			onOpenMcpSettings={openMcpSettings}
 		/>
 	) : tab.resource === "subagent" ? (
