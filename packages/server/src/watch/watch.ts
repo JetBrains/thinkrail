@@ -507,10 +507,8 @@ export function ensureWatch(
 				deliver("fsChanged", workspaceId, () =>
 					publish?.({ workspaceId, paths: [], truncated: true, skillChange }),
 				);
-				settleReady(
-					entry,
-					skillChange === "unknown" ? STARTUP_NUDGE : { startupNudge: true, skillChange },
-				);
+				const nudge = { startupNudge: true, skillChange };
+				settleReady(entry, skillChange === "unknown" ? STARTUP_NUDGE : nudge);
 			}, STARTUP_NUDGE_MS);
 		});
 		const gitDir = resolveExternalGitDir(ws.worktreePath);

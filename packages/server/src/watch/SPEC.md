@@ -40,16 +40,14 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   masquerade as a skill edit, while a skill path after the cap is still detected. The **startup nudge** — a
   fresh watcher publishes one synthetic **truncated wildcard** after the platform stream's
   registration window (~750ms), because a write landing inside that window can lose its event forever.
-  Its `skillChange` is decided at that moment, not when the watcher is created. A skill event seen since
-  creation wins, so a client that lost the push still gets it with the replayed answer. Otherwise it is
-  `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
+  Its `skillChange` is decided at that moment. A skill event seen since the watcher was created wins. Otherwise
+  it is `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
   started, and `none` when no chat has loaded any since. For a chat that loaded in between, the project's skill
-  folders and the skill files it holds are checked for anything that changed since the watcher was created:
-  `none` when nothing did (a start alone asks for no reload), `detected` when something did (an edit whose event
-  was lost), `unknown` when that can't be told: something can't be read, the check hits its limit, or a folder
-  or link on the way was moved or replaced (unless something was then written into it). `host` injects this as one seam,
-  `setSkillBaselineResolver`; without it the nudge stays `unknown`. Readiness waits for the
-  check, one second at most.
+  folders and the skills it holds are checked for changes since the watcher was created: `none`, `detected` (an
+  edit whose event was lost), or `unknown` when that can't be told: something can't be read, a chat is still
+  loading, the check hits its limit, or a folder or link on the way was moved or replaced (unless something was
+  then written into it). `host` injects this as one seam, `setSkillBaselineResolver`; without it the nudge stays
+  `unknown`. Readiness waits for loading chats and for the check, a second each at most.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
   resource reload; transcript reads send the preflight but do not wait on it) await the typed
   `workspace.watchReady` host preflight *before* capturing their start-of-load freshness tick, so startup

@@ -32,6 +32,7 @@ const MAX_SCANNED_ENTRIES = 5_000;
 const MAX_FOLDER_BYTES = 256n * 1024n;
 const MAX_SCAN_MS = 1_000;
 const SCAN_BATCH = 32;
+const IGNORE_FILES = [".gitignore", ".ignore", ".fdignore"];
 const MAX_LINKS_ON_ROUTE = 40;
 type IsRecent = (time: bigint) => boolean;
 
@@ -41,12 +42,13 @@ function nullIfMissing(error: NodeJS.ErrnoException): null {
 }
 
 /** Whether anything on the way to a path was moved, relinked, or came and went, which leaves no trace in the path itself. */
-async function routeDisturbed(path: string, isRecent: IsRecent): Promise<boolean> {
+async function routeDisturbed(path: string, isRecent: IsRecent, spent: () => boolean) {
 	let folder = parse(path).root;
 	let links = 0;
 	const steps = path.slice(folder.length).split(sep);
 	// Step by step, as the system resolves it: `..` after a link leaves the link's target, not the link.
 	for (let step = steps.shift(); step !== undefined; step = steps.shift()) {
+		if (spent()) return true;
 		const next = join(folder, step);
 		const stats = await lstat(next, { bigint: true }).catch(nullIfMissing);
 		if (!stats) return isRecent((await lstat(folder, { bigint: true })).ctimeMs);
@@ -73,11 +75,17 @@ async function changedSince(
 	// A file dated in the future is not a fresh edit: its change time would be current.
 	const isRecent = (time: bigint) => time >= since && time <= Date.now() + TIME_SLACK_MS;
 	const seen = new Set<string>();
-	const pending = [...new Set(expected)];
-	for (const root of roots) if (await stat(root).catch(nullIfMissing)) pending.push(root);
+	const known = new Set(expected);
+	const spent = () => known.size > MAX_SCANNED_ENTRIES || Date.now() > deadline;
+	for (const root of roots) if (await stat(root).catch(nullIfMissing)) known.add(root);
+	const pending = [...known];
 	const routes = [...pending];
-	let found = 0;
+	const queue = (path: string) => {
+		if (!known.has(path)) pending.push(path);
+		known.add(path);
+	};
 	while (pending.length > 0) {
+		if (spent()) return "unknown";
 		const batch = pending.splice(0, SCAN_BATCH);
 		const looks = await Promise.all(
 			batch.map(async (path) => {
@@ -88,34 +96,38 @@ async function changedSince(
 				// Loaders stop at a SKILL.md; what they read beside one they ignore is among the loaded files.
 				const skill = stats.isDirectory() ? join(path, "SKILL.md") : null;
 				const declared = skill && (await stat(skill).catch(nullIfMissing))?.isFile();
-				return { path, link, stats, skill: declared ? skill : null };
+				if (!declared) return { path, link, stats, read: [] };
+				const read = [skill];
+				for (const name of IGNORE_FILES) {
+					const file = join(path, name);
+					if (await lstat(file).catch(nullIfMissing)) read.push(file);
+				}
+				return { path, link, stats, read };
 			}),
 		);
 		for (const look of looks) {
 			if (!look) return "detected";
-			const { path, link, stats, skill } = look;
+			const { path, link, stats, read } = look;
 			if ([link, stats].some(({ ctimeMs, mtimeMs }) => isRecent(ctimeMs) || isRecent(mtimeMs)))
 				return "detected";
 			if (link.isSymbolicLink()) routes.push(path);
 			const id = `${stats.dev}:${stats.ino}`;
 			if (!stats.isDirectory() || seen.has(id)) continue;
 			seen.add(id);
-			if (skill) pending.push(skill);
-			else if (stats.size > MAX_FOLDER_BYTES) return "unknown";
+			if (read.length > 0) read.forEach(queue);
+			else if (stats.size > MAX_FOLDER_BYTES || spent()) return "unknown";
 			else {
 				for (const entry of await readdir(path, { withFileTypes: true })) {
 					const hidden = entry.isDirectory() && entry.name.startsWith(".");
-					if (!hidden && entry.name !== "node_modules") pending.push(join(path, entry.name));
-					found++;
+					if (!hidden && entry.name !== "node_modules") queue(join(path, entry.name));
 				}
 			}
-			if (found > MAX_SCANNED_ENTRIES || Date.now() > deadline) return "unknown";
 		}
 	}
 	while (routes.length > 0) {
 		const batch = routes.splice(0, SCAN_BATCH);
-		const disturbed = await Promise.all(batch.map((path) => routeDisturbed(path, isRecent)));
-		if (disturbed.includes(true) || Date.now() > deadline) return "unknown";
+		const disturbed = await Promise.all(batch.map((path) => routeDisturbed(path, isRecent, spent)));
+		if (disturbed.includes(true)) return "unknown";
 	}
 	return "none";
 }
@@ -126,13 +138,13 @@ async function changedSince(
  */
 export function projectSkillBaseline(
 	worktreePath: string,
-): (loadedFiles: readonly string[]) => Promise<WorkspaceSkillChange> {
+): (loaded: readonly string[]) => Promise<WorkspaceSkillChange> {
 	const roots = PROJECT_SKILL_ROOTS.map((root) => join(worktreePath, root));
 	const since = Date.now() - TIME_SLACK_MS;
 	const present = roots.filter((root) => existsSync(root));
-	return (loadedFiles) =>
+	return (loaded) =>
 		Promise.race([
-			changedSince(roots, [...present, ...loadedFiles], since),
+			changedSince(roots, [...present, ...loaded], since),
 			setTimeout<WorkspaceSkillChange>(MAX_SCAN_MS, "unknown", { ref: false }),
 		]);
 }

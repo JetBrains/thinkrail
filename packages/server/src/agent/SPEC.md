@@ -1677,8 +1677,9 @@ re-opened transcripts provider-valid.
   `mayHoldProjectSkills(relativePath)` (the folders a project skill can sit in: an alias folder like
   `.claude` and its `skills/` tree without dot-folders, which pi never scans) /
   `projectSkillBaseline(worktreePath)` (marks the present moment and returns an async check, bounded in entries
-  and time, whether those roots or the given loaded skill files changed since; it goes by file and folder times
-  on them and on the way to them, compared with the host's clock) / `loadedProjectSkillFiles(workspaceId)` /
+  and time, whether those roots or the given loaded skills changed since; it goes by file and folder times
+  on them and on the way to them, compared with the host's clock) / `loadedProjectSkills(workspaceId)`
+  (waits a second for chats still reading theirs, else null) /
   `hasLoadedSession(workspaceId)` (true while a chat of the workspace is loaded or loading);
   `reloadSessionResources(sessionId)` (active-chat reload; throws while the reload gate is blocked) +
   `requestSessionReload(sessionId)` (the deferring variant: `"reloaded"` now or `"deferred"` until the gate

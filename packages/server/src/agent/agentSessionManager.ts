@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
@@ -701,11 +701,24 @@ export function hasLoadedSession(workspaceId: string): boolean {
 	);
 }
 
-export function loadedProjectSkillFiles(workspaceId: string): string[] {
-	return [...sessions.values()]
-		.filter((entry) => entry.workspaceId === workspaceId)
-		.flatMap((entry) => entry.session.resourceLoader.getSkills().skills)
-		.flatMap(({ sourceInfo, filePath }) => (sourceInfo.scope === "project" ? [filePath] : []));
+/** The project skills the workspace's chats hold, as folder or file; null when one is still reading them after a second. */
+export async function loadedProjectSkills(workspaceId: string): Promise<string[] | null> {
+	const deadline = Date.now() + 1_000;
+	// A chat that only runs its start hooks has read its skills already.
+	const bound = () => [...preparingEntries.values()].filter((e) => e.workspaceId === workspaceId);
+	while ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > bound().length) {
+		if (Date.now() > deadline) return null;
+		await Bun.sleep(20);
+	}
+	const paths = new Set<string>();
+	for (const entry of [...sessions.values(), ...bound()]) {
+		if (entry.workspaceId !== workspaceId) continue;
+		for (const { sourceInfo, filePath } of entry.session.resourceLoader.getSkills().skills) {
+			if (sourceInfo.scope !== "project") continue;
+			paths.add(basename(filePath) === "SKILL.md" ? dirname(filePath) : filePath);
+		}
+	}
+	return [...paths];
 }
 
 export function hasBusySession(workspaceId: string): boolean {

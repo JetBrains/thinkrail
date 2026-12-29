@@ -213,6 +213,7 @@ describe("projectSkillBaseline", () => {
 	it("tells an untouched project from one whose skills changed in any way a chat could have read", async () => {
 		const cases: [string, (root: string) => void, WorkspaceSkillChange][] = [
 			["nothing", () => {}, "none"],
+			["an ignore file", (root) => file(join(root, "gone/.gitignore")), "detected"],
 			["a file swapped out and put back", (root) => moveAndBack(skill(root)), "detected"],
 			["a removed skills folder", (root) => rmSync(join(root, ".claude"), rm), "detected"],
 			["a removed link target", (root) => rmSync(join(root, "v1/guide.md")), "unknown"],
@@ -227,13 +228,14 @@ describe("projectSkillBaseline", () => {
 				const future = new Date(Date.now() + 86_400_000);
 				utimesSync(file(skill(root)), future, future);
 				for (const version of ["v1", "v2"]) file(join(root, version, "docs/x"));
-				for (const path of ["v1/guide.md", "gone/SKILL.md"]) file(join(root, path));
+				for (const path of ["v1/guide.md", "gone/SKILL.md", "gone/.gitignore"])
+					file(join(root, path));
 				point(root, "v1/docs");
 				symlinkSync("../../current/../guide.md", join(root, ".claude/skills/linked.md"));
 				symlinkSync("nowhere", join(root, ".claude/skills/dangling"));
 				const check = await settled(root);
 				change(root);
-				return [name, await check([join(root, "gone/SKILL.md")])];
+				return [name, await check([join(root, "gone")])];
 			}),
 		);
 		expect(results).toEqual(cases.map(([name, , expected]) => [name, expected]));
@@ -250,5 +252,7 @@ describe("projectSkillBaseline", () => {
 		const skills = directory(join(root, ".pi/skills"));
 		for (let index = 0; index <= 5_000; index++) writeFileSync(join(skills, `${index}.md`), "");
 		expect(await (await settled(root))([])).toBe("unknown");
+		const loaded = Array.from({ length: 5_001 }, (_, index) => join(root, `${index}`));
+		expect(await projectSkillBaseline(temporaryRoot())(loaded)).toBe("unknown");
 	}, 20_000);
 });

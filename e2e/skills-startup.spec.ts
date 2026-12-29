@@ -36,10 +36,7 @@ test("a chat restored on a fresh watcher asks for no skills reload until a skill
 	const worktree = loadPersistedWorkspaces()[0]?.worktreePath ?? "";
 	seedWorkspaceSession(worktree, {
 		name: "Restored chat",
-		messages: [
-			{ role: "user", text: "hello", timestamp: 1_700_700_000_000 },
-			{ role: "assistant", text: "hi", stopReason: "stop", timestamp: 1_700_700_004_000 },
-		],
+		messages: [{ role: "user", text: "hello", timestamp: 1_700_700_000_000 }],
 	});
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, "Restored chat");
@@ -49,10 +46,8 @@ test("a chat restored on a fresh watcher asks for no skills reload until a skill
 	const skill = join(worktree, ".claude", "skills", "e2e-startup");
 	try {
 		mkdirSync(skill, { recursive: true });
-		writeFileSync(
-			join(skill, "SKILL.md"),
-			"---\nname: e2e-startup\ndescription: e2e demo skill\n---\n\nWritten after the chat opened.\n",
-		);
+		const text = "---\nname: e2e-startup\ndescription: written after the chat opened\n---\n";
+		writeFileSync(join(skill, "SKILL.md"), text);
 		await expect.poll(skillsStale).toBe("true");
 	} finally {
 		rmSync(skill, { recursive: true, force: true });

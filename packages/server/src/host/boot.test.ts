@@ -1,13 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
-import {
-	chmodSync,
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	realpathSync,
-	rmSync,
-	writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -594,11 +587,15 @@ test("a watcher's startup checks the skills only for chats that loaded them afte
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
 	try {
+		const home = await realpath(dir);
 		const workspaces = ["no-chat", "watched-first", "loaded-first"].map((id) => {
-			const worktreePath = join(realpathSync(dir), id);
-			mkdirSync(join(worktreePath, ".git"), { recursive: true });
+			const worktreePath = join(home, id);
+			for (const name of [".git", ".pi"]) mkdirSync(join(worktreePath, name), { recursive: true });
+			writeFileSync(join(worktreePath, ".pi/settings.json"), '{ "skills": ["../tools"] }');
 			return { id, projectId: "p", name: id, branch: "main", worktreePath, baseBranch: "main" };
 		});
+		const project = { id: "p", name: "p", path: join(dir, "no-chat"), piResourceTrust: "granted" };
+		writeFileSync(join(dir, "projects.json"), JSON.stringify([project]));
 		writeFileSync(join(dir, "workspaces.json"), JSON.stringify(workspaces));
 		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
 		const collector = await collectSocket(b.port, "startup");
@@ -613,21 +610,19 @@ test("a watcher's startup checks the skills only for chats that loaded them afte
 					{ cwd: worktreePath, messages: [{ role: "user", text: "hello", timestamp: 1 }] },
 				);
 				const load = () =>
-					request(`load-${workspaceId}`, "session.getMessages", { workspaceId, sessionId });
-				const watch = () =>
-					request(`watch-${workspaceId}`, "workspace.watchReady", { workspaceId });
+					request(`l-${workspaceId}`, "session.getMessages", { workspaceId, sessionId });
+				const watch = () => request(`w-${workspaceId}`, "workspace.watchReady", { workspaceId });
 				if (workspaceId === "loaded-first") {
 					expect((await load()).ok).toBe(true);
 					return (await watch()).result;
 				}
-				// Fresh enough to count as changed, so only a check that ran can answer "detected".
-				const skills = join(worktreePath, ".claude", "skills", "demo");
-				mkdirSync(skills, { recursive: true });
-				writeFileSync(join(skills, "SKILL.md"), "v1\n");
-				if (workspaceId === "no-chat") return (await watch()).result;
-				const [watched, loaded] = await Promise.all([watch(), load()]);
-				expect(loaded.ok).toBe(true);
-				return watched.result;
+				// Fresh enough to count as changed. Only the chat itself knows of the one in tools.
+				const noChat = workspaceId === "no-chat";
+				const skill = join(worktreePath, noChat ? ".claude/skills/demo" : "tools/demo");
+				mkdirSync(skill, { recursive: true });
+				writeFileSync(join(skill, "SKILL.md"), "---\nname: demo\ndescription: demo\n---\n");
+				if (noChat) return (await watch()).result;
+				return (await Promise.all([watch(), load()]))[0].result;
 			}),
 		);
 		expect(results).toEqual([
