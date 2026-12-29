@@ -29,8 +29,8 @@ test("a chat restored on a fresh watcher asks for no skills reload until a skill
 	};
 
 	// What the fixture or an earlier spec wrote must be older than the time slack of the startup check.
-	const folders = [".", ".claude", ".claude/skills", ".claude/skills/e2e-portable"];
-	const written = folders.map((path) => statSync(join(E2E_FIXTURE_REPO, path)).ctimeMs);
+	const skills = join(E2E_FIXTURE_REPO, ".claude", "skills");
+	const written = [skills, join(skills, "e2e-portable")].map((path) => statSync(path).ctimeMs);
 	await expect.poll(() => Date.now() - Math.max(...written)).toBeGreaterThan(3_000);
 	await openFixtureProject(page);
 	const worktree = loadPersistedWorkspaces()[0]?.worktreePath ?? "";

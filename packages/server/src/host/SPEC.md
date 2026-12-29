@@ -219,10 +219,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   rule like `.thinkrail/` silences the agent's docs there (the cost: on Linux an ignored tree there takes
   a watch per folder, as with the recursive watcher, so a big built or unpacked tree belongs elsewhere);
   expose
-  **`workspace.watchReady`** as the typed preflight that awaits a fresh watcher's startup nudge
+  **`workspace.watchReady`** as the typed preflight that awaits a fresh watcher's conservative startup nudge
   before a web skill-loading flow
   captures its baseline and reports whether the watcher was already known ready (the client's replay-safe
-  fallback; its optional `prewarm` flag is forwarded into `watch`'s bounded prewarm-only tier,
+  conservative fallback; its optional `prewarm` flag is forwarded into `watch`'s bounded prewarm-only tier,
   so pre-selection warm-ups never grow the watcher registry unboundedly); plus the **repo-metadata** callback (`setRepoMetaPublisher`) fanned out to **three**
   convergences for a git-metadata write in a watched worktree: `recordWorkspaceHead` (the settled
   lifecycle's commit proxy — stamps activity only when the sha actually moved, see

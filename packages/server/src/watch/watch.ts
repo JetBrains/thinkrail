@@ -388,23 +388,11 @@ function evictExcessPrewarmOnlyWatches(): void {
 	for (const id of prewarmOnlyIds.slice(0, Math.max(0, excess))) stopWatch(id);
 }
 
-function skillBaseline(workspaceId: string, worktreePath: string): SkillCheck | null {
-	try {
-		return resolveSkillBaseline?.(workspaceId, worktreePath) ?? null;
-	} catch (error) {
-		log.warn(`could not read the skills of workspace ${workspaceId}`, error);
-		return null;
-	}
-}
-
-async function startupSkillChange(
-	workspaceId: string,
-	checkSkills: SkillCheck,
-): Promise<WorkspaceSkillChange> {
+async function checkedSkillChange(checkSkills: SkillCheck): Promise<WorkspaceSkillChange> {
 	try {
 		return await checkSkills();
 	} catch (error) {
-		log.warn(`could not check the skills of workspace ${workspaceId}`, error);
+		log.warn("could not check the skills of a starting workspace", error);
 		return "unknown";
 	}
 }
@@ -446,7 +434,7 @@ export function ensureWatch(
 		else if (Date.now() < retry.retryAt) return startupFallback;
 	}
 
-	const checkSkills = skillBaseline(workspaceId, ws.worktreePath);
+	const checkSkills = resolveSkillBaseline?.(workspaceId, ws.worktreePath);
 	let seenAtStartup: WorkspaceSkillChange = "none";
 	const coalescer = createCoalescer({
 		quietMs: QUIET_MS,
@@ -512,7 +500,7 @@ export function ensureWatch(
 				entry.nudgeTimer = null;
 				let skillChange: WorkspaceSkillChange = "unknown";
 				if (checkSkills && seenAtStartup === "none") {
-					skillChange = await startupSkillChange(workspaceId, checkSkills);
+					skillChange = await checkedSkillChange(checkSkills);
 					if (entries.get(workspaceId) !== entry) return;
 				}
 				if (seenAtStartup !== "none") skillChange = seenAtStartup;

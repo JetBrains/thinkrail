@@ -54,6 +54,7 @@ import {
 	initializeSessionStates,
 	isProjectSkillPath,
 	liveSessionIdsOf,
+	loadedProjectSkillFiles,
 	mayHoldProjectSkills,
 	mcpPolicyOf,
 	piNpmCommand,
@@ -1067,7 +1068,8 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	setSkillBaselineResolver((workspaceId, worktreePath) => {
 		if (hasLoadedSession(workspaceId)) return null;
 		const skillChange = projectSkillBaseline(worktreePath);
-		return async () => (hasLoadedSession(workspaceId) ? skillChange() : "none");
+		return async () =>
+			hasLoadedSession(workspaceId) ? skillChange(loadedProjectSkillFiles(workspaceId)) : "none";
 	});
 	setIgnoredPathsResolver((worktreePath, paths) =>
 		ignoredPaths(

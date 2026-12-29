@@ -701,6 +701,13 @@ export function hasLoadedSession(workspaceId: string): boolean {
 	);
 }
 
+export function loadedProjectSkillFiles(workspaceId: string): string[] {
+	return [...sessions.values()]
+		.filter((entry) => entry.workspaceId === workspaceId)
+		.flatMap((entry) => entry.session.resourceLoader.getSkills().skills)
+		.flatMap(({ sourceInfo, filePath }) => (sourceInfo.scope === "project" ? [filePath] : []));
+}
+
 export function hasBusySession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {

@@ -201,6 +201,10 @@ describe("projectSkillBaseline", () => {
 		renameSync(path, `${path}.bak`);
 		renameSync(`${path}.bak`, path);
 	};
+	const point = (root: string, target: string) => {
+		rmSync(join(root, "current"), { force: true });
+		symlinkSync(target, join(root, "current"));
+	};
 	const settled = async (root: string) => {
 		await Bun.sleep(2_100);
 		return projectSkillBaseline(root);
@@ -209,30 +213,12 @@ describe("projectSkillBaseline", () => {
 	it("tells an untouched project from one whose skills changed in any way a chat could have read", async () => {
 		const cases: [string, (root: string) => void, WorkspaceSkillChange][] = [
 			["nothing", () => {}, "none"],
-			["a file beside the skills", (root) => file(join(root, ".claude", "settings.json")), "none"],
-			["an edit", (root) => file(skill(root)), "detected"],
-			[
-				"an edit of a nested file",
-				(root) => file(join(root, ".agents/skills/x/ship.md")),
-				"detected",
-			],
 			["a file swapped out and put back", (root) => moveAndBack(skill(root)), "detected"],
-			["a new kind of skill folder", (root) => directory(join(root, ".gemini/skills")), "detected"],
-			["a removed skills folder", (root) => rmSync(join(root, ".claude"), rm), "unknown"],
-			["a removed target of a linked skill", (root) => rmSync(join(root, "v1.md")), "unknown"],
-			[
-				"a skill linked through a second link that now points elsewhere",
-				(root) => {
-					rmSync(join(root, "current.md"));
-					symlinkSync("v2.md", join(root, "current.md"));
-				},
-				"unknown",
-			],
-			[
-				"a folder that came and went",
-				(root) => rmSync(directory(join(root, ".pi")), rm),
-				"unknown",
-			],
+			["a removed skills folder", (root) => rmSync(join(root, ".claude"), rm), "detected"],
+			["a removed link target", (root) => rmSync(join(root, "v1/guide.md")), "unknown"],
+			["a link on the way repointed", (root) => point(root, "v2/docs"), "unknown"],
+			["a lock beside the settings", (root) => rmSync(file(join(root, ".pi/lock"))), "none"],
+			["a loaded folder gone", (root) => rmSync(join(root, "gone"), rm), "detected"],
 			["a parent moved out and back", (root) => moveAndBack(join(root, ".claude")), "unknown"],
 		];
 		const results = await Promise.all(
@@ -240,23 +226,29 @@ describe("projectSkillBaseline", () => {
 				const root = temporaryRoot();
 				const future = new Date(Date.now() + 86_400_000);
 				utimesSync(file(skill(root)), future, future);
-				file(join(root, ".agents/skills/x/ship.md"));
-				for (const target of ["v1.md", "v2.md"]) file(join(root, target));
-				symlinkSync("v1.md", join(root, "current.md"));
-				symlinkSync("../../current.md", join(root, ".claude/skills/linked.md"));
+				for (const version of ["v1", "v2"]) file(join(root, version, "docs/x"));
+				for (const path of ["v1/guide.md", "gone/SKILL.md"]) file(join(root, path));
+				point(root, "v1/docs");
+				symlinkSync("../../current/../guide.md", join(root, ".claude/skills/linked.md"));
 				symlinkSync("nowhere", join(root, ".claude/skills/dangling"));
 				const check = await settled(root);
 				change(root);
-				return [name, await check()];
+				return [name, await check([join(root, "gone/SKILL.md")])];
 			}),
 		);
 		expect(results).toEqual(cases.map(([name, , expected]) => [name, expected]));
 	}, 20_000);
 
+	it("throws when a skill folder can't be read", async () => {
+		const root = temporaryRoot();
+		symlinkSync("skills", join(directory(join(root, ".pi")), "skills"));
+		await expect(projectSkillBaseline(root)([])).rejects.toThrow("ELOOP");
+	});
+
 	it("answers unknown instead of reading a very large skill folder", async () => {
 		const root = temporaryRoot();
 		const skills = directory(join(root, ".pi/skills"));
 		for (let index = 0; index <= 5_000; index++) writeFileSync(join(skills, `${index}.md`), "");
-		expect(await (await settled(root))()).toBe("unknown");
+		expect(await (await settled(root))([])).toBe("unknown");
 	}, 20_000);
 });

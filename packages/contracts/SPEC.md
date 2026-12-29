@@ -1189,8 +1189,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   `workspace.updated`, so every client converges on the push) / **`workspace.watchReady`** (await the
   fresh watcher's startup nudge before a skill-loading client captures its freshness baseline;
   `{ startupNudge, skillChange? }`: the first is true unless the watcher was already known ready, the second
-  is the nudge's skill evidence (absent = `unknown`), so a replayed response can supply
-  the client's fallback when the event push was lost or startup failed; an optional
+  is the nudge's skill evidence (absent = `unknown`), so a replayed response can supply the client's
+  conservative fallback when the event push was lost or startup failed; an optional
   `prewarm: true` marks the started watcher as prewarm-only — the host keeps those in a globally bounded,
   evictable pool and any real preflight/read promotes them out of it, see the server `watch` SPEC) / **`git.status`** +
   **`git.diffFile`** (whose two sides ride with `ResourceMeta` and whose `originalOid` freezes the range's

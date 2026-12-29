@@ -44,13 +44,12 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   creation wins, so a client that lost the push still gets it with the replayed answer. Otherwise it is
   `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
   started, and `none` when no chat has loaded any since. For a chat that loaded in between, the project's skill
-  folders are checked for anything that changed since the watcher was created: `none` when nothing did (a start
-  alone asks for no reload), `detected` when something did (an edit whose event was lost), `unknown` when that
-  can't be told: a folder that can't be listed, a check over its limit, or a skill folder or link target that
-  may have come and gone or been swapped. A file created in the project root at that moment can look like
-  that and cost one needless reload. `host` injects this as one seam,
-  `setSkillBaselineResolver`; without it the nudge stays `unknown`. The check walks the folders
-  asynchronously and is bounded; readiness waits for it, one second at most.
+  folders and the skill files it holds are checked for anything that changed since the watcher was created:
+  `none` when nothing did (a start alone asks for no reload), `detected` when something did (an edit whose event
+  was lost), `unknown` when that can't be told: something can't be read, the check hits its limit, or a folder
+  or link on the way was moved or replaced (unless something was then written into it). `host` injects this as one seam,
+  `setSkillBaselineResolver`; without it the nudge stays `unknown`. Readiness waits for the
+  check, one second at most.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
   resource reload; transcript reads send the preflight but do not wait on it) await the typed
   `workspace.watchReady` host preflight *before* capturing their start-of-load freshness tick, so startup
@@ -74,7 +73,7 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   is never evicted — while a prewarm hit on a live prewarm-only entry only refreshes its eviction
   recency, and a prewarm can never demote a real watcher (including across an inode-change
   re-creation). Correctness under eviction rides the existing recovery paths: the next real call
-  re-creates the watcher and its fresh startup nudge covers the blind window.
+  re-creates the watcher and its fresh conservative startup nudge covers the blind window.
 - **On macOS a fresh watcher may report writes made just before it started.** FSEvents coalesces over a
   short latency, so a `.git` pointer or `HEAD` written moments before `ensureWatch` can arrive as the
   watcher's first events and produce one repo-metadata nudge. In the product that is one redundant
