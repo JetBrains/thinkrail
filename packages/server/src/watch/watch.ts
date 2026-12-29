@@ -465,19 +465,13 @@ export function ensureWatch(
 	try {
 		const skillChangeOf = (rel: string): WorkspaceSkillChange =>
 			isSkillPath === null ? "unknown" : isSkillPath(rel) ? "detected" : "none";
-		const record = (rel: string | null, skillChange: WorkspaceSkillChange) => {
-			if (skillChange === "detected" || seenAtStartup === "none") seenAtStartup = skillChange;
-			coalescer.add(rel, skillChange);
-		};
 		const onEvent = (rel: string | null) => {
 			if (rel === null || (isRepoMetaPath(rel) && isGitMetaChange(ws.worktreePath, rel)))
 				scheduleRepoMeta(workspaceId, watcher);
 			if (rel !== null && isIgnoredPath(rel)) return;
-			record(rel, rel === null ? "unknown" : skillChangeOf(rel));
-		};
-		const onMissed = (rel: string) => {
-			if (isRepoMetaPath(rel)) scheduleRepoMeta(workspaceId, watcher);
-			if (!isIgnoredPath(rel)) record(null, skillChangeOf(rel));
+			const skillChange = rel === null ? "unknown" : skillChangeOf(rel);
+			if (skillChange === "detected" || seenAtStartup === "none") seenAtStartup = skillChange;
+			coalescer.add(rel, skillChange);
 		};
 		const onError = (error: unknown) => {
 			if (entries.get(workspaceId)?.watcher !== watcher) return;
@@ -487,7 +481,6 @@ export function ensureWatch(
 		const watcher = WATCH_EACH_DIRECTORY
 			? watchTree(ws.worktreePath, {
 					onEvent,
-					onMissed,
 					onError,
 					skipDir: isSkippedDir,
 					ignoredDirs: (paths) => ignoredWorktreeDirs(ws.worktreePath, paths),

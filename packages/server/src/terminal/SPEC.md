@@ -109,8 +109,8 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   On Unix, `USER` and `LOGNAME` are stamped from `id -un`, resolved once per process from a fixed system
   path (`/usr/bin:/bin:/run/current-system/sw/bin`, never the launcher's `PATH`) under a short timeout: the
   PTY registers no utmpx session, so a shell without them asks `getlogin()`, which reads a reused pty
-  device's stale record and can report another user (#427). Bun's `os.userInfo().username` is not a substitute — it reads `$USER`
-  and falls back to `unknown` instead of resolving the uid. When `id` fails, the inherited values are kept
+  device's stale record and can report another user (#427). `os.userInfo().username` is not a substitute, although since Bun 1.5.0 it resolves the uid instead of
+  reading `$USER`: it has no timeout for a slow account directory, and it answers `unknown` for a uid with no entry. When `id` fails, the inherited values are kept
   rather than replaced by a guess.
 - **A shell is keyed by `(workspaceId, tabKey)`**, never by a socket, a client, or a component. `tabKey` is
   durable and client-supplied; PTY ids are per-run and **never persisted** (attaching to an id that outlived

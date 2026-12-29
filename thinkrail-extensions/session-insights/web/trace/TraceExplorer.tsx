@@ -29,7 +29,13 @@ import { BandMenu } from "./BandMenu";
 import { bandLabel } from "./bandCopy";
 import { type BandPick, bandSteps, pickIntervals, samePick } from "./bands";
 import { childEventId } from "./children";
-import { densityAnchor, revealRow, type ScrollAlign } from "./frame";
+import {
+	densityAnchor,
+	type ListPosition,
+	listPosition,
+	revealRow,
+	type ScrollAlign,
+} from "./frame";
 import { type Flow, type GanttState, type GanttText, headerBands } from "./gantt";
 import { Legend } from "./Legend";
 import { useCanvasLook } from "./look";
@@ -96,6 +102,7 @@ export interface TraceMemory {
 interface ScrollAim {
 	id: string | null;
 	align: ScrollAlign;
+	left: ListPosition;
 }
 
 /** Subagent transcripts nested into the trace on demand. */
@@ -184,7 +191,9 @@ export function TraceExplorer({
 	const tree = useRef<HTMLDivElement>(null);
 	const tabsRef = useRef<HTMLDivElement>(null);
 	const aim = useRef<ScrollAim | null>(
-		!reveal && saved?.top ? { id: saved.top, align: "start" } : { id: null, align: "center" },
+		!reveal && saved?.top
+			? { id: saved.top, align: "start", left: listPosition(null) }
+			: { id: null, align: "center", left: listPosition(null) },
 	);
 	const rowHeight = usePanelRowHeight();
 	const laidOut = useRef(rowHeight);
@@ -287,7 +296,7 @@ export function TraceExplorer({
 		while ((rows[at] ?? 0) < 0) at += 1;
 		const index = rows[at];
 		const id = index === undefined ? undefined : model.at(index)?.id;
-		if (id) aim.current = { id, align: anchor.align };
+		if (id) aim.current = { id, align: anchor.align, left: listPosition(null) };
 	}, [model, rowHeight, rows, scroller, selected, viewport]);
 
 	useEffect(() => {
@@ -295,7 +304,8 @@ export function TraceExplorer({
 		if (selectionFolded) {
 			const unfolded = unfoldFor(model, repeats, repeatOpen, selected, match);
 			if (unfolded !== repeatOpen) {
-				if (!aim.current) aim.current = { id: null, align: "nearest" };
+				if (!aim.current)
+					aim.current = { id: null, align: "nearest", left: listPosition(scroller) };
 				setRepeatOpen(unfolded);
 				return;
 			}
@@ -321,6 +331,7 @@ export function TraceExplorer({
 			row,
 			rowHeight,
 			align: owed.align,
+			left: owed.left,
 			scrollTo: (top) => virtuoso.current?.scrollTo({ top }),
 			onSettled: () => {
 				aim.current = null;
@@ -402,7 +413,7 @@ export function TraceExplorer({
 		setOpen(nextOpen);
 		if (nextRepeats !== repeatOpen) setRepeatOpen(nextRepeats);
 		onSelect(index);
-		aim.current = { id: null, align: "nearest" };
+		aim.current = { id: null, align: "nearest", left: listPosition(scroller) };
 		if (follow) setView(viewContaining(scale, view, event.t0));
 	};
 
