@@ -1,39 +1,13 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import type { SubagentCatalogEntry } from "@thinkrail/contracts";
 import { act, type ReactNode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { headlessReact } from "../settingsKit/settingsFakeDom.test";
 import { type AgentCatalog, useSubagentCatalog } from "./useSubagentCatalog";
 
-type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
-const globals = globalThis as ReactGlobals;
-const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
-beforeAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
-	globals.window = {
-		event: undefined,
-		HTMLIFrameElement: class {},
-		document: { activeElement: null },
-	};
-});
-afterAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-	globals.window = saved.window;
-});
-function headlessContainer() {
-	const noop = () => {};
-	return {
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element;
-}
+const { container } = headlessReact();
 async function mount(node: ReactNode) {
-	const root = createRoot(headlessContainer());
+	const root = createRoot(container());
 	await act(async () => root.render(node));
 	return {
 		rerender: (next: ReactNode) => act(async () => root.render(next)),

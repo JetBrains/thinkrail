@@ -1,13 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
 	CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 	type ContextBreakdown,
 	type ContextCategoryId,
 } from "@thinkrail/contracts";
-import { parseHTML } from "linkedom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { linkedomForSuite } from "../settingsKit/settingsFakeDom.test";
 import { ContextBreakdownView, ItemList } from "./ContextRailPane";
 import { formatShare, WAFFLE_CELLS, waffleCells } from "./contextPaneModel";
 import { contextBreakdownState } from "./useContextBreakdown";
@@ -199,19 +199,7 @@ describe("contextBreakdownState", () => {
 });
 
 describe("ItemList", () => {
-	type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
-	const globals = globalThis as ReactGlobals;
-	const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
-	const dom = parseHTML("<!doctype html><html><body></body></html>");
-
-	beforeAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = true;
-		globals.window = dom.window;
-	});
-	afterAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-		globals.window = saved.window;
-	});
+	const dom = linkedomForSuite();
 
 	test("shows exactly the host's items when tool results repeat a label across refreshes", async () => {
 		const container = dom.document.createElement("div");

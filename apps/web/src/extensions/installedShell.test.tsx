@@ -5,6 +5,7 @@ import { currentTranslator } from "@thinkrail/locales/react";
 import { parseHTML } from "linkedom";
 import { act, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { stubGlobals } from "../settingsKit/settingsFakeDom.test";
 import { ExtensionOverlays } from "../shell/ExtensionOverlays";
 import { deliverExtensionCommand, keyboardClaimed } from "../shell/extensionCommands";
 import { useOpenableExtensionPanels } from "../shell/extensionPanelHost";
@@ -19,18 +20,9 @@ import { browserLoaderEnvironment, setLoaderEnvironment, syncWebExtensions } fro
 import { webExtensionCommands } from "./registry";
 
 test("an already mounted shell follows late registration, disable, replacement and removal without a reconnect", async () => {
-	const globals = globalThis as {
-		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
-		window?: unknown;
-	};
-	const old = {
-		window: globals.window,
-		act: globals.IS_REACT_ACT_ENVIRONMENT,
-		store: useAppStore.getState(),
-	};
+	const oldStore = useAppStore.getState();
 	const { window } = parseHTML("<html><body></body></html>");
-	globals.window = window;
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	const restoreGlobals = stubGlobals({ window, IS_REACT_ACT_ENVIRONMENT: true });
 	let caught = 0;
 	const root = createRoot(window.document.body, {
 		onCaughtError: () => {
@@ -179,25 +171,15 @@ test("an already mounted shell follows late registration, disable, replacement a
 		await act(async () => root.unmount());
 		await syncWebExtensions([]);
 		setLoaderEnvironment(browserLoaderEnvironment);
-		useAppStore.setState(old.store);
-		globals.window = old.window;
-		globals.IS_REACT_ACT_ENVIRONMENT = old.act;
+		useAppStore.setState(oldStore);
+		restoreGlobals();
 	}
 });
 
 test("an overlay hidden while a lazy part loads keeps its subscription and takes the keyboard back when it shows again", async () => {
-	const globals = globalThis as {
-		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
-		window?: unknown;
-	};
-	const old = {
-		window: globals.window,
-		act: globals.IS_REACT_ACT_ENVIRONMENT,
-		store: useAppStore.getState(),
-	};
+	const oldStore = useAppStore.getState();
 	const { window } = parseHTML("<html><body></body></html>");
-	globals.window = window;
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
+	const restoreGlobals = stubGlobals({ window, IS_REACT_ACT_ENVIRONMENT: true });
 	const root = createRoot(window.document.body);
 	const name = "lazy-overlay";
 	const seen: string[] = [];
@@ -257,9 +239,8 @@ test("an overlay hidden while a lazy part loads keeps its subscription and takes
 		expect(keyboardClaimed()).toBe(false);
 		await syncWebExtensions([]);
 		setLoaderEnvironment(browserLoaderEnvironment);
-		useAppStore.setState(old.store);
-		globals.window = old.window;
-		globals.IS_REACT_ACT_ENVIRONMENT = old.act;
+		useAppStore.setState(oldStore);
+		restoreGlobals();
 	}
 });
 

@@ -54,7 +54,11 @@ const groups: SearchGroup[] = [
 	{ kind: "transcript", state: "ready", total: 1, hits: [transcript] },
 ];
 
-function items(late: Record<string, number> = {}, staleQuery: string | null = null) {
+function items(
+	late: Record<string, number> = {},
+	staleQuery: string | null = null,
+	shown: readonly SearchGroup[] = groups,
+) {
 	const opened: SearchHit[] = [];
 	const result = hostItems(
 		{
@@ -65,7 +69,7 @@ function items(late: Record<string, number> = {}, staleQuery: string | null = nu
 			late: new Map(Object.entries(late)),
 			staleTerms: staleQuery === null ? null : parseMatchTerms(staleQuery),
 		},
-		groups,
+		shown,
 	);
 	return { result, opened };
 }
@@ -89,21 +93,7 @@ const section: SearchHit = {
 
 const sectionGroup: SearchGroup = { kind: "section", state: "ready", total: 1, hits: [section] };
 
-function sectionItems(staleQuery: string | null = null) {
-	const opened: SearchHit[] = [];
-	const result = hostItems(
-		{
-			t: currentTranslator(),
-			openHit: (target) => opened.push(target),
-			projectName: () => "One",
-			workspaceName: () => "Auth refresh",
-			late: new Map(),
-			staleTerms: staleQuery === null ? null : parseMatchTerms(staleQuery),
-		},
-		[sectionGroup],
-	);
-	return { result, opened };
-}
+const sectionItems = (staleQuery: string | null = null) => items({}, staleQuery, [sectionGroup]);
 
 describe("hostItems", () => {
 	test("maps a section hit to a Sections row titled by its spec and heading, with the snippet beneath", () => {

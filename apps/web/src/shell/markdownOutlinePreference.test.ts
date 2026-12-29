@@ -1,23 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import type { StablePreferenceAdapter } from "../clientPreferences";
+import { memoryAdapter } from "../memoryAdapter.test";
 import { useAppStore } from "../store";
 import { initMarkdownOutlinePersistence } from "./markdownOutlinePreference";
-
-function memoryAdapter(initial: Record<string, string> = {}): StablePreferenceAdapter & {
-	values: Map<string, string>;
-} {
-	const values = new Map(Object.entries(initial));
-	return {
-		values,
-		getItem: (key) => values.get(key) ?? null,
-		setItem: (key, value) => {
-			values.set(key, value);
-		},
-		removeItem: (key) => {
-			values.delete(key);
-		},
-	};
-}
 
 let stop: (() => void) | null = null;
 
@@ -28,13 +12,15 @@ afterEach(() => {
 });
 
 test("an untouched client keeps the width-driven default and the right edge", () => {
-	stop = initMarkdownOutlinePersistence(memoryAdapter({ "markdown-outline-side": "middle" }));
+	stop = initMarkdownOutlinePersistence(
+		memoryAdapter({ "markdown-outline-side": "middle" }).adapter,
+	);
 	expect(useAppStore.getState().markdownOutlineVisible).toBeNull();
 	expect(useAppStore.getState().markdownOutlineSide).toBe("right");
 });
 
 test("stored choices hydrate the store and later changes are written back", () => {
-	const adapter = memoryAdapter({
+	const { adapter, values } = memoryAdapter({
 		"markdown-outline-visible": "false",
 		"markdown-outline-side": "left",
 	});
@@ -44,6 +30,6 @@ test("stored choices hydrate the store and later changes are written back", () =
 
 	useAppStore.getState().setMarkdownOutlineVisible(true);
 	useAppStore.getState().setMarkdownOutlineSide("right");
-	expect(adapter.values.get("markdown-outline-visible")).toBe("true");
-	expect(adapter.values.get("markdown-outline-side")).toBe("right");
+	expect(values.get("markdown-outline-visible")).toBe("true");
+	expect(values.get("markdown-outline-side")).toBe("right");
 });

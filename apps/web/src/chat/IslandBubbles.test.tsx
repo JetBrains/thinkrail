@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { parseHTML } from "linkedom";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installLinkedom } from "../settingsKit/settingsFakeDom.test";
 import {
 	type BubbleResources,
 	IslandBubbles,
@@ -82,23 +82,7 @@ test("only finishes inside the recent window count, and none from the future", (
 });
 
 test("✓N counts recent finishes and reveals the Resources tool instead of opening the card", async () => {
-	type ReactGlobals = {
-		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
-		window?: unknown;
-		document?: unknown;
-	};
-	const globals = globalThis as ReactGlobals;
-	const saved = {
-		IS_REACT_ACT_ENVIRONMENT: globals.IS_REACT_ACT_ENVIRONMENT,
-		window: globals.window,
-		document: globals.document,
-	};
-	const dom = parseHTML("<!doctype html><html><body></body></html>");
-	Object.assign(globals, {
-		IS_REACT_ACT_ENVIRONMENT: true,
-		window: dom.window,
-		document: dom.document,
-	});
+	const { dom, restore } = installLinkedom();
 	const calls: string[] = [];
 	const container = dom.document.createElement("div");
 	dom.document.body.appendChild(container);
@@ -125,6 +109,6 @@ test("✓N counts recent finishes and reveals the Resources tool instead of open
 		expect(calls).toEqual(["tool"]);
 	} finally {
 		await act(async () => root.unmount());
-		Object.assign(globals, saved);
+		restore();
 	}
 });

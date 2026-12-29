@@ -2,28 +2,42 @@ import { expect, test } from "bun:test";
 import type { WorkspaceFsChangedPayload, WorkspaceWatchReadyResult } from "@thinkrail/contracts";
 import { createSkillLoadRequests } from "./skillLoad";
 
-test("session-message loads reject a response for a different workspace or session", async () => {
-	let requestedMismatch: "workspace" | "session" = "workspace";
-	const requests = createSkillLoadRequests({
+type SkillLoadDeps = Parameters<typeof createSkillLoadRequests>[0];
+
+const reply = ({ sessionId, workspaceId }: { sessionId: string; workspaceId: string }) => ({
+	summary: {
+		sessionId,
+		workspaceId,
+		title: "Chat",
+		model: null,
+		thinkingLevel: "medium" as const,
+		isStreaming: false,
+		messageCount: 0,
+		updatedAt: 1,
+		live: false,
+	},
+	messages: [],
+});
+
+const skillLoad = (overrides: Partial<SkillLoadDeps> = {}) =>
+	createSkillLoadRequests({
 		watchReady: async () => ({ startupNudge: false }),
 		noteFsChanged: () => {},
 		workspaceTick: () => 0,
 		createSession: async () => ({ sessionId: "created", model: null, thinkingLevel: "medium" }),
-		getSessionMessages: async () => ({
-			summary: {
+		getSessionMessages: async (params) => reply(params),
+		reloadSessionResources: async () => ({ ok: true }),
+		...overrides,
+	});
+
+test("session-message loads reject a response for a different workspace or session", async () => {
+	let requestedMismatch: "workspace" | "session" = "workspace";
+	const requests = skillLoad({
+		getSessionMessages: async () =>
+			reply({
 				sessionId: requestedMismatch === "session" ? "other-session" : "requested-session",
 				workspaceId: requestedMismatch === "workspace" ? "other-workspace" : "requested-workspace",
-				title: "Chat",
-				model: null,
-				thinkingLevel: "medium",
-				isStreaming: false,
-				messageCount: 0,
-				updatedAt: 1,
-				live: false,
-			},
-			messages: [],
-		}),
-		reloadSessionResources: async () => ({ ok: true }),
+			}),
 	});
 	const params = { workspaceId: "requested-workspace", sessionId: "requested-session" };
 	await expect(requests.getSessionMessages(params)).rejects.toThrow(
@@ -44,7 +58,7 @@ test("resource loads share startup, fold the replay fallback before the baseline
 	let tick = 0;
 	const order: string[] = [];
 	const fallbacks: WorkspaceFsChangedPayload[] = [];
-	const requests = createSkillLoadRequests({
+	const requests = skillLoad({
 		watchReady: () => {
 			watchCalls += 1;
 			return watchCalls === 1 ? firstReady : Promise.resolve({ startupNudge: false });
@@ -63,22 +77,9 @@ test("resource loads share startup, fold the replay fallback before the baseline
 			tick += 1;
 			return { sessionId: "created", model: null, thinkingLevel: "medium" };
 		},
-		getSessionMessages: async ({ sessionId, workspaceId }) => {
+		getSessionMessages: async (params) => {
 			order.push("messages");
-			return {
-				summary: {
-					sessionId,
-					workspaceId,
-					title: "Chat",
-					model: null,
-					thinkingLevel: "medium",
-					isStreaming: false,
-					messageCount: 0,
-					updatedAt: 1,
-					live: false,
-				},
-				messages: [],
-			};
+			return reply(params);
 		},
 		reloadSessionResources: async () => {
 			order.push("reload");
@@ -116,30 +117,13 @@ test("a prewarm-started preparation never becomes a real load's baseline: the fi
 		resolveReal = resolve;
 	});
 	const watchCalls: boolean[] = [];
-	const requests = createSkillLoadRequests({
+	const requests = skillLoad({
 		watchReady: (_workspaceId, prewarm) => {
 			watchCalls.push(prewarm);
 			if (watchCalls.length > 2) return Promise.resolve({ startupNudge: false });
 			return prewarm ? prewarmReady : realReady;
 		},
-		noteFsChanged: () => {},
 		workspaceTick: () => 3,
-		createSession: async () => ({ sessionId: "created", model: null, thinkingLevel: "medium" }),
-		getSessionMessages: async ({ sessionId, workspaceId }) => ({
-			summary: {
-				sessionId,
-				workspaceId,
-				title: "Chat",
-				model: null,
-				thinkingLevel: "medium",
-				isStreaming: false,
-				messageCount: 0,
-				updatedAt: 1,
-				live: false,
-			},
-			messages: [],
-		}),
-		reloadSessionResources: async () => ({ ok: true }),
 	});
 
 	const prewarming = requests.prewarmWorkspaceSkillLoad("ws1");
@@ -168,30 +152,13 @@ test("a prewarm-started preparation never becomes a real load's baseline: the fi
 
 test("a failed prewarm leaves the eventual session load able to retry preparation", async () => {
 	const watchCalls: boolean[] = [];
-	const requests = createSkillLoadRequests({
+	const requests = skillLoad({
 		watchReady: async (_workspaceId, prewarm) => {
 			watchCalls.push(prewarm);
 			if (prewarm) throw new Error("watch failed");
 			return { startupNudge: false };
 		},
-		noteFsChanged: () => {},
 		workspaceTick: () => 7,
-		createSession: async () => ({ sessionId: "created", model: null, thinkingLevel: "medium" }),
-		getSessionMessages: async ({ sessionId, workspaceId }) => ({
-			summary: {
-				sessionId,
-				workspaceId,
-				title: "Chat",
-				model: null,
-				thinkingLevel: "medium",
-				isStreaming: false,
-				messageCount: 0,
-				updatedAt: 1,
-				live: false,
-			},
-			messages: [],
-		}),
-		reloadSessionResources: async () => ({ ok: true }),
 	});
 
 	await expect(requests.prewarmWorkspaceSkillLoad("ws1")).rejects.toThrow("watch failed");
@@ -207,7 +174,7 @@ test("a transcript read starts the shared preparation but never waits for watche
 	});
 	let tick = 5;
 	const order: string[] = [];
-	const requests = createSkillLoadRequests({
+	const requests = skillLoad({
 		watchReady: () => {
 			order.push("watchReady");
 			return ready;
@@ -221,24 +188,10 @@ test("a transcript read starts the shared preparation but never waits for watche
 			order.push("create");
 			return { sessionId: "created", model: null, thinkingLevel: "medium" };
 		},
-		getSessionMessages: async ({ sessionId, workspaceId }) => {
+		getSessionMessages: async (params) => {
 			order.push("messages");
-			return {
-				summary: {
-					sessionId,
-					workspaceId,
-					title: "Chat",
-					model: null,
-					thinkingLevel: "medium",
-					isStreaming: false,
-					messageCount: 0,
-					updatedAt: 1,
-					live: true,
-				},
-				messages: [],
-			};
+			return reply(params);
 		},
-		reloadSessionResources: async () => ({ ok: true }),
 	});
 
 	const read = await requests.getSessionMessages({ workspaceId: "ws1", sessionId: "disk" });

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { currentTranslator } from "@thinkrail/locales/react";
-import { type ResourceHost, ResourceHostProvider } from "@thinkrail/resource-renderers";
+import { ResourceHostProvider } from "@thinkrail/resource-renderers";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { registerWebExtensions } from "@/extensions";
+import { stubResourceHost } from "../../stubResourceHost.test";
 import { Markdown } from "../Markdown";
 import { ToolCallPreview } from "../ToolCallPreview";
 import {
@@ -64,22 +65,7 @@ function props(
 	};
 }
 
-const resourceHost: ResourceHost = {
-	markdown: Markdown,
-	code: {
-		languages: [],
-		languageId: () => null,
-		pierreTheme: { name: "test", appearance: "dark", style: {} },
-		editorTheme: () => ({ rules: [], colors: {} }),
-	},
-	bytesUrl: () => "",
-	openFile: () => {},
-	openComparison: () => {},
-	readFile: async () => ({ content: "" }),
-	subscribeFileChanges: () => () => {},
-	FileReview: () => null,
-	ReviewSend: () => null,
-};
+const resourceHost = stubResourceHost({ markdown: Markdown });
 
 function renderTool(toolName: string, args: Record<string, unknown>, result: unknown): string {
 	return renderToStaticMarkup(

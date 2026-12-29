@@ -7,7 +7,7 @@ import {
 } from "@thinkrail/contracts";
 import { type ChatResourceScope, selectChatResourceProjection, useAppStore } from "@/store";
 import { RequestError } from "@/transport";
-import type { DetailPollScheduler } from "./detailPolling";
+import { manualScheduler } from "./manualScheduler.test";
 import {
 	createChatResourceControls,
 	createChatResourceSyncs,
@@ -51,15 +51,6 @@ const flush = async () => {
 	await Promise.resolve();
 	await Promise.resolve();
 };
-function deferred<T>() {
-	let resolve!: (value: T) => void;
-	let reject!: (error: unknown) => void;
-	const promise = new Promise<T>((yes, no) => {
-		resolve = yes;
-		reject = no;
-	});
-	return { promise, resolve, reject };
-}
 
 test("only a known older protocol retires resource-only UI", () => {
 	expect(isChatResourcesKnownUnsupported(null)).toBe(false);
@@ -67,7 +58,7 @@ test("only a known older protocol retires resource-only UI", () => {
 	expect(isChatResourcesKnownUnsupported(CHAT_RESOURCES_PROTOCOL_VERSION - 1)).toBe(true);
 });
 
-beforeEach(() => {
+function resetStore() {
 	useAppStore.setState({
 		status: "connected",
 		connectionGeneration: 10,
@@ -77,40 +68,19 @@ beforeEach(() => {
 		removedWorkspaceIds: {},
 		deletedSessionsByWorkspace: {},
 	});
-});
-
-function manualScheduler() {
-	const timers = new Map<number, { run: () => void; delayMs: number }>();
-	let next = 0;
-	const scheduler: DetailPollScheduler = {
-		set: (run, delayMs) => {
-			timers.set(++next, { run, delayMs });
-			return next;
-		},
-		clear: (timer) => {
-			timers.delete(timer as number);
-		},
-	};
-	return {
-		scheduler,
-		delays: () => [...timers.values()].map((timer) => timer.delayMs),
-		fire: () => {
-			const pending = [...timers];
-			timers.clear();
-			for (const [, timer] of pending) timer.run();
-		},
-	};
 }
 
+beforeEach(resetStore);
+
 function syncFixture(timers = manualScheduler()) {
-	const reads: ReturnType<typeof deferred<SessionResources>>[] = [];
+	const reads: ReturnType<typeof Promise.withResolvers<SessionResources>>[] = [];
 	let invalidate: (scope: ChatResourceScope) => void = () => {};
 	let unsubscribed = false;
 	const sync = startChatResourceSync(scope, {
 		state,
 		scheduler: timers.scheduler,
 		read: () => {
-			const read = deferred<SessionResources>();
+			const read = Promise.withResolvers<SessionResources>();
 			reads.push(read);
 			return read.promise;
 		},
@@ -157,14 +127,14 @@ test("mount hydration and scoped invalidations coalesce behind one read, rejecti
 
 test("consumers of one chat share a single read and subscription until the last releases", async () => {
 	const acquire = createChatResourceSyncs();
-	const reads: ReturnType<typeof deferred<SessionResources>>[] = [];
+	const reads: ReturnType<typeof Promise.withResolvers<SessionResources>>[] = [];
 	let subscriptions = 0;
 	let unsubscriptions = 0;
 	const deps = {
 		state,
 		scheduler: manualScheduler().scheduler,
 		read: () => {
-			const read = deferred<SessionResources>();
+			const read = Promise.withResolvers<SessionResources>();
 			reads.push(read);
 			return read.promise;
 		},
@@ -291,13 +261,7 @@ test("disposed views, generations, unsupported welcomes, cleared entries and tom
 		() => state().deleteChat(scope.workspaceId, scope.sessionId),
 		() => state().applyWorkspaceRemoved("p", scope.workspaceId),
 	]) {
-		useAppStore.setState({
-			status: "connected",
-			protocolVersion: CHAT_RESOURCES_PROTOCOL_VERSION,
-			resourceSnapshots: {},
-			removedWorkspaceIds: {},
-			deletedSessionsByWorkspace: {},
-		});
+		resetStore();
 		const f = syncFixture();
 		retire(f);
 		f.reads[0]?.resolve(snapshot);
@@ -329,10 +293,11 @@ function controlsFixture() {
 		},
 		snapshot,
 	);
-	const requests: { key: string; request: ReturnType<typeof deferred<unknown>> }[] = [];
+	const requests: { key: string; request: ReturnType<typeof Promise.withResolvers<unknown>> }[] =
+		[];
 	let actions: ResourceActionState = {};
 	const request = (key: string) => {
-		const pending = deferred<unknown>();
+		const pending = Promise.withResolvers<unknown>();
 		requests.push({ key, request: pending });
 		return pending.promise;
 	};
@@ -390,7 +355,7 @@ test("loading older history asks from the oldest held record, appends once, and 
 		kind: string;
 		at: number;
 		id: string;
-		page: ReturnType<typeof deferred<ResourceHistoryPage>>;
+		page: ReturnType<typeof Promise.withResolvers<ResourceHistoryPage>>;
 	}[] = [];
 	let actions: ResourceActionState = {};
 	const controls = createChatResourceControls(scope, {
@@ -401,7 +366,7 @@ test("loading older history asks from the oldest held record, appends once, and 
 		setMcpEnabled: async () => {},
 		reconnectMcp: async () => {},
 		readHistory: (kind, before) => {
-			const page = deferred<ResourceHistoryPage>();
+			const page = Promise.withResolvers<ResourceHistoryPage>();
 			pages.push({ kind, ...before, page });
 			return page.promise;
 		},
@@ -464,12 +429,7 @@ test("stale controls do not dispatch and late acknowledgements/errors cannot aff
 		},
 		() => state().deleteChat(scope.workspaceId, scope.sessionId),
 	]) {
-		useAppStore.setState({
-			status: "connected",
-			protocolVersion: CHAT_RESOURCES_PROTOCOL_VERSION,
-			removedWorkspaceIds: {},
-			deletedSessionsByWorkspace: {},
-		});
+		resetStore();
 		const f = controlsFixture();
 		f.controls.stopCommand("cmd");
 		const before = f.actions();
@@ -484,18 +444,8 @@ test("stale controls do not dispatch and late acknowledgements/errors cannot aff
 });
 
 function logFixture() {
-	const reads: ReturnType<typeof deferred<BackgroundCommandOutputResult>>[] = [];
-	const tasks: (() => void)[] = [];
-	const scheduler: DetailPollScheduler = {
-		set: (callback) => {
-			tasks.push(callback);
-			return callback;
-		},
-		clear: (callback) => {
-			const index = tasks.indexOf(callback as () => void);
-			if (index !== -1) tasks.splice(index, 1);
-		},
-	};
+	const reads: ReturnType<typeof Promise.withResolvers<BackgroundCommandOutputResult>>[] = [];
+	const timers = manualScheduler();
 	let result: BackgroundCommandOutputResult | null = null;
 	let error: string | null = null;
 	const polling = startCommandLogPolling(
@@ -503,7 +453,7 @@ function logFixture() {
 		{
 			state,
 			read: () => {
-				const read = deferred<BackgroundCommandOutputResult>();
+				const read = Promise.withResolvers<BackgroundCommandOutputResult>();
 				reads.push(read);
 				return read.promise;
 			},
@@ -514,16 +464,18 @@ function logFixture() {
 			onError: (next) => {
 				error = next;
 			},
-			scheduler,
+			scheduler: timers.scheduler,
 		},
 	);
 	return {
 		reads,
-		tasks,
+		get tasks() {
+			return timers.delays();
+		},
 		polling,
 		result: () => result,
 		error: () => error,
-		tick: () => tasks.shift()?.(),
+		tick: timers.fire,
 	};
 }
 const output = (
@@ -601,12 +553,7 @@ test("closed logs, old connections, foreign responses and removed parents cannot
 		() => state().deleteChat(scope.workspaceId, scope.sessionId),
 		() => state().applyWorkspaceRemoved("p", scope.workspaceId),
 	]) {
-		useAppStore.setState({
-			status: "connected",
-			protocolVersion: CHAT_RESOURCES_PROTOCOL_VERSION,
-			removedWorkspaceIds: {},
-			deletedSessionsByWorkspace: {},
-		});
+		resetStore();
 		const f = logFixture();
 		retire(f);
 		f.reads[0]?.resolve(output("late"));
@@ -615,12 +562,7 @@ test("closed logs, old connections, foreign responses and removed parents cannot
 		expect(f.tasks).toHaveLength(0);
 		f.polling.dispose();
 	}
-	useAppStore.setState({
-		status: "connected",
-		protocolVersion: CHAT_RESOURCES_PROTOCOL_VERSION,
-		removedWorkspaceIds: {},
-		deletedSessionsByWorkspace: {},
-	});
+	resetStore();
 	const f = logFixture();
 	const foreign = output("foreign");
 	if (foreign.available) foreign.command.id = "foreign";

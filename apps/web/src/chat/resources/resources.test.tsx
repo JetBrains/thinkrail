@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import {
 	type RemixiconComponentType,
@@ -20,10 +20,10 @@ import type {
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
-import { parseHTML } from "linkedom";
 import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { linkedomForSuite } from "../../settingsKit/settingsFakeDom.test";
 import * as resources from "./index";
 import { mcpResourceId, mcpRowActions } from "./mcpRow";
 import { elapsedLabel, formatElapsed, resourceState, sortLive } from "./resourceRow";
@@ -1196,29 +1196,19 @@ test("the fold's outcome tally and the header's count read one history even when
 });
 
 describe("the mounted roster", () => {
-	type ReactGlobals = {
-		IS_REACT_ACT_ENVIRONMENT?: boolean | undefined;
-		window?: unknown;
-		document?: unknown;
-	};
-	const globals = globalThis as ReactGlobals;
-	const saved = {
-		act: globals.IS_REACT_ACT_ENVIRONMENT,
-		window: globals.window,
-		document: globals.document,
-	};
-	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	const dom = linkedomForSuite();
 
-	beforeAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = true;
-		globals.window = dom.window;
-		globals.document = dom.document;
-	});
-	afterAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-		globals.window = saved.window;
-		globals.document = saved.document;
-	});
+	function mountRoster() {
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		return {
+			container,
+			render: (node: ReactNode) =>
+				act(async () => root.render(<TooltipProvider>{node}</TooltipProvider>)),
+			unmount: () => act(async () => root.unmount()),
+		};
+	}
 
 	const fire = (target: Element, type: string, init: Record<string, unknown> = {}) =>
 		act(async () => {
@@ -1237,25 +1227,19 @@ describe("the mounted roster", () => {
 			startedAt: NOW - (index + 10) * 60_000,
 			finishedAt: NOW - (index + 9) * 60_000,
 		}));
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
+		const { container, render: mountNode, unmount } = mountRoster();
 		const render = (selectedId: string) =>
-			act(async () =>
-				root.render(
-					<TooltipProvider>
-						<resources.ResourcesRoster
-							{...rosterProps}
-							finishedCommands={finished}
-							subagents={[child]}
-							history={{
-								commands: { ...noTally, done: 7 },
-								subagents: noTally,
-							}}
-							selectedId={selectedId}
-						/>
-					</TooltipProvider>,
-				),
+			mountNode(
+				<resources.ResourcesRoster
+					{...rosterProps}
+					finishedCommands={finished}
+					subagents={[child]}
+					history={{
+						commands: { ...noTally, done: 7 },
+						subagents: noTally,
+					}}
+					selectedId={selectedId}
+				/>,
 			);
 		const shown = () =>
 			[...container.querySelectorAll("[data-resource-id]")].map((row) =>
@@ -1267,31 +1251,25 @@ describe("the mounted roster", () => {
 		expect(shown()).toContain("old-6");
 		await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
 		expect(shown()).not.toContain("old-6");
-		await act(async () => root.unmount());
+		await unmount();
 	});
 
 	test("a click previews a row, a double-click keeps it, Enter previews and the arrows only move the selection", async () => {
 		const opened: [string, string, string | undefined, string][] = [];
 		const selected: string[] = [];
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
-		await act(async () =>
-			root.render(
-				<TooltipProvider>
-					<resources.ResourcesRoster
-						{...rosterProps}
-						commands={[command]}
-						subagents={[child]}
-						mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
-						sections={{ mcp: { open: true, defaultOpen: false } }}
-						onSelect={(id) => selected.push(id)}
-						onOpen={(target, intent) =>
-							opened.push([target.resource, target.resourceId, target.name, intent])
-						}
-					/>
-				</TooltipProvider>,
-			),
+		const { container, render, unmount } = mountRoster();
+		await render(
+			<resources.ResourcesRoster
+				{...rosterProps}
+				commands={[command]}
+				subagents={[child]}
+				mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
+				sections={{ mcp: { open: true, defaultOpen: false } }}
+				onSelect={(id) => selected.push(id)}
+				onOpen={(target, intent) =>
+					opened.push([target.resource, target.resourceId, target.name, intent])
+				}
+			/>,
 		);
 		const option = (id: string) => {
 			const row = [...container.querySelectorAll("[data-resource-id]")].find(
@@ -1318,30 +1296,22 @@ describe("the mounted roster", () => {
 		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
 		expect(selected.slice(4)).toEqual(["build", "build"]);
 		expect(opened).toHaveLength(4);
-		await act(async () => root.unmount());
+		await unmount();
 	});
 
 	test("a section header toggles its section, and the arrows skip what a collapsed section hides", async () => {
 		const changes: Array<[string, boolean, boolean]> = [];
 		const selected: string[] = [];
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
-		await act(async () =>
-			root.render(
-				<TooltipProvider>
-					<resources.ResourcesRoster
-						{...rosterProps}
-						commands={[command]}
-						finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
-						mcpServers={[{ name: "figma", state: "failed", transport: "http" }]}
-						onSelect={(id) => selected.push(id)}
-						onSectionChange={(section, open, defaultOpen) =>
-							changes.push([section, open, defaultOpen])
-						}
-					/>
-				</TooltipProvider>,
-			),
+		const { container, render, unmount } = mountRoster();
+		await render(
+			<resources.ResourcesRoster
+				{...rosterProps}
+				commands={[command]}
+				finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
+				mcpServers={[{ name: "figma", state: "failed", transport: "http" }]}
+				onSelect={(id) => selected.push(id)}
+				onSectionChange={(section, open, defaultOpen) => changes.push([section, open, defaultOpen])}
+			/>,
 		);
 		const toggle = (section: string) => {
 			const found = container.querySelector(`[data-section="${section}"]`);
@@ -1361,34 +1331,26 @@ describe("the mounted roster", () => {
 		await fire(build, "keydown", { key: "ArrowDown" });
 		expect(selected).toEqual(["mcp:figma"]);
 		expect(container.querySelector('[data-resource-id="child-done"]')).toBeNull();
-		await act(async () => root.unmount());
+		await unmount();
 	});
 
 	test("a card row previews on click and keeps on double-click, and the card's +N unused and tools call back", async () => {
 		const calls: string[] = [];
-		const container = dom.document.createElement("div");
-		dom.document.body.appendChild(container);
-		const root = createRoot(container);
-		await act(async () =>
-			root.render(
-				<TooltipProvider>
-					<resources.ResourcesCard
-						{...cardProps}
-						commands={[command]}
-						mcpServers={[
-							{ name: "fixture", state: "needs-sign-in", transport: "http" },
-							{ name: "spare", state: "connected", toolCount: 2, transport: "stdio" },
-						]}
-						onOpen={(target, intent) =>
-							calls.push(`${intent}:${target.resource}:${target.resourceId}`)
-						}
-						onOpenAll={() => calls.push("open-all")}
-						onTogglePin={() => calls.push("pin")}
-						onClose={() => calls.push("close")}
-						onOpenMcpSettings={() => calls.push("settings")}
-					/>
-				</TooltipProvider>,
-			),
+		const { container, render, unmount } = mountRoster();
+		await render(
+			<resources.ResourcesCard
+				{...cardProps}
+				commands={[command]}
+				mcpServers={[
+					{ name: "fixture", state: "needs-sign-in", transport: "http" },
+					{ name: "spare", state: "connected", toolCount: 2, transport: "stdio" },
+				]}
+				onOpen={(target, intent) => calls.push(`${intent}:${target.resource}:${target.resourceId}`)}
+				onOpenAll={() => calls.push("open-all")}
+				onTogglePin={() => calls.push("pin")}
+				onClose={() => calls.push("close")}
+				onOpenMcpSettings={() => calls.push("settings")}
+			/>,
 		);
 		const inspect = (id: string) => {
 			const found = container
@@ -1419,6 +1381,6 @@ describe("the mounted roster", () => {
 			"pin",
 			"close",
 		]);
-		await act(async () => root.unmount());
+		await unmount();
 	});
 });

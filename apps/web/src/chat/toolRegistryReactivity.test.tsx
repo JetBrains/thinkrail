@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { ToolRenderer } from "@thinkrail/extension-api/web";
 import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import { act, type ReactNode, useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import { setErrorBoundaryReporter } from "../components/ErrorBoundary";
+import { headlessReact } from "../settingsKit/settingsFakeDom.test";
 import { deriveInteractionStates } from "./interactionState";
 import { deriveRows } from "./rows";
 import { ToolCallPreview } from "./ToolCallPreview";
@@ -25,39 +26,10 @@ import {
 } from "./toolRegistry";
 import type { ChatTurn } from "./types";
 
-type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
-const globals = globalThis as ReactGlobals;
-const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
-
-beforeAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = true;
-	globals.window = {
-		event: undefined,
-		HTMLIFrameElement: class {},
-		document: { activeElement: null },
-	};
-});
-afterAll(() => {
-	globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-	globals.window = saved.window;
-});
-
-function headlessContainer(): Element {
-	const noop = () => {};
-	return {
-		nodeType: 1,
-		nodeName: "DIV",
-		tagName: "DIV",
-		namespaceURI: "http://www.w3.org/1999/xhtml",
-		textContent: "",
-		addEventListener: noop,
-		removeEventListener: noop,
-		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-	} as unknown as Element;
-}
+const { container } = headlessReact();
 
 async function mount(node: ReactNode) {
-	const root = createRoot(headlessContainer());
+	const root = createRoot(container());
 	await act(async () => root.render(node));
 	return { unmount: () => act(async () => root.unmount()) };
 }
@@ -285,7 +257,7 @@ describe("ToolRendererBoundary", () => {
 				</ToolRendererBoundary>
 			);
 		};
-		const root = createRoot(headlessContainer(), { onCaughtError: () => {} });
+		const root = createRoot(container(), { onCaughtError: () => {} });
 		try {
 			await act(async () =>
 				root.render([
@@ -363,7 +335,7 @@ describe("ToolRendererBoundary", () => {
 				</ToolRendererBoundary>
 			);
 		};
-		const root = createRoot(headlessContainer(), { onCaughtError: () => {} });
+		const root = createRoot(container(), { onCaughtError: () => {} });
 		try {
 			await act(async () => root.render(call(partialArgsBreak, "running", true, {})));
 			expect(rendered.at(-1)).toBe("fallback");

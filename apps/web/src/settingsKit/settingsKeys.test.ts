@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { localKeys } from "@thinkrail/ui/local-keys";
 import { LOCAL_KEY_DEFAULTS } from "../keybindings";
+import { press as keyEvent } from "./settingsFakeDom.test";
 import {
 	escapeStep,
 	navAction,
@@ -11,22 +12,14 @@ import {
 	walkKey,
 } from "./settingsKeys";
 
-const press = (key: string, init: Partial<SettingsPress> = {}): SettingsPress => ({
-	key,
-	altKey: false,
-	ctrlKey: false,
-	metaKey: false,
-	shiftKey: false,
-	isComposing: false,
-	keyCode: 0,
-	...init,
-});
+const press = (key: string, init: Partial<SettingsPress> = {}): SettingsPress =>
+	keyEvent(key, key, init);
 
 const content = localKeys(null, "settings", LOCAL_KEY_DEFAULTS.settings);
 const nav = localKeys(null, "settings.nav", LOCAL_KEY_DEFAULTS["settings.nav"]);
 
 const event = (code: string, key: string, textEntry = false, init: Partial<SettingsPress> = {}) => {
-	const pressed = { ...press(key, init), code, target: null };
+	const pressed = keyEvent(code, key, init);
 	return { pressed, local: content.match(pressed, { textEntry }) };
 };
 

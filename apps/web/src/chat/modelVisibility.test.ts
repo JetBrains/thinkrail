@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { StablePreferenceAdapter } from "../clientPreferences";
 import { STORAGE_PREFIX } from "../constants/branding";
+import { memoryAdapter } from "../memoryAdapter.test";
 import { useAppStore } from "../store";
 import {
 	type BrowserPreferenceTarget,
@@ -13,20 +14,6 @@ import {
 
 const GPT = { provider: "openai", id: "gpt" };
 const OPUS = { provider: "anthropic", id: "opus" };
-
-function memoryAdapter(initial: Record<string, string> = {}) {
-	const values = new Map(Object.entries(initial));
-	const adapter: StablePreferenceAdapter = {
-		getItem: (key) => values.get(key) ?? null,
-		setItem: (key, value) => {
-			values.set(key, value);
-		},
-		removeItem: (key) => {
-			values.delete(key);
-		},
-	};
-	return { adapter, values };
-}
 
 const throwing: StablePreferenceAdapter = {
 	getItem: () => {

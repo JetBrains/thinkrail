@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
-import type { Project, Workspace } from "@thinkrail/contracts";
+import { project, workspace } from "../shell/paletteFixtures.test";
 
 const requests: { method: string; params: unknown }[] = [];
 let reply: () => Promise<unknown> = () => Promise.resolve([]);
@@ -16,23 +16,6 @@ mock.module("../transport", () => ({
 
 const { useAppStore } = await import("../store");
 const { openWorkspace } = await import("./openWorkspace");
-
-const workspace = (id: string, projectId: string): Workspace => ({
-	id,
-	projectId,
-	name: id,
-	branch: id,
-	worktreePath: `/wt/${id}`,
-	baseBranch: "main",
-});
-
-const project = (id: string): Project => ({
-	id,
-	name: id,
-	path: `/${id}`,
-	slug: id,
-	lastOpened: 0,
-});
 
 beforeEach(() => {
 	requests.length = 0;

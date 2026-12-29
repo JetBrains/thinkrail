@@ -5,14 +5,11 @@ import { fileURLToPath } from "node:url";
 import { loadColors, paletteVar, renderCss, themeColorKeys, validate } from "../../scripts/colors";
 import { designSourceFiles, designSourceLabel } from "../../scripts/designSources";
 import { normalizeEol } from "../../scripts/generatedFiles";
+import { code } from "./sourceText.test";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 const read = (path: string) => normalizeEol(readFileSync(path, "utf8"));
 const rel = designSourceLabel;
-const code = (path: string) =>
-	read(path)
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/^[ \t]*\/\/.*$/gm, "");
 
 const COLORS = loadColors();
 const FILES = designSourceFiles();
@@ -222,53 +219,44 @@ describe("colour at a call site", () => {
 
 describe("raw colour values", () => {
 	const ALLOWLIST = new Set(["packages/ui/theme.ts"]);
+	const literal = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
+	const rawColours = (files: string[]) =>
+		files.flatMap((f) =>
+			code(f)
+				.split("\n")
+				.map((line, i) => ({ line, i }))
+				.filter(({ line }) => literal.test(line))
+				.map(({ line, i }) => `${rel(f)}:${i + 1}: ${line.trim().slice(0, 80)}`),
+		);
 
 	it("appear in no component", () => {
-		const literal = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/;
-		const bad = TS_FILES.filter((f) => !ALLOWLIST.has(rel(f)))
-			.flatMap((f) =>
-				code(f)
-					.split("\n")
-					.map((line, i) => ({ line, i }))
-					.filter(({ line }) => literal.test(line))
-					.map(({ line, i }) => `${rel(f)}:${i + 1}: ${line.trim().slice(0, 80)}`),
-			)
-			.filter((s) => !s.includes('replace("#"'));
+		const bad = rawColours(TS_FILES.filter((f) => !ALLOWLIST.has(rel(f)))).filter(
+			(s) => !s.includes('replace("#"'),
+		);
 		expect(bad).toEqual([]);
 	});
 
 	it("appear in no hand-written stylesheet", () => {
-		const bad = CSS_FILES.flatMap((f) =>
-			code(f)
-				.split("\n")
-				.map((line, i) => ({ line, i }))
-				.filter(({ line }) => /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/.test(line))
-				.map(({ line, i }) => `${rel(f)}:${i + 1}: ${line.trim().slice(0, 80)}`),
-		);
-		expect(bad).toEqual([]);
+		expect(rawColours(CSS_FILES)).toEqual([]);
 	});
 });
 
 describe("variables read from JavaScript", () => {
+	const READS = TS_FILES.flatMap((f) =>
+		[...code(f).matchAll(/(?:cssVar|cssColorVar|token)\("(--[a-z0-9-]+)"\)/g)].map((m) => ({
+			file: rel(f),
+			name: m[1] as string,
+		})),
+	);
+
 	it("all exist", () => {
-		const reads = TS_FILES.flatMap((f) =>
-			[...code(f).matchAll(/(?:cssVar|cssColorVar|token)\("(--[a-z0-9-]+)"\)/g)].map((m) => ({
-				file: rel(f),
-				name: m[1] as string,
-			})),
-		);
-		expect(reads.length).toBeGreaterThan(0);
-		const bad = reads.filter((r) => !ALL_VARS.has(r.name)).map((r) => `${r.file}: ${r.name}`);
+		expect(READS.length).toBeGreaterThan(0);
+		const bad = READS.filter((r) => !ALL_VARS.has(r.name)).map((r) => `${r.file}: ${r.name}`);
 		expect(bad).toEqual([]);
 	});
 
 	it("name the semantic layer, not the palette", () => {
-		const reads = TS_FILES.filter((f) => rel(f) !== "themes/runtime.ts").flatMap((f) =>
-			[...code(f).matchAll(/(?:cssVar|cssColorVar|token)\("(--[a-z0-9-]+)"\)/g)].map((m) => ({
-				file: rel(f),
-				name: m[1] as string,
-			})),
-		);
+		const reads = READS.filter((r) => r.file !== "themes/runtime.ts");
 		const bad = reads
 			.filter((r) => PALETTE_VARS.has(r.name))
 			.filter((r) => !/^--(code|tr)-/.test(r.name))

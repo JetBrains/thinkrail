@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { WireModel } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
+import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ModelEffortPicker } from "./ModelEffortPicker";
 import type { ModelPreferences } from "./useModelPreferences";
@@ -25,8 +26,10 @@ const preferences: ModelPreferences = {
 	setDefault: () => {},
 };
 
-function trigger(tabIndex?: number): string {
-	const html = renderToStaticMarkup(
+type PickerProps = ComponentProps<typeof ModelEffortPicker>;
+
+function renderPicker(overrides: Partial<PickerProps> = {}): string {
+	return renderToStaticMarkup(
 		<TooltipProvider>
 			<ModelEffortPicker
 				models={[sonnet]}
@@ -37,10 +40,14 @@ function trigger(tabIndex?: number): string {
 				refreshing={false}
 				onRefresh={() => {}}
 				preferences={preferences}
-				{...(tabIndex === undefined ? {} : { tabIndex })}
+				{...overrides}
 			/>
 		</TooltipProvider>,
 	);
+}
+
+function trigger(tabIndex?: number): string {
+	const html = renderPicker(tabIndex === undefined ? {} : { tabIndex });
 	return html.match(/<button[^>]*data-testid="model-selector"[^>]*>/)?.[0] ?? "";
 }
 
@@ -50,22 +57,7 @@ test("the composer's trigger keeps no explicit tabindex; Settings asks for a tab
 });
 
 test("the bubble trigger names model and effort and fills the ring by the level's rank", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<ModelEffortPicker
-				models={[sonnet]}
-				current={sonnet}
-				level="medium"
-				onSelect={() => {}}
-				onSelectLevel={() => {}}
-				refreshing={false}
-				onRefresh={() => {}}
-				preferences={preferences}
-				variant="bubble"
-				testId="model-bubble"
-			/>
-		</TooltipProvider>,
-	);
+	const html = renderPicker({ level: "medium", variant: "bubble", testId: "model-bubble" });
 	const button = html.match(/<button[^>]*data-testid="model-bubble"[^>]*>/)?.[0] ?? "";
 	expect(button).toContain('data-variant="bubble"');
 	expect(button).toContain('aria-label="Sonnet · medium"');
@@ -74,22 +66,12 @@ test("the bubble trigger names model and effort and fills the ring by the level'
 });
 
 test("with no current model the bubble trigger is a labelled Select model chip", () => {
-	const html = renderToStaticMarkup(
-		<TooltipProvider>
-			<ModelEffortPicker
-				models={[sonnet]}
-				current={null}
-				level="off"
-				onSelect={() => {}}
-				onSelectLevel={() => {}}
-				refreshing={false}
-				onRefresh={() => {}}
-				preferences={preferences}
-				variant="bubble"
-				testId="model-bubble"
-			/>
-		</TooltipProvider>,
-	);
+	const html = renderPicker({
+		current: null,
+		level: "off",
+		variant: "bubble",
+		testId: "model-bubble",
+	});
 	const button = html.match(/<button[^>]*data-testid="model-bubble"[^>]*>/)?.[0] ?? "";
 	expect(button).toContain('aria-label="Select model"');
 	expect(html).toContain('data-testid="effort-ring"');
@@ -98,23 +80,11 @@ test("with no current model the bubble trigger is a labelled Select model chip",
 
 test("the island bubble draws its effort on the button's frame instead of the ring", () => {
 	const render = (frame?: number) =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<ModelEffortPicker
-					models={[sonnet]}
-					current={sonnet}
-					level="high"
-					onSelect={() => {}}
-					onSelectLevel={() => {}}
-					refreshing={false}
-					onRefresh={() => {}}
-					preferences={preferences}
-					variant="bubble"
-					{...(frame === undefined ? {} : { frame })}
-					testId="model-bubble"
-				/>
-			</TooltipProvider>,
-		);
+		renderPicker({
+			variant: "bubble",
+			testId: "model-bubble",
+			...(frame === undefined ? {} : { frame }),
+		});
 	const island = render(36);
 	expect(island).toContain('data-testid="effort-frame"');
 	expect(island).not.toContain('data-testid="effort-ring"');

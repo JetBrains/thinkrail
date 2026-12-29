@@ -4,14 +4,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { designSourceFiles, designSourceLabel } from "../../scripts/designSources";
 import { normalizeEol } from "../../scripts/generatedFiles";
+import { code } from "./sourceText.test";
 
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 const read = (p: string) => normalizeEol(readFileSync(p, "utf8"));
 const rel = designSourceLabel;
-const sourceWithoutComments = (p: string) =>
-	read(p)
-		.replace(/\/\*[\s\S]*?\*\//g, "")
-		.replace(/^[ \t]*\/\/.*$/gm, "");
 
 const FILES = designSourceFiles();
 const TS_FILES = FILES.filter((f) => /\.tsx?$/.test(f));
@@ -55,7 +52,7 @@ function hits(
 	include: (match: RegExpMatchArray) => boolean = () => true,
 ): string[] {
 	return TS_FILES.flatMap((f) =>
-		sourceWithoutComments(f)
+		code(f)
 			.split("\n")
 			.flatMap((line, i) =>
 				[...line.matchAll(pattern)].filter(include).map((m) => `${rel(f)}:${i + 1}: ${m[0]}`),
@@ -130,11 +127,9 @@ describe("radius at a call site", () => {
 	it("declares no radius step nothing consumes", () => {
 		const used = new Set([
 			...FILES.filter((f) => f !== TOKENS).flatMap((f) =>
-				[...sourceWithoutComments(f).matchAll(/--radius-([a-z0-9]+)/g)].map((m) => m[1] as string),
+				[...code(f).matchAll(/--radius-([a-z0-9]+)/g)].map((m) => m[1] as string),
 			),
-			...TS_FILES.flatMap((f) =>
-				[...sourceWithoutComments(f).matchAll(RADIUS_UTILITY)].map((m) => m[1] as string),
-			),
+			...TS_FILES.flatMap((f) => [...code(f).matchAll(RADIUS_UTILITY)].map((m) => m[1] as string)),
 		]);
 		const orphans = [...read(TOKENS).matchAll(/^\s*--radius-([a-z0-9]+)\s*:/gm)]
 			.map((m) => m[1] as string)

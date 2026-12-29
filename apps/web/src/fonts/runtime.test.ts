@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { stubGlobals } from "../settingsKit/settingsFakeDom.test";
 import { applyFontPreference, DEFAULT_FONT_PREFERENCE } from "./runtime";
 
 const tokens = new Map<string, string>();
@@ -11,9 +12,7 @@ const root = {
 	},
 	append: () => {},
 };
-const saved = ["document", "getComputedStyle"].map(
-	(key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-);
+let restoreGlobals = () => {};
 
 beforeAll(() => {
 	const values = {
@@ -27,16 +26,10 @@ beforeAll(() => {
 				name === "--tr-line-height-default" ? "1.3" : "Bundled Face",
 		}),
 	};
-	for (const [key, value] of Object.entries(values))
-		Object.defineProperty(globalThis, key, { configurable: true, value });
+	restoreGlobals = stubGlobals(values);
 });
 
-afterAll(() => {
-	for (const [key, descriptor] of saved) {
-		if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-		else Reflect.deleteProperty(globalThis, key);
-	}
-});
+afterAll(() => restoreGlobals());
 
 test("a terminal size of its own is written as a token, and null removes it to follow the code size", () => {
 	applyFontPreference(DEFAULT_FONT_PREFERENCE);

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll } from "bun:test";
 import type { LocalKeyEvent } from "@thinkrail/ui/local-keys";
+import { parseHTML } from "linkedom";
 import { act, isValidElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { WalkRect } from "./settingsWalk";
@@ -247,19 +248,73 @@ export function findProps<P extends object>(
 	return match(node.props) ? node.props : findProps(node.props.children, match);
 }
 
-type ReactGlobals = { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined; window?: unknown };
+export function stubGlobals(values: Record<string, unknown>): () => void {
+	const saved = Object.keys(values).map(
+		(key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+	);
+	for (const [key, value] of Object.entries(values)) {
+		Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+	}
+	return () => {
+		for (const [key, descriptor] of saved) {
+			if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+			else Reflect.deleteProperty(globalThis, key);
+		}
+	};
+}
+
+type LinkedomPage = ReturnType<typeof parseHTML>;
+
+const linkedomGlobals = (page: LinkedomPage) => ({
+	IS_REACT_ACT_ENVIRONMENT: true,
+	window: page.window,
+	document: page.document,
+});
+
+export function installLinkedom(): { dom: LinkedomPage; restore: () => void } {
+	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	return { dom, restore: stubGlobals(linkedomGlobals(dom)) };
+}
+
+export function linkedomForSuite(): LinkedomPage {
+	const dom = parseHTML("<!doctype html><html><body></body></html>");
+	let restore = () => {};
+	beforeAll(() => {
+		restore = stubGlobals(linkedomGlobals(dom));
+	});
+	afterAll(() => restore());
+	return dom;
+}
+
+export function headlessContainer(): Element {
+	const noop = () => {};
+	return {
+		nodeType: 1,
+		nodeName: "DIV",
+		tagName: "DIV",
+		namespaceURI: "http://www.w3.org/1999/xhtml",
+		textContent: "",
+		addEventListener: noop,
+		removeEventListener: noop,
+		ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
+	} as unknown as Element;
+}
 
 // react-dom only touches these members when a tree renders no host elements.
-export function headlessReact(): { mount: () => (node: ReactNode) => Promise<void> } {
-	const globals = globalThis as ReactGlobals;
-	const saved = { act: globals.IS_REACT_ACT_ENVIRONMENT, window: globals.window };
+export function headlessReact(): {
+	mount: () => (node: ReactNode) => Promise<void>;
+	container: () => Element;
+} {
+	let restore = () => {};
 	beforeAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = true;
-		globals.window = {
-			event: undefined,
-			HTMLIFrameElement: class {},
-			document: { activeElement: null },
-		};
+		restore = stubGlobals({
+			IS_REACT_ACT_ENVIRONMENT: true,
+			window: {
+				event: undefined,
+				HTMLIFrameElement: class {},
+				document: { activeElement: null },
+			},
+		});
 	});
 	const mounted: Root[] = [];
 	afterEach(async () => {
@@ -268,27 +323,13 @@ export function headlessReact(): { mount: () => (node: ReactNode) => Promise<voi
 			for (const root of roots) root.unmount();
 		});
 	});
-	afterAll(() => {
-		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
-		globals.window = saved.window;
-	});
-	const noop = () => {};
-	const container = () =>
-		({
-			nodeType: 1,
-			nodeName: "DIV",
-			tagName: "DIV",
-			namespaceURI: "http://www.w3.org/1999/xhtml",
-			textContent: "",
-			addEventListener: noop,
-			removeEventListener: noop,
-			ownerDocument: { nodeType: 9, addEventListener: noop, removeEventListener: noop },
-		}) as unknown as Element;
+	afterAll(() => restore());
 	return {
 		mount: () => {
-			const root = createRoot(container());
+			const root = createRoot(headlessContainer());
 			mounted.push(root);
 			return (node) => act(async () => root.render(node));
 		},
+		container: headlessContainer,
 	};
 }

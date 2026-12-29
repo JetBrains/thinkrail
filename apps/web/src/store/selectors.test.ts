@@ -74,6 +74,42 @@ import {
 	workspaceName,
 } from "./selectors";
 
+const idleSessionState = {
+	execution: "idle",
+	runId: null,
+	needsInput: null,
+	completion: null,
+	completionUnread: false,
+	queuedCount: 0,
+	backgroundWork: false,
+} as const;
+
+function centered(
+	workspaceId: string,
+	tabs: Extract<WorkspaceLayoutDocument["center"], { kind: "group" }>["tabs"],
+	selected: string,
+) {
+	const document: WorkspaceLayoutDocument = {
+		version: 2,
+		center: { kind: "group", id: "center", tabs },
+		left: { visible: false, width: 0.2, groups: [] },
+		right: { visible: false, width: 0.2, groups: [] },
+		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
+		toolRestoreTargets: {},
+	};
+	return {
+		layoutDocumentsByWorkspace: { [workspaceId]: document },
+		layoutAttentionByWorkspace: {
+			[workspaceId]: {
+				selectedByGroup: { center: selected },
+				lastFocusedCenterGroupId: "center",
+				lastFocusedSideGroupId: {},
+				navigationClockByGroup: { center: 0 },
+			},
+		},
+	};
+}
+
 const projectOne: Project = { id: "p1", name: "One", path: "/one", slug: "one", lastOpened: 1 };
 const projectTwo: Project = { id: "p2", name: "Two", path: "/two", slug: "two", lastOpened: 2 };
 const projects = [projectOne, projectTwo];
@@ -126,15 +162,7 @@ test("normalized rail flags keep attention binary and working orthogonal", () =>
 		workspaceId: string,
 		state: SessionStateRecord["state"],
 	): SessionStateRecord => ({ sessionId, projectId, workspaceId, state });
-	const quiet = {
-		execution: "idle" as const,
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
+	const quiet = idleSessionState;
 	const working = { ...quiet, execution: "running" as const, runId: "run-working" };
 	const delegating = { ...quiet, runId: "run-delegating", backgroundWork: true };
 	const finished = {
@@ -178,13 +206,7 @@ test("normalized rail flags keep attention binary and working orthogonal", () =>
 });
 
 test("the workspace read action offers read over unread and hides with nothing to relight", () => {
-	const base = {
-		execution: "idle" as const,
-		runId: "u1",
-		needsInput: null,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
+	const base = { ...idleSessionState, runId: "u1" };
 	const finished = (id: string, unread: boolean) => ({
 		...base,
 		completion: { completionId: `completion:${id}`, outcome: "succeeded" as const },
@@ -220,13 +242,10 @@ test("the workspace read action offers read over unread and hides with nothing t
 
 test("a result counts as marked unread only for the exact completion this window relit", () => {
 	const state = {
-		execution: "idle" as const,
+		...idleSessionState,
 		runId: "u1",
-		needsInput: null,
 		completion: { completionId: "completion:a", outcome: "succeeded" as const },
 		completionUnread: true,
-		queuedCount: 0,
-		backgroundWork: false,
 	};
 	const record = { sessionId: "s", workspaceId: "w", projectId: "p", state };
 	const none = { markingUnreadWorkspaces: {}, markedUnreadBySession: {} };
@@ -263,15 +282,7 @@ test("a result counts as marked unread only for the exact completion this window
 
 test("completion acknowledgement requires the exact current result to have rendered", () => {
 	const completion = { completionId: "completion:a1", outcome: "succeeded" as const };
-	const hostState = {
-		execution: "idle" as const,
-		runId: "u1",
-		needsInput: null,
-		completion,
-		completionUnread: true,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
+	const hostState = { ...idleSessionState, runId: "u1", completion, completionUnread: true };
 	const state = {
 		status: "connected",
 		connectionGeneration: 4,
@@ -647,12 +658,10 @@ test("a selected resource tab mirrors into the legacy selection, so the active e
 		resource: "subagent" as const,
 		resourceId: "child",
 	};
-	const layout: WorkspaceLayoutDocument = {
-		version: 2,
-		center: {
-			kind: "group",
-			id: "center",
-			tabs: [
+	const state = {
+		...centered(
+			"ws",
+			[
 				{
 					kind: "resource",
 					id: "placed-scout",
@@ -662,22 +671,8 @@ test("a selected resource tab mirrors into the legacy selection, so the active e
 					resourceId: "child",
 				},
 			],
-		},
-		left: { visible: false, width: 0.2, groups: [] },
-		right: { visible: false, width: 0.2, groups: [] },
-		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
-		toolRestoreTargets: {},
-	};
-	const state = {
-		layoutDocumentsByWorkspace: { ws: layout },
-		layoutAttentionByWorkspace: {
-			ws: {
-				selectedByGroup: { center: "placed-scout" },
-				lastFocusedCenterGroupId: "center",
-				lastFocusedSideGroupId: {},
-				navigationClockByGroup: { center: 0 },
-			},
-		},
+			"placed-scout",
+		),
 		tabsByWorkspace: { ws: [resource] },
 		terminalsByWorkspace: {},
 	};
@@ -849,39 +844,20 @@ test("selectHistoryTarget falls back to the newest chat tab when a non-chat tab 
 
 test("the rail tools follow the chat of the attended resource tab, else the workspace's chat tab", () => {
 	const scoutId = "w2:resource:s1:subagent:child";
-	const layout: WorkspaceLayoutDocument = {
-		version: 2,
-		center: {
-			kind: "group",
-			id: "center",
-			tabs: [
-				{
-					kind: "resource",
-					id: scoutId,
-					name: "scout",
-					sessionId: "s1",
-					resource: "subagent",
-					resourceId: "child",
-				},
-				{ kind: "chat", id: chat2.id, name: "Two", sessionId: "s2" },
-				{ kind: "file", id: fileTab.id, name: "a.ts", path: "src/a.ts" },
-			],
+	const tabs: Parameters<typeof centered>[1] = [
+		{
+			kind: "resource",
+			id: scoutId,
+			name: "scout",
+			sessionId: "s1",
+			resource: "subagent",
+			resourceId: "child",
 		},
-		left: { visible: false, width: 0.2, groups: [] },
-		right: { visible: false, width: 0.2, groups: [] },
-		bottom: { visible: false, height: 0.3, alignment: "center", groups: [] },
-		toolRestoreTargets: {},
-	};
+		{ kind: "chat", id: chat2.id, name: "Two", sessionId: "s2" },
+		{ kind: "file", id: fileTab.id, name: "a.ts", path: "src/a.ts" },
+	];
 	const attended = (selected: string) => ({
-		layoutDocumentsByWorkspace: { w2: layout },
-		layoutAttentionByWorkspace: {
-			w2: {
-				selectedByGroup: { center: selected },
-				lastFocusedCenterGroupId: "center",
-				lastFocusedSideGroupId: {},
-				navigationClockByGroup: { center: 0 },
-			},
-		},
+		...centered("w2", tabs, selected),
 		tabsByWorkspace: { w2: [chat1, chat2, fileTab] },
 		activeTabByWorkspace: { w2: chat2.id },
 	});
@@ -1052,15 +1028,7 @@ test("the host-named default workspace shows in the interface language until it 
 });
 
 describe("the known title of a chat", () => {
-	const quiet: SessionState = {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
+	const quiet: SessionState = idleSessionState;
 	const record = (sessionId: string, title?: string): SessionStateRecord => ({
 		sessionId,
 		projectId: "p1",
@@ -1121,15 +1089,7 @@ describe("the known title of a chat", () => {
 });
 
 describe("the first prompt of an unnamed chat", () => {
-	const quiet: SessionState = {
-		execution: "idle",
-		runId: null,
-		needsInput: null,
-		completion: null,
-		completionUnread: false,
-		queuedCount: 0,
-		backgroundWork: false,
-	};
+	const quiet: SessionState = idleSessionState;
 	const record = (sessionId: string, firstPrompt?: string): SessionStateRecord => ({
 		sessionId,
 		projectId: "p1",
@@ -1359,16 +1319,6 @@ describe("the Artifacts view", () => {
 		expect(selectArtifactsRoundFilter(at(ARTIFACT_OUTPUTS_PROTOCOL_VERSION, "list"))).toBe("all");
 	});
 });
-
-const idleSessionState = {
-	execution: "idle",
-	runId: null,
-	needsInput: null,
-	completion: null,
-	completionUnread: false,
-	queuedCount: 0,
-	backgroundWork: false,
-} as const;
 
 test("only an uncontested idle prompt can append before the user echo", () => {
 	const mayQueue = (runtime: Partial<typeof EMPTY_RUNTIME>) =>
