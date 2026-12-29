@@ -1,5 +1,11 @@
 # @thinkrail/example-extension-palette
 
+## 0.1.1
+
+### Patch Changes
+
+- [#1749](https://github.com/JetBrains/thinkrail/pull/1749) [`5727abb`](https://github.com/JetBrains/thinkrail/commit/5727abb16e128bde099900a6422f40922e56963b) Thanks [@rsolmano](https://github.com/rsolmano)! - The SDK and Palette sample now target extension API 1.1. Tool cards receive the host's current translator as `props.t`. API 1.1 also adds shell contributions, shared UI and resource rendering, extension queries with opt-in history, artifact publishing and supersession of direct pi dependencies. Hosts still load 1.0 extensions under their original rules.
+
 ## 0.1.0
 
 ### Minor Changes
