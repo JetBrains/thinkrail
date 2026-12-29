@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { resolveCommitOid } from "./diffScope";
 import {
 	git,
@@ -14,6 +14,7 @@ import {
 	setSyncGitTimeoutForTests,
 	throwOnTimeout,
 } from "./gitExec";
+import { installFakeGit, realGit, restorePath, runGit } from "./gitFixtures";
 
 const posix = test.skipIf(process.platform === "win32");
 
@@ -24,18 +25,13 @@ let repo: string;
 let scripts = 0;
 const savedEnv: Record<string, string | undefined> = {};
 
-function run(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
 function sshRemoteVia(body: string): string {
 	const path = join(dir, `ssh-${++scripts}.sh`);
 	const reached = `${path}.reached`;
 	writeFileSync(path, `#!/bin/sh\ncase "$*" in *-G*) exit 0;; esac\ntouch "${reached}"\n${body}\n`);
 	chmodSync(path, 0o755);
-	run(repo, "config", "core.sshCommand", `'${path}'`);
-	run(repo, "remote", "add", "origin", "ssh://example.invalid/x.git");
+	runGit(repo, "config", "core.sshCommand", `'${path}'`);
+	runGit(repo, "remote", "add", "origin", "ssh://example.invalid/x.git");
 	return reached;
 }
 
@@ -47,7 +43,7 @@ beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "trpi-gitexec-test-"));
 	repo = join(dir, "repo");
 	mkdirSync(repo);
-	run(repo, "init", "-b", "main");
+	runGit(repo, "init", "-b", "main");
 });
 
 afterEach(() => {
@@ -55,6 +51,7 @@ afterEach(() => {
 		if (savedEnv[name] === undefined) delete process.env[name];
 		else process.env[name] = savedEnv[name];
 	}
+	restorePath();
 	rmSync(dir, { recursive: true, force: true });
 });
 
@@ -199,23 +196,8 @@ posix("an oversized stderr is truncated before it can reach a client", async () 
 });
 
 posix("gitAsyncBytes bounds a stalled git wrapper and classifies the timeout", async () => {
-	const executable = Bun.which("git");
-	if (!executable) throw new Error("git not found");
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	const wrapper = join(bin, "git");
-	writeFileSync(wrapper, `#!/bin/sh\nsleep 30\nexec ${JSON.stringify(executable)} "$@"\n`);
-	chmodSync(wrapper, 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
-	const result = await (async () => {
-		try {
-			return await gitAsyncBytes(repo, ["status"], { timeoutMs: 200 });
-		} finally {
-			if (path === undefined) delete process.env.PATH;
-			else process.env.PATH = path;
-		}
-	})();
+	installFakeGit(join(dir, "bin"), `sleep 30\nexec ${realGit} "$@"`);
+	const result = await gitAsyncBytes(repo, ["status"], { timeoutMs: 200 });
 
 	expect(result.ok).toBe(false);
 	expect(result.failure).toBe("timeout");
@@ -225,24 +207,14 @@ posix("gitAsyncBytes bounds a stalled git wrapper and classifies the timeout", a
 });
 
 posix("the sync runners kill a hanging git at the deadline instead of holding the loop", () => {
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(join(bin, "git"), "#!/bin/sh\necho partial >&2\nsleep 30\n");
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dir, "bin"), "echo partial >&2\nsleep 30");
 	const started = performance.now();
-	const [text, bytes] = (() => {
-		try {
-			return [
-				git(repo, ["rev-parse", "HEAD"], { timeoutMs: 1_000, onTimeout: "return" }),
-				gitBytes(repo, ["cat-file", "blob", "HEAD:x"], { timeoutMs: 1_000, onTimeout: "return" }),
-			];
-		} finally {
-			if (path === undefined) delete process.env.PATH;
-			else process.env.PATH = path;
-		}
-	})();
+	const text = git(repo, ["rev-parse", "HEAD"], { timeoutMs: 1_000, onTimeout: "return" });
+	const bytes = gitBytes(repo, ["cat-file", "blob", "HEAD:x"], {
+		timeoutMs: 1_000,
+		onTimeout: "return",
+	});
+	restorePath();
 
 	expect(performance.now() - started).toBeLessThan(5_000);
 	for (const result of [text, bytes]) {
@@ -261,12 +233,7 @@ posix("the sync runners kill a hanging git at the deadline instead of holding th
 });
 
 posix("a sync git timeout throws GIT_TIMEOUT unless the caller opts out", () => {
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 30\n");
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dir, "bin"), "sleep 30");
 	setSyncGitTimeoutForTests(300);
 	try {
 		const timeout = expect.objectContaining({ name: "GitTimeoutError", code: "GIT_TIMEOUT" });
@@ -283,8 +250,6 @@ posix("a sync git timeout throws GIT_TIMEOUT unless the caller opts out", () => 
 		expect(gitBytes(repo, ["remote"], { onTimeout: "return" }).failure).toBe("timeout");
 	} finally {
 		setSyncGitTimeoutForTests(undefined);
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
 	}
 });
 
@@ -303,12 +268,7 @@ test("a timeout's consequence follows the git detail as its own sentence", () =>
 });
 
 posix("resolveCommitOid throws on a timeout instead of reporting no commit", () => {
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 30\n");
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dir, "bin"), "sleep 30");
 	setSyncGitTimeoutForTests(300);
 	try {
 		expect(() => resolveCommitOid(repo, "HEAD")).toThrow(
@@ -316,8 +276,7 @@ posix("resolveCommitOid throws on a timeout instead of reporting no commit", () 
 		);
 	} finally {
 		setSyncGitTimeoutForTests(undefined);
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
+		restorePath();
 	}
 	expect(resolveCommitOid(repo, "refs/heads/missing")).toBe(null);
 });
@@ -326,7 +285,7 @@ posix(
 	"a sync git stopped at its deadline removes its index.lock and leaves no filter behind",
 	() => {
 		const marker = `sleep ${30 + Math.floor(Math.random() * 1_000) / 1_000}`;
-		run(repo, "config", "filter.slow.clean", `${marker}; cat`);
+		runGit(repo, "config", "filter.slow.clean", `${marker}; cat`);
 		writeFileSync(join(repo, ".gitattributes"), "*.txt filter=slow\n");
 		writeFileSync(join(repo, "a.txt"), "hi\n");
 
@@ -337,7 +296,7 @@ posix(
 		expect(result.failure).toBe("timeout");
 		expect(existsSync(join(repo, ".git", "index.lock"))).toBe(false);
 		expect(Bun.spawnSync(["pgrep", "-f", marker]).exitCode).toBe(1);
-		run(repo, "config", "--unset", "filter.slow.clean");
+		runGit(repo, "config", "--unset", "filter.slow.clean");
 		expect(git(repo, ["add", "-A"]).ok).toBe(true);
 	},
 );
@@ -349,37 +308,22 @@ test("index writers get no deadline on Windows, where a kill cannot let git drop
 });
 
 posix("a null timeoutMs runs sync git with no deadline at all", () => {
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\nsleep 1\nexec ${JSON.stringify(Bun.which("git"))} "$@"\n`,
-	);
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dir, "bin"), `sleep 1\nexec ${realGit} "$@"`);
 	setSyncGitTimeoutForTests(300);
 	try {
 		expect(git(repo, ["rev-parse", "--git-dir"], { onTimeout: "return" }).failure).toBe("timeout");
 		expect(git(repo, ["rev-parse", "--git-dir"], { timeoutMs: null }).ok).toBe(true);
 	} finally {
 		setSyncGitTimeoutForTests(undefined);
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
 	}
 });
 
 test("the async git runners distinguish a launch failure from git's own nonzero exit", async () => {
-	const path = process.env.PATH;
 	process.env.PATH = join(repo, "missing-bin");
-	const [text, bytes] = await (async () => {
-		try {
-			return await Promise.all([gitAsync(repo, ["status"]), gitAsyncBytes(repo, ["status"])]);
-		} finally {
-			if (path === undefined) delete process.env.PATH;
-			else process.env.PATH = path;
-		}
-	})();
+	const [text, bytes] = await Promise.all([
+		gitAsync(repo, ["status"]),
+		gitAsyncBytes(repo, ["status"]),
+	]);
 
 	for (const result of [text, bytes]) {
 		expect(result.ok).toBe(false);

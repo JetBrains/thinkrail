@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Project } from "@thinkrail/contracts";
 import { errorDetailOf } from "@thinkrail/shared/codedError";
+import { runGit as git } from "../git/gitFixtures";
+import { initRepo } from "../git/testFixtures";
 import {
 	cancelProjectClone,
 	cloneProject,
@@ -29,12 +31,6 @@ const savedData = process.env.THINKRAIL_DATA_DIR;
 const savedGlobal = process.env.GIT_CONFIG_GLOBAL;
 const savedSystem = process.env.GIT_CONFIG_SYSTEM;
 
-function git(cwd: string, ...args: string[]): string {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
-	if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
-	return new TextDecoder().decode(result.stdout).trim();
-}
-
 beforeEach(() => {
 	root = realpathSync.native(mkdtempSync(join(tmpdir(), "thinkrail-clone-")));
 	process.env.THINKRAIL_DATA_DIR = join(root, "data");
@@ -42,10 +38,7 @@ beforeEach(() => {
 	process.env.GIT_CONFIG_SYSTEM = join(root, "no-system-config");
 	source = join(root, "source");
 	mkdirSync(source);
-	git(source, "init", "-b", "main");
-	git(source, "config", "user.name", "Test");
-	git(source, "config", "user.email", "test@example.invalid");
-	git(source, "config", "commit.gpgsign", "false");
+	initRepo(source);
 	writeFileSync(join(source, "README.md"), "first\n");
 	git(source, "add", ".");
 	git(source, "commit", "-m", "first");

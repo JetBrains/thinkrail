@@ -1,16 +1,14 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
-	rmSync,
 	truncateSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { trackedTempDirs } from "../../test/tempDirs";
 import { buildTestCollection, buildTestFont } from "./testFonts";
 import {
 	MAX_FONT_FILE_BYTES,
@@ -20,17 +18,7 @@ import {
 	watchUserFonts,
 } from "./userFonts";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function tempDir(): string {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-fonts-"));
-	dirs.push(dir);
-	return dir;
-}
+const tempDir = trackedTempDirs("thinkrail-fonts-");
 
 function body(bytes: Uint8Array<ArrayBuffer>): ReadableStream<Uint8Array> {
 	return new Response(bytes).body ?? new ReadableStream();

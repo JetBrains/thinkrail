@@ -50,22 +50,19 @@ function gitIn(cwd: string, args: string[]): void {
 	execFileSync("git", args, { cwd, stdio: "ignore" });
 }
 
+function headSha(): string {
+	return execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim();
+}
+
 beforeEach(() => {
 	dataDir = mkdtempSync(join(tmpdir(), "reviews-data-"));
 	worktree = mkdtempSync(join(tmpdir(), "reviews-wt-"));
 	process.env.THINKRAIL_DATA_DIR = dataDir;
 	gitIn(worktree, ["init", "-b", "main"]);
 	gitIn(worktree, ["config", "commit.gpgsign", "false"]);
-	gitIn(worktree, [
-		"-c",
-		"user.email=t@t",
-		"-c",
-		"user.name=t",
-		"commit",
-		"--allow-empty",
-		"-m",
-		"init",
-	]);
+	gitIn(worktree, ["config", "user.email", "t@t"]);
+	gitIn(worktree, ["config", "user.name", "t"]);
+	gitIn(worktree, ["commit", "--allow-empty", "-m", "init"]);
 	writeFileSync(join(worktree, "a.ts"), "const a = 1;\nconst b = 2;\nconst c = 3;\n");
 	const ws: Workspace = {
 		id: WS_ID,
@@ -365,10 +362,7 @@ test("review creation retries when the diff target changes during base resolutio
 	writeFileSync(join(worktree, "feature.ts"), "feature\n");
 	gitIn(worktree, ["add", "feature.ts"]);
 	gitIn(worktree, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "feature"]);
-	const featureHead = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: worktree,
-		encoding: "utf8",
-	}).trim();
+	const featureHead = headSha();
 
 	const pending = getReviewSnapshot(WS_ID);
 	setWorkspaceDiffBase(WS_ID, "feature");
@@ -680,10 +674,7 @@ test("a base-side anchor is captured from the BASE blob and never re-anchored", 
 
 test("a base anchor pins its ref to a commit oid, so a later commit can't move the fragment under it", async () => {
 	commitThenEdit("b.ts", "const one = 1;\nconst two = 2;\n", "const one = 1;\nconst TWO = 2;\n");
-	const head = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: worktree,
-		encoding: "utf8",
-	}).trim();
+	const head = headSha();
 	const comment = await addComment({
 		workspaceId: WS_ID,
 		kind: "diff",
@@ -699,9 +690,7 @@ test("a base anchor pins its ref to a commit oid, so a later commit can't move t
 
 	gitIn(worktree, ["add", "b.ts"]);
 	gitIn(worktree, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "rename two"]);
-	expect(
-		execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim(),
-	).not.toBe(head);
+	expect(headSha()).not.toBe(head);
 
 	const pkg = await buildSendPackage(WS_ID, await sendableComments(WS_ID, [comment.id]));
 	expect(pkg).toContain("const two = 2;");
@@ -717,10 +706,7 @@ test("the review's base is the FORK POINT, not a target tip that advanced past i
 	writeFileSync(join(worktree, "up.ts"), "fork\n");
 	gitIn(worktree, ["add", "up.ts"]);
 	gitIn(worktree, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "fork point"]);
-	const forkPoint = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: worktree,
-		encoding: "utf8",
-	}).trim();
+	const forkPoint = headSha();
 	gitIn(worktree, ["checkout", "-b", "feature"]);
 	writeFileSync(join(worktree, "mine.ts"), "mine\n");
 	gitIn(worktree, ["add", "mine.ts"]);
@@ -743,10 +729,7 @@ test("the review's base is the FORK POINT, not a target tip that advanced past i
 });
 
 test("the review pins its base to a full oid at creation (what Reject reverts to)", async () => {
-	const head = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: worktree,
-		encoding: "utf8",
-	}).trim();
+	const head = headSha();
 	expect((await getReviewSnapshot(WS_ID)).review.baseSha).toBe(head);
 });
 

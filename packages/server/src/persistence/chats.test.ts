@@ -2,16 +2,15 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project, Workspace } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	chatsStoreProblem,
 	loadChats,
@@ -23,18 +22,14 @@ import {
 } from "./persistence";
 
 let root: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "trpi-chats-store-")));
-	process.env.THINKRAIL_DATA_DIR = root;
+	root = openDataDir("trpi-chats-store-", realpathSync);
 });
 
 afterEach(() => {
 	resetChatsStoreForTests();
-	rmSync(root, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 const repo: Project = { id: "p", name: "repo", path: "/repos/one", slug: "repo", lastOpened: 1 };

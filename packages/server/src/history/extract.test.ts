@@ -4,6 +4,15 @@ import { extractSession, locateEntry } from "./extract";
 
 const line = (obj: unknown) => JSON.stringify(obj);
 
+const message = (
+	id: string,
+	parentId: string | null,
+	role: string,
+	content: unknown,
+	timestamp: number,
+	extra: object = {},
+) => line({ type: "message", id, parentId, message: { role, content, timestamp, ...extra } });
+
 const header = (cwd = "/tmp/x") =>
 	line({ type: "session", version: 3, id: "s1", timestamp: "2026-01-01T00:00:00.000Z", cwd });
 
@@ -18,32 +27,19 @@ describe("extractSession", () => {
 		const jsonl = [
 			header(),
 			line({ type: "session_info", id: "a", parentId: null, name: "My chat" }),
-			line({
-				type: "message",
-				id: "b",
-				parentId: "a",
-				message: { role: "user", content: "fix the flaky test", timestamp: 100 },
-			}),
-			line({
-				type: "message",
-				id: "c",
-				parentId: "b",
-				message: {
-					role: "assistant",
-					timestamp: 200,
-					content: [
-						{ type: "thinking", thinking: "hmm" },
-						{ type: "text", text: "It fails because of the debounce." },
-						{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
-					],
-				},
-			}),
-			line({
-				type: "message",
-				id: "d",
-				parentId: "c",
-				message: { role: "toolResult", toolCallId: "t1", content: [], timestamp: 300 },
-			}),
+			message("b", "a", "user", "fix the flaky test", 100),
+			message(
+				"c",
+				"b",
+				"assistant",
+				[
+					{ type: "thinking", thinking: "hmm" },
+					{ type: "text", text: "It fails because of the debounce." },
+					{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
+				],
+				200,
+			),
+			message("d", "c", "toolResult", [], 300, { toolCallId: "t1" }),
 			line({
 				type: "custom_message",
 				id: "e",
@@ -53,12 +49,7 @@ describe("extractSession", () => {
 				timestamp: "2026-01-01T00:00:00.000Z",
 				display: false,
 			}),
-			line({
-				type: "message",
-				id: "f",
-				parentId: "e",
-				message: { role: "user", content: [{ type: "text", text: "try again" }], timestamp: 500 },
-			}),
+			message("f", "e", "user", [{ type: "text", text: "try again" }], 500),
 			"not json at all",
 		].join("\n");
 		expect(extractSession(jsonl)?.entries.map((entry) => entry.entryId)).toEqual(["b", "c", "f"]);
@@ -85,12 +76,7 @@ describe("extractSession", () => {
 			}),
 			line({ type: "session_info", id: "i0", parentId: null, name: "First name" }),
 			line({ type: "session_info", id: "i1", parentId: "i0", name: "Renamed chat" }),
-			line({
-				type: "message",
-				id: "m0",
-				parentId: "i1",
-				message: { role: "user", content: "hello", timestamp: 100 },
-			}),
+			message("m0", "i1", "user", "hello", 100),
 		].join("\n");
 		expect(extractSession(jsonl)).toMatchObject({
 			id: "sess-42",
@@ -153,18 +139,8 @@ describe("extractSession", () => {
 		const big = `${"x".repeat(10_000)} needle-at-the-end`;
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "a",
-				parentId: null,
-				message: { role: "user", content: big, timestamp: 1 },
-			}),
-			line({
-				type: "message",
-				id: "b",
-				parentId: "a",
-				message: { role: "assistant", content: [{ type: "text", text: "   " }], timestamp: 2 },
-			}),
+			message("a", null, "user", big, 1),
+			message("b", "a", "assistant", [{ type: "text", text: "   " }], 2),
 		].join("\n");
 		const entries = entriesOf(jsonl);
 		expect(entries).toHaveLength(1);
@@ -174,18 +150,8 @@ describe("extractSession", () => {
 	test("a message entry with role='custom' is counted (renderable) but never extracted", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "a",
-				parentId: null,
-				message: { role: "user", content: "real user msg", timestamp: 100 },
-			}),
-			line({
-				type: "message",
-				id: "b",
-				parentId: "a",
-				message: { role: "custom", content: "should not appear", timestamp: 200 },
-			}),
+			message("a", null, "user", "real user msg", 100),
+			message("b", "a", "custom", "should not appear", 200),
 			line({
 				type: "custom_message",
 				id: "c",
@@ -204,19 +170,9 @@ describe("extractSession", () => {
 	test("a mid-file garbage line doesn't disturb messageIndex continuity", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "a",
-				parentId: null,
-				message: { role: "user", content: "first", timestamp: 100 },
-			}),
+			message("a", null, "user", "first", 100),
 			"not json at all, sitting mid-file",
-			line({
-				type: "message",
-				id: "c",
-				parentId: "a",
-				message: { role: "assistant", content: "second", timestamp: 200 },
-			}),
+			message("c", "a", "assistant", "second", 200),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
 			{ text: "first", role: "user", timestamp: 100, messageIndex: 0 },
@@ -227,54 +183,12 @@ describe("extractSession", () => {
 	test("indexes only the active branch — abandoned-branch messages are neither indexed nor counted", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "u0",
-				parentId: null,
-				message: { role: "user", content: "first question", timestamp: 100 },
-			}),
-			line({
-				type: "message",
-				id: "a0",
-				parentId: "u0",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "first answer" }],
-					timestamp: 200,
-				},
-			}),
-			line({
-				type: "message",
-				id: "u1x",
-				parentId: "a0",
-				message: { role: "user", content: "abandoned edit", timestamp: 300 },
-			}),
-			line({
-				type: "message",
-				id: "a1x",
-				parentId: "u1x",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "abandoned reply" }],
-					timestamp: 400,
-				},
-			}),
-			line({
-				type: "message",
-				id: "u1",
-				parentId: "a0",
-				message: { role: "user", content: "real followup", timestamp: 500 },
-			}),
-			line({
-				type: "message",
-				id: "a1",
-				parentId: "u1",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "real reply" }],
-					timestamp: 600,
-				},
-			}),
+			message("u0", null, "user", "first question", 100),
+			message("a0", "u0", "assistant", [{ type: "text", text: "first answer" }], 200),
+			message("u1x", "a0", "user", "abandoned edit", 300),
+			message("a1x", "u1x", "assistant", [{ type: "text", text: "abandoned reply" }], 400),
+			message("u1", "a0", "user", "real followup", 500),
+			message("a1", "u1", "assistant", [{ type: "text", text: "real reply" }], 600),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
 			{ text: "first question", role: "user", timestamp: 100, messageIndex: 0 },
@@ -287,28 +201,9 @@ describe("extractSession", () => {
 	test("keeps summarized turns for review; the compaction summary still isn't a hit", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "u0",
-				parentId: null,
-				message: { role: "user", content: "dropped question", timestamp: 100 },
-			}),
-			line({
-				type: "message",
-				id: "a0",
-				parentId: "u0",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "dropped answer" }],
-					timestamp: 200,
-				},
-			}),
-			line({
-				type: "message",
-				id: "u1",
-				parentId: "a0",
-				message: { role: "user", content: "kept question", timestamp: 300 },
-			}),
+			message("u0", null, "user", "dropped question", 100),
+			message("a0", "u0", "assistant", [{ type: "text", text: "dropped answer" }], 200),
+			message("u1", "a0", "user", "kept question", 300),
 			line({
 				type: "compaction",
 				id: "c0",
@@ -318,16 +213,7 @@ describe("extractSession", () => {
 				tokensBefore: 1000,
 				timestamp: "2026-01-01T00:00:01.000Z",
 			}),
-			line({
-				type: "message",
-				id: "a1",
-				parentId: "c0",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "post-compaction answer" }],
-					timestamp: 400,
-				},
-			}),
+			message("a1", "c0", "assistant", [{ type: "text", text: "post-compaction answer" }], 400),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
 			{ text: "dropped question", role: "user", timestamp: 100, messageIndex: 0 },
@@ -340,28 +226,9 @@ describe("extractSession", () => {
 	test("excludes the internal todo-nudge prompt but still consumes its index slot", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "u0",
-				parentId: null,
-				message: { role: "user", content: "real prompt", timestamp: 100 },
-			}),
-			line({
-				type: "message",
-				id: "n0",
-				parentId: "u0",
-				message: {
-					role: "user",
-					content: `${TODO_NUDGE_PREFIX}A TODO was added to the list: "x".`,
-					timestamp: 200,
-				},
-			}),
-			line({
-				type: "message",
-				id: "u1",
-				parentId: "n0",
-				message: { role: "user", content: "next prompt", timestamp: 300 },
-			}),
+			message("u0", null, "user", "real prompt", 100),
+			message("n0", "u0", "user", `${TODO_NUDGE_PREFIX}A TODO was added to the list: "x".`, 200),
+			message("u1", "n0", "user", "next prompt", 300),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
 			{ text: "real prompt", role: "user", timestamp: 100, messageIndex: 0 },
@@ -372,34 +239,13 @@ describe("extractSession", () => {
 	test("excludes a superseded auto-retry attempt but still consumes its index slot", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "u0",
-				parentId: null,
-				message: { role: "user", content: "what is 2+2", timestamp: 100 },
+			message("u0", null, "user", "what is 2+2", 100),
+			message("a0", "u0", "assistant", [{ type: "text", text: "unique failed partial" }], 200, {
+				stopReason: "error",
+				errorMessage: "fetch failed",
 			}),
-			line({
-				type: "message",
-				id: "a0",
-				parentId: "u0",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "unique failed partial" }],
-					stopReason: "error",
-					errorMessage: "fetch failed",
-					timestamp: 200,
-				},
-			}),
-			line({
-				type: "message",
-				id: "a1",
-				parentId: "a0",
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "the answer is 4" }],
-					stopReason: "stop",
-					timestamp: 300,
-				},
+			message("a1", "a0", "assistant", [{ type: "text", text: "the answer is 4" }], 300, {
+				stopReason: "stop",
 			}),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
@@ -411,24 +257,11 @@ describe("extractSession", () => {
 	test("a terminal failed attempt (no retry after it) stays searchable", () => {
 		const jsonl = [
 			header(),
-			line({
-				type: "message",
-				id: "a0",
-				parentId: null,
-				message: {
-					role: "assistant",
-					content: [{ type: "text", text: "terminal failure partial" }],
-					stopReason: "error",
-					errorMessage: "retries exhausted",
-					timestamp: 100,
-				},
+			message("a0", null, "assistant", [{ type: "text", text: "terminal failure partial" }], 100, {
+				stopReason: "error",
+				errorMessage: "retries exhausted",
 			}),
-			line({
-				type: "message",
-				id: "u0",
-				parentId: "a0",
-				message: { role: "user", content: "try again", timestamp: 200 },
-			}),
+			message("u0", "a0", "user", "try again", 200),
 		].join("\n");
 		expect(entriesOf(jsonl)).toEqual([
 			{ text: "terminal failure partial", role: "assistant", timestamp: 100, messageIndex: 0 },
@@ -440,62 +273,32 @@ describe("extractSession", () => {
 describe("locateEntry", () => {
 	const jsonl = [
 		header(),
-		line({
-			type: "message",
-			id: "u1",
-			parentId: null,
-			message: { role: "user", content: "fix the flaky test", timestamp: 100 },
-		}),
-		line({
-			type: "message",
-			id: "a1",
-			parentId: "u1",
-			message: {
-				role: "assistant",
-				timestamp: 200,
-				content: [
-					{ type: "text", text: "Running it." },
-					{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
-				],
-			},
-		}),
-		line({
-			type: "message",
-			id: "r1",
-			parentId: "a1",
-			message: { role: "toolResult", toolCallId: "t1", content: [], timestamp: 300 },
-		}),
+		message("u1", null, "user", "fix the flaky test", 100),
+		message(
+			"a1",
+			"u1",
+			"assistant",
+			[
+				{ type: "text", text: "Running it." },
+				{ type: "toolCall", id: "t1", name: "bash", arguments: {} },
+			],
+			200,
+		),
+		message("r1", "a1", "toolResult", [], 300, { toolCallId: "t1" }),
 		line({ type: "usage", id: "x1", parentId: "r1", kind: "warm", usage: {} }),
-		line({
-			type: "message",
-			id: "off",
-			parentId: "u1",
-			message: {
-				role: "assistant",
-				timestamp: 250,
-				content: [{ type: "text", text: "Abandoned." }],
-			},
-		}),
-		line({
-			type: "message",
-			id: "a2",
-			parentId: "x1",
-			message: { role: "assistant", timestamp: 400, content: [{ type: "text", text: "Done." }] },
-		}),
-		line({
-			type: "message",
-			id: "a3",
-			parentId: "a2",
-			message: {
-				role: "assistant",
-				timestamp: 500,
-				content: [
-					{ type: "thinking", thinking: "Lint next." },
-					{ type: "toolCall", id: "t2", name: "bash", arguments: {} },
-					{ type: "toolCall", id: "t3", name: "read", arguments: {} },
-				],
-			},
-		}),
+		message("off", "u1", "assistant", [{ type: "text", text: "Abandoned." }], 250),
+		message("a2", "x1", "assistant", [{ type: "text", text: "Done." }], 400),
+		message(
+			"a3",
+			"a2",
+			"assistant",
+			[
+				{ type: "thinking", thinking: "Lint next." },
+				{ type: "toolCall", id: "t2", name: "bash", arguments: {} },
+				{ type: "toolCall", id: "t3", name: "read", arguments: {} },
+			],
+			500,
+		),
 	].join("\n");
 
 	test("maps a shown entry to its display index and text", () => {

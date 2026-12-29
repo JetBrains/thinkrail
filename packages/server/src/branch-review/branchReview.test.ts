@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { renameSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "../../test/until";
 import {
 	detectReviewProvider,
 	findBranchReviewOutcomeWithRunner,
@@ -11,66 +11,12 @@ import {
 	providerFromRemoteUrl,
 	reviewNumber,
 } from "./branchReview";
+import { isolatedRepos, runGit } from "./testFixtures";
 
-const dirs: string[] = [];
-const repositoryEnvironmentKeys = [
-	"GIT_DIR",
-	"GIT_WORK_TREE",
-	"GIT_COMMON_DIR",
-	"GIT_INDEX_FILE",
-	"GIT_OBJECT_DIRECTORY",
-	"GIT_ALTERNATE_OBJECT_DIRECTORIES",
-	"GIT_NAMESPACE",
-	"GIT_CONFIG_NOSYSTEM",
-	"GIT_CONFIG_GLOBAL",
-	"GIT_CONFIG_COUNT",
-	"GIT_CONFIG_PARAMETERS",
-	"GIT_CONFIG",
-] as const;
-const savedRepositoryEnvironment = new Map<string, string | undefined>();
-for (const key of repositoryEnvironmentKeys) {
-	savedRepositoryEnvironment.set(key, process.env[key]);
-}
-
-beforeEach(() => {
-	for (const key of repositoryEnvironmentKeys) delete process.env[key];
-	process.env.GIT_CONFIG_NOSYSTEM = "1";
-	process.env.GIT_CONFIG_GLOBAL = process.platform === "win32" ? "NUL" : "/dev/null";
-	process.env.GIT_CONFIG_COUNT = "0";
-});
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) {
-		forgetOpenBranchReview(dir);
-		rmSync(dir, { recursive: true, force: true });
-	}
-	for (const key of repositoryEnvironmentKeys) {
-		const value = savedRepositoryEnvironment.get(key);
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
-});
-
-function runGit(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], {
-		stderr: "pipe",
-		env: process.env,
-	});
-	if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
-}
+const repoWith = isolatedRepos(forgetOpenBranchReview);
 
 function repo(remote: string): string {
-	const cwd = mkdtempSync(join(tmpdir(), "thinkrail-branch-review-"));
-	dirs.push(cwd);
-	runGit(cwd, "init", "-q", "-b", "feature");
-	runGit(cwd, "remote", "add", "origin", remote);
-	return cwd;
-}
-
-/** Remote inspection is asynchronous, so a provider call starts some ticks after the lookup does. */
-async function until(condition: () => boolean): Promise<void> {
-	for (let attempt = 0; attempt < 1_000 && !condition(); attempt++) await Bun.sleep(5);
-	if (!condition()) throw new Error("the provider was never asked");
+	return repoWith({ origin: remote });
 }
 
 test("recognizes hosted GitHub and GitLab remote URL forms only", () => {
@@ -343,7 +289,7 @@ test("normal concurrent lookups share one provider call, but fresh lookups start
 	};
 
 	const first = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 
 	// Normal concurrent lookups should share the existing request.
 	const concurrent = findOpenBranchReviewWithRunner(cwd, "feature", run);
@@ -353,7 +299,7 @@ test("normal concurrent lookups share one provider call, but fresh lookups start
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run, {
 		fresh: true,
 	});
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	expect(calls).toBe(2);
 
 	releases[1]?.({
@@ -420,7 +366,7 @@ test("settled answers expire exactly one TTL after settlement", async () => {
 
 	const pending = findOpenBranchReviewWithRunner(cwd, "feature", run, options);
 	time += OPEN_BRANCH_REVIEW_CACHE_TTL_MS * 2;
-	await until(() => release !== undefined);
+	await until(() => release !== undefined, "the provider call");
 	release?.({ ok: true, out: '[{"number":1}]' });
 	expect((await pending)?.number).toBe(1);
 	time += OPEN_BRANCH_REVIEW_CACHE_TTL_MS - 1;
@@ -440,10 +386,10 @@ test("a superseded lookup cannot overwrite a newer settled answer", async () => 
 	};
 
 	const stale = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 	forgetOpenBranchReview(cwd);
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	releases[1]?.({ ok: true, out: '[{"number":2}]' });
 	expect(await fresh).toEqual({ kind: "pull-request", number: 2 });
 	releases[0]?.({ ok: true, out: '[{"number":1}]' });
@@ -461,10 +407,10 @@ test("a superseded lookup joins the newer in-flight generation", async () => {
 	const run = () => new Promise<{ ok: boolean; out: string }>((resolve) => releases.push(resolve));
 
 	const stale = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 1);
+	await until(() => releases.length === 1, "the provider call");
 	forgetOpenBranchReview(cwd);
 	const fresh = findOpenBranchReviewWithRunner(cwd, "feature", run);
-	await until(() => releases.length === 2);
+	await until(() => releases.length === 2, "the provider call");
 	let staleSettled = false;
 	void stale.then(() => {
 		staleSettled = true;

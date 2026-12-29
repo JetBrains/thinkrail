@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { trackedTempDirs } from "../../test/tempDirs";
 import type { BoundedRun } from "../subprocess";
 import {
 	INSTALLED_FONTS_FIXTURE_ENV,
@@ -13,16 +13,10 @@ import {
 	parseWindowsFamilies,
 } from "./installed";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
+const tempDir = trackedTempDirs("thinkrail-installed-fonts-");
 
 function fixture(content: string): string {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-installed-fonts-"));
-	dirs.push(dir);
-	const path = join(dir, "installed-fonts.json");
+	const path = join(tempDir(), "installed-fonts.json");
 	writeFileSync(path, content);
 	return path;
 }

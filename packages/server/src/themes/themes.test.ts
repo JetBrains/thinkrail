@@ -1,20 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { expect, test } from "bun:test";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { trackedTempDirs } from "../../test/tempDirs";
 import { MAX_THEME_FILE_BYTES, MAX_THEME_NESTING, readUserThemes, watchUserThemes } from "./themes";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function tempDir(): string {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-themes-"));
-	dirs.push(dir);
-	return dir;
-}
+const tempDir = trackedTempDirs("thinkrail-themes-");
 
 test("a missing folder reads as no files", () => {
 	expect(readUserThemes(join(tempDir(), "absent")).files).toEqual([]);

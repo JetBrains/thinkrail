@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import * as subprocess from "../subprocess";
 import { resolveDiffRange } from "./diffScope";
+import { installFakeGit, realGit, restorePath } from "./gitFixtures";
 import { warmExecutable } from "./testFixtures";
 
 const posix = test.skipIf(process.platform === "win32");
@@ -17,7 +18,6 @@ mock.module("../subprocess", () => ({
 }));
 
 let dir: string;
-const savedPath = process.env.PATH;
 
 beforeEach(() => {
 	dir = mkdtempSync(join(tmpdir(), "trpi-diffscope-timeout-"));
@@ -25,17 +25,12 @@ beforeEach(() => {
 
 afterEach(() => {
 	asyncDeadlineMs = null;
-	if (savedPath === undefined) delete process.env.PATH;
-	else process.env.PATH = savedPath;
+	restorePath();
 	rmSync(dir, { recursive: true, force: true });
 });
 
 posix("the async HEAD probe throws GIT_TIMEOUT instead of reporting no commit", async () => {
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(join(bin, "git"), "#!/bin/sh\nsleep 30\n");
-	chmodSync(join(bin, "git"), 0o755);
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+	installFakeGit(join(dir, "bin"), "sleep 30");
 	asyncDeadlineMs = 300;
 
 	const ws = { baseBranch: "main", worktreePath: dir };
@@ -65,15 +60,12 @@ posix("a stalled HEAD probe is never read as an unborn HEAD", async () => {
 			"init",
 		),
 	).toBe(true);
-	const bin = join(dir, "bin");
-	mkdirSync(bin);
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\ncase " $* " in *" HEAD^{commit} "*) sleep 30;; esac\nexec ${JSON.stringify(executable)} "$@"\n`,
+	warmExecutable(
+		installFakeGit(
+			join(dir, "bin"),
+			`case " $* " in *" HEAD^{commit} "*) sleep 30;; esac\nexec ${realGit} "$@"`,
+		),
 	);
-	chmodSync(join(bin, "git"), 0o755);
-	warmExecutable(join(bin, "git"));
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 	asyncDeadlineMs = 300;
 
 	const ws = { baseBranch: "main", diffBase: "missing", worktreePath: repo };
@@ -84,15 +76,9 @@ posix("a stalled HEAD probe is never read as an unborn HEAD", async () => {
 posix(
 	"a stalled merge-base throws GIT_TIMEOUT, so the client can tell a slow disk from a bad range",
 	async () => {
-		const bin = join(dir, "bin");
-		mkdirSync(bin);
-		writeFileSync(
-			join(bin, "git"),
-			'#!/bin/sh\ncase " $* " in *" merge-base "*) sleep 30;; esac\nexit 0\n',
+		warmExecutable(
+			installFakeGit(join(dir, "bin"), 'case " $* " in *" merge-base "*) sleep 30;; esac\nexit 0'),
 		);
-		chmodSync(join(bin, "git"), 0o755);
-		warmExecutable(join(bin, "git"));
-		process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 		asyncDeadlineMs = 300;
 
 		const ws = { baseBranch: "main", worktreePath: dir };

@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { seedRegistry } from "../../test/registry";
 import { gitCommitPaths } from "../git";
+import { initCommittedRepo } from "../git/gitFixtures";
 import { reconcileChangeArtifacts } from "./artifacts";
 import {
 	clearAllPendingReviews,
@@ -31,50 +33,17 @@ import {
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const SESSION = "sess-review";
 
-function sh(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-todos-review-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-todos-review-");
 	repo = join(dataDir, "repo");
-	mkdirSync(repo);
-	sh(repo, "init", "-b", "main");
-	sh(repo, "config", "user.email", "t@thinkrail.test");
-	sh(repo, "config", "user.name", "test");
-	sh(repo, "config", "commit.gpgsign", "false");
-	writeFileSync(join(repo, "README.md"), "# repo\n");
-	sh(repo, "add", "-A");
-	sh(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w1",
-				projectId: "p1",
-				name: "w1",
-				branch: "main",
-				worktreePath: repo,
-				baseBranch: "main",
-				createdAt: 1,
-			},
-		]),
-	);
+	initCommittedRepo(repo);
+	seedRegistry(repo);
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 /** A committed done item the way artifacts.ts leaves one, returning its id + sha. */

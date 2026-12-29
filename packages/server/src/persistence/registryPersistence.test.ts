@@ -1,18 +1,16 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
 	chmodSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
-	rmSync,
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project, Workspace } from "@thinkrail/contracts";
 import { DEFAULT_CONFIG } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	loadConfig,
 	loadHostEnvironment,
@@ -29,18 +27,14 @@ import {
 } from "./persistence";
 
 let root: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "trpi-registry-")));
-	process.env.THINKRAIL_DATA_DIR = root;
+	root = openDataDir("trpi-registry-", realpathSync);
 });
 
 afterEach(() => {
 	resetChatsStoreForTests();
-	rmSync(root, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function workspace(id: string): Workspace {

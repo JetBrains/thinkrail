@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { homedir, hostname, tmpdir, userInfo } from "node:os";
+import { homedir, hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { EXTERNAL_FRAME } from "./errors";
 import {
 	initializeAnalyticsWithSinkFactoryForTests,
@@ -20,20 +20,14 @@ interface BatchEntry {
 	properties: Record<string, unknown>;
 }
 
-let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
-
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-error-reports-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	openDataDir("thinkrail-error-reports-test-");
 	resetAnalyticsForTests();
 });
 
 afterEach(() => {
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function boot(

@@ -2,29 +2,22 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	realpathSync,
-	rmSync,
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { runGit as git } from "../git/gitFixtures";
+import { initRepo } from "../git/testFixtures";
 import { previewRefPaths } from "./refPreview";
 
 const ROOTS = [".agents/skills", ".claude/skills", ".pi/prompts"];
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
-
-function git(cwd: string, ...args: string[]): string {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-	return new TextDecoder().decode(result.stdout).trim();
-}
 
 function write(path: string, content: string) {
 	mkdirSync(dirname(path), { recursive: true });
@@ -37,22 +30,16 @@ function commitAll(message: string) {
 }
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-ref-preview-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-ref-preview-", realpathSync.native);
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	write(join(repo, "README.md"), "# repo\n");
 	commitAll("init");
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 const project = () => ({ id: "p1", path: repo });

@@ -1,30 +1,19 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	rmSync,
 	statSync,
 	utimesSync,
 	watch,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { trackedTempDirs } from "../../test/tempDirs";
 import { MAX_LOCALE_FILE_BYTES, readLocalLocales, watchLocalLocales } from "./locales";
 
-const dirs: string[] = [];
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function tempDir(): string {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-locales-"));
-	dirs.push(dir);
-	return dir;
-}
+const tempDir = trackedTempDirs("thinkrail-locales-");
 
 test("a missing folder reads as no files", () => {
 	expect(readLocalLocales(join(tempDir(), "absent"))).toEqual({

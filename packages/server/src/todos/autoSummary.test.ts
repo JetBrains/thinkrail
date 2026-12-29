@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { TodoStore } from "pi-todos/core";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { seedRegistry } from "../../test/registry";
 import { setOneShotRunner } from "../assist";
 import { previewPr } from "../pr/pr";
 import { generateTodoSummary } from "./todos";
@@ -12,39 +13,18 @@ import { generateTodoSummary } from "./todos";
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const SESSION = "sess-auto-summary";
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-todos-autosum-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-todos-autosum-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w1",
-				projectId: "p1",
-				name: "w1",
-				branch: "main",
-				worktreePath: repo,
-				baseBranch: "main",
-				createdAt: 1,
-			},
-		]),
-	);
+	seedRegistry(repo);
 });
 
 afterEach(() => {
 	setOneShotRunner(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function seedDone(store: TodoStore): void {

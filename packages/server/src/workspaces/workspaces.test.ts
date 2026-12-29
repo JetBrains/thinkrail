@@ -1,23 +1,30 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
-	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	realpathSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, delimiter, join, relative, resolve } from "node:path";
+import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Workspace } from "@thinkrail/contracts";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import { WORKSPACE_CONTEXT_DIR } from "@thinkrail/shared/paths";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { setSyncGitTimeoutForTests } from "../git";
+import {
+	runGit as git,
+	initCommittedRepo,
+	installFakeGit,
+	realGit,
+	restorePath,
+} from "../git/gitFixtures";
+import { saveProjects } from "../persistence";
 import { createWorkspace } from "./creations";
+import { canSymlink, gitOut, registeredWorktrees } from "./testFixtures";
 import {
 	assertWorkspaceAcceptsInput,
 	backfillWorkspaceActivity,
@@ -49,69 +56,32 @@ import {
 	type WorkspaceLifecycleEvent,
 } from "./workspaces";
 
-function gitOut(cwd: string, ...args: string[]): string {
-	const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "ignore" });
-	return new TextDecoder().decode(r.stdout).trim();
+function addOrigin(): void {
+	const bare = join(dataDir, "origin.git");
+	git(repo, "init", "--bare", bare);
+	git(repo, "remote", "add", "origin", bare);
 }
-
-function registeredWorktrees(cwd: string): string[] {
-	return gitOut(cwd, "worktree", "list", "--porcelain")
-		.split("\n")
-		.filter((line) => line.startsWith("worktree "))
-		.map((line) => resolve(line.slice("worktree ".length)));
-}
-
-const canSymlink = (() => {
-	const probe = mkdtempSync(join(tmpdir(), "trpi-symlink-probe-"));
-	try {
-		symlinkSync(probe, join(probe, "link"));
-		return true;
-	} catch {
-		return false;
-	} finally {
-		rmSync(probe, { recursive: true, force: true });
-	}
-})();
 
 const posix = test.skipIf(process.platform === "win32");
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
-
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
 
 async function worktrees(projectId = "p1") {
 	return (await listWorkspaces(projectId)).filter((w) => w.kind !== "default");
 }
 
 beforeEach(() => {
-	dataDir = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-ws-test-")));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-ws-test-", realpathSync.native);
 	repo = join(dataDir, "repo");
-	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
-	writeFileSync(join(repo, "README.md"), "# repo\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	initCommittedRepo(repo);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 });
 
 afterEach(() => {
 	setWorkspacePublisher(null);
 	setWorktreeDirectoryResolver(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("a configured worktree directory takes new managed worktrees as <root>/<slug>/<branch>", async () => {
@@ -201,13 +171,10 @@ test.skipIf(!canSymlink)(
 
 test("the default worktree root stays usable inside a user's checkout, such as a home-folder repo", async () => {
 	git(dataDir, "init", "-b", "main");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p0", name: "home", path: dataDir, slug: "home", lastOpened: 0 },
+	]);
 	for (const configured of [undefined, join(dataDir, "worktrees")]) {
 		setWorktreeDirectoryResolver(() => configured);
 		const ws = await createWorkspace("p1");
@@ -293,9 +260,7 @@ test("createWorkspace branches off a locally-present remote ref without a networ
 });
 
 test("createWorkspace checks out the remote-tracking ref, not a local branch of the same name", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(repo, "push", "origin", "main");
 	git(repo, "fetch", "origin");
 	const originSha = gitOut(repo, "rev-parse", "refs/remotes/origin/main");
@@ -315,9 +280,7 @@ test("createWorkspace checks out the remote-tracking ref, not a local branch of 
 posix(
 	"a remote list that times out fails createWorkspace instead of checking out a local decoy",
 	async () => {
-		const remoteRepo = join(dataDir, "remote.git");
-		git(repo, "init", "--bare", remoteRepo);
-		git(repo, "remote", "add", "origin", remoteRepo);
+		addOrigin();
 		git(repo, "push", "origin", "main");
 		git(repo, "fetch", "origin");
 		writeFileSync(join(repo, "decoy.md"), "decoy\n");
@@ -348,9 +311,7 @@ test("createWorkspace fails with git's own words when the base fetch fails", asy
 });
 
 test("createWorkspace names the refspec when a fetch succeeds without landing the ref", async () => {
-	const remoteRepo = join(dataDir, "narrow.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(repo, "push", "origin", "main");
 	git(repo, "push", "origin", "main:release");
 	git(repo, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/main");
@@ -367,9 +328,7 @@ test("createWorkspace names the refspec when a fetch succeeds without landing th
 });
 
 test("createWorkspace leaves the new branch with no upstream", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(repo, "push", "origin", "main");
 	git(repo, "fetch", "origin");
 
@@ -466,13 +425,10 @@ test("openExistingWorktree rejects detached and unrelated paths", async () => {
 test("existing worktrees represented by another project are rejected before its Default exists", async () => {
 	const external = join(dataDir, "existing auth checkout");
 	git(repo, "worktree", "add", external, "-b", "feature/auth", "main");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "external", path: external, slug: "external", lastOpened: 2 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "external", path: external, slug: "external", lastOpened: 2 },
+	]);
 	expect(listWorkspaceRecords("p2")).toHaveLength(0);
 	expect((await listExistingWorktrees("p1")).some((candidate) => candidate.path === external)).toBe(
 		false,
@@ -517,17 +473,11 @@ test("external workspace branch metadata converges on refresh and list", async (
 });
 
 async function withGitWrapper<T>(script: string, run: () => T | Promise<T>): Promise<T> {
-	const bin = join(dataDir, "wrapped-bin");
-	mkdirSync(bin, { recursive: true });
-	writeFileSync(join(bin, "git"), `#!/bin/sh\n${script}\nexec "${Bun.which("git")}" "$@"\n`);
-	chmodSync(join(bin, "git"), 0o755);
-	const path = process.env.PATH;
-	process.env.PATH = `${bin}${delimiter}${path ?? ""}`;
+	installFakeGit(join(dataDir, "wrapped-bin"), `${script}\nexec ${realGit} "$@"`);
 	try {
 		return await run();
 	} finally {
-		if (path === undefined) delete process.env.PATH;
-		else process.env.PATH = path;
+		restorePath();
 	}
 }
 
@@ -696,9 +646,7 @@ test.each([
 
 test("published workspace branches keep an upstream whose tracking ref was pruned", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
 	git(repo, "update-ref", "-d", `refs/remotes/origin/${ws.branch}`);
 
@@ -716,9 +664,7 @@ test("published workspace branches keep an upstream whose tracking ref was prune
 
 test("published workspace branches keep an upstream with a different branch name", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(ws.worktreePath, "push", "--set-upstream", "origin", "HEAD:refs/heads/already-published");
 
 	const { workspace, branchKept } = renameWorkspace(ws.id, "Keep destination", {
@@ -732,9 +678,7 @@ test("published workspace branches keep an upstream with a different branch name
 
 test("a remote branch with only the same basename does not prevent workspace naming", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(ws.worktreePath, "push", "origin", `HEAD:refs/heads/feature/${ws.branch}`);
 
 	const { workspace, branchKept } = renameWorkspace(ws.id, "Local task", { branch: "local-task" });
@@ -800,10 +744,7 @@ test.each(["--depth=1", "--single-branch"])(
 		git(clone, "config", "user.email", "t@thinkrail.test");
 		git(clone, "config", "commit.gpgsign", "false");
 		git(clone, "config", "push.default", "simple");
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: clone, slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: clone, slug: "repo", lastOpened: 1 }]);
 		const ws = await createWorkspace("p1");
 		git(ws.worktreePath, "push", "--set-upstream", "origin", ws.branch);
 		expect(gitOut(clone, "for-each-ref", "--format=%(upstream)", `refs/heads/${ws.branch}`)).toBe(
@@ -836,9 +777,7 @@ test.each([
 	"a branch pushed without an upstream at its %s keeps its name after local commits",
 	async (_case, ownCommit) => {
 		const ws = await createWorkspace("p1");
-		const remoteRepo = join(dataDir, "published.git");
-		git(repo, "init", "--bare", remoteRepo);
-		git(repo, "remote", "add", "origin", remoteRepo);
+		addOrigin();
 		if (ownCommit) git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
 		git(ws.worktreePath, "push", "origin", ws.branch);
 		git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
@@ -878,9 +817,7 @@ test.each(["remote", "merge"])(
 
 test("missing promised history keeps the branch unverified without fetching it", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(ws.worktreePath, "commit", "--allow-empty", "-m", "published work");
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	const published = gitOut(ws.worktreePath, "rev-parse", "HEAD");
@@ -965,9 +902,7 @@ posix("a Git without --no-lazy-fetch still names past an unrelated same-name bra
 
 posix("an unreadable publication ancestry keeps the branch and allows a later retry", async () => {
 	const ws = await createWorkspace("p1");
-	const remoteRepo = join(dataDir, "published.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(ws.worktreePath, "push", "origin", ws.branch);
 	git(ws.worktreePath, "commit", "--allow-empty", "-m", "local work");
 	const { workspace, branchKept } = await withGitWrapper(
@@ -1185,12 +1120,7 @@ test.skipIf(process.platform === "win32")(
 );
 
 test("createWorkspace rejects a closed project — a stale or rogue client can't create behind the rail's back", async () => {
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, closed: true },
-		]),
-	);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, closed: true }]);
 	await expect(createWorkspace("p1")).rejects.toThrow(/Unknown project/);
 });
 
@@ -1247,13 +1177,10 @@ test.each([
 
 test("a missing path containing a registered project blocks creation but not branch-only renaming", async () => {
 	const path = join(dataDir, "worktrees", "repo", "workspace-1");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([
-			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
-			{ id: "p2", name: "nested", path: join(path, "nested"), slug: "nested", lastOpened: 2 },
-		]),
-	);
+	saveProjects([
+		{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 },
+		{ id: "p2", name: "nested", path: join(path, "nested"), slug: "nested", lastOpened: 2 },
+	]);
 
 	const ws = await createWorkspace("p1");
 	const renamed = renameWorkspace(ws.id, "Workspace 1", { branch: "workspace-1" }).workspace;
@@ -1382,18 +1309,11 @@ test.skipIf(process.platform === "win32").each([false, true])(
 	"worktree reclamation keeps the event loop responsive (filesystem fallback: %s)",
 	async (fallback) => {
 		const ws = await createWorkspace("p1");
-		const executable = Bun.which("git");
-		if (!executable) throw new Error("Git is required for this test");
 		const marker = join(dataDir, "reclaim-started");
-		const bin = join(dataDir, "bin");
-		mkdirSync(bin);
-		writeFileSync(
-			join(bin, "git"),
-			`#!/bin/sh\nif [ "$3" = worktree ] && [ "$4" = remove ]; then\n  touch "${marker}"\n  sleep 0.3\n  ${fallback ? "exit 1" : ":"}\nfi\nexec "${executable}" "$@"\n`,
+		installFakeGit(
+			join(dataDir, "bin"),
+			`if [ "$3" = worktree ] && [ "$4" = remove ]; then\n  touch "${marker}"\n  sleep 0.3\n  ${fallback ? "exit 1" : ":"}\nfi\nexec ${realGit} "$@"`,
 		);
-		chmodSync(join(bin, "git"), 0o755);
-		const savedPath = process.env.PATH;
-		process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 		let servedDuringReclaim = false;
 		const heartbeat = setInterval(() => {
 			if (existsSync(marker) && existsSync(ws.worktreePath)) servedDuringReclaim = true;
@@ -1406,8 +1326,7 @@ test.skipIf(process.platform === "win32").each([false, true])(
 			expect(gitOut(repo, "show-ref", "--verify", `refs/heads/${ws.branch}`)).not.toBe("");
 		} finally {
 			clearInterval(heartbeat);
-			if (savedPath === undefined) delete process.env.PATH;
-			else process.env.PATH = savedPath;
+			restorePath();
 		}
 	},
 );
@@ -1472,9 +1391,7 @@ test("listWorkspaces ensures exactly one Default workspace, pinned first, with f
 });
 
 test("the Default workspace's branch and base refresh from the folder on each list", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(repo, "push", "origin", "main");
 	git(repo, "fetch", "origin");
 
@@ -1746,9 +1663,7 @@ test("duplicate Default records (out-of-band corruption) collapse to the oldest"
 });
 
 test("a concurrent list's Default-ensure survives createWorkspace's awaited fallback fetch", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
+	addOrigin();
 	git(repo, "push", "origin", "main");
 	git(repo, "push", "origin", "main:feature-x");
 	git(repo, "update-ref", "-d", "refs/remotes/origin/feature-x");

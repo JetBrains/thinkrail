@@ -1,21 +1,18 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { dataDir, loadProjects, loadWorkspaces, saveProjects, saveWorkspaces } from "./persistence";
 
 let root: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 beforeEach(() => {
-	root = realpathSync(mkdtempSync(join(tmpdir(), "trpi-stored-dirs-")));
-	process.env.THINKRAIL_DATA_DIR = root;
+	root = openDataDir("trpi-stored-dirs-", realpathSync);
 });
 
 afterEach(() => {
-	rmSync(root, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function unresolvedSpellings(dir: string): string[] {

@@ -3,7 +3,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	rmdirSync,
 	rmSync,
@@ -12,9 +11,10 @@ import {
 	writeFileSync,
 } from "node:fs";
 import * as fsPromises from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import type { GitFileChange, Workspace } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
+import { saveProjects } from "../persistence";
 import { changedFileArgs, diffBaseRef, resolveDiffRange } from "./diffScope";
 import {
 	countPushDivergence,
@@ -32,6 +32,13 @@ import {
 	tryCurrentBranch,
 } from "./git";
 import { setSyncGitTimeoutForTests } from "./gitExec";
+import {
+	runGit as git,
+	initCommittedRepo,
+	installFakeGit,
+	realGit,
+	restorePath,
+} from "./gitFixtures";
 import { isSafeRef } from "./refs";
 import { warmExecutable } from "./testFixtures";
 
@@ -39,54 +46,31 @@ const posix = test.skipIf(process.platform === "win32");
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
-const savedPath = process.env.PATH;
 
-function git(cwd: string, ...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "ignore", stderr: "ignore" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
+function gitText(...args: string[]): string {
+	return git(repo, ...args);
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-git-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-git-test-");
 	repo = join(dataDir, "repo");
-	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
-	writeFileSync(join(repo, "README.md"), "# repo\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "init");
-	writeFileSync(
-		join(dataDir, "projects.json"),
-		JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-	);
+	initCommittedRepo(repo);
+	saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
-	if (savedPath === undefined) delete process.env.PATH;
-	else process.env.PATH = savedPath;
+	closeDataDir();
+	restorePath();
 });
 
 function installGitWrapper(subcommand: string, runBeforeFailure = false): void {
-	const executable = Bun.which("git");
-	if (!executable) throw new Error("git not found");
-	const bin = join(dataDir, "bin");
-	mkdirSync(bin);
 	const failure = runBeforeFailure
-		? `${JSON.stringify(executable)} "$@" || exit $?\necho "forced ${subcommand} failure" >&2\nexit 70`
+		? `${realGit} "$@" || exit $?\necho "forced ${subcommand} failure" >&2\nexit 70`
 		: `echo "forced ${subcommand} failure" >&2\nexit 70`;
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\ncase " $* " in *" ${subcommand} "*) ${failure};; esac\nexec ${JSON.stringify(executable)} "$@"\n`,
+	installFakeGit(
+		join(dataDir, "bin"),
+		`case " $* " in *" ${subcommand} "*) ${failure};; esac\nexec ${realGit} "$@"`,
 	);
-	chmodSync(join(bin, "git"), 0o755);
-	process.env.PATH = bin;
 }
 
 function failGitSubcommand(subcommand: string): void {
@@ -94,17 +78,18 @@ function failGitSubcommand(subcommand: string): void {
 }
 
 function stallGitSubcommand(subcommand: string): void {
-	const executable = Bun.which("git");
-	if (!executable) throw new Error("git not found");
-	const bin = join(dataDir, "bin");
-	mkdirSync(bin);
-	const wrapper = join(bin, "git");
-	writeFileSync(
-		wrapper,
-		`#!/bin/sh\ncase " $* " in *" ${subcommand} "*) sleep 30;; esac\nexec ${JSON.stringify(executable)} "$@"\n`,
+	installFakeGit(
+		join(dataDir, "bin"),
+		`case " $* " in *" ${subcommand} "*) sleep 30;; esac\nexec ${realGit} "$@"`,
 	);
-	chmodSync(wrapper, 0o755);
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+}
+
+function addOrigin(): string {
+	const bare = join(dataDir, "origin.git");
+	git(repo, "init", "--bare", bare);
+	git(repo, "remote", "add", "origin", bare);
+	git(repo, "push", "origin", "main");
+	return bare;
 }
 
 function seedWorkspace(extra: Partial<Workspace> = {}): void {
@@ -129,9 +114,7 @@ function commitOnFeature(file: string, content: string, message: string): string
 	writeFileSync(join(repo, file), content);
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", message);
-	return new TextDecoder()
-		.decode(Bun.spawnSync(["git", "-C", repo, "rev-parse", "HEAD"], { stdout: "pipe" }).stdout)
-		.trim();
+	return gitText("rev-parse", "HEAD");
 }
 
 test("gitDiffFile returns both sides: base content vs worktree content (trailing newline intact)", async () => {
@@ -248,16 +231,12 @@ posix("gitUncommittedPaths gives its whole-tree reads the slow budget, not the 1
 	seedWorkspace();
 	writeFileSync(join(repo, "README.md"), "changed\n");
 	writeFileSync(join(repo, "new.txt"), "new\n");
-	const executable = JSON.stringify(Bun.which("git"));
-	const bin = join(dataDir, "bin");
-	mkdirSync(bin);
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\ncase " $* " in *" ls-files "*|*" diff "*) sleep 1;; esac\nexec ${executable} "$@"\n`,
+	warmExecutable(
+		installFakeGit(
+			join(dataDir, "bin"),
+			`case " $* " in *" ls-files "*|*" diff "*) sleep 1;; esac\nexec ${realGit} "$@"`,
+		),
 	);
-	chmodSync(join(bin, "git"), 0o755);
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
-	warmExecutable(join(bin, "git"));
 	setSyncGitTimeoutForTests(300);
 	try {
 		expect(gitUncommittedPaths("w1")).toEqual(["README.md", "new.txt"]);
@@ -295,18 +274,12 @@ test("gitStatus attaches per-file +/- counts, incl. untracked line counts", asyn
 posix("gitStatus reads tracked statuses and line counts with one diff process", async () => {
 	seedWorkspace();
 	writeFileSync(join(repo, "README.md"), "# repo\nchanged\n");
-	const executable = Bun.which("git");
-	if (!executable) throw new Error("git not found");
-	const bin = join(dataDir, "bin");
 	const calls = join(dataDir, "diff-calls");
 	const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-	mkdirSync(bin);
-	writeFileSync(
-		join(bin, "git"),
-		`#!/bin/sh\ncase " $* " in *" diff "*) printf 'diff\\n' >> ${quoted(calls)};; esac\nexec ${quoted(executable)} "$@"\n`,
+	installFakeGit(
+		join(dataDir, "bin"),
+		`case " $* " in *" diff "*) printf 'diff\\n' >> ${quoted(calls)};; esac\nexec ${realGit} "$@"`,
 	);
-	chmodSync(join(bin, "git"), 0o755);
-	process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
 
 	expect((await gitStatus("w1", { kind: "uncommitted" })).changes).toEqual([
 		{ path: "README.md", status: "modified", added: 1, removed: 0 },
@@ -323,9 +296,7 @@ test.each(["rename", "copy"] as const)(
 		const original = Array.from({ length: 40 }, (_, i) => `source line ${i}\n`).join("");
 		writeFileSync(join(repo, oldPath), original);
 		writeFileSync(join(repo, "binary.dat"), Buffer.from([0, 1, 2]));
-		writeFileSync(join(repo, "deleted.txt"), "gone\n");
-		git(repo, "add", "-A");
-		git(repo, "commit", "-m", "source files");
+		commitOnFeature("deleted.txt", "gone\n", "source files");
 		const base = gitHeadSha("w1");
 		if (!base) throw new Error("missing base commit");
 		seedWorkspace({ baseBranch: base });
@@ -613,10 +584,7 @@ test("tryCurrentBranch distinguishes a detached checkout from an invalid workspa
 });
 
 test("listBranches surfaces origin branches and the origin default", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
-	git(repo, "push", "origin", "main");
+	addOrigin();
 	git(repo, "remote", "set-head", "origin", "main");
 
 	const { remote, defaultBranch } = await listBranches("p1");
@@ -627,10 +595,7 @@ test("listBranches surfaces origin branches and the origin default", async () =>
 });
 
 test("the origin/main default survives a local branch with the same shorthand", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
-	git(repo, "push", "origin", "main");
+	addOrigin();
 	git(repo, "update-ref", "--no-deref", "-d", "refs/remotes/origin/HEAD");
 	git(repo, "update-ref", "refs/heads/origin/main", "HEAD");
 
@@ -640,13 +605,10 @@ test("the origin/main default survives a local branch with the same shorthand", 
 });
 
 function addSecondRemote(): void {
-	const originRepo = join(dataDir, "origin.git");
 	const upstreamRepo = join(dataDir, "upstream.git");
-	git(repo, "init", "--bare", originRepo);
+	addOrigin();
 	git(repo, "init", "--bare", upstreamRepo);
-	git(repo, "remote", "add", "origin", originRepo);
 	git(repo, "remote", "add", "upstream", upstreamRepo);
-	git(repo, "push", "origin", "main");
 	git(repo, "push", "upstream", "main:trunk");
 	git(repo, "fetch", "upstream");
 	git(repo, "remote", "set-head", "upstream", "trunk");
@@ -750,10 +712,7 @@ test("listBranches fails rather than inventing remote ownership", async () => {
 });
 
 test("prefetchBranch fetches a remote ref and no-ops on a local ref or unknown project", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
-	git(repo, "push", "origin", "main");
+	const remoteRepo = addOrigin();
 
 	const clone = join(dataDir, "clone");
 	git(repo, "clone", remoteRepo, clone);
@@ -766,15 +725,11 @@ test("prefetchBranch fetches a remote ref and no-ops on a local ref or unknown p
 	git(clone, "commit", "-m", "remote-only");
 	git(clone, "push", "origin", "main");
 
-	const gitOut = (cwd: string, ...args: string[]): string =>
-		new TextDecoder()
-			.decode(Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe" }).stdout)
-			.trim();
-	const remoteTip = gitOut(remoteRepo, "rev-parse", "main");
-	expect(gitOut(repo, "rev-parse", "origin/main")).not.toBe(remoteTip);
+	const remoteTip = git(remoteRepo, "rev-parse", "main");
+	expect(gitText("rev-parse", "origin/main")).not.toBe(remoteTip);
 
 	expect(await prefetchBranch("p1", "origin/main")).toEqual({ ok: true, moved: true });
-	expect(gitOut(repo, "rev-parse", "origin/main")).toBe(remoteTip);
+	expect(gitText("rev-parse", "origin/main")).toBe(remoteTip);
 
 	expect(await prefetchBranch("p1", "origin/main")).toEqual({ ok: true, moved: false });
 
@@ -801,10 +756,7 @@ test("prefetchBranch fetches a remote ref and no-ops on a local ref or unknown p
 });
 
 test("prefetchBranch refuses a ref git would read as a refspec", async () => {
-	const remoteRepo = join(dataDir, "remote.git");
-	git(repo, "init", "--bare", remoteRepo);
-	git(repo, "remote", "add", "origin", remoteRepo);
-	git(repo, "push", "origin", "main");
+	addOrigin();
 
 	for (const ref of [
 		"origin/+main:refs/heads/victim",
@@ -818,44 +770,13 @@ test("prefetchBranch refuses a ref git would read as a refspec", async () => {
 	expect(existsSync(join(repo, ".git", "refs", "heads", "attacker-created"))).toBe(false);
 });
 
-test("gitStatus reads the Default workspace's branch live, not the persisted snapshot", async () => {
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w-default",
-				projectId: "p1",
-				kind: "default",
-				name: "Default",
-				branch: "main",
-				worktreePath: repo,
-				baseBranch: "main",
-				renamed: true,
-			},
-		]),
-	);
+test.each([
+	["the Default workspace's", "default"],
+	["an external workspace's", "external"],
+] as const)("gitStatus reads %s branch live, not the persisted snapshot", async (_label, kind) => {
+	seedWorkspace({ kind, renamed: true });
 	git(repo, "switch", "-c", "feature/live");
-	expect(await (await gitStatus("w-default")).branch).toBe("feature/live");
-});
-
-test("gitStatus reads an external workspace's branch live, not the persisted snapshot", async () => {
-	writeFileSync(
-		join(dataDir, "workspaces.json"),
-		JSON.stringify([
-			{
-				id: "w-external",
-				projectId: "p1",
-				kind: "external",
-				name: "existing checkout",
-				branch: "main",
-				worktreePath: repo,
-				baseBranch: "main",
-				renamed: true,
-			},
-		]),
-	);
-	git(repo, "switch", "-c", "feature/external-live");
-	expect(await (await gitStatus("w-external")).branch).toBe("feature/external-live");
+	expect((await gitStatus("w1")).branch).toBe("feature/live");
 });
 
 test("diffBaseRef resolves the re-pointed diff target over the creation base", async () => {
@@ -894,11 +815,7 @@ test("resolveDiffRange: one definition per scope (branch / uncommitted / commit)
 		"--",
 	]);
 	expect(uncommitted).toMatchObject({ untracked: true, originalRef: "HEAD", modifiedRef: null });
-	expect(uncommitted.resolvedOriginalOid).toBe(
-		new TextDecoder()
-			.decode(Bun.spawnSync(["git", "-C", repo, "rev-parse", "HEAD"], { stdout: "pipe" }).stdout)
-			.trim(),
-	);
+	expect(uncommitted.resolvedOriginalOid).toBe(gitText("rev-parse", "HEAD"));
 	expect(branch.resolvedOriginalOid).toBe(forkPoint);
 
 	const sha = commitOnFeature("second.txt", "second\n", "second");
@@ -933,13 +850,7 @@ test("resolveDiffRange: one definition per scope (branch / uncommitted / commit)
 
 test("resolveDiffRange degrades a root commit to an add-style diff (no parent to subtract)", async () => {
 	const ws = { baseBranch: "main", worktreePath: repo };
-	const root = new TextDecoder()
-		.decode(
-			Bun.spawnSync(["git", "-C", repo, "rev-list", "--max-parents=0", "HEAD"], {
-				stdout: "pipe",
-			}).stdout,
-		)
-		.trim();
+	const root = gitText("rev-list", "--max-parents=0", "HEAD");
 	const range = await resolveDiffRange(ws, { kind: "commit", sha: root });
 	expect(range).toMatchObject({
 		untracked: false,
@@ -955,10 +866,7 @@ test("resolveDiffRange degrades a root commit to an add-style diff (no parent to
 		root,
 		"--",
 	]);
-	const listed = Bun.spawnSync(["git", "-C", repo, ...changedFileArgs(range, "--name-status")], {
-		stdout: "pipe",
-	});
-	expect(new TextDecoder().decode(listed.stdout)).toContain("README.md");
+	expect(gitText(...changedFileArgs(range, "--name-status"))).toContain("README.md");
 	seedWorkspace();
 	expect((await gitDiffFile("w1", "README.md", { kind: "commit", sha: root })).originalOid).toBe(
 		null,
@@ -1038,9 +946,7 @@ test("branch scope measures from the merge-base: upstream commits on the base ar
 	git(repo, "switch", "-c", "feature");
 	commitOnFeature("feature.txt", "feature\n", "feature work");
 	git(repo, "switch", "main");
-	writeFileSync(join(repo, "upstream.txt"), "upstream\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "upstream work");
+	commitOnFeature("upstream.txt", "upstream\n", "upstream work");
 	git(repo, "switch", "feature");
 	seedWorkspace({ branch: "feature" });
 
@@ -1070,11 +976,7 @@ test("gitStatus/gitDiffFile for a commit scope read only that commit, from histo
 		original: "export const one = 1;\n",
 		modified: "export const two = 2;\n",
 	});
-	expect(diff.originalOid).toBe(
-		new TextDecoder()
-			.decode(Bun.spawnSync(["git", "-C", repo, "rev-parse", `${sha}^`], { stdout: "pipe" }).stdout)
-			.trim(),
-	);
+	expect(diff.originalOid).toBe(gitText("rev-parse", `${sha}^`));
 });
 
 test("gitStatus/listCommits measure against the re-pointed diffBase, not the creation base", async () => {
@@ -1131,9 +1033,11 @@ test("listCommitsSince returns [] for a null, non-hex, or unknown-range sinceSha
 
 test("listCommits: a subject carrying the field separator can't shift author or timestamp", async () => {
 	git(repo, "switch", "-c", "feature");
-	writeFileSync(join(repo, "spoof.txt"), "spoof\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "subject\u001fnot-the-author\u001f1999-01-01T00:00:00+00:00");
+	commitOnFeature(
+		"spoof.txt",
+		"spoof\n",
+		"subject\u001fnot-the-author\u001f1999-01-01T00:00:00+00:00",
+	);
 	seedWorkspace({ branch: "feature" });
 
 	const commit = (await listCommits("w1")).commits[0];
@@ -1214,18 +1118,14 @@ test("listCommits: a crafted AUTHOR name can't shift the timestamp or truncate i
 
 test("plainText strips invisible deception (bidi overrides, zero-width) from repo text", async () => {
 	git(repo, "switch", "-c", "feature");
-	writeFileSync(join(repo, "bidi.txt"), "bidi\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "fix\u202egnisrever\u202c pa\u200bth — caf\u00e9 \u2713");
+	commitOnFeature("bidi.txt", "bidi\n", "fix\u202egnisrever\u202c pa\u200bth — caf\u00e9 \u2713");
 	seedWorkspace({ branch: "feature" });
 
 	expect(await (await listCommits("w1")).commits[0]?.subject).toBe("fixgnisrever path — café ✓");
 });
 
 test("a base ref that also names a path still lists changes (the trailing `--`)", async () => {
-	writeFileSync(join(repo, "docs"), "a file called docs\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "add a file named docs");
+	commitOnFeature("docs", "a file called docs\n", "add a file named docs");
 	git(repo, "branch", "docs");
 	git(repo, "switch", "-c", "feature");
 	commitOnFeature("feature.txt", "feature\n", "feature work");
@@ -1340,13 +1240,7 @@ test("scope resolution never turns a git launch failure into a semantic outcome"
 });
 
 function stagedPaths(): string[] {
-	return new TextDecoder()
-		.decode(
-			Bun.spawnSync(["git", "-C", repo, "diff", "--cached", "--name-only"], { stdout: "pipe" })
-				.stdout,
-		)
-		.split("\n")
-		.filter(Boolean);
+	return gitText("diff", "--cached", "--name-only").split("\n").filter(Boolean);
 }
 
 test("gitCommitPaths commits EXACTLY the named paths and returns the sha; commit scope unfolds it", async () => {
@@ -1445,7 +1339,7 @@ posix("a commit that landed before git reported failure is kept, not rolled back
 	installGitWrapper("commit", true);
 
 	const committed = gitCommitPaths("w1", "feat: hook hung", ["impl.ts"]);
-	process.env.PATH = savedPath;
+	restorePath();
 	const head = gitHeadSha("w1");
 	expect(head).not.toBe(before);
 	expect(committed).toEqual({ sha: head ?? "" });
@@ -1457,38 +1351,25 @@ posix(
 	async () => {
 		seedWorkspace();
 		writeFileSync(join(repo, "impl.ts"), "export {};\n");
-		const executable = JSON.stringify(Bun.which("git"));
-		const bin = join(dataDir, "bin");
-		mkdirSync(bin);
-		writeFileSync(
-			join(bin, "git"),
+		installFakeGit(
+			join(dataDir, "bin"),
 			[
-				"#!/bin/sh",
 				'case " $* " in *" --no-verify "*)',
-				`  tree=$(${executable} -C "${repo}" rev-parse "HEAD^{tree}")`,
-				`  c=$(${executable} -C "${repo}" commit-tree "$tree" -p HEAD -m "agent commit")`,
-				`  ${executable} -C "${repo}" update-ref HEAD "$c"`,
+				`  tree=$(${realGit} -C "${repo}" rev-parse "HEAD^{tree}")`,
+				`  c=$(${realGit} -C "${repo}" commit-tree "$tree" -p HEAD -m "agent commit")`,
+				`  ${realGit} -C "${repo}" update-ref HEAD "$c"`,
 				'  echo "fatal: Unable to create index.lock: File exists" >&2; exit 128;;',
 				"esac",
-				`exec ${executable} "$@"`,
-				"",
+				`exec ${realGit} "$@"`,
 			].join("\n"),
 		);
-		chmodSync(join(bin, "git"), 0o755);
-		process.env.PATH = bin;
 
 		const committed = gitCommitPaths("w1", "feat: step", ["impl.ts"]);
-		process.env.PATH = savedPath;
+		restorePath();
 		expect(committed).toBeNull();
 		expect(stagedPaths()).toEqual(["impl.ts"]);
 	},
 );
-
-function gitText(...args: string[]): string {
-	return new TextDecoder()
-		.decode(Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe" }).stdout)
-		.trim();
-}
 
 posix(
 	"a commit that landed under a rewritten subject keeps the index instead of staging its inverse",
@@ -1505,7 +1386,7 @@ posix(
 
 		expect(gitCommitPaths("w1", "feat: step", ["impl.ts"])).toBeNull();
 
-		process.env.PATH = savedPath;
+		restorePath();
 		expect(gitText("rev-parse", "HEAD^")).toBe(before ?? "");
 		expect(gitText("log", "-1", "--format=%s")).toBe("hook: rewritten");
 		expect(gitText("diff", "--cached", "--name-status")).toBe("");
@@ -1525,28 +1406,17 @@ test("a failed commit preserves index-only state — an intent-to-add entry surv
 	const head = gitHeadSha("w1");
 	expect(gitCommitPaths("w1", "feat: unsignable", ["impl.ts"])).toBeNull();
 	expect(gitHeadSha("w1")).toBe(head ?? "");
-	const tracked = new TextDecoder()
-		.decode(
-			Bun.spawnSync(["git", "-C", repo, "ls-files", "--", "intent.txt"], { stdout: "pipe" }).stdout,
-		)
-		.trim();
-	expect(tracked).toBe("intent.txt");
+	expect(gitText("ls-files", "--", "intent.txt")).toBe("intent.txt");
 	expect(stagedPaths()).toEqual([]);
 });
 
 test("gitCommitPaths refuses to commit over a conflicted index (unmerged entries)", async () => {
 	seedWorkspace();
-	writeFileSync(join(repo, "conflict.txt"), "base\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "add conflict.txt");
+	commitOnFeature("conflict.txt", "base\n", "add conflict.txt");
 	git(repo, "switch", "-c", "side");
-	writeFileSync(join(repo, "conflict.txt"), "side\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "side edit");
+	commitOnFeature("conflict.txt", "side\n", "side edit");
 	git(repo, "switch", "main");
-	writeFileSync(join(repo, "conflict.txt"), "main\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "main edit");
+	commitOnFeature("conflict.txt", "main\n", "main edit");
 	Bun.spawnSync(["git", "-C", repo, "merge", "side"], { stdout: "ignore", stderr: "ignore" });
 
 	writeFileSync(join(repo, "impl.ts"), "export {};\n");
@@ -1564,33 +1434,22 @@ test("countPushDivergence distinguishes an absent remote ref from a failed measu
 
 test("countPushDivergence reports ahead/behind; null without the remote ref", async () => {
 	expect(await countPushDivergence(repo, "main")).toBeNull();
-	git(dataDir, "init", "--bare", "origin.git");
-	git(repo, "remote", "add", "origin", join(dataDir, "origin.git"));
-	git(repo, "push", "-u", "origin", "main");
+	addOrigin();
 	expect(await countPushDivergence(repo, "main")).toEqual({ ahead: 0, behind: 0 });
-	writeFileSync(join(repo, "next.txt"), "next\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "next");
+	commitOnFeature("next.txt", "next\n", "next");
 	expect(await countPushDivergence(repo, "main")).toEqual({ ahead: 1, behind: 0 });
 });
 
 test("countPushDivergence ignores a local branch named origin/<branch>", async () => {
-	git(dataDir, "init", "--bare", "origin.git");
-	git(repo, "remote", "add", "origin", join(dataDir, "origin.git"));
-	git(repo, "push", "-u", "origin", "main");
-	writeFileSync(join(repo, "next.txt"), "next\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "next");
+	addOrigin();
+	commitOnFeature("next.txt", "next\n", "next");
 	git(repo, "branch", "origin/main", "HEAD");
 	expect(await countPushDivergence(repo, "main")).toEqual({ ahead: 1, behind: 0 });
 });
 
 test("countPushDivergence reports behind when the branch was rewritten (force-push needed)", async () => {
-	git(dataDir, "init", "--bare", "origin.git");
-	git(repo, "remote", "add", "origin", join(dataDir, "origin.git"));
-	writeFileSync(join(repo, "a.txt"), "a\n");
-	git(repo, "add", "-A");
-	git(repo, "commit", "-m", "a");
+	addOrigin();
+	commitOnFeature("a.txt", "a\n", "a");
 	git(repo, "push", "-u", "origin", "main");
 	// Rewrite the last commit locally: HEAD now lacks the pushed commit and adds a new one → diverged.
 	git(repo, "commit", "--amend", "-m", "a (amended)");

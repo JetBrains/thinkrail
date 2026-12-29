@@ -77,12 +77,6 @@ afterEach(async () => {
 	}
 });
 
-function installFixture(): void {
-	mkdirSync(modelsDir(), { recursive: true });
-	writeFileSync(join(modelsDir(), "multi.gguf"), new Uint8Array(MODEL_BYTES));
-	writeFileSync(markerPath(), JSON.stringify({ model: "multilingual" }));
-}
-
 function clientSocket() {
 	const messages: SpeechServerMessage[] = [];
 	let notify: () => void = () => {};
@@ -109,13 +103,19 @@ function clientSocket() {
 	};
 }
 
+async function startDictation() {
+	mkdirSync(modelsDir(), { recursive: true });
+	writeFileSync(join(modelsDir(), "multi.gguf"), new Uint8Array(MODEL_BYTES));
+	writeFileSync(markerPath(), JSON.stringify({ model: "multilingual" }));
+	await initSpeech();
+	const client = clientSocket();
+	return { client, relay: createSpeechRelay(client.socket) };
+}
+
 const word = () => new Uint8Array(16_000 * 2 * 0.16);
 
 test.skipIf(!posix)("a dictation streams partials, a final and an end", async () => {
-	installFixture();
-	await initSpeech();
-	const client = clientSocket();
-	const relay = createSpeechRelay(client.socket);
+	const { client, relay } = await startDictation();
 	relay.message(JSON.stringify({ type: "start" }));
 	relay.message(word());
 	await client.until("ready");
@@ -139,11 +139,8 @@ test.skipIf(!posix)("a dictation streams partials, a final and an end", async ()
 test.skipIf(!posix)(
 	"a dictation stopped before a cold engine is ready still transcribes",
 	async () => {
-		installFixture();
-		await initSpeech();
 		process.env.FAKE_SPEECH_START_DELAY_MS = "9000";
-		const client = clientSocket();
-		const relay = createSpeechRelay(client.socket);
+		const { client, relay } = await startDictation();
 		relay.message(JSON.stringify({ type: "start" }));
 		for (let i = 0; i < 4; i += 1) relay.message(word());
 		relay.message(JSON.stringify({ type: "stop" }));
@@ -158,13 +155,10 @@ test.skipIf(!posix)(
 test.skipIf(!posix)(
 	"an engine stopped on purpose mid-dictation ends it without a report",
 	async () => {
-		installFixture();
-		await initSpeech();
+		const { client, relay } = await startDictation();
 		const seen: unknown[] = [];
 		observeLoggedErrors((_scope, error) => seen.push(error));
 		try {
-			const client = clientSocket();
-			const relay = createSpeechRelay(client.socket);
 			relay.message(JSON.stringify({ type: "start" }));
 			await client.until("ready");
 			await stopEngine();
@@ -181,16 +175,13 @@ test.skipIf(!posix)(
 test.skipIf(!posix)(
 	"an engine that rejects a stream while running is reported by the relay",
 	async () => {
-		installFixture();
-		await initSpeech();
 		process.env.FAKE_SPEECH_STREAM_ERROR = "invalid_audio";
+		const { client, relay } = await startDictation();
 		const seen: Array<{ scope: string; code: unknown }> = [];
 		observeLoggedErrors((scope, error) =>
 			seen.push({ scope, code: error instanceof Error ? Reflect.get(error, "code") : undefined }),
 		);
 		try {
-			const client = clientSocket();
-			const relay = createSpeechRelay(client.socket);
 			relay.message(JSON.stringify({ type: "start" }));
 			await client.until("ready");
 			relay.message(word());
@@ -206,15 +197,12 @@ test.skipIf(!posix)(
 );
 
 test.skipIf(!posix)("an engine that crashes mid-dictation is reported exactly once", async () => {
-	installFixture();
-	await initSpeech();
+	const { client, relay } = await startDictation();
 	const seen: Array<{ scope: string; code: unknown }> = [];
 	observeLoggedErrors((scope, error) =>
 		seen.push({ scope, code: error instanceof Error ? Reflect.get(error, "code") : undefined }),
 	);
 	try {
-		const client = clientSocket();
-		const relay = createSpeechRelay(client.socket);
 		relay.message(JSON.stringify({ type: "start" }));
 		await client.until("ready");
 		const pid = enginePidForTests();
@@ -229,10 +217,7 @@ test.skipIf(!posix)("an engine that crashes mid-dictation is reported exactly on
 });
 
 test.skipIf(!posix)("a second start while dictating is refused", async () => {
-	installFixture();
-	await initSpeech();
-	const client = clientSocket();
-	const relay = createSpeechRelay(client.socket);
+	const { client, relay } = await startDictation();
 	relay.message(JSON.stringify({ type: "start" }));
 	relay.message(JSON.stringify({ type: "start" }));
 	expect(client.messages).toContainEqual({ type: "error", code: "SPEECH_BUSY" });

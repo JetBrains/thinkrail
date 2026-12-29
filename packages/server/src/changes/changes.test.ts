@@ -4,7 +4,6 @@ import {
 	chmodSync,
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
@@ -13,10 +12,12 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { ChangeReceipt, GitDiffScope, LineSpan, RevertTarget } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { hashBytes } from "../fs";
+import { runGit } from "../git/gitFixtures";
+import { initRepo } from "../git/testFixtures";
 import { setTrashImplementationForTests } from "../trash";
 import { forgetWorkspaceChanges, retainReceipts, revertChange, undoChange } from "./changes";
 import { splitLines } from "./textSplice";
@@ -28,27 +29,14 @@ let dataDir: string;
 let repo: string;
 let workspaceId: string;
 let trashed: string[];
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 let nextWorkspace = 0;
 
-function git(...args: string[]): void {
-	const result = Bun.spawnSync(["git", "-C", repo, ...args], {
-		stdout: "ignore",
-		stderr: "ignore",
-	});
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-}
-
-function gitText(...args: string[]): string {
-	const result = Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe", stderr: "pipe" });
-	if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-	return new TextDecoder().decode(result.stdout).trim();
-}
+const git = (...args: string[]) => runGit(repo, ...args);
 
 function commitAll(message: string): string {
 	git("add", "-A");
 	git("commit", "-m", message);
-	return gitText("rev-parse", "HEAD");
+	return git("rev-parse", "HEAD");
 }
 
 function write(path: string, content: string | Uint8Array): void {
@@ -100,14 +88,10 @@ function blobAt(ref: string, path: string): Uint8Array {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-changes-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("trpi-changes-test-");
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git("init", "-b", "main");
-	git("config", "user.email", "t@thinkrail.test");
-	git("config", "user.name", "test");
-	git("config", "commit.gpgsign", "false");
+	initRepo(repo);
 	git("config", "core.autocrlf", "false");
 	write("a.ts", "one\ntwo\nthree\n");
 	commitAll("init");
@@ -137,9 +121,7 @@ beforeEach(() => {
 afterEach(() => {
 	mock.restore();
 	setTrashImplementationForTests(undefined);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 test("a range revert restores the original lines and leaves the rest of the worktree file alone", async () => {
@@ -688,7 +670,7 @@ test("a stale hash on either side refuses the revert and writes nothing", async 
 });
 
 test("a commit scope has no worktree side to revert", async () => {
-	const sha = gitText("rev-parse", "HEAD");
+	const sha = git("rev-parse", "HEAD");
 	write("a.ts", "one\nTWO\nthree\n");
 	await expect(
 		revert(
@@ -919,7 +901,7 @@ test("the receipt ring keeps the newest 20 per workspace", async () => {
 
 test("the original side is read at the range's resolved oid, not the moving ref", async () => {
 	write("a.ts", "one\nTWO\nthree\n");
-	const head = gitText("rev-parse", "HEAD");
+	const head = git("rev-parse", "HEAD");
 	expect(new TextDecoder().decode(blobAt(head, "a.ts"))).toBe("one\ntwo\nthree\n");
 	commitAll("land the edit");
 	write("a.ts", "one\nTWO\nTHREE\n");

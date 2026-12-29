@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import { ATTRIBUTION_MAX_POLLS, ATTRIBUTION_POLL_INTERVAL_MS } from "../persistence";
 import { ATTRIBUTION_DEADLINE_MS, runAttributionClaim } from "./attribution";
 import {
@@ -21,7 +21,6 @@ const claimId = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 const bridgeId = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBA";
 const journeyId = "123e4567-e89b-42d3-a456-426614174000";
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 interface CapturedEvent {
 	event: string;
@@ -33,6 +32,13 @@ function json(value: unknown, status = 200): Response {
 		status,
 		headers: { "Content-Type": "application/json; charset=utf-8" },
 	});
+}
+
+function claimResponse(expiresAt: number): Response {
+	return json(
+		{ claim_id: claimId, claim_url: `/attribution/claim/?id=${claimId}`, expires_at: expiresAt },
+		201,
+	);
 }
 
 function redeemed(now: number) {
@@ -61,17 +67,14 @@ function redeemed(now: number) {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "thinkrail-attribution-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = openDataDir("thinkrail-attribution-test-");
 	resetAnalyticsForTests();
 });
 
 afterEach(async () => {
 	await shutdownAnalytics();
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	closeDataDir();
 });
 
 function analyticsFetch(events: CapturedEvent[]): typeof fetch {
@@ -103,14 +106,7 @@ test("a packaged confirmed grant claims once, links once, and persists only norm
 		requests.push({ path: parsed.pathname, body });
 		if (parsed.pathname === "/api/attribution/claims") {
 			expectedChallenge = body.challenge ?? "";
-			return json(
-				{
-					claim_id: claimId,
-					claim_url: `/attribution/claim/?id=${claimId}`,
-					expires_at: now + 60_000,
-				},
-				201,
-			);
+			return claimResponse(now + 60_000);
 		}
 		const challenge = createHash("sha256")
 			.update(body.verifier ?? "", "utf8")
@@ -311,14 +307,7 @@ test("redeem activates memory and emits linked when terminal persistence replace
 	const attributionFetch: typeof fetch = (async (url: Parameters<typeof fetch>[0]) => {
 		const path = new URL(String(url)).pathname;
 		if (path === "/api/attribution/claims") {
-			return json(
-				{
-					claim_id: claimId,
-					claim_url: `/attribution/claim/?id=${claimId}`,
-					expires_at: now + 60_000,
-				},
-				201,
-			);
+			return claimResponse(now + 60_000);
 		}
 		if (path.endsWith("/status")) return json({ status: "bound" });
 		if (path.endsWith("/redeem")) return json(redeemed(now));
@@ -368,14 +357,7 @@ test("revocation aborts a pending poll wait before another status request", asyn
 		fetchImpl: (async (url: Parameters<typeof fetch>[0]) => {
 			const path = new URL(String(url)).pathname;
 			if (path === "/api/attribution/claims") {
-				return json(
-					{
-						claim_id: claimId,
-						claim_url: `/attribution/claim/?id=${claimId}`,
-						expires_at: now + 60_000,
-					},
-					201,
-				);
+				return claimResponse(now + 60_000);
 			}
 			statuses++;
 			throw new Error("status polling was aborted");
@@ -407,14 +389,7 @@ test("revocation cancels the default poll delay before its ten-second timer fire
 		endpoint: "http://127.0.0.1:4567",
 		fetchImpl: (async (url: Parameters<typeof fetch>[0]) => {
 			if (new URL(String(url)).pathname === "/api/attribution/claims") {
-				return json(
-					{
-						claim_id: claimId,
-						claim_url: `/attribution/claim/?id=${claimId}`,
-						expires_at: now + 10 * 60_000,
-					},
-					201,
-				);
+				return claimResponse(now + 10 * 60_000);
 			}
 			statuses++;
 			return json({ error: "pending" }, 409);
@@ -445,14 +420,7 @@ test("the overall deadline interrupts a stalled poll wait", async () => {
 		fetchImpl: (async (url: Parameters<typeof fetch>[0]) => {
 			const path = new URL(String(url)).pathname;
 			if (path === "/api/attribution/claims") {
-				return json(
-					{
-						claim_id: claimId,
-						claim_url: `/attribution/claim/?id=${claimId}`,
-						expires_at: now + 60_000,
-					},
-					201,
-				);
+				return claimResponse(now + 60_000);
 			}
 			statuses++;
 			throw new Error("the deadline should end polling first");
@@ -477,14 +445,7 @@ test("default polling allows a human-scale confirmation window within the claim 
 	const attributionFetch: typeof fetch = (async (url: Parameters<typeof fetch>[0]) => {
 		const path = new URL(String(url)).pathname;
 		if (path === "/api/attribution/claims") {
-			return json(
-				{
-					claim_id: claimId,
-					claim_url: `/attribution/claim/?id=${claimId}`,
-					expires_at: Date.now() + 10 * 60_000,
-				},
-				201,
-			);
+			return claimResponse(Date.now() + 10 * 60_000);
 		}
 		if (path.endsWith("/status")) {
 			statuses++;

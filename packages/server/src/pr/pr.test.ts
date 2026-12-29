@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { TodoPlan } from "@thinkrail/contracts";
+import { closeDataDir, openDataDir } from "../../test/dataDir";
 import {
 	findBranchReviewOutcome,
 	forgetOpenBranchReview,
@@ -10,6 +11,8 @@ import {
 	gitlabProject,
 	providerFromRemoteUrl,
 } from "../branch-review";
+import { initCommittedRepo } from "../git/gitFixtures";
+import { saveProjects } from "../persistence";
 import {
 	compareQuickPullUrl,
 	ghPrFlow,
@@ -566,10 +569,7 @@ describe("openPr — push lifecycle and cache invalidation", () => {
 			chmodSync(gh, 0o755);
 		}
 
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-		);
+		saveProjects([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([
@@ -693,13 +693,17 @@ describe("openPr — push lifecycle and cache invalidation", () => {
 
 describe("openPr — rejects when the branch is its own base (never push straight to it)", () => {
 	let dataDir: string;
-	const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
-	function seedWorkspace(overrides: Partial<{ kind: "default" | "external"; baseBranch: string }>) {
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]),
-		);
+	function seedWorkspace(
+		overrides: Partial<{
+			kind: "default" | "external";
+			baseBranch: string;
+			branch: string;
+			worktreePath: string;
+		}>,
+		projectPath = "/repo",
+	) {
+		saveProjects([{ id: "p1", name: "repo", path: projectPath, slug: "repo", lastOpened: 1 }]);
 		writeFileSync(
 			join(dataDir, "workspaces.json"),
 			JSON.stringify([
@@ -718,15 +722,10 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 	}
 
 	beforeEach(() => {
-		dataDir = mkdtempSync(join(tmpdir(), "trpi-pr-"));
-		process.env.THINKRAIL_DATA_DIR = dataDir;
+		dataDir = openDataDir("trpi-pr-");
 	});
 
-	afterEach(() => {
-		rmSync(dataDir, { recursive: true, force: true });
-		if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-		else process.env.THINKRAIL_DATA_DIR = savedDataDir;
-	});
+	afterEach(closeDataDir);
 
 	// Never reaches the runner: proves the rejection lands before the origin check / push, not after a
 	// failed one — a `run` that gets called at all is itself a failure of this test.
@@ -749,24 +748,7 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 	});
 
 	test("a genuine feature branch is NOT rejected by this guard — it fails later, on the missing remote", async () => {
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: "/repo", slug: "repo", lastOpened: 1 }]),
-		);
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify([
-				{
-					id: "w1",
-					projectId: "p1",
-					name: "w1",
-					branch: "feat/x",
-					baseBranch: "main",
-					worktreePath: "/nonexistent-repo-for-this-test",
-					createdAt: 1,
-				},
-			]),
-		);
+		seedWorkspace({ branch: "feat/x", worktreePath: "/nonexistent-repo-for-this-test" });
 		let error: unknown;
 		try {
 			await openPr({ workspaceId: "w1", sessionId: "s1" }, neverRun, async () => null);
@@ -779,43 +761,12 @@ describe("openPr — rejects when the branch is its own base (never push straigh
 
 	test("a stale persisted branch on a Default workspace is refreshed to the live checkout before use — a terminal switch back to base is never missed", async () => {
 		const repo = mkdtempSync(join(tmpdir(), "trpi-pr-live-"));
-		const sh = (...args: string[]) => {
-			const result = Bun.spawnSync(["git", "-C", repo, ...args], {
-				stdout: "ignore",
-				stderr: "ignore",
-			});
-			if (!result.success) throw new Error(`git ${args.join(" ")} failed`);
-		};
-		sh("init", "-b", "main");
-		sh("config", "user.email", "t@thinkrail.test");
-		sh("config", "user.name", "test");
-		sh("config", "commit.gpgsign", "false");
-		writeFileSync(join(repo, "README.md"), "# repo\n");
-		sh("add", "-A");
-		sh("commit", "-m", "init");
+		initCommittedRepo(repo);
 
 		// The persisted record is stale — it still says "feature/a" from before the user switched the
 		// checkout back to "main" (== baseBranch) in a terminal. Without a live refresh, openPr would
 		// use "feature/a" and neither push to nor guard against the branch actually checked out.
-		writeFileSync(
-			join(dataDir, "projects.json"),
-			JSON.stringify([{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1 }]),
-		);
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify([
-				{
-					id: "w1",
-					projectId: "p1",
-					name: "w1",
-					kind: "default",
-					branch: "feature/a",
-					baseBranch: "main",
-					worktreePath: repo,
-					createdAt: 1,
-				},
-			]),
-		);
+		seedWorkspace({ kind: "default", branch: "feature/a", worktreePath: repo }, repo);
 
 		await expect(
 			openPr({ workspaceId: "w1", sessionId: "s1" }, neverRun, async () => null),

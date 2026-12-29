@@ -1,7 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 import type { PullRequestFilter } from "@thinkrail/contracts";
 import {
 	getPullRequest,
@@ -12,39 +9,9 @@ import {
 	pullRequestSearch,
 	pullRequestSizes,
 } from "./pullRequests";
+import { isolatedRepos } from "./testFixtures";
 
-const dirs: string[] = [];
-const savedEnv = new Map<string, string | undefined>();
-const ENV_KEYS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL"] as const;
-
-beforeEach(() => {
-	for (const key of ENV_KEYS) savedEnv.set(key, process.env[key]);
-	delete process.env.GIT_DIR;
-	delete process.env.GIT_WORK_TREE;
-	process.env.GIT_CONFIG_NOSYSTEM = "1";
-	process.env.GIT_CONFIG_GLOBAL = process.platform === "win32" ? "NUL" : "/dev/null";
-});
-
-afterEach(() => {
-	for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-	for (const key of ENV_KEYS) {
-		const value = savedEnv.get(key);
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
-});
-
-function repo(remotes: Record<string, string>): string {
-	const dir = mkdtempSync(join(tmpdir(), "thinkrail-prs-"));
-	dirs.push(dir);
-	const git = (...args: string[]) => {
-		const result = Bun.spawnSync(["git", "-C", dir, ...args], { stderr: "pipe", env: process.env });
-		if (!result.success) throw new Error(new TextDecoder().decode(result.stderr));
-	};
-	git("init", "-q");
-	for (const [name, url] of Object.entries(remotes)) git("remote", "add", name, url);
-	return dir;
-}
+const repo = isolatedRepos();
 
 const ALL: PullRequestFilter = { scope: "all", drafts: true };
 
