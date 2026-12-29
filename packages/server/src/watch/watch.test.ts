@@ -18,8 +18,8 @@ import {
 	notifyWorkspacePathsChanged,
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
+	setSkillBaselineResolver,
 	setSkillPathClassifier,
-	setSkillsLoadedResolver,
 	setWatchPublisher,
 	setWatchStartedPublisher,
 	stopAllWatches,
@@ -191,7 +191,7 @@ beforeEach(() => {
 afterEach(() => {
 	stopAllWatches();
 	setWatchPublisher(null);
-	setSkillsLoadedResolver(null);
+	setSkillBaselineResolver(null);
 	setRepoMetaPublisher(null);
 	setWatchStartedPublisher(null);
 	setSkillPathClassifier(null);
@@ -738,17 +738,37 @@ test("a fresh watcher shares readiness, publishes its wildcard first, then repor
 	expect(payloads).toHaveLength(1);
 });
 
-test("a fresh watcher is skill-neutral only when no live chat had loaded its skills before it", async () => {
-	const withLiveChat = new Set<string>();
-	setSkillsLoadedResolver((workspaceId) => withLiveChat.has(workspaceId));
-
-	const cold = ensureWatch("ws1");
-	withLiveChat.add("ws1");
-	expect(await cold).toEqual({ startupNudge: true, skillChange: "none" });
+test("the startup nudge and its replay say what happened to the skills while the watcher started", async () => {
+	const skillChanges = () => payloads.map((payload) => payload.skillChange);
+	let changed = false;
+	setSkillBaselineResolver(() => () => changed);
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true, skillChange: "none" });
+	expect(skillChanges()).toEqual(["none"]);
 
 	stopWatch("ws1");
+	const lostEvent = ensureWatch("ws1");
+	changed = true;
+	expect(await lostEvent).toEqual({ startupNudge: true, skillChange: "detected" });
+	expect(skillChanges()).toEqual(["none", "detected"]);
+
+	stopWatch("ws1");
+	setSkillBaselineResolver(() => null);
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
-	expect(payloads.map((payload) => payload.skillChange)).toEqual(["none", "unknown"]);
+
+	stopWatch("ws1");
+	setSkillBaselineResolver(() => () => {
+		throw new Error("unreadable");
+	});
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
+});
+
+test("a skill event seen before readiness stays in the answer a reconnecting client replays", async () => {
+	setSkillBaselineResolver(() => () => false);
+	const ready = ensureWatch("ws1");
+	await Bun.sleep(100);
+	mkdirSync(join(worktree, ".claude", "skills", "demo"), { recursive: true });
+	writeFileSync(join(worktree, ".claude", "skills", "demo", "SKILL.md"), "demo\n");
+	expect(await ready).toEqual({ startupNudge: true, skillChange: "detected" });
 });
 
 test("stopping before readiness settles callers conservatively without a late publish", async () => {

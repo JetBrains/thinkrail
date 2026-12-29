@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
@@ -20,6 +21,23 @@ export function isProjectSkillPath(relativePath: string): boolean {
 
 export function mayHoldProjectSkills(relativePath: string): boolean {
 	return PROJECT_SKILL_FOLDER.test(relativePath.replaceAll("\\", "/"));
+}
+
+function projectSkillState(worktreePath: string): string {
+	return JSON.stringify(
+		PROJECT_SKILL_ROOTS.flatMap(
+			(root) => loadSkillsFromDir({ dir: join(worktreePath, root), source: "path" }).skills,
+		).map(({ filePath, name, description, disableModelInvocation }) => {
+			const { mtimeMs, size } = statSync(filePath);
+			return [filePath, name, description, disableModelInvocation, mtimeMs, size];
+		}),
+	);
+}
+
+/** Reads the project's skills now; the returned check tells whether they differ later. */
+export function projectSkillBaseline(worktreePath: string): () => boolean {
+	const before = projectSkillState(worktreePath);
+	return () => projectSkillState(worktreePath) !== before;
 }
 
 export interface CompatibilitySkillSource {

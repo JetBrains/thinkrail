@@ -1,5 +1,13 @@
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -24,6 +32,7 @@ import {
 	resetAnalyticsForTests,
 } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
+import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { logger } from "../log";
 import { resetConfigCache, updateConfig } from "../settings";
 import { type BootedHost, bootHost } from "./boot";
@@ -49,6 +58,7 @@ interface SocketFrame {
 	data?: unknown;
 	id?: string;
 	ok?: boolean;
+	result?: unknown;
 }
 
 interface SocketCollector {
@@ -576,6 +586,51 @@ test("welcome omits closed projects whose folders are gone", async () => {
 	]);
 	expect(welcome.projects.filter((project) => project.kind === "chats")).toHaveLength(1);
 	expect(welcome.recentProjects?.map((project) => project.id)).toEqual(["open", "kept"]);
+});
+
+test("a watcher's startup vouches for the skills only when no chat had loaded them before it", async () => {
+	const dir = process.env.THINKRAIL_DATA_DIR;
+	if (!dir) throw new Error("missing fixture data directory");
+	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+	try {
+		const workspaces = ["watched-first", "loaded-first"].map((id) => {
+			const worktreePath = join(realpathSync(dir), id);
+			mkdirSync(join(worktreePath, ".git"), { recursive: true });
+			return { id, projectId: "p", name: id, branch: "main", worktreePath, baseBranch: "main" };
+		});
+		writeFileSync(join(dir, "workspaces.json"), JSON.stringify(workspaces));
+		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
+		const collector = await collectSocket(b.port, "startup");
+		const request = (id: string, method: string, params: object) => {
+			collector.socket.send(JSON.stringify({ id, method, params }));
+			return collector.waitForFrame((frame) => frame.id === id);
+		};
+		const results = await Promise.all(
+			workspaces.map(async ({ id: workspaceId, worktreePath }) => {
+				const { id: sessionId } = writeFixtureSession(
+					defaultSessionDirFor(join(dir, "agent"), worktreePath),
+					{ cwd: worktreePath, messages: [{ role: "user", text: "hello", timestamp: 1 }] },
+				);
+				const load = () =>
+					request(`load-${workspaceId}`, "session.getMessages", { workspaceId, sessionId });
+				const watch = () =>
+					request(`watch-${workspaceId}`, "workspace.watchReady", { workspaceId });
+				if (workspaceId === "loaded-first") {
+					expect((await load()).ok).toBe(true);
+					return (await watch()).result;
+				}
+				const [watched, loaded] = await Promise.all([watch(), load()]);
+				expect(loaded.ok).toBe(true);
+				return watched.result;
+			}),
+		);
+		expect(results).toEqual([{ startupNudge: true, skillChange: "none" }, { startupNudge: true }]);
+		collector.socket.close();
+	} finally {
+		if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+	}
 });
 
 test.if(process.platform === "linux")(

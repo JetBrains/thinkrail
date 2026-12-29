@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	discoverCompatibilitySkillSources,
 	isProjectSkillPath,
 	mayHoldProjectSkills,
+	projectSkillBaseline,
 } from "./skillSources";
 
 const temporaryRoots: string[] = [];
@@ -176,5 +177,35 @@ describe("discoverCompatibilitySkillSources", () => {
 		expect(
 			deduplicated.find((source) => source.path === join(sharedConfig, "skills"))?.provider,
 		).toBe("claude");
+	});
+});
+
+describe("projectSkillBaseline", () => {
+	const skill = (root: string, provider: string, name: string, description: string) => {
+		const file = join(directory(join(root, provider, "skills", name)), "SKILL.md");
+		writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`);
+		return file;
+	};
+
+	it("reports an edited, added or removed project skill and nothing else", () => {
+		const root = temporaryRoot();
+		const file = skill(root, ".claude", "review", "Old");
+
+		const unchanged = projectSkillBaseline(root);
+		writeFileSync(join(root, ".claude", "settings.json"), "{}");
+		expect(unchanged()).toBe(false);
+
+		const edited = projectSkillBaseline(root);
+		const time = new Date(1_700_000_000_000);
+		utimesSync(file, time, time);
+		expect(edited()).toBe(true);
+
+		const added = projectSkillBaseline(root);
+		skill(root, ".agents", "ship", "New");
+		expect(added()).toBe(true);
+
+		const removed = projectSkillBaseline(root);
+		rmSync(join(root, ".claude"), { recursive: true });
+		expect(removed()).toBe(true);
 	});
 });

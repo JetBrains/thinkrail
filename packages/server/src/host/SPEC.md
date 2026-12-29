@@ -209,8 +209,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   cached read so the siblings never import each other—the
   **`watch` wiring** (inject the
   `workspace.fsChanged` publish callback into `watch` and inject `agent`'s project-skill path classifier so
-  each capped batch carries independent `skillChange: none|detected|unknown` evidence; inject whether a
-  workspace has a live chat (`setSkillsLoadedResolver`), which decides the startup nudge's evidence; inject `git`'s
+  each capped batch carries independent `skillChange: none|detected|unknown` evidence; inject the
+  project's skill baseline (`setSkillBaselineResolver`: `agent`'s `projectSkillBaseline`, or null when a chat of
+  the workspace has already loaded or is loading its skills), which decides the startup nudge's evidence; inject `git`'s
   `ignoredPaths` (`setIgnoredPathsResolver`) without the folders `agent`'s `mayHoldProjectSkills` matches,
   so the Linux watcher still detects a skill edit under an ignored `.claude/` (an ignored folder inside a
   skill is still watched unless its name starts with a dot, like `.venv`), and without `.thinkrail/context`,

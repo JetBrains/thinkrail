@@ -694,6 +694,13 @@ export function getSessionState(sessionId: string): SessionState {
 	return stateFromEntry(mustGetEntry(sessionId));
 }
 
+export function hasLoadedSession(workspaceId: string): boolean {
+	return (
+		(pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0 ||
+		[...sessions.values()].some((entry) => entry.workspaceId === workspaceId)
+	);
+}
+
 export function hasBusySession(workspaceId: string): boolean {
 	if ((pendingSessionPreparations.get(workspaceId)?.size ?? 0) > 0) return true;
 	for (const [sessionId, entry] of sessions) {

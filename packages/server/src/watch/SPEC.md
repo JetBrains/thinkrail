@@ -40,11 +40,15 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   masquerade as a skill edit, while a skill path after the cap is still detected. The **startup nudge** — a
   fresh watcher publishes one synthetic **truncated wildcard** after the platform stream's
   registration window (~750ms), because a write landing inside that window can lose its event forever.
-  Its `skillChange` is `unknown` when a live chat of the workspace had loaded its skills before the watcher
-  started (`host` injects that fact through `setSkillsLoadedResolver`; without it the nudge stays `unknown`)
-  and `none` otherwise: a chat attached after that point reads its skills from disk, so an app start never
-  asks for a reload by itself. The cost: a skill edit whose event is lost inside the registration window,
-  right after such a chat loaded, stays unflagged.
+  Its `skillChange` is decided at that moment, not when the watcher is created. A skill event seen since
+  creation wins, so a client that lost the push still gets it with the replayed answer. Otherwise it is
+  `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
+  started. Without such a chat every chat has read its skills since, so the project's
+  `SKILL.md` files are compared with how they were at creation: `none` when they are the same (a start alone
+  asks for no reload), `detected` when they differ (an edit whose event was lost). Both reads are synchronous,
+  so a very large skill folder costs time here. `host` injects the chat
+  check and the disk comparison as one seam, `setSkillBaselineResolver`; without it, or when the skills
+  can't be read, the nudge stays `unknown`.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
   resource reload; transcript reads send the preflight but do not wait on it) await the typed
   `workspace.watchReady` host preflight *before* capturing their start-of-load freshness tick, so startup
@@ -210,6 +214,6 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   `unknown`, never false-clean — the same rule as a null filename.
 - **Public surface (barrel):** `ensureWatch`, `notifyWorkspacePathsChanged`, `stopWatch`, `stopAllWatches`,
   `setWatchPublisher`, `setRepoMetaPublisher`, `setWatchStartedPublisher`, `setSkillPathClassifier`,
-  `setSkillsLoadedResolver`, `setIgnoredPathsResolver`.
+  `setSkillBaselineResolver`, `setIgnoredPathsResolver`.
 - **Allowed deps:** `persistence` (workspace lookup), `log`; `contracts` (payload type); Bun/Node.
 - **Forbidden:** `host`; sibling features; any pi package.
