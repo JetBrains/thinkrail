@@ -9,6 +9,7 @@ import {
 } from "./paths";
 import { psQuote, runPowerShellScript } from "./powershell";
 
+const GITHUB_RELEASES_URL = "https://github.com/thinkrail/thinkrail/releases";
 const INSTALL_ORIGIN = "https://install.thinkrail.ai";
 const DEFAULT_INSTALL_SCRIPT_URL = `${INSTALL_ORIGIN}/install.sh`;
 const DEFAULT_INSTALL_PS1_URL = `${INSTALL_ORIGIN}/install.ps1`;
@@ -39,8 +40,7 @@ function hasForbiddenUnixInstallPrefixCharacter(value: string): boolean {
 	return false;
 }
 
-export const MANUAL_LAYOUT_UPDATE_ERROR =
-	"This ThinkRail executable is outside the supported <prefix>/bin layout and cannot self-update safely. Reinstall it with the published installer, or replace it manually from https://github.com/JetBrains/thinkrail/releases";
+export const MANUAL_LAYOUT_UPDATE_ERROR = `This ThinkRail executable is outside the supported <prefix>/bin layout and cannot self-update safely. Reinstall it with the published installer, or replace it manually from ${GITHUB_RELEASES_URL}`;
 
 export type ReleaseChannel = "stable" | "nightly";
 
@@ -372,7 +372,7 @@ export function windowsManualUpdateMessage(
 		`Re-run the installer by hand to get ${what}. Pick the line for your shell:`,
 		`  PowerShell:  ${psPrefix}irm ${DEFAULT_INSTALL_PS1_URL} | iex`,
 		`  cmd:         ${cmdPrefix}powershell -c "irm ${DEFAULT_INSTALL_PS1_URL} | iex"`,
-		"Or download manually: https://github.com/JetBrains/thinkrail/releases",
+		`Or download manually: ${GITHUB_RELEASES_URL}`,
 	].join("\n");
 }
 

@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- [#1452](https://github.com/JetBrains/thinkrail/pull/1452) [`a3f0117`](https://github.com/JetBrains/thinkrail/commit/a3f01173a2f415db06cf35abe9ebdbea02633fb8) Thanks [@rsolmano](https://github.com/rsolmano)! - First release of the ThinkRail extension SDK, carrying extension API 1.0. Its major.minor is the API
+- [#1452](https://github.com/thinkrail/thinkrail/pull/1452) [`a3f0117`](https://github.com/thinkrail/thinkrail/commit/a3f01173a2f415db06cf35abe9ebdbea02633fb8) Thanks [@rsolmano](https://github.com/rsolmano)! - First release of the ThinkRail extension SDK, carrying extension API 1.0. Its major.minor is the API
   version, so an extension keeps it in `devDependencies` as `~1.0.0`. It provides the `ServerExtension`
   contract that a server half's default export `satisfies` through a type-only import (and the
   `defineServerExtension` helper), `defineWebExtension({ name, toolRenderers })`; type declarations for the

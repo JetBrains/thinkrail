@@ -3,7 +3,7 @@
 [简体中文入门指南](README.zh-CN.md)
 
 [![JetBrains incubator project](https://jb.gg/badges/incubator-plastic.svg)](https://confluence.jetbrains.com/display/ALL/JetBrains+on+GitHub)
-[![GitHub stars](https://img.shields.io/github/stars/JetBrains/thinkrail?style=social)](https://star-history.com/#JetBrains/thinkrail&Date)
+[![GitHub stars](https://img.shields.io/github/stars/thinkrail/thinkrail?style=social)](https://star-history.com/#thinkrail/thinkrail&Date)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://thinkrail.ai/discord)
 
 ThinkRail is an agentic IDE that gets better every time you use it. With Spec-Driven Development support, it learns your project as you work, becoming more capable and helpful over time.
@@ -16,8 +16,8 @@ We built a rich interface around the `pi` coding agent, isolated work into separ
 ⭐ If you find ThinkRail useful, give it a star. It helps others discover it.
 
 <p align="center">
- <a href="https://www.star-history.com/jetbrains/thinkrail">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank" /><img alt="Star History Rank" src="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank" /></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending" /><img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending" /></picture>
+ <a href="https://www.star-history.com/thinkrail/thinkrail">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=rank&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=rank" /><img alt="Star History Rank" src="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=rank" /></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=trending&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=trending" /><img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=thinkrail/thinkrail&type=trending" /></picture>
  </a>
 </p>
 
@@ -33,7 +33,7 @@ We built a rich interface around the `pi` coding agent, isolated work into separ
 
 ThinkRail ships in two forms: a native desktop installer and the self-contained `thinkrail` CLI. You can install them from out [Landing page](https://thinkrail.ai/#install).
 
-For latest version, see the [Releases page](https://github.com/JetBrains/thinkrail/releases).
+For latest version, see the [Releases page](https://github.com/thinkrail/thinkrail/releases).
 
 
 ## What you get
@@ -204,7 +204,7 @@ engine needs ≥ 22.19; the website build and typecheck need ≥ 22.23.4 for Ast
 agent work.
 
 ```bash
-git clone https://github.com/JetBrains/thinkrail.git
+git clone https://github.com/thinkrail/thinkrail.git
 cd thinkrail
 bun install
 bun run dev                          # host + web client together; Ctrl+C stops both
@@ -225,7 +225,7 @@ Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md). This projec
 
 ## Community
 
-Join us on [Discord](https://thinkrail.ai/discord) to ask questions, share what you're building, and talk to the team. Bugs and feature requests go to [GitHub issues](https://github.com/JetBrains/thinkrail/issues).
+Join us on [Discord](https://thinkrail.ai/discord) to ask questions, share what you're building, and talk to the team. Bugs and feature requests go to [GitHub issues](https://github.com/thinkrail/thinkrail/issues).
 
 ## License
 

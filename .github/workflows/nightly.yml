@@ -14,7 +14,7 @@ permissions: {}
 
 jobs:
   release:
-    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main' && (inputs.validate_only || vars.RELEASES_ENABLED == 'true')
+    if: github.repository == 'thinkrail/thinkrail' && github.ref == 'refs/heads/main' && (inputs.validate_only || vars.RELEASES_ENABLED == 'true')
     permissions:
       contents: write
       id-token: write

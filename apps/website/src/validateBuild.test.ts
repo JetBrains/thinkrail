@@ -24,7 +24,7 @@ const downloads = [
 ]
 	.map(
 		(asset) =>
-			`<a href="https://github.com/JetBrains/thinkrail/releases/latest/download/${asset}">`,
+			`<a href="https://github.com/thinkrail/thinkrail/releases/latest/download/${asset}">`,
 	)
 	.join("");
 
@@ -56,11 +56,11 @@ describe("validateHeaderInstall", () => {
 	});
 
 	test("rejects a header install panel missing the Intel Mac build", () => {
-		const intelDownload = `<a href="https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg">`;
+		const intelDownload = `<a href="https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg">`;
 		expect(
 			validateHeaderInstall(path, `<header>${panel.replace(intelDownload, "")}</header>`),
 		).toEqual([
-			`${path}: header install panel must offer https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg once`,
+			`${path}: header install panel must offer https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg once`,
 		]);
 	});
 

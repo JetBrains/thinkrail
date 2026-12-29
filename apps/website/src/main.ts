@@ -13,6 +13,7 @@ import {
 	detectInstallPlatform,
 	type InstallPlatform,
 } from "./installPlatform";
+import { REPO_URL } from "./repository";
 import { initThemeToggle } from "./theme";
 
 const motionOK = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -111,7 +112,6 @@ const TERMINAL_LOGO: readonly string[] = [
 	"           T–––R  ^–––5  :––––:            R––––:  ~–––––^",
 ];
 
-const GITHUB_URL = "https://github.com/JetBrains/thinkrail";
 const INSTALL_TARGET: Record<InstallPlatform, string> = {
 	macos: "macos-arm64",
 	linux: "linux",
@@ -208,7 +208,7 @@ if (terminal && termScreen) {
 		const cta = makeLine("term-out term-cta");
 		cta.append(document.createTextNode("Ready for the real thing? → "));
 		const link = document.createElement("a");
-		link.href = GITHUB_URL;
+		link.href = REPO_URL;
 		link.target = "_blank";
 		link.rel = "noopener noreferrer";
 		link.textContent = "GitHub";
@@ -618,7 +618,7 @@ if (mockElements.length > 0) {
 
 	const cta = document.createElement("div");
 	cta.className = "mock-tooltip-cta";
-	cta.innerHTML = `<a class="btn" href="https://github.com/JetBrains/thinkrail" target="_blank" rel="noopener noreferrer">
+	cta.innerHTML = `<a class="btn" href="${REPO_URL}" target="_blank" rel="noopener noreferrer">
 		<svg class="i i-fill" aria-hidden="true"><use href="#i-github" /></svg>
 		Open on GitHub
 	</a>`;
