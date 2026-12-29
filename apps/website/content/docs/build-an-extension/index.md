@@ -7,7 +7,7 @@ order: 10
 
 This guide walks through a real extension, **Palette**: the npm package
 `@thinkrail/example-extension-palette`. Its source is in
-[`extension-examples/palette`](https://github.com/JetBrains/thinkrail/tree/main/extension-examples/palette)
+[`extension-examples/palette`](https://github.com/thinkrail/thinkrail/tree/main/extension-examples/palette)
 in the ThinkRail repository. It is published to npm and installable like any other extension: paste
 `npm:@thinkrail/example-extension-palette` into **Settings → Extensions → Add extension → Install from a
 link…** (an older ThinkRail without the Discover tab opens that dialog from **Add extension** itself).
@@ -105,10 +105,10 @@ and `bugs` with your own.
 	"homepage": "https://thinkrail.ai/",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "extension-examples/palette"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"server",
@@ -663,7 +663,7 @@ code you install; to share it, publish the folder as described above.
 
 - **No extension translation catalogs.** Web descriptor labels use existing host message keys.
   Supply your own setting labels. Support for extension catalogs is tracked in
-  [issue #1423](https://github.com/JetBrains/thinkrail/issues/1423).
+  [issue #1423](https://github.com/thinkrail/thinkrail/issues/1423).
 - **Settings are boolean** (on/off switches).
 - **Only the listed UI exports are shared.** Bundle anything else yourself.
 - **The React Compiler is not supported** in a web half.

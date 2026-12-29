@@ -14,10 +14,10 @@
 	"homepage": "https://thinkrail.ai/",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "extension-examples/palette"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"server",

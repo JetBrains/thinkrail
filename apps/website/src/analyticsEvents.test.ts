@@ -16,31 +16,31 @@ import {
 import { installCommands } from "./installCommands";
 
 const stableDesktopAliases = {
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg":
+	"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg":
 		{
 			platform: "macos",
 			architecture: "arm64",
 			artifact: "dmg",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip":
+	"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip":
 		{
 			platform: "windows",
 			architecture: "x64",
 			artifact: "zip",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz":
+	"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz":
 		{
 			platform: "linux",
 			architecture: "x64",
 			artifact: "tar.gz",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz":
+	"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz":
 		{
 			platform: "linux",
 			architecture: "arm64",
 			artifact: "tar.gz",
 		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg":
+	"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg":
 		{
 			platform: "macos",
 			architecture: "x64",
@@ -179,10 +179,10 @@ describe("stable desktop artifacts", () => {
 	});
 
 	test.each([
-		"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-unknown.dmg",
-		"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz?source=test",
-		"https://github.com/JetBrains/thinkrail/releases/download/v1/thinkrail-desktop-windows-x64.zip",
-		"/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
+		"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-unknown.dmg",
+		"https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz?source=test",
+		"https://github.com/thinkrail/thinkrail/releases/download/v1/thinkrail-desktop-windows-x64.zip",
+		"/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
 	])("rejects the unknown or non-exact URL %s", (url) => {
 		expect(desktopArtifactForUrl(url)).toBeUndefined();
 	});
@@ -242,22 +242,22 @@ describe("CTA classification", () => {
 
 describe("GitHub link classification", () => {
 	test.each([
-		["https://github.com/JetBrains/thinkrail", "repo"],
-		["https://github.com/JetBrains/thinkrail/", "repo"],
-		["https://github.com/JetBrains/thinkrail#install", "repo"],
-		["https://github.com/JetBrains/thinkrail/releases", "releases"],
-		["https://github.com/JetBrains/thinkrail/releases/tag/v1.0.0", "releases"],
-		["https://github.com/JetBrains/thinkrail/issues", "other"],
-		["https://github.com/JetBrains/thinkrail/blob/main/LICENSE", "other"],
+		["https://github.com/thinkrail/thinkrail", "repo"],
+		["https://github.com/thinkrail/thinkrail/", "repo"],
+		["https://github.com/thinkrail/thinkrail#install", "repo"],
+		["https://github.com/thinkrail/thinkrail/releases", "releases"],
+		["https://github.com/thinkrail/thinkrail/releases/tag/v1.0.0", "releases"],
+		["https://github.com/thinkrail/thinkrail/issues", "other"],
+		["https://github.com/thinkrail/thinkrail/blob/main/LICENSE", "other"],
 	] as const)("classifies %s as %s", (url, target) => {
 		expect(githubTargetForUrl(url)).toBe(target);
 	});
 
 	test.each([
 		...Object.keys(stableDesktopAliases),
-		"https://github.com/JetBrains/thinkrail-other",
+		"https://github.com/thinkrail/thinkrail-other",
 		"https://github.com/JetBrains",
-		"https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh",
+		"https://raw.githubusercontent.com/thinkrail/thinkrail/main/install.sh",
 		"#quick-start",
 	])("ignores %s", (url) => {
 		expect(githubTargetForUrl(url)).toBeUndefined();
@@ -280,7 +280,7 @@ describe("GitHub link classification", () => {
 
 	test("builds a bounded GitHub click event", () => {
 		expect(
-			githubClickedEvent("vibecoding", elementAt("#top"), "https://github.com/JetBrains/thinkrail"),
+			githubClickedEvent("vibecoding", elementAt("#top"), "https://github.com/thinkrail/thinkrail"),
 		).toEqual({
 			event: "github_clicked",
 			properties: { content_key: "vibecoding", cta_location: "hero", target: "repo" },
@@ -388,7 +388,7 @@ describe("analytics event initialization", () => {
 	test.each(["arm64", "x64"] as const)(
 		"a macOS %s click produces exactly the CTA and download events without a bridge",
 		(architecture) => {
-			const url = `https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-${architecture}.dmg`;
+			const url = `https://github.com/thinkrail/thinkrail/releases/latest/download/thinkrail-desktop-darwin-${architecture}.dmg`;
 			expect(desktopClickEvents("landing", "hero", url)).toEqual([
 				{
 					event: "install_cta_clicked",
@@ -611,7 +611,7 @@ describe("analytics event initialization", () => {
 		log.events.length = 0;
 		order.length = 0;
 
-		const github = desktopAnchor("https://github.com/JetBrains/thinkrail", "header");
+		const github = desktopAnchor("https://github.com/thinkrail/thinkrail", "header");
 		const copy = attributeElement("#readme", "[data-copy]", { "data-copy": installCommands.linux });
 		const share = attributeElement("#readme", "[data-share-install-link]", {});
 		document.dispatch("click", { button: 0, target: github });

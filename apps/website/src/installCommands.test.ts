@@ -7,7 +7,7 @@ import {
 } from "./installCommands";
 
 const INSTALL_PS1_URL = "https://install.thinkrail.ai/install.ps1";
-const RELEASE_DOWNLOAD_URL = "https://github.com/JetBrains/thinkrail/releases/latest/download";
+const RELEASE_DOWNLOAD_URL = "https://github.com/thinkrail/thinkrail/releases/latest/download";
 
 type DesktopDownload = (typeof desktopInstallerPlatforms)[number]["downloads"][number];
 

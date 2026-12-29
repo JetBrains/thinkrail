@@ -272,7 +272,7 @@ test("wait for public visibility instead of clobbering a freshly uploaded manife
 
 test("recover only the empty starter by asset ID after a failed archive upload", async () => {
 	const f = fixture();
-	const apiUrl = "https://api.github.com/repos/JetBrains/thinkrail/releases/assets/123";
+	const apiUrl = "https://api.github.com/repos/thinkrail/thinkrail/releases/assets/123";
 	let name = "",
 		deletes = 0,
 		size = 1;
