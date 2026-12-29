@@ -322,6 +322,9 @@ extensions' own specs unchanged. `resetState` restores that set between tests.
   each extension's classes must have the ordinary build's rules in its order.
 - `unbundled/` holds the specs that make sense only in this mode; the source, binary and desktop runs ignore it
   (`SEPARATE_SUITES`).
+- WebKit tests get 60 s here instead of 30. On a CI runner the longest Insights journeys take about three
+  times as long as in Chromium: 19–33 s of steady progress, so a slow machine ran out of budget on both
+  attempts and dropped a PR from the merge queue twice. Each assertion keeps its own 5 s limit.
 - `THINKRAIL_E2E_STANDALONE_EXTENSIONS=<folder>` reuses a staged set while iterating. Keep it outside the
   repository: inside, a missing dependency would resolve to the workspace's.
 
