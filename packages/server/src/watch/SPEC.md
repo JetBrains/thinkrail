@@ -43,12 +43,12 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   Its `skillChange` is decided at that moment, not when the watcher is created. A skill event seen since
   creation wins, so a client that lost the push still gets it with the replayed answer. Otherwise it is
   `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
-  started. Without such a chat every chat has read its skills since, so the project's
-  `SKILL.md` files are compared with how they were at creation: `none` when they are the same (a start alone
-  asks for no reload), `detected` when they differ (an edit whose event was lost). Both reads are synchronous,
-  so a very large skill folder costs time here. `host` injects the chat
-  check and the disk comparison as one seam, `setSkillBaselineResolver`; without it, or when the skills
-  can't be read, the nudge stays `unknown`.
+  started, and `none` when no chat has loaded any since. For a chat that loaded in between, the project's skill
+  folders are checked for anything that changed since the watcher was created: `none` when nothing did (a start
+  alone asks for no reload), `detected` when something did (an edit whose event was lost), `unknown` when the
+  folders can't be listed or the check hits its limit. `host` injects this as one seam,
+  `setSkillBaselineResolver`; without it the nudge stays `unknown`. The check walks the folders
+  asynchronously and is bounded; readiness waits for it, one second at most.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
   resource reload; transcript reads send the preflight but do not wait on it) await the typed
   `workspace.watchReady` host preflight *before* capturing their start-of-load freshness tick, so startup

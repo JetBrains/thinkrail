@@ -1,7 +1,9 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { lstat, opendir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import { setTimeout } from "node:timers/promises";
+import type { WorkspaceSkillChange } from "@thinkrail/contracts";
 
 export type CompatibilitySkillProvider = "claude" | "codex" | "github-copilot" | "gemini";
 
@@ -23,21 +25,77 @@ export function mayHoldProjectSkills(relativePath: string): boolean {
 	return PROJECT_SKILL_FOLDER.test(relativePath.replaceAll("\\", "/"));
 }
 
-function projectSkillState(worktreePath: string): string {
-	return JSON.stringify(
-		PROJECT_SKILL_ROOTS.flatMap(
-			(root) => loadSkillsFromDir({ dir: join(worktreePath, root), source: "path" }).skills,
-		).map(({ filePath, name, description, disableModelInvocation }) => {
-			const { mtimeMs, size } = statSync(filePath);
-			return [filePath, name, description, disableModelInvocation, mtimeMs, size];
-		}),
-	);
+// Some file systems keep times to the second or two; an edit just before the baseline costs one needless reload.
+const TIME_SLACK_MS = 2_000;
+const MAX_SCANNED_ENTRIES = 5_000;
+const MAX_SCAN_MS = 1_000;
+const SCAN_BATCH = 32;
+
+function skillRootIds(roots: readonly string[]): string {
+	return roots
+		.map((root) => {
+			const stats = statSync(root, { bigint: true, throwIfNoEntry: false });
+			return stats ? `${stats.dev}:${stats.ino}` : "none";
+		})
+		.join();
 }
 
-/** Reads the project's skills now; the returned check tells whether they differ later. */
-export function projectSkillBaseline(worktreePath: string): () => boolean {
-	const before = projectSkillState(worktreePath);
-	return () => projectSkillState(worktreePath) !== before;
+async function changedSince(
+	roots: readonly string[],
+	since: number,
+): Promise<WorkspaceSkillChange> {
+	const deadline = Date.now() + MAX_SCAN_MS;
+	const seen = new Set<string>();
+	const pending = roots.filter((root) => existsSync(root));
+	let scanned = 0;
+	let changed = false;
+	const scan = async (path: string): Promise<void> => {
+		const link = await lstat(path, { bigint: true });
+		const stats = link.isSymbolicLink()
+			? await stat(path, { bigint: true }).catch(() => link)
+			: link;
+		// A file dated in the future is not a fresh edit: its change time would be current.
+		const latest = Date.now() + TIME_SLACK_MS;
+		changed ||= [link.ctimeMs, link.mtimeMs, stats.ctimeMs, stats.mtimeMs].some(
+			(time) => time >= since && time <= latest,
+		);
+		const id = `${stats.dev}:${stats.ino}`;
+		if (!stats.isDirectory() || seen.has(id)) return;
+		seen.add(id);
+		for await (const entry of await opendir(path)) {
+			if (++scanned > MAX_SCANNED_ENTRIES) return;
+			const skipped =
+				entry.name === "node_modules" || (entry.isDirectory() && entry.name.startsWith("."));
+			if (!skipped) pending.push(join(path, entry.name));
+		}
+	};
+	while (pending.length > 0) {
+		await Promise.all(pending.splice(0, SCAN_BATCH).map(scan));
+		if (changed) return "detected";
+		if (scanned > MAX_SCANNED_ENTRIES || Date.now() > deadline) return "unknown";
+	}
+	return "none";
+}
+
+/**
+ * Marks the present state of a project's skills; the returned check tells what happened to them since.
+ * It goes by file and folder times inside the skill roots, so it needs no loader's discovery rules.
+ */
+export function projectSkillBaseline(worktreePath: string): () => Promise<WorkspaceSkillChange> {
+	const roots = PROJECT_SKILL_ROOTS.map((root) => join(worktreePath, root));
+	const since = Date.now() - TIME_SLACK_MS;
+	const before = skillRootIds(roots);
+	return async () => {
+		try {
+			if (skillRootIds(roots) !== before) return "detected";
+			return await Promise.race([
+				changedSince(roots, since),
+				setTimeout<WorkspaceSkillChange>(MAX_SCAN_MS, "unknown", { ref: false }),
+			]);
+		} catch {
+			return "unknown";
+		}
+	};
 }
 
 export interface CompatibilitySkillSource {

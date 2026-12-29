@@ -1064,9 +1064,11 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	void initSpeech().catch((err) => log.warn("voice input state could not be read", err));
 	setWatchPublisher(publishFsChanged);
 	setSkillPathClassifier(isProjectSkillPath);
-	setSkillBaselineResolver((workspaceId, worktreePath) =>
-		hasLoadedSession(workspaceId) ? null : projectSkillBaseline(worktreePath),
-	);
+	setSkillBaselineResolver((workspaceId, worktreePath) => {
+		if (hasLoadedSession(workspaceId)) return null;
+		const skillChange = projectSkillBaseline(worktreePath);
+		return async () => (hasLoadedSession(workspaceId) ? skillChange() : "none");
+	});
 	setIgnoredPathsResolver((worktreePath, paths) =>
 		ignoredPaths(
 			worktreePath,

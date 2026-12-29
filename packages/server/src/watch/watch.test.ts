@@ -742,14 +742,14 @@ test("a fresh watcher shares readiness, publishes its wildcard first, then repor
 
 test("the startup nudge and its replay say what happened to the skills while the watcher started", async () => {
 	const skillChanges = () => payloads.map((payload) => payload.skillChange);
-	let changed = false;
-	setSkillBaselineResolver(() => () => changed);
+	let onDisk: WorkspaceSkillChange = "none";
+	setSkillBaselineResolver(() => async () => onDisk);
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true, skillChange: "none" });
 	expect(skillChanges()).toEqual(["none"]);
 
 	stopWatch("ws1");
 	const lostEvent = ensureWatch("ws1");
-	changed = true;
+	onDisk = "detected";
 	expect(await lostEvent).toEqual({ startupNudge: true, skillChange: "detected" });
 	expect(skillChanges()).toEqual(["none", "detected"]);
 
@@ -758,14 +758,12 @@ test("the startup nudge and its replay say what happened to the skills while the
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
 
 	stopWatch("ws1");
-	setSkillBaselineResolver(() => () => {
-		throw new Error("unreadable");
-	});
+	setSkillBaselineResolver(() => () => Promise.reject(new Error("unreadable")));
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
 });
 
 test("a skill event seen before readiness stays in the answer a reconnecting client replays", async () => {
-	setSkillBaselineResolver(() => () => false);
+	setSkillBaselineResolver(() => async () => "none");
 	const ready = ensureWatch("ws1");
 	await Bun.sleep(100);
 	mkdirSync(join(worktree, ".claude", "skills", "demo"), { recursive: true });

@@ -1369,7 +1369,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   be treated as a wildcard; `skillChange: "none" | "detected" | "unknown"` is an **independent semantic
   fact**, accumulated before that cap, so a concrete non-skill overflow stays `none`, a skill path omitted
   after the cap stays `detected`, and only a pathless platform/startup uncertainty is `unknown` (a startup
-  before any chat loaded its skills is `none`, or `detected` if they changed meanwhile); a pathless
+  before any chat loaded its skills is `none`, unless they changed meanwhile or that can't be told); a pathless
   non-truncated/`none` frame is a whole-workspace invalidation such as repo-metadata drift); an
   **invalidation nudge, not data**: clients re-read via the existing read methods, so a duplicate/replayed
   frame is harmless.

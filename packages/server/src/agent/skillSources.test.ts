@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkspaceSkillChange } from "@thinkrail/contracts";
 import {
 	discoverCompatibilitySkillSources,
 	isProjectSkillPath,
@@ -181,31 +182,66 @@ describe("discoverCompatibilitySkillSources", () => {
 });
 
 describe("projectSkillBaseline", () => {
-	const skill = (root: string, provider: string, name: string, description: string) => {
-		const file = join(directory(join(root, provider, "skills", name)), "SKILL.md");
-		writeFileSync(file, `---\nname: ${name}\ndescription: ${description}\n---\n\nBody.\n`);
-		return file;
+	const old = new Date(1_700_000_000_000);
+	const file = (path: string) => {
+		directory(join(path, ".."));
+		writeFileSync(path, "x");
+		return path;
+	};
+	const settled = async (root: string) => {
+		await Bun.sleep(2_100);
+		return projectSkillBaseline(root);
 	};
 
-	it("reports an edited, added or removed project skill and nothing else", () => {
+	it("tells an untouched project from one whose skills changed in any way a chat could have read", async () => {
+		const cases: [string, (root: string) => void, WorkspaceSkillChange][] = [
+			["nothing", () => {}, "none"],
+			["a file beside the skills", (root) => file(join(root, ".claude", "settings.json")), "none"],
+			["an edit", (root) => file(join(root, ".claude/skills/review/SKILL.md")), "detected"],
+			[
+				"an edit of a nested Markdown skill",
+				(root) => file(join(root, ".agents/skills/tools/ship.md")),
+				"detected",
+			],
+			[
+				"a file swapped out and put back",
+				(root) => {
+					const skill = join(root, ".claude/skills/review/SKILL.md");
+					renameSync(skill, `${skill}.bak`);
+					renameSync(`${skill}.bak`, skill);
+				},
+				"detected",
+			],
+			[
+				"an edit that keeps the file's old time",
+				(root) => utimesSync(file(join(root, ".claude/skills/review/SKILL.md")), old, old),
+				"detected",
+			],
+			["a new kind of skill folder", (root) => directory(join(root, ".gemini/skills")), "detected"],
+			[
+				"a removed skills folder",
+				(root) => rmSync(join(root, ".claude"), { recursive: true }),
+				"detected",
+			],
+		];
+		const results = await Promise.all(
+			cases.map(async ([name, change]) => {
+				const root = temporaryRoot();
+				const future = new Date(Date.now() + 86_400_000);
+				utimesSync(file(join(root, ".claude/skills/review/SKILL.md")), future, future);
+				file(join(root, ".agents/skills/tools/ship.md"));
+				const check = await settled(root);
+				change(root);
+				return [name, await check()];
+			}),
+		);
+		expect(results).toEqual(cases.map(([name, , expected]) => [name, expected]));
+	}, 20_000);
+
+	it("answers unknown instead of reading a very large skill folder", async () => {
 		const root = temporaryRoot();
-		const file = skill(root, ".claude", "review", "Old");
-
-		const unchanged = projectSkillBaseline(root);
-		writeFileSync(join(root, ".claude", "settings.json"), "{}");
-		expect(unchanged()).toBe(false);
-
-		const edited = projectSkillBaseline(root);
-		const time = new Date(1_700_000_000_000);
-		utimesSync(file, time, time);
-		expect(edited()).toBe(true);
-
-		const added = projectSkillBaseline(root);
-		skill(root, ".agents", "ship", "New");
-		expect(added()).toBe(true);
-
-		const removed = projectSkillBaseline(root);
-		rmSync(join(root, ".claude"), { recursive: true });
-		expect(removed()).toBe(true);
-	});
+		const skills = directory(join(root, ".pi/skills"));
+		for (let index = 0; index <= 5_000; index++) writeFileSync(join(skills, `${index}.md`), "");
+		expect(await (await settled(root))()).toBe("unknown");
+	}, 20_000);
 });

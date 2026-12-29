@@ -588,13 +588,13 @@ test("welcome omits closed projects whose folders are gone", async () => {
 	expect(welcome.recentProjects?.map((project) => project.id)).toEqual(["open", "kept"]);
 });
 
-test("a watcher's startup vouches for the skills only when no chat had loaded them before it", async () => {
+test("a watcher's startup checks the skills only for chats that loaded them after it started", async () => {
 	const dir = process.env.THINKRAIL_DATA_DIR;
 	if (!dir) throw new Error("missing fixture data directory");
 	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 	process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
 	try {
-		const workspaces = ["watched-first", "loaded-first"].map((id) => {
+		const workspaces = ["no-chat", "watched-first", "loaded-first"].map((id) => {
 			const worktreePath = join(realpathSync(dir), id);
 			mkdirSync(join(worktreePath, ".git"), { recursive: true });
 			return { id, projectId: "p", name: id, branch: "main", worktreePath, baseBranch: "main" };
@@ -620,12 +620,21 @@ test("a watcher's startup vouches for the skills only when no chat had loaded th
 					expect((await load()).ok).toBe(true);
 					return (await watch()).result;
 				}
+				// Fresh enough to count as changed, so only a check that ran can answer "detected".
+				const skills = join(worktreePath, ".claude", "skills", "demo");
+				mkdirSync(skills, { recursive: true });
+				writeFileSync(join(skills, "SKILL.md"), "v1\n");
+				if (workspaceId === "no-chat") return (await watch()).result;
 				const [watched, loaded] = await Promise.all([watch(), load()]);
 				expect(loaded.ok).toBe(true);
 				return watched.result;
 			}),
 		);
-		expect(results).toEqual([{ startupNudge: true, skillChange: "none" }, { startupNudge: true }]);
+		expect(results).toEqual([
+			{ startupNudge: true, skillChange: "none" },
+			{ startupNudge: true, skillChange: "detected" },
+			{ startupNudge: true },
+		]);
 		collector.socket.close();
 	} finally {
 		if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;

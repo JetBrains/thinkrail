@@ -30,8 +30,8 @@ const SKIPPED_SUBMODULE_DIRS = new Set(["objects", "logs", "lfs", "hooks"]);
 
 type WatchPublisher = (payload: WorkspaceFsChangedPayload) => void;
 type SkillPathClassifier = (relativePath: string) => boolean;
-type SkillsChanged = () => boolean;
-type SkillBaselineResolver = (workspaceId: string, worktreePath: string) => SkillsChanged | null;
+type SkillCheck = () => Promise<WorkspaceSkillChange>;
+type SkillBaselineResolver = (workspaceId: string, worktreePath: string) => SkillCheck | null;
 type RepoMetaPublisher = (workspaceId: string) => void;
 type WatchStartedPublisher = (workspaceId: string) => void;
 type IgnoredPathsResolver = (
@@ -388,7 +388,7 @@ function evictExcessPrewarmOnlyWatches(): void {
 	for (const id of prewarmOnlyIds.slice(0, Math.max(0, excess))) stopWatch(id);
 }
 
-function skillBaseline(workspaceId: string, worktreePath: string): SkillsChanged | null {
+function skillBaseline(workspaceId: string, worktreePath: string): SkillCheck | null {
 	try {
 		return resolveSkillBaseline?.(workspaceId, worktreePath) ?? null;
 	} catch (error) {
@@ -397,17 +397,14 @@ function skillBaseline(workspaceId: string, worktreePath: string): SkillsChanged
 	}
 }
 
-function startupSkillChange(
+async function startupSkillChange(
 	workspaceId: string,
-	seen: WorkspaceSkillChange,
-	skillsChanged: SkillsChanged | null,
-): WorkspaceSkillChange {
-	if (seen !== "none") return seen;
-	if (!skillsChanged) return "unknown";
+	checkSkills: SkillCheck,
+): Promise<WorkspaceSkillChange> {
 	try {
-		return skillsChanged() ? "detected" : "none";
+		return await checkSkills();
 	} catch (error) {
-		log.warn(`could not read the skills of workspace ${workspaceId}`, error);
+		log.warn(`could not check the skills of workspace ${workspaceId}`, error);
 		return "unknown";
 	}
 }
@@ -449,7 +446,7 @@ export function ensureWatch(
 		else if (Date.now() < retry.retryAt) return startupFallback;
 	}
 
-	const skillsChanged = skillBaseline(workspaceId, ws.worktreePath);
+	const checkSkills = skillBaseline(workspaceId, ws.worktreePath);
 	let seenAtStartup: WorkspaceSkillChange = "none";
 	const coalescer = createCoalescer({
 		quietMs: QUIET_MS,
@@ -510,10 +507,15 @@ export function ensureWatch(
 		void watcher.ready.then(() => {
 			if (entries.get(workspaceId) !== entry) return;
 			retries.delete(workspaceId);
-			entry.nudgeTimer = setTimeout(() => {
+			entry.nudgeTimer = setTimeout(async () => {
 				if (entries.get(workspaceId) !== entry) return;
 				entry.nudgeTimer = null;
-				const skillChange = startupSkillChange(workspaceId, seenAtStartup, skillsChanged);
+				let skillChange: WorkspaceSkillChange = "unknown";
+				if (checkSkills && seenAtStartup === "none") {
+					skillChange = await startupSkillChange(workspaceId, checkSkills);
+					if (entries.get(workspaceId) !== entry) return;
+				}
+				if (seenAtStartup !== "none") skillChange = seenAtStartup;
 				deliver("fsChanged", workspaceId, () =>
 					publish?.({ workspaceId, paths: [], truncated: true, skillChange }),
 				);
