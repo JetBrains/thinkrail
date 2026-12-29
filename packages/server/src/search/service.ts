@@ -43,12 +43,13 @@ const log = logger("search");
 export interface HistoryRead {
 	readonly sessions: readonly HistorySession[];
 	readonly state: HistoryState;
+	readonly asOf?: number;
 }
 
 export interface SearchReaders {
 	readonly projects: () => Project[];
 	readonly workspaces: () => Workspace[];
-	readonly sessions: () => Promise<HistoryRead>;
+	readonly sessions: (asOf?: number) => Promise<HistoryRead>;
 	readonly specs: (root: string) => SpecSnapshot;
 	readonly sections: (root: string) => SpecSections;
 	readonly plans: (root: string) => StoredPlanFile[];
@@ -325,8 +326,10 @@ export function createSearchService(readers: SearchReaders): SearchService {
 		},
 
 		async preview(target, audience = EVERY_CLIENT) {
+			let pending: number | undefined;
 			for (let round = 0; ; round += 1) {
-				const { sessions, state } = await readers.sessions();
+				const { sessions, state, asOf } = await readers.sessions(pending);
+				pending = asOf;
 				if (state === "ready" || round >= SEARCH_BUDGET.previewIndexRounds) {
 					const session = sessions.find((candidate) => candidate.sessionId === target.sessionId);
 					const workspaces = openWorkspaces(visibleProjects(audience));

@@ -319,6 +319,40 @@ describe("HistoryIndex.search", () => {
 		},
 	);
 
+	posix("a client that cannot send asOf back stops asking once a check has finished", async () => {
+		say("sess-a", "original prompt one", 1000);
+		const index = new HistoryIndex(dir);
+		const ask = () =>
+			index.search({ query: "prompt", filter: allowAll, labels: noLabels, settles: true });
+		const releaseFirst = slowFile("held-1");
+		expect((await ask()).indexing).toBe(true);
+		const releaseSecond = slowFile("held-2");
+		releaseFirst();
+		try {
+			const settled = await ask();
+			expect(settled.prompts.map((p) => p.text)).toEqual(["original prompt one"]);
+			expect(settled.indexing).toBe(false);
+		} finally {
+			releaseSecond();
+		}
+	});
+
+	posix("sessions() can wait again for the check it asked for first", async () => {
+		say("sess-a", "original prompt one", 1000);
+		const index = new HistoryIndex(dir);
+		await index.sessions();
+		const releaseFirst = slowFile("held-1");
+		const first = await index.sessions();
+		const releaseSecond = slowFile("held-2");
+		releaseFirst();
+		try {
+			expect(first.state).toBe("refreshing");
+			expect((await index.sessions(first.asOf)).state).toBe("ready");
+		} finally {
+			releaseSecond();
+		}
+	});
+
 	test("a retry sent to a restarted host waits for that host's own check", async () => {
 		say("sess-a", "original prompt one", 1000);
 		expect(await prompts(new HistoryIndex(dir), 1_000_000_000)).toMatchObject({

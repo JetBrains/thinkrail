@@ -15,7 +15,7 @@ export function hostSearch(): SearchService {
 		service = createSearchService({
 			projects: listProjects,
 			workspaces: listAllWorkspaceRecords,
-			sessions: () => getHistoryIndex().sessions(),
+			sessions: (asOf) => getHistoryIndex().sessions(asOf),
 			specs: specSnapshot,
 			sections: (root) => specSections(root),
 			plans: listStoredPlans,

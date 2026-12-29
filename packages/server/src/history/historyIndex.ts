@@ -25,6 +25,7 @@ export interface HistorySession {
 }
 
 const CHECK_BUDGET_MS = 150;
+const SETTLE_WINDOW_MS = 2000;
 const SNIPPET_RADIUS = 60;
 
 export function clampLimit(limit: number | undefined): number {
@@ -60,6 +61,7 @@ export class HistoryIndex {
 	private checking: Promise<void> | null = null;
 	private started = 0;
 	private finished = 0;
+	private finishedAt = Number.NEGATIVE_INFINITY;
 	private built = false;
 	private readonly sessionDir: string | undefined;
 
@@ -131,6 +133,7 @@ export class HistoryIndex {
 				.catch(() => {})
 				.finally(() => {
 					this.finished = current;
+					this.finishedAt = performance.now();
 					this.checking = null;
 				});
 		}
@@ -150,19 +153,26 @@ export class HistoryIndex {
 		return { target, state };
 	}
 
-	async sessions(): Promise<{ sessions: readonly HistorySession[]; state: HistoryState }> {
-		const { state } = await this.freshen();
-		return { sessions: [...this.records.values()], state };
+	async sessions(
+		asOf?: number,
+	): Promise<{ sessions: readonly HistorySession[]; state: HistoryState; asOf: number }> {
+		const { target, state } = await this.freshen(asOf);
+		return { sessions: [...this.records.values()], state, asOf: target };
 	}
 
 	async search(input: {
 		query: string;
 		limit?: number;
 		asOf?: number;
+		/** For a client that cannot send `asOf` back: a check that just finished ends its retries. */
+		settles?: boolean;
 		filter: (cwd: string, sessionId: string) => boolean;
 		labels: (cwd: string) => { workspaceId?: string; projectId?: string };
 	}): Promise<HistorySearchResult> {
 		const { target, state } = await this.freshen(input.asOf);
+		const settled =
+			input.settles === true && performance.now() - this.finishedAt < SETTLE_WINDOW_MS;
+		const complete = state === "ready" || (state === "refreshing" && settled);
 
 		const limit = clampLimit(input.limit);
 		const query = input.query.slice(0, MAX_HISTORY_QUERY_LENGTH);
@@ -220,7 +230,7 @@ export class HistoryIndex {
 			messages: messageCandidates.slice(0, limit),
 			promptTotal: dedupedPrompts.length,
 			messageTotal: messageCandidates.length,
-			...(state === "ready" ? { indexing: false } : { indexing: true, asOf: target }),
+			...(complete ? { indexing: false } : { indexing: true, asOf: target }),
 		};
 	}
 }

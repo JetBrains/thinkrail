@@ -214,7 +214,8 @@ watched — and answers at once — `{ seq }` or
 `search.preview` has one target, `chat`: a window of `previewMessages` entries around the focused
 message from the history index (never a pi session), each entry cut at `previewMessageChars`. A preview
 is asked once per settled selection, so it waits until the index is ready — a cold build or a warm
-refresh may be reloading that very chat — in bounded rounds of the index's own wait, before answering; a
+refresh may be reloading that very chat — in bounded rounds of the index's own wait, all for the one check its first round
+asked for (`asOf`), before answering; a
 session still unknown then, or one that is not an open project's workspace chat, answers `unavailable`. The focus is the hit's message while
 it still starts with the target's `anchorText` (cut at 120 characters), else the nearest message that
 does — compaction or a branch may have shifted the index since the search — else none. Files and specs are not previewed

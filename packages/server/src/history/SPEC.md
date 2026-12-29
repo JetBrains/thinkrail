@@ -69,6 +69,9 @@ to preserve).
   `indexing: true` and `asOf`, the number of the check it needs. The client's retry sends `asOf` back, so it
   waits for that same check instead of asking for a newer one: the retries end even when every check is
   slower than the budget. `asOf` is clamped to the next check, so one from before a host restart is harmless.
+  A client older than `HISTORY_AS_OF_PROTOCOL_VERSION` never sends it, so the host sets `settles`: once a
+  check has finished in the last `SETTLE_WINDOW_MS`, a slow next one no longer keeps the answer `indexing`.
+  That client can miss a just-sent prompt when checks are slow, but its uncapped retries end.
   A check swallows its own errors (an unhandled rejection could crash the in-process host). *Post-mortem:* a
   ~2 s throttle used to skip the check yet answer `indexing: false`, so a prompt sent within 2 s of a search
   was missing from the next one and nothing asked again (#1860). Matching:
@@ -184,7 +187,7 @@ Verified against the installed `dist/core/session-manager.{js,d.ts}`. Re-verify 
 ## Boundary
 - **Narrow read for the search palette:** `HistoryIndex.sessions()` answers every indexed session's
   identity, `title` and entries (read-only) with the same freshness as `search()`, waiting up to
-  `CHECK_BUDGET_MS`, and a `state` (`cold` / `refreshing` /
+  `CHECK_BUDGET_MS`, with the same `asOf` to wait again for the same check, and a `state` (`cold` / `refreshing` /
   `ready`, **`HistoryState`**) instead of the prompt-recall `indexing` flag; the `search` module matches entries with the shared content matcher, so no second
   parse of the corpus exists (prompt recall keeps its own `matchesTerms` / `makeSnippet`).
 - **Public surface (`index.ts`):** `HistoryIndex` (+ `HistorySession`), `getHistoryIndex()`, `clampLimit`, `extractSession`, `findRepeat` (+ `instructionOf`, `mutedRepeatOf` / `MutedRepeat`, `REPEAT_*` thresholds), `locateEntry` (+ `EntryLocation`: an entry's `messageIndex` and anchor text in the display projection `extractSession` indexes, or its nearest shown ancestor's with `exact: false`, plus the `toolCallId` a text-less one shows — a tool result's call, a tool-call-only assistant message's first — since an empty anchor locates nothing, for extension chat jumps through `host`'s `messageAnchor`), `displayTranscriptMessages`, types. **No test helpers** — `writeFixtureSession`/`defaultSessionDirFor`/`delegationSessionDirFor`

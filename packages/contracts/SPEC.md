@@ -1291,7 +1291,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   **`history.search`** (the prompt-recall + conversation-search read; results capped,
   recency-ordered; the messages section is assistant-only — a user-role hit surfaces as a jumpable
   `PromptHit` instead, never a separate `MessageHit`; the additive optional `asOf` comes with an `indexing` answer and goes
-  back with the retry, so the retry waits for the same disk check) / the **`review.*` set** — **`get`** (the open
+  back with the retry, so the retry waits for the same disk check: **`HISTORY_AS_OF_PROTOCOL_VERSION`**, v149) / the **`review.*` set** — **`get`** (the open
   review + comments, lazily created; re-anchored on read) / **`commentAdd`**/**`commentUpdate`**/
   **`commentDelete`** (authoring + manual resolve/dismiss; delete is DRAFT-only — a sent comment is a
   record, and resolved is final: no reopen and no

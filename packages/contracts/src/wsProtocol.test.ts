@@ -53,6 +53,7 @@ import {
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
+	HISTORY_AS_OF_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
 	INSTALLED_EXTENSIONS_PROTOCOL_VERSION,
@@ -1003,6 +1004,11 @@ test("the context breakdown is pinned to v146", () => {
 test("the Resources layout tool is pinned to v147", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
 	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("the history search retry token is pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
+	expect(HISTORY_AS_OF_PROTOCOL_VERSION).toBe(149);
 });
 
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {

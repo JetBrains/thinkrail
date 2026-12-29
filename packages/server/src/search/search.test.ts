@@ -1302,13 +1302,13 @@ describe("search.preview", () => {
 	});
 
 	test("a preview waits for the history index to reach a chat it has not indexed yet", async () => {
-		let reads = 0;
+		const waitedFor: (number | undefined)[] = [];
 		const service = createSearchService(
 			readers({
-				sessions: async () => {
-					reads += 1;
+				sessions: async (asOf) => {
+					const reads = waitedFor.push(asOf);
 					return reads < 3
-						? { sessions: [], state: reads === 1 ? "cold" : "refreshing" }
+						? { sessions: [], state: reads === 1 ? "cold" : "refreshing", asOf: asOf ?? 7 }
 						: { sessions, state: "ready" };
 				},
 			}),
@@ -1316,7 +1316,7 @@ describe("search.preview", () => {
 		expect(await service.preview({ kind: "chat", sessionId: "s1" })).toMatchObject({
 			kind: "transcript",
 		});
-		expect(reads).toBe(3);
+		expect(waitedFor).toEqual([undefined, 7, 7]);
 	});
 
 	test("a chat whose folder is no open project's workspace has no preview", async () => {
