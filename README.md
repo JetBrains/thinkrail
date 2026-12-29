@@ -6,7 +6,7 @@
 [![GitHub stars](https://img.shields.io/github/stars/thinkrail/thinkrail?style=social)](https://star-history.com/#thinkrail/thinkrail&Date)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://thinkrail.ai/discord)
 
-ThinkRail is an agentic IDE that gets better every time you use it. It runs the [`pi`](https://pi.dev) coding agent, gives each task its own git worktree, and keeps what the agent learns about your project in spec files beside the code.
+ThinkRail is an agentic IDE that gets better every time you use it. It runs the [`pi`](https://pi.dev) coding agent, lets you give each task its own git worktree, and keeps what the agent learns about your project in spec files beside the code.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/readme-assets/workbench-dark.png">
@@ -39,7 +39,7 @@ Get it from [thinkrail.ai](https://thinkrail.ai/#install), or download the `thin
   sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0 libayatana-appindicator3-1 librsvg2-2 libnotify-bin
   ```
 
-Update in **Settings → Updates**, where you also choose the stable or nightly channel.
+Update in **Settings → Updates**. To switch between stable and nightly, install the other build from [Releases](https://github.com/thinkrail/thinkrail/releases).
 
 ### Command line
 
@@ -101,7 +101,7 @@ The publisher is JetMinds UK Hub Limited; earlier releases may show JetBrains. m
 
 ### Run several tasks at once
 
-- **Workspaces.** Each task gets its own git worktree and branch, so agents work in parallel without touching your checkout. Ask a chat to do something "in a side workspace" and the agent sets one up itself.
+- **Workspaces.** Create a workspace for each task: it gets its own git worktree and branch, so agents work in parallel without touching your checkout. Chats in the same workspace share its files. Ask a chat to do something "in a side workspace" and the agent sets one up itself.
 - **Pull requests.** Publish a branch, open a pull request, watch its checks, and merge from the top bar. When the pull request closes, the workspace moves to a Settled shelf.
 - **Reviews.** Type `/skill:reviewing-a-pr` to review someone else's pull request. The agent tries to reproduce each defect it finds, and posts to GitHub only after you confirm the text.
 - **Chats without a project.** Ask or plan with no repository, then choose **Continue in workspace** when it turns into work.
@@ -142,7 +142,7 @@ You get Monaco editor tabs, a file tree with git status, diffs, terminals, and p
 
 - **Models.** Sign in with [JetBrains AI](https://www.jetbrains.com/ai/), use almost any provider `pi` supports (not its Google AI Ultra sign-in yet), or connect an OpenAI-compatible server such as Ollama, LM Studio, vLLM, or LiteLLM. ThinkRail has no accounts of its own.
 - **`pi` configuration.** ThinkRail reads your existing `~/.pi/agent`. Point it at another folder in **Settings → Environment**.
-- **MCP servers.** Servers from your `mcp.json` work as they are. ThinkRail asks before any call the server doesn't mark read-only, and servers defined by a repository stay off until you approve them.
+- **MCP servers.** Servers from your `mcp.json` work as they are. ThinkRail asks before a call the server doesn't mark read-only, unless you already allowed that tool for the chat or project. Servers defined by a repository stay off until you approve them.
 - **Extensions.** Install ThinkRail extensions and `pi` packages from **Settings → Extensions**, browse the [community catalog](https://thinkrail.ai/extensions/) (not reviewed), or [build your own](https://thinkrail.ai/docs/build-an-extension/).
 - **Look and language.** Change themes, fonts, and density, or add your own theme in `~/.thinkrail/themes`. The interface comes in English, Japanese, Korean, Polish, Russian, Simplified Chinese, Spanish, Traditional Chinese (Taiwan), and Ukrainian, and you can [add a language](CONTRIBUTING.md#translations).
 
@@ -156,7 +156,7 @@ Type `/skill:about-thinkrail` in a chat and ask, or read the pages it answers fr
 
 | What ThinkRail sends | When | What is in it |
 | --- | --- | --- |
-| Basic usage events | Always | Launches, new chats, sent messages, provider connections |
+| Basic usage events | Always | Launches, new chats, message-send events (never the text), provider connections |
 | Error reports | Always | Error type and code, and where in ThinkRail's own code it happened |
 | Additional usage data | Only while **Share additional usage data** is on | Additional product usage |
 | Feedback surveys | Only when you press **Send** | Your answers, including anything you type |
