@@ -54,7 +54,7 @@ If the user is asking to *do* one of these rather than just learn about it, foll
 - **Check live sources when needed.** For release notes, recent announcements, blog posts, or
   anything not answered in the reference files, fetch live pages when web tools are available
   (`web_enable` if not yet enabled, then `fetch_content` / `web_search` against `thinkrail.ai` or
-  `github.com/JetBrains/thinkrail`).
+  `github.com/thinkrail/thinkrail`).
 - **Label live answers clearly.** Whenever a fact came from the website, blog, or GitHub rather than
   the bundled reference, say so explicitly and note that it may describe a newer release than the
   user's installed version.

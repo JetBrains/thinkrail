@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/extension-sdk",
-	"version": "1.1.0",
+	"version": "1.1.2",
 	"description": "Build ThinkRail extensions: the server and web contracts, type declarations for the UI the app shares with extensions, and the `thinkrail-extension build` command.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -14,10 +14,10 @@
 	"homepage": "https://thinkrail.ai/",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "packages/extension-sdk"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"engines": {
 		"node": ">=22.19"

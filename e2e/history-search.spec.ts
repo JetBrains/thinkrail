@@ -300,6 +300,76 @@ test("plain ArrowUp/ArrowDown recall steps through this chat's own prior prompts
 	await expect(page.getByTestId("history-overlay")).toBeVisible();
 });
 
+test("in a recalled multi-line prompt, ArrowUp and ArrowDown move between its lines before stepping to another prompt", async ({
+	page,
+}) => {
+	const multiLine = "rename the helper\nkeep the old name as an alias\nupdate the call sites";
+	const input = await openSeededClosedChat(page, [
+		{ role: "user", text: "audit the retry backoff", timestamp: 1_700_450_000_000 },
+		{ role: "assistant", text: "Audited it — looks fine.", timestamp: 1_700_450_001_000 },
+		{ role: "user", text: multiLine, timestamp: 1_700_450_002_000 },
+		{ role: "assistant", text: "Renamed it.", timestamp: 1_700_450_003_000 },
+	]);
+	const caretLine = () =>
+		input.evaluate(
+			(field: HTMLTextAreaElement) => field.value.slice(0, field.selectionStart).split("\n").length,
+		);
+
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(3);
+
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(2);
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(1);
+
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue("audit the retry backoff");
+
+	await input.press("ArrowDown");
+	await expect(input).toHaveValue(multiLine);
+	await input.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(0, 0));
+	await input.press("ArrowDown");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(2);
+	await input.press("ArrowDown");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(3);
+	await input.press("ArrowDown");
+	await expect(input).toHaveValue("");
+});
+
+test("ArrowUp on the first line of the oldest recalled prompt leaves the caret where it is", async ({
+	page,
+}) => {
+	const multiLine = "rename the helper\nkeep the old name as an alias\nupdate the call sites";
+	const input = await openSeededClosedChat(page, [
+		{ role: "user", text: multiLine, timestamp: 1_700_460_000_000 },
+		{ role: "assistant", text: "Renamed it.", timestamp: 1_700_460_001_000 },
+		{ role: "user", text: "audit the retry backoff", timestamp: 1_700_460_002_000 },
+		{ role: "assistant", text: "Audited it — looks fine.", timestamp: 1_700_460_003_000 },
+	]);
+	const caretLine = () =>
+		input.evaluate(
+			(field: HTMLTextAreaElement) => field.value.slice(0, field.selectionStart).split("\n").length,
+		);
+
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue("audit the retry backoff");
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue(multiLine);
+	await input.press("ArrowUp");
+	await input.press("ArrowUp");
+	expect(await caretLine()).toBe(1);
+
+	await input.press("ArrowUp");
+	await expect(input).toHaveValue(multiLine);
+	expect(await caretLine()).toBe(1);
+});
+
 test("a recall step immediately followed by a full-value replace never doubles the value, even when the step's next frame lands mid-replace", async ({
 	page,
 }) => {

@@ -7,7 +7,7 @@ order: 10
 
 This guide walks through a real extension, **Palette**: the npm package
 `@thinkrail/example-extension-palette`. Its source is in
-[`extension-examples/palette`](https://github.com/JetBrains/thinkrail/tree/main/extension-examples/palette)
+[`extension-examples/palette`](https://github.com/thinkrail/thinkrail/tree/main/extension-examples/palette)
 in the ThinkRail repository. It is published to npm and installable like any other extension: paste
 `npm:@thinkrail/example-extension-palette` into **Settings → Extensions → Add extension → Install from a
 link…** (an older ThinkRail without the Discover tab opens that dialog from **Add extension** itself).
@@ -91,7 +91,7 @@ and `bugs` with your own.
 ```json
 {
 	"name": "@thinkrail/example-extension-palette",
-	"version": "0.1.0",
+	"version": "0.1.2",
 	"description": "A sample ThinkRail extension: the agent builds colour palettes from a base colour, and chat shows them as swatches with WCAG contrast ratings.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -105,10 +105,10 @@ and `bugs` with your own.
 	"homepage": "https://thinkrail.ai/",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "extension-examples/palette"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"server",
@@ -141,7 +141,7 @@ and `bugs` with your own.
 		"@earendil-works/pi-coding-agent": "1.11.0",
 		"@remixicon/react": "4.9.0",
 		"@thinkrail/extension-sdk": "~1.1.0",
-		"@types/bun": "1.4.4",
+		"@types/bun": "1.5.0",
 		"@types/react": "19.3.0",
 		"@types/react-dom": "19.3.0",
 		"react": "19.3.1",
@@ -663,7 +663,7 @@ code you install; to share it, publish the folder as described above.
 
 - **No extension translation catalogs.** Web descriptor labels use existing host message keys.
   Supply your own setting labels. Support for extension catalogs is tracked in
-  [issue #1423](https://github.com/JetBrains/thinkrail/issues/1423).
+  [issue #1423](https://github.com/thinkrail/thinkrail/issues/1423).
 - **Settings are boolean** (on/off switches).
 - **Only the listed UI exports are shared.** Bundle anything else yourself.
 - **The React Compiler is not supported** in a web half.

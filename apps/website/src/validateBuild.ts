@@ -1,4 +1,5 @@
 import { catalogErrors, type ExtensionCatalog } from "./extensionCatalog";
+import { LATEST_DOWNLOAD_URL } from "./repository";
 
 const forbiddenOutput = [
 	"/__l5e/",
@@ -19,11 +20,11 @@ const requiredSitemapUrls = [
 ] as const;
 
 const desktopDownloadUrls = [
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz",
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz",
+	`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-darwin-arm64.dmg`,
+	`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-darwin-x64.dmg`,
+	`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-windows-x64.zip`,
+	`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-linux-x64.tar.gz`,
+	`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-linux-arm64.tar.gz`,
 ] as const;
 
 const analyticsFreePages = new Set(["404.html", "attribution/claim/index.html"]);

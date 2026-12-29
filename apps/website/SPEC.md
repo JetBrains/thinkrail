@@ -83,7 +83,7 @@ src/pages/{vibecoding,agentic-development,agentic-ide}/index.astro ──▶ src
 src/pages/{vibecoding,agentic-development,agentic-ide}/index.astro ──▶ src/components/Analytics.astro
 landing + ShellLayout (blog, docs, extensions)                     ──▶ src/components/Analytics.astro
 src/pages/extensions/**, src/validateBuild.ts                      ──▶ src/extensionCatalog*.ts, src/extensionDenylist.ts, src/extensionManifest.ts
-src/main.ts, src/vibecoding                                        ──▶ src/installLinkShare.ts, src/installCommands.ts, src/installPlatform.ts, src/githubStars.ts
+src/main.ts, src/vibecoding                                        ──▶ src/installLinkShare.ts, src/installCommands.ts, src/installPlatform.ts, src/githubStars.ts, src/repository.ts
 ```
 
 `src/installLinkShare.ts` is the one framework-free phone "send link" helper both route families use: phone/tablet
@@ -91,7 +91,9 @@ detection (Android, iPhone/iPad/iPod, or a touch Mac), the share URL, and native
 `src/installCommands.ts` owns the install commands and `installCommandFor`, the title-bar command for a detected
 OS (PowerShell on Windows, `install.sh` otherwise). `src/githubStars.ts` fetches the repository's star count from
 the GitHub API and formats it (thousands as `1.2k`) for the title bar, the hero, and the promo header; nothing
-shows until it returns. All three import nothing, so the vibecoding island can reuse them without reaching the
+shows until it returns. `src/repository.ts` owns the site's GitHub addresses: a copy of the slug in
+`packages/contracts`, held equal by `scripts/repositoryAddress.test.ts`. All of them import at most
+`repository.ts`, so the vibecoding island can reuse them without reaching the
 IDE shell.
 
 - **Fonts are self-hosted; the site makes no external font request.** Packages and stacks are copied
@@ -292,7 +294,7 @@ primary-button click on a `[data-copy]` control whose value is a known install c
 (title-bar chip, popover) or `post_header` (post-row chip) location
 (other copy values emit nothing — the extensions page's `npm:<name>` Copy buttons included; selecting
 and copying the text manually is not observed). Any other
-link into the `JetBrains/thinkrail` repository (exact repo, `#`/`?` suffix, or sub-path; never a
+link into the `thinkrail/thinkrail` repository (exact repo, `#`/`?` suffix, or sub-path; never a
 sibling repository or a desktop alias) emits `github_clicked` with a `repo`/`releases`/`other` target
 and a location from the containing blog post, final CTA, quick start, install section, hero (`#readme`
 or the vibecoding `#top`), header, footer, terminal, or mock-callout tooltip — `other` when none

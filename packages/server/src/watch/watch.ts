@@ -438,10 +438,6 @@ export function ensureWatch(
 			if (rel !== null && isIgnoredPath(rel)) return;
 			coalescer.add(rel, rel === null ? "unknown" : skillChangeOf(rel));
 		};
-		const onMissed = (rel: string) => {
-			if (isRepoMetaPath(rel)) scheduleRepoMeta(workspaceId, watcher);
-			if (!isIgnoredPath(rel)) coalescer.add(null, skillChangeOf(rel));
-		};
 		const onError = (error: unknown) => {
 			if (entries.get(workspaceId)?.watcher !== watcher) return;
 			log.warn(`worktree watcher failed for workspace ${workspaceId}`);
@@ -450,7 +446,6 @@ export function ensureWatch(
 		const watcher = WATCH_EACH_DIRECTORY
 			? watchTree(ws.worktreePath, {
 					onEvent,
-					onMissed,
 					onError,
 					skipDir: isSkippedDir,
 					ignoredDirs: (paths) => ignoredWorktreeDirs(ws.worktreePath, paths),

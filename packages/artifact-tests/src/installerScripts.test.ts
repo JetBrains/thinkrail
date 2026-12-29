@@ -32,7 +32,7 @@ interface Fixture {
 }
 
 interface ScriptResult {
-	exitCode: number;
+	exitCode: number | null;
 	stdout: string;
 	stderr: string;
 }
