@@ -1022,7 +1022,8 @@ plain) — none before the hub has read the project (every `findings.count` answ
 to do's count with " · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
 the hub and, after Insights is switched off and on, from the remembered tally (`remembered: true` on the
 wire), never for a chat without a project; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
-*Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
+*Open in chat* landing on the row that holds the call; a wheel made while the trace's own reveal waits on a
+held frame kept, on opening and across a Density change; a failed call folded into a repeat (the command
 passed, then failed) shown for a search jump to it and for the Errors filter; turn cards and the actor
 timeline; subagent waves, the plan and skill bands and errors as recovery chains (with a
 retry key rebound through `settings.update` acting in the trace and shown in its legend, reset in
