@@ -1616,6 +1616,7 @@ export interface WsMethodMap {
 			kinds?: SearchKind[];
 			context: SearchContext;
 			limit?: number;
+			historyAsOf?: number;
 		};
 		result: SearchQueryResult;
 	};

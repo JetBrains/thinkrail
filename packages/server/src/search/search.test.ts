@@ -1242,6 +1242,29 @@ describe("search.query", () => {
 	});
 });
 
+test("a query answers the history check it waits for until the history is ready", async () => {
+	const waitedFor: (number | undefined)[] = [];
+	const service = createSearchService(
+		readers({
+			sessions: async (asOf) => {
+				waitedFor.push(asOf);
+				return { sessions, state: asOf === 7 ? "ready" : "refreshing", asOf: 7 };
+			},
+		}),
+	);
+	const ask = (historyAsOf?: number) =>
+		service.query({
+			query: "token",
+			kinds: ["transcript"],
+			context: {},
+			...(historyAsOf === undefined ? {} : { historyAsOf }),
+		});
+	const first = await ask();
+	expect(first.historyAsOf).toBe(7);
+	expect((await ask(first.historyAsOf)).historyAsOf).toBeUndefined();
+	expect(waitedFor).toEqual([undefined, 7]);
+});
+
 describe("search.preview", () => {
 	test("a chat preview is a bounded transcript window around the focused message", async () => {
 		const service = createSearchService(readers());

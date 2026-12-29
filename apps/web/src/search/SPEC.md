@@ -125,7 +125,7 @@ asked group `failed` (never a spinner that cannot end). The host is asked only f
 `indexing` poll on the cold schedule (ten times every 300 ms, then every second, about 30 s in all,
 spinner shown), kinds `refreshing` are re-asked quietly at 300, 600 and 1 200 ms (no spinner, no message)
 and the page then stands until the next keystroke; each schedule keeps its own allowance, a re-ask asks
-only the kinds due, and a quiet re-ask answered `indexing` moves to the cold schedule.
+only the kinds due and sends back the reply's `historyAsOf`, and a quiet re-ask answered `indexing` moves to the cold schedule.
 
 **Connection.** Host search is available from the **last** welcome's protocol, so a reconnect keeps the
 host scopes, the rows and the selection; while the host is unreachable (`selectHostReachable`: connected

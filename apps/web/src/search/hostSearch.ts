@@ -137,7 +137,11 @@ export function createHostSearchController(deps: HostSearchControllerDeps): Host
 	let issued: { token: number; generation: number } | null = null;
 	let tokens = 0;
 	let inFlight = false;
-	let queued: { input: HostSearchInput; kinds: readonly SearchKind[] } | null = null;
+	let queued: {
+		input: HostSearchInput;
+		kinds: readonly SearchKind[];
+		historyAsOf: number | undefined;
+	} | null = null;
 	let cancelDebounce: (() => void) | null = null;
 	let cancelPoll: (() => void) | null = null;
 	let coldPolls = 0;
@@ -170,9 +174,10 @@ export function createHostSearchController(deps: HostSearchControllerDeps): Host
 	const issue = async (
 		request: HostSearchInput,
 		kinds: readonly SearchKind[] = request.kinds,
+		historyAsOf?: number,
 	): Promise<void> => {
 		if (inFlight) {
-			queued = { input: request, kinds };
+			queued = { input: request, kinds, historyAsOf };
 			return;
 		}
 		tokens += 1;
@@ -186,13 +191,14 @@ export function createHostSearchController(deps: HostSearchControllerDeps): Host
 				kinds: [...kinds],
 				context: request.context,
 				...(request.limit === undefined ? {} : { limit: request.limit }),
+				...(historyAsOf === undefined ? {} : { historyAsOf }),
 			})
 			.catch(() => null);
 		inFlight = false;
 		const next = queued;
 		queued = null;
 		if (next && reachable) {
-			void issue(next.input, next.kinds);
+			void issue(next.input, next.kinds, next.historyAsOf);
 			return;
 		}
 		if (!reachable || !issued || issued.token !== token || generation !== asked) return;
@@ -212,7 +218,7 @@ export function createHostSearchController(deps: HostSearchControllerDeps): Host
 		const due = [...(askCold ? indexing : []), ...(askQuiet ? refreshing : [])];
 		cancelPoll = schedule(() => {
 			cancelPoll = null;
-			if (issued?.token === token && reachable) void issue(request, due);
+			if (issued?.token === token && reachable) void issue(request, due, result?.historyAsOf);
 		}, delay);
 	};
 

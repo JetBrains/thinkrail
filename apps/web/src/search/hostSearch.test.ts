@@ -245,6 +245,26 @@ describe("host search controller", () => {
 		expect(hostSearchReasons(h.last())).toEqual([]);
 	});
 
+	test("a re-ask sends back the history check its reply waits for; a new input does not", async () => {
+		const { controller, requests, fire, settle } = harness();
+		const refreshing: SearchGroup = {
+			kind: "transcript",
+			hits: [],
+			total: 0,
+			state: "refreshing",
+		};
+		controller.update(input("fix", ["transcript"]));
+		fire();
+		requests[0]?.resolve({ groups: [refreshing], historyAsOf: 7 });
+		await settle();
+		fire();
+		requests[1]?.resolve({ groups: [refreshing], historyAsOf: 7 });
+		await settle();
+		controller.update(input("fixe", ["transcript"]));
+		fire();
+		expect(requests.map(({ params }) => params.historyAsOf)).toEqual([undefined, 7, undefined]);
+	});
+
 	test("a cold group and a refreshing one poll together, each within its own allowance", async () => {
 		const h = harness();
 		h.controller.update(input("mix", ["file", "spec"]));

@@ -1281,7 +1281,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   — `CHAT_HANDOFF_SUMMARY_MAX_LENGTH` — plus the source chat, the new chat's first message); and
   `Workspace.continuedTo: ChatContinuationLink[]` on a chat record (each link names its `operationId`) /
   **`search.query`** + **`search.preview`** (the palette's host
-  providers from `SEARCH_PROTOCOL_VERSION`, v106: `{ query, kinds?, context, limit? }` → per-kind
+  providers from `SEARCH_PROTOCOL_VERSION`, v106: `{ query, kinds?, context, limit?, historyAsOf? }` → per-kind
   groups with the shared matcher's tiers; a preview is a bounded
   transcript read that never attaches a session) / **`search.text`** (Find in Files from
   `TEXT_SEARCH_PROTOCOL_VERSION`, v112: `{ seq, query, context, caseSensitive, wholeWord }` — a plain

@@ -70,7 +70,7 @@ transcript may still be on disk, but nothing may reopen it.
 - **Lifecycle (per group `state`):** `indexing` — the corpus has never loaded (a file list, the first
   spec snapshot, a cold history index; or a plan whose session a cold index has not reached) and the
   client polls; `refreshing` — a reload runs behind the hits shown (the client re-asks quietly a few
-  times); `failed` — the provider threw, the history read failed (transcripts and plans both), or the
+  times, with the reply's `historyAsOf`, so its re-asks wait for one history check instead of starting new ones); `failed` — the provider threw, the history read failed (transcripts and plans both), or the
   root's last list load failed (its last good hits still answer, and the group stays `failed`, also while
   a retry runs, until a load succeeds); else `ready`. Before the providers run, the query waits — at most
   `reloadWaitMs` (150 ms), in parallel — for the reloads the asked corpora have in flight, cold ones

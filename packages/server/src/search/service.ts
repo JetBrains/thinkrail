@@ -234,8 +234,8 @@ export function createSearchService(readers: SearchReaders): SearchService {
 		}
 	};
 
-	const readHistory = (): Promise<HistoryRead | null> =>
-		readers.sessions().catch((error: unknown) => {
+	const readHistory = (asOf: number | undefined): Promise<HistoryRead | null> =>
+		readers.sessions(asOf).catch((error: unknown) => {
 			log.warn("search could not read the chat history", error);
 			return null;
 		});
@@ -244,6 +244,7 @@ export function createSearchService(readers: SearchReaders): SearchService {
 		async query(params, audience = EVERY_CLIENT) {
 			const text = params.query.slice(0, MAX_SEARCH_QUERY_LENGTH);
 			const terms = parseMatchTerms(text);
+			const historyAsOf = typeof params.historyAsOf === "number" ? params.historyAsOf : undefined;
 			const kinds = new Set<SearchKind>(params.kinds ?? SEARCH_KINDS);
 			if (terms.length === 0) return { groups: [...kinds].map((kind) => emptyGroup(kind)) };
 
@@ -252,7 +253,8 @@ export function createSearchService(readers: SearchReaders): SearchService {
 				? await rootFor(params.context, audience)
 				: { root: null, failed: false };
 			if (root) readers.watchRoot(root.workspaceId);
-			const history = kinds.has("transcript") || kinds.has("plan") ? readHistory() : null;
+			const history =
+				kinds.has("transcript") || kinds.has("plan") ? readHistory(historyAsOf) : null;
 			await settledWithin(
 				[
 					root && kinds.has("file") ? files.refresh(root.root, root.git) : null,
@@ -322,7 +324,8 @@ export function createSearchService(readers: SearchReaders): SearchService {
 						)
 					: emptyGroup("plan", "failed"),
 			);
-			return { groups };
+			if (!read || read.state === "ready" || read.asOf === undefined) return { groups };
+			return { groups, historyAsOf: read.asOf };
 		},
 
 		async preview(target, audience = EVERY_CLIENT) {
