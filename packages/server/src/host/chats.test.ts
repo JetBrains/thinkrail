@@ -27,6 +27,7 @@ import {
 	setSessionManagerFactory,
 	settleSessionsForShutdown,
 } from "../agent";
+import { getHistoryIndex } from "../history";
 import { loadChats, resetChatsStoreForTests } from "../persistence";
 import { openProject } from "../projects";
 import { getConfig, resetConfigCache } from "../settings";
@@ -597,6 +598,10 @@ test("a chat whose deletion did not finish refuses attach, terminals, sessions a
 		)) as WsResult<"history.search">;
 		return result.prompts.filter((hit) => hit.sessionId === sessionId).length;
 	};
+	const indexed = async () => {
+		const { sessions } = await getHistoryIndex().sessions();
+		return sessions.some((session) => session.sessionId === sessionId);
+	};
 	expect(await historyHits()).toBe(1);
 	setTrashImplementationForTests(async () => {
 		throw new Error("trash unavailable");
@@ -611,6 +616,7 @@ test("a chat whose deletion did not finish refuses attach, terminals, sessions a
 	expect(getChatWorkspace(workspace.id).deletionPending).toBe(true);
 	expect(hasSession(sessionId)).toBe(false);
 	expect(await historyHits()).toBe(0);
+	expect(await indexed()).toBe(true);
 
 	disposeAllSessions();
 	resetChatIdCache();
