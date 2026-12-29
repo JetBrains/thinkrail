@@ -1,18 +1,20 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
-import { type NodePath, parseSync, transformFromAstSync, traverse, type types } from "@babel/core";
 import {
-	type LoggerEvent,
-	type PluginOptions,
-	parsePluginOptions,
-} from "babel-plugin-react-compiler";
+	type ArrowFunctionExpression,
+	type Function as FunctionNode,
+	type Node,
+	type Program,
+	parseSync,
+	visitorKeys,
+} from "oxc-parser";
+import { type CompilationOutcome, transformSync } from "oxc-transform-react";
 import { designSourceFiles } from "./designSources";
 import { type GeneratedFile, normalizeEol, writeOrCheck } from "./generatedFiles";
 
-// Must match `reactCompilerPreset()` in vite.config.ts.
-const COMPILER_OPTIONS: PluginOptions = {};
-const PRESET_FILTER = /\b[A-Z]|\buse/;
+// Must match the `compiler` options in vite.config.ts.
+const COMPILER_OPTIONS = {};
 
 const WEB_ROOT = resolve(import.meta.dir, "..");
 const BASELINE = resolve(import.meta.dir, "compiler-census.baseline.txt");
@@ -21,158 +23,104 @@ const EXCLUDED = /\.(test|spec|stories)\.[tj]sx?$/;
 interface Bailout {
 	file: string;
 	line: number;
-	fnLine: number | null;
-	fnName: string | null;
-	kind: "CompileError" | "CompileSkip" | "PipelineError";
+	fnName: string;
+	kind: Exclude<CompilationOutcome["kind"], "compiled">;
 	reason: string;
-	description: string | null;
-	category: string;
 }
 
 interface FileResult {
 	compiled: number;
 	bailouts: Bailout[];
+	diagnostics: string[];
 }
 
-function locKey(loc: types.SourceLocation | null | undefined) {
-	return loc ? `${loc.start.line}:${loc.start.column}` : "";
-}
-
-function bindingName(path: NodePath): string | null {
-	const { node, parent, parentPath } = path;
-	if (parent.type === "VariableDeclarator" && parent.id.type === "Identifier")
+function bindingName(node: Node, ancestors: Node[]): string | null {
+	const parent = ancestors.at(-1);
+	if (parent?.type === "VariableDeclarator" && parent.id.type === "Identifier")
 		return parent.id.name;
-	if (parent.type === "ObjectProperty" && !parent.computed && parent.key.type === "Identifier")
+	if (parent?.type === "Property" && !parent.computed && parent.key.type === "Identifier")
 		return parent.key.name;
-	if (parent.type === "ExportDefaultDeclaration") return "default";
-	if (parent.type === "CallExpression" && parent.callee !== node && parentPath) {
-		return bindingName(parentPath);
+	if (parent?.type === "ExportDefaultDeclaration") return "default";
+	if (parent?.type === "CallExpression" && parent.callee !== node) {
+		return bindingName(parent, ancestors.slice(0, -1));
 	}
 	return null;
 }
 
-function ownName(path: NodePath<types.Function>) {
-	const { node, parent } = path;
+function isFunction(node: Node): node is FunctionNode | ArrowFunctionExpression {
+	return (
+		node.type === "FunctionDeclaration" ||
+		node.type === "FunctionExpression" ||
+		node.type === "ArrowFunctionExpression"
+	);
+}
+
+function ownName(node: FunctionNode | ArrowFunctionExpression, ancestors: Node[]): string | null {
 	if (node.type === "FunctionDeclaration" && node.id) return node.id.name;
-	const binding = bindingName(path);
+	const binding = bindingName(node, ancestors);
 	if (binding) return binding;
-	if ("id" in node && node.id) return node.id.name;
-	if (parent.type === "CallExpression" && parent.callee.type === "Identifier") {
+	if (node.id) return node.id.name;
+	const parent = ancestors.at(-1);
+	if (parent?.type === "CallExpression" && parent.callee.type === "Identifier") {
 		return `${parent.callee.name}(…)`;
 	}
 	return null;
 }
 
-function functionName(path: NodePath<types.Function>) {
-	const names = [ownName(path) ?? "<anonymous>"];
-	for (let owner = path.getFunctionParent(); owner; owner = owner.getFunctionParent()) {
-		const name = ownName(owner);
-		if (name) names.unshift(name);
-	}
-	return names.join(".");
+function childNodes(node: Node): Node[] {
+	return (visitorKeys[node.type] ?? [])
+		.flatMap((key) => Reflect.get(node, key))
+		.filter((child) => child !== null && child !== undefined);
 }
 
-function collectFunctionNames(ast: types.File) {
-	const names = new Map<string, string>();
-	traverse(ast, {
-		Function(path) {
-			names.set(locKey(path.node.loc), functionName(path));
-		},
-	});
-	return names;
-}
-
-function assertDistinctUnits(file: string, names: Map<string, string>, events: LoggerEvent[]) {
-	const units = new Map<string, string>();
-	for (const event of events) {
-		const loc = "fnLoc" in event ? locKey(event.fnLoc) : "";
-		const name = names.get(loc);
-		if (!name) continue;
-		if ((units.get(name) ?? loc) !== loc) {
-			throw new Error(
-				`compiler-census: ${file} has two compiler units named ${name}; rename one so the baseline can tell them apart`,
-			);
+function collectFunctionNames(program: Program) {
+	const names = new Map<number, string>();
+	const visit = (node: Node, ancestors: Node[], owners: string[]) => {
+		let inner = owners;
+		if (isFunction(node)) {
+			const own = ownName(node, ancestors);
+			names.set(node.start, [...owners, own ?? "<anonymous>"].join("."));
+			if (own) inner = [...owners, own];
 		}
-		units.set(name, loc);
-	}
-}
-
-function toBailout(file: string, names: Map<string, string>, event: LoggerEvent): Bailout | null {
-	if (
-		event.kind !== "CompileError" &&
-		event.kind !== "CompileSkip" &&
-		event.kind !== "PipelineError"
-	) {
-		return null;
-	}
-	const fnLine = event.fnLoc?.start.line ?? null;
-	const fnName = names.get(locKey(event.fnLoc)) ?? null;
-	if (event.kind === "CompileError") {
-		const loc = event.detail.primaryLocation();
-		return {
-			file,
-			line: (typeof loc === "object" && loc?.start.line) || fnLine || 0,
-			fnLine,
-			fnName,
-			kind: event.kind,
-			reason: event.detail.reason,
-			description: event.detail.description ?? null,
-			category: event.detail.category,
-		};
-	}
-	if (event.kind === "CompileSkip") {
-		return {
-			file,
-			line: event.loc?.start.line ?? fnLine ?? 0,
-			fnLine,
-			fnName,
-			kind: event.kind,
-			reason: event.reason,
-			description: null,
-			category: "Skip",
-		};
-	}
-	return {
-		file,
-		line: fnLine ?? 0,
-		fnLine,
-		fnName,
-		kind: event.kind,
-		reason: event.data,
-		description: null,
-		category: "Pipeline",
+		for (const child of childNodes(node)) visit(child, [...ancestors, node], inner);
 	};
+	visit(program, [], []);
+	return names;
 }
 
 export function censusFile(absPath: string, code: string): FileResult {
 	const file = relative(WEB_ROOT, absPath);
-	if (!PRESET_FILTER.test(code)) return { compiled: 0, bailouts: [] };
-	const ast = parseSync(code, {
-		babelrc: false,
-		configFile: false,
-		filename: absPath,
-		parserOpts: { plugins: absPath.endsWith("x") ? ["jsx", "typescript"] : ["typescript"] },
+	const result = transformSync(absPath, code, {
+		reactCompiler: {
+			...COMPILER_OPTIONS,
+			reportCompilationOutcomes: true,
+			reportDiagnostics: true,
+		},
 	});
-	if (!ast) throw new Error(`compiler-census: could not parse ${file}`);
-	const names = collectFunctionNames(ast);
-	const events: LoggerEvent[] = [];
-	const options: PluginOptions = {
-		...COMPILER_OPTIONS,
-		logger: { logEvent: (_filename, event) => events.push(event) },
-	};
-	transformFromAstSync(ast, code, {
-		babelrc: false,
-		configFile: false,
-		filename: absPath,
-		code: false,
-		cloneInputAst: false,
-		plugins: [["babel-plugin-react-compiler", options]],
-	});
-	assertDistinctUnits(file, names, events);
-	return {
-		compiled: events.filter((e) => e.kind === "CompileSuccess").length,
-		bailouts: events.flatMap((e) => toBailout(file, names, e) ?? []),
-	};
+	const diagnostics = result.errors.map((error) => error.codeframe ?? error.message);
+	if (result.fatal) {
+		throw new Error(`compiler-census: could not compile ${file}\n${diagnostics.join("\n")}`);
+	}
+	const outcomes = result.compilationOutcomes ?? [];
+	if (outcomes.length === 0) return { compiled: 0, bailouts: [], diagnostics };
+
+	const names = collectFunctionNames(parseSync(absPath, code).program);
+	const units = new Set<string>();
+	const bailouts: Bailout[] = [];
+	for (const { start, kind, reason } of outcomes) {
+		const fnName = names.get(start);
+		if (!fnName) throw new Error(`compiler-census: ${file} has no function at offset ${start}`);
+		if (units.has(fnName)) {
+			throw new Error(
+				`compiler-census: ${file} has two compiler units named ${fnName}; rename one so the baseline can tell them apart`,
+			);
+		}
+		units.add(fnName);
+		if (kind === "compiled") continue;
+		const line = code.slice(0, start).split("\n").length;
+		bailouts.push({ file, line, fnName, kind, reason: reason ?? kind });
+	}
+	return { compiled: outcomes.length - bailouts.length, bailouts, diagnostics };
 }
 
 function countBy(items: Bailout[], key: (b: Bailout) => string) {
@@ -181,47 +129,37 @@ function countBy(items: Bailout[], key: (b: Bailout) => string) {
 	return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 }
 
-function bailedFunctionKey(b: Bailout) {
-	return `${b.file}:${b.fnLine ?? b.line}`;
-}
-
 function runCensus() {
-	const { target, compilationMode, panicThreshold } = parsePluginOptions(COMPILER_OPTIONS);
 	const files = designSourceFiles().filter((file) => /\.tsx?$/.test(file) && !EXCLUDED.test(file));
 	const results = files.map((file) => censusFile(file, readFileSync(file, "utf8")));
 	const bailouts = results.flatMap((r) => r.bailouts);
-	const bailedFunctions = new Set(bailouts.map(bailedFunctionKey)).size;
 	return {
-		options: { target, compilationMode, panicThreshold },
+		options: COMPILER_OPTIONS,
 		filesScanned: files.length,
 		compiled: results.reduce((sum, r) => sum + r.compiled, 0),
-		bailedFunctions,
-		bailoutCount: bailouts.length,
-		byCategory: Object.fromEntries(countBy(bailouts, (b) => b.category)),
+		byReason: Object.fromEntries(countBy(bailouts, (b) => b.reason)),
 		byFile: Object.fromEntries(countBy(bailouts, (b) => b.file)),
 		bailouts,
+		diagnostics: results.flatMap((r) => r.diagnostics),
 	};
 }
 
 function printHuman(census: ReturnType<typeof runCensus>) {
+	for (const diagnostic of census.diagnostics) console.log(diagnostic);
 	for (const b of census.bailouts) {
-		const fn = b.fnName ? ` [${b.fnName}]` : "";
-		console.log(`${b.file}:${b.line}:${fn} ${b.category}: ${b.reason}`);
+		console.log(`${b.file}:${b.line}: [${b.fnName}] ${b.kind}: ${b.reason}`);
 	}
 	console.log("");
 	console.log(
-		`compiler-census: ${census.bailoutCount} bail-out reasons in ${census.bailedFunctions} functions across ${Object.keys(census.byFile).length} files; ${census.compiled} functions compiled; ${census.filesScanned} files scanned`,
+		`compiler-census: ${census.bailouts.length} functions not compiled across ${Object.keys(census.byFile).length} files; ${census.compiled} functions compiled; ${census.filesScanned} files scanned`,
 	);
-	for (const [category, count] of Object.entries(census.byCategory)) {
-		console.log(`  ${category}: ${count}`);
+	for (const [reason, count] of Object.entries(census.byReason)) {
+		console.log(`  ${reason}: ${count}`);
 	}
 }
 
 export function baselineEntries(bailouts: Bailout[]) {
-	const functions = new Set(
-		bailouts.map((b) => `${b.file.split(sep).join("/")} ${b.fnName ?? `:${b.fnLine ?? b.line}`}`),
-	);
-	return [...functions].sort();
+	return bailouts.map((b) => `${b.file.split(sep).join("/")} ${b.fnName}`).sort();
 }
 
 function reportDrift({ path, content }: GeneratedFile) {
