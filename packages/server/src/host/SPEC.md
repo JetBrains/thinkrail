@@ -209,7 +209,8 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   cached read so the siblings never import each other—the
   **`watch` wiring** (inject the
   `workspace.fsChanged` publish callback into `watch` and inject `agent`'s project-skill path classifier so
-  each capped batch carries independent `skillChange: none|detected|unknown` evidence; inject `git`'s
+  each capped batch carries independent `skillChange: none|detected|unknown` evidence; inject whether a
+  workspace has a live chat (`setSkillsLoadedResolver`), which decides the startup nudge's evidence; inject `git`'s
   `ignoredPaths` (`setIgnoredPathsResolver`) without the folders `agent`'s `mayHoldProjectSkills` matches,
   so the Linux watcher still detects a skill edit under an ignored `.claude/` (an ignored folder inside a
   skill is still watched unless its name starts with a dot, like `.venv`), and without `.thinkrail/context`,
@@ -217,10 +218,10 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   rule like `.thinkrail/` silences the agent's docs there (the cost: on Linux an ignored tree there takes
   a watch per folder, as with the recursive watcher, so a big built or unpacked tree belongs elsewhere);
   expose
-  **`workspace.watchReady`** as the typed preflight that awaits a fresh watcher's conservative startup nudge
+  **`workspace.watchReady`** as the typed preflight that awaits a fresh watcher's startup nudge
   before a web skill-loading flow
   captures its baseline and reports whether the watcher was already known ready (the client's replay-safe
-  conservative fallback; its optional `prewarm` flag is forwarded into `watch`'s bounded prewarm-only tier,
+  fallback; its optional `prewarm` flag is forwarded into `watch`'s bounded prewarm-only tier,
   so pre-selection warm-ups never grow the watcher registry unboundedly); plus the **repo-metadata** callback (`setRepoMetaPublisher`) fanned out to **three**
   convergences for a git-metadata write in a watched worktree: `recordWorkspaceHead` (the settled
   lifecycle's commit proxy — stamps activity only when the sha actually moved, see

@@ -130,13 +130,14 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"); `skillLoad.ts` (the one app-integration coordinator for session
   resource loads: single-flight `workspace.watchReady` per workspace; unless the watcher was already known
-  ready, fold the conservative `skillChange: "unknown"` wildcard locally as a replay-safe fallback; capture
+  ready, fold its wildcard locally as a replay-safe fallback, with the `skillChange` the result carries
+  (absent = `unknown`); capture
   the store tick only afterward. Its narrow `prewarmWorkspaceSkillLoad` entry lets a workspace navigator start
   that same preparation before selection without duplicating readiness/fallback policy; failures remain
   retryable by the eventual load. A prewarm preparation is flagged on the wire (`prewarm: true` — the host
   keeps prewarm-only watchers in a bounded, evictable pool) and **never becomes a real load's baseline**:
   the first real load always runs its own real-flagged preparation — answered instantly while the watcher is
-  still warm, and re-creating/promoting it (fresh conservative nudge included) when it was evicted — so an
+  still warm, and re-creating/promoting it (fresh nudge included) when it was evicted — so an
   evicted prewarm can never leave a session on a stale freshness baseline, while prewarms freely ride any
   in-flight preparation and a settled prewarm re-issues (re-warming an evicted watcher on project
   re-selection stays cheap). The `session.create` / `session.reloadResources` wrappers issue their load only

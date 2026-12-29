@@ -105,6 +105,7 @@ import type {
 	WorkspaceArtifactsSnapshot,
 	WorkspacePathMatch,
 	WorkspaceRemovalCheck,
+	WorkspaceSkillChange,
 } from "./domain";
 import { isControlMessage, isDelegationRunDetails } from "./domain";
 import type {
@@ -913,6 +914,7 @@ export interface ReviewSendResult {
 
 export interface WorkspaceWatchReadyResult {
 	startupNudge: boolean;
+	skillChange?: WorkspaceSkillChange;
 }
 
 export interface ModelDefault {

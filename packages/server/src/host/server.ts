@@ -184,6 +184,7 @@ import {
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
 	setSkillPathClassifier,
+	setSkillsLoadedResolver,
 	setWatchPublisher,
 	setWatchStartedPublisher,
 	stopAllWatches,
@@ -1061,6 +1062,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	void initSpeech().catch((err) => log.warn("voice input state could not be read", err));
 	setWatchPublisher(publishFsChanged);
 	setSkillPathClassifier(isProjectSkillPath);
+	setSkillsLoadedResolver((workspaceId) => liveSessionIdsOf(workspaceId).length > 0);
 	setIgnoredPathsResolver((worktreePath, paths) =>
 		ignoredPaths(
 			worktreePath,
@@ -1403,6 +1405,7 @@ function restoreSeamDefaults(): void {
 	setSpeechPublisher(null);
 	setWatchPublisher(null);
 	setSkillPathClassifier(null);
+	setSkillsLoadedResolver(null);
 	setIgnoredPathsResolver(null);
 	setFsNudgePublisher(null);
 	setWatchStartedPublisher(null);

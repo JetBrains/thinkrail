@@ -27,13 +27,13 @@ export function createSkillLoadRequests(deps: SkillLoadDependencies) {
 		const existing = pending.get(workspaceId);
 		if (existing && (prewarm || !existing.prewarm)) return existing.preparation;
 
-		const started = deps.watchReady(workspaceId, prewarm).then(({ startupNudge }) => {
+		const started = deps.watchReady(workspaceId, prewarm).then(({ startupNudge, skillChange }) => {
 			if (startupNudge) {
 				deps.noteFsChanged({
 					workspaceId,
 					paths: [],
 					truncated: true,
-					skillChange: "unknown",
+					skillChange: skillChange ?? "unknown",
 				});
 			}
 			return deps.workspaceTick(workspaceId);

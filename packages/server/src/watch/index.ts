@@ -4,6 +4,7 @@ export {
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
 	setSkillPathClassifier,
+	setSkillsLoadedResolver,
 	setWatchPublisher,
 	setWatchStartedPublisher,
 	stopAllWatches,

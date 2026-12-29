@@ -38,14 +38,20 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   even when its path cannot be retained, while a null filename contributes `unknown` (`detected` wins). A
   duplicate already in the retained set does not make the batch truncated. Thus a 100+ file build cannot
   masquerade as a skill edit, while a skill path after the cap is still detected. The **startup nudge** — a
-  fresh watcher publishes one synthetic **truncated / skill-unknown wildcard** after the platform stream's
+  fresh watcher publishes one synthetic **truncated wildcard** after the platform stream's
   registration window (~750ms), because a write landing inside that window can lose its event forever.
+  Its `skillChange` is `unknown` when a live chat of the workspace had loaded its skills before the watcher
+  started (`host` injects that fact through `setSkillsLoadedResolver`; without it the nudge stays `unknown`)
+  and `none` otherwise: a chat attached after that point reads its skills from disk, so an app start never
+  asks for a reload by itself. The cost: a skill edit whose event is lost inside the registration window,
+  right after such a chat loaded, stays unflagged.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
   resource reload; transcript reads send the preflight but do not wait on it) await the typed
   `workspace.watchReady` host preflight *before* capturing their start-of-load freshness tick, so startup
   uncertainty is absorbed into the new session's baseline instead of falsely marking it stale; a real edit
   after readiness stays newer than that baseline. Unless the watcher was already known ready, the result
-  tells the web to fold a duplicate `skillChange: "unknown"` fallback if the broadcast died with its socket
+  tells the web to fold a duplicate fallback with the nudge's `skillChange` (absent = `unknown`) if the
+  broadcast died with its socket
   while the request response survived replay — or if startup failed before publishing. Ordinary workspace
   reads do not await readiness and never gain startup latency. Stopping a watcher settles its pending
   readiness and cancels the nudge, so callers cannot
@@ -62,7 +68,7 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   is never evicted — while a prewarm hit on a live prewarm-only entry only refreshes its eviction
   recency, and a prewarm can never demote a real watcher (including across an inode-change
   re-creation). Correctness under eviction rides the existing recovery paths: the next real call
-  re-creates the watcher and its fresh conservative startup nudge covers the blind window.
+  re-creates the watcher and its fresh startup nudge covers the blind window.
 - **On macOS a fresh watcher may report writes made just before it started.** FSEvents coalesces over a
   short latency, so a `.git` pointer or `HEAD` written moments before `ensureWatch` can arrive as the
   watcher's first events and produce one repo-metadata nudge. In the product that is one redundant
@@ -204,6 +210,6 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   `unknown`, never false-clean — the same rule as a null filename.
 - **Public surface (barrel):** `ensureWatch`, `notifyWorkspacePathsChanged`, `stopWatch`, `stopAllWatches`,
   `setWatchPublisher`, `setRepoMetaPublisher`, `setWatchStartedPublisher`, `setSkillPathClassifier`,
-  `setIgnoredPathsResolver`.
+  `setSkillsLoadedResolver`, `setIgnoredPathsResolver`.
 - **Allowed deps:** `persistence` (workspace lookup), `log`; `contracts` (payload type); Bun/Node.
 - **Forbidden:** `host`; sibling features; any pi package.

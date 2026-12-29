@@ -30,6 +30,7 @@ const SKIPPED_SUBMODULE_DIRS = new Set(["objects", "logs", "lfs", "hooks"]);
 
 type WatchPublisher = (payload: WorkspaceFsChangedPayload) => void;
 type SkillPathClassifier = (relativePath: string) => boolean;
+type SkillsLoadedResolver = (workspaceId: string) => boolean;
 type RepoMetaPublisher = (workspaceId: string) => void;
 type WatchStartedPublisher = (workspaceId: string) => void;
 type IgnoredPathsResolver = (
@@ -39,6 +40,7 @@ type IgnoredPathsResolver = (
 
 const ALREADY_READY: WorkspaceWatchReadyResult = { startupNudge: false };
 const STARTUP_NUDGE: WorkspaceWatchReadyResult = { startupNudge: true };
+const SKILL_NEUTRAL_NUDGE: WorkspaceWatchReadyResult = { startupNudge: true, skillChange: "none" };
 const alreadyReady = Promise.resolve(ALREADY_READY);
 const startupFallback = Promise.resolve(STARTUP_NUDGE);
 
@@ -46,6 +48,7 @@ let publish: WatchPublisher | null = null;
 let publishRepoMeta: RepoMetaPublisher | null = null;
 let publishWatchStarted: WatchStartedPublisher | null = null;
 let isSkillPath: SkillPathClassifier | null = null;
+let hasLoadedSkills: SkillsLoadedResolver | null = null;
 let resolveIgnoredPaths: IgnoredPathsResolver | null = null;
 
 export function setWatchPublisher(publisher: WatchPublisher | null): void {
@@ -54,6 +57,10 @@ export function setWatchPublisher(publisher: WatchPublisher | null): void {
 
 export function setSkillPathClassifier(classifier: SkillPathClassifier | null): void {
 	isSkillPath = classifier;
+}
+
+export function setSkillsLoadedResolver(resolver: SkillsLoadedResolver | null): void {
+	hasLoadedSkills = resolver;
 }
 
 export function setRepoMetaPublisher(publisher: RepoMetaPublisher | null): void {
@@ -369,10 +376,10 @@ function failWatch(workspaceId: string, rootPath: string, rootIno: number, error
 	retries.set(workspaceId, { rootPath, rootIno, delayMs, retryAt: Date.now() + delayMs });
 }
 
-function settleReady(entry: WatchEntry): void {
+function settleReady(entry: WatchEntry, result = STARTUP_NUDGE): void {
 	if (entry.readySettled) return;
 	entry.readySettled = true;
-	entry.resolveReady(STARTUP_NUDGE);
+	entry.resolveReady(result);
 }
 
 function evictExcessPrewarmOnlyWatches(): void {
@@ -418,6 +425,7 @@ export function ensureWatch(
 		else if (Date.now() < retry.retryAt) return startupFallback;
 	}
 
+	const nudge = hasLoadedSkills?.(workspaceId) === false ? SKILL_NEUTRAL_NUDGE : STARTUP_NUDGE;
 	const coalescer = createCoalescer({
 		quietMs: QUIET_MS,
 		maxWaitMs: MAX_WAIT_MS,
@@ -484,9 +492,14 @@ export function ensureWatch(
 				if (entries.get(workspaceId) !== entry) return;
 				entry.nudgeTimer = null;
 				deliver("fsChanged", workspaceId, () =>
-					publish?.({ workspaceId, paths: [], truncated: true, skillChange: "unknown" }),
+					publish?.({
+						workspaceId,
+						paths: [],
+						truncated: true,
+						skillChange: nudge.skillChange ?? "unknown",
+					}),
 				);
-				settleReady(entry);
+				settleReady(entry, nudge);
 			}, STARTUP_NUDGE_MS);
 		});
 		const gitDir = resolveExternalGitDir(ws.worktreePath);

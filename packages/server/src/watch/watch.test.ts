@@ -19,6 +19,7 @@ import {
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
 	setSkillPathClassifier,
+	setSkillsLoadedResolver,
 	setWatchPublisher,
 	setWatchStartedPublisher,
 	stopAllWatches,
@@ -190,6 +191,7 @@ beforeEach(() => {
 afterEach(() => {
 	stopAllWatches();
 	setWatchPublisher(null);
+	setSkillsLoadedResolver(null);
 	setRepoMetaPublisher(null);
 	setWatchStartedPublisher(null);
 	setSkillPathClassifier(null);
@@ -734,6 +736,19 @@ test("a fresh watcher shares readiness, publishes its wildcard first, then repor
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: false });
 	await sleep(300);
 	expect(payloads).toHaveLength(1);
+});
+
+test("a fresh watcher is skill-neutral only when no live chat had loaded its skills before it", async () => {
+	const withLiveChat = new Set<string>();
+	setSkillsLoadedResolver((workspaceId) => withLiveChat.has(workspaceId));
+
+	const cold = ensureWatch("ws1");
+	withLiveChat.add("ws1");
+	expect(await cold).toEqual({ startupNudge: true, skillChange: "none" });
+
+	stopWatch("ws1");
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
+	expect(payloads.map((payload) => payload.skillChange)).toEqual(["none", "unknown"]);
 });
 
 test("stopping before readiness settles callers conservatively without a late publish", async () => {

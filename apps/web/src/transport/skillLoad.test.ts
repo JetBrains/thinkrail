@@ -106,6 +106,24 @@ test("resource loads share startup, fold the replay fallback before the baseline
 	expect(order.at(-1)).toBe("reload");
 });
 
+test("the replay fallback repeats the skill evidence the host's startup nudge carried", async () => {
+	const fallbacks: WorkspaceFsChangedPayload[] = [];
+	const requests = createSkillLoadRequests({
+		watchReady: async () => ({ startupNudge: true, skillChange: "none" }),
+		noteFsChanged: (payload) => fallbacks.push(payload),
+		workspaceTick: () => 0,
+		createSession: async () => ({ sessionId: "created", model: null, thinkingLevel: "medium" }),
+		getSessionMessages: async () => {
+			throw new Error("unused");
+		},
+		reloadSessionResources: async () => ({ ok: true }),
+	});
+	await requests.createSession({ workspaceId: "ws1" });
+	expect(fallbacks).toEqual([
+		{ workspaceId: "ws1", paths: [], truncated: true, skillChange: "none" },
+	]);
+});
+
 test("a prewarm-started preparation never becomes a real load's baseline: the first real load re-prepares with the real flag", async () => {
 	let resolvePrewarm: (result: WorkspaceWatchReadyResult) => void = () => {};
 	const prewarmReady = new Promise<WorkspaceWatchReadyResult>((resolve) => {
