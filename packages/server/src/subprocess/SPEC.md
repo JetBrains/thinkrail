@@ -31,7 +31,8 @@ never what a particular child's output means.
   so callers may safely clean up a partial clone directory. Only cancellation carries `aborted: true` (`ok: false`, neither
   timeout nor launch failure), retaining captured stdout/stderr with the same drain grace. Once exit or
   expiry wins, later aborts have no effect; the listener is removed before draining.
-  **`idleTimeoutMs`** is a second, resettable deadline: any stdout or stderr bytes restart it, and its expiry
+  **`idleTimeoutMs`** is a second, resettable deadline: it starts at spawn, so a child that
+  never speaks is stopped too; any stdout or stderr bytes restart it, and its expiry
   is reported exactly like `timeoutMs` (`timedOut: true`, tree killed) — the bound for a child that may
   legitimately run for hours as long as it keeps talking (a large `git checkout --progress`).
   **`onStderr`** receives each decoded stderr chunk as it arrives (the full text is still captured in

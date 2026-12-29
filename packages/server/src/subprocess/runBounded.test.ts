@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	jest.useRealTimers();
 	delete process.env[SENTINEL];
 	rmSync(dir, { recursive: true, force: true });
 });
@@ -332,47 +333,58 @@ async function collect(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
 	return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-test("the idle deadline lets a chatty child run past it and stops a silent one", async () => {
+function runOnFakeClock(source: string) {
+	const controller = new AbortController();
+	const spoke = Promise.withResolvers<void>();
 	const chunks: string[] = [];
-	const chatty = await runBounded(
-		bun(
-			"let n = 0; const t = setInterval(() => { process.stderr.write('tick ' + n + '\\r'); if (++n === 6) { clearInterval(t); } }, 60);",
-		),
-		{ timeoutMs: 10_000, idleTimeoutMs: 200, onStderr: (text) => chunks.push(text) },
-	);
-	expect(chatty.ok).toBe(true);
-	expect(chatty.timedOut).toBe(false);
-	expect(chunks.join("")).toContain("tick 5");
-
-	const silent = await runBounded(
-		bun('process.stderr.write("start"); setTimeout(() => {}, 5_000);'),
-		{
-			timeoutMs: 10_000,
-			idleTimeoutMs: 200,
+	jest.useFakeTimers();
+	const pending = runBounded(bun(source), {
+		timeoutMs: 10_000,
+		idleTimeoutMs: 200,
+		signal: controller.signal,
+		onStderr: (text) => {
+			chunks.push(text);
+			spoke.resolve();
+			throw new Error("callback failed");
 		},
+	});
+	return {
+		pending,
+		spoke: spoke.promise,
+		chunks,
+		[Symbol.asyncDispose]: async () => {
+			controller.abort();
+			await pending;
+		},
+	};
+}
+
+test("output restarts the idle deadline, even when the stderr callback throws", async () => {
+	const cue = join(dir, "cue");
+	await using run = runOnFakeClock(
+		`process.stderr.write("first ");
+		while (!require("node:fs").existsSync(${JSON.stringify(cue)})) await Bun.sleep(5);
+		process.stderr.write("second");`,
 	);
-	expect(silent.ok).toBe(false);
-	expect(silent.timedOut).toBe(true);
-	expect(silent.err).toBe("start");
-	expect(silent.waitedMs).toBeLessThan(2_000);
+	jest.advanceTimersByTime(150);
+	await run.spoke;
+	jest.advanceTimersByTime(150);
+	await Bun.write(cue, "go");
+	expect(await run.pending).toMatchObject({ ok: true, timedOut: false, err: "first second" });
+	expect(run.chunks.join("")).toBe("first second");
 });
 
-test("a throwing stderr callback neither stops the drain nor trips the idle deadline", async () => {
-	const result = await runBounded(
-		bun(
-			'let n = 0; const t = setInterval(() => { process.stderr.write("line " + n + "\\n"); if (++n === 6) clearInterval(t); }, 60);',
-		),
-		{
-			timeoutMs: 10_000,
-			idleTimeoutMs: 200,
-			onStderr: () => {
-				throw new Error("callback failed");
-			},
-		},
-	);
-	expect(result.ok).toBe(true);
-	expect(result.timedOut).toBe(false);
-	expect(result.err).toContain("line 5");
+test("the idle deadline stops a child that goes silent", async () => {
+	await using run = runOnFakeClock('process.stderr.write("start"); setInterval(() => {}, 1000);');
+	await run.spoke;
+	jest.advanceTimersByTime(200);
+	expect(await run.pending).toMatchObject({ ok: false, timedOut: true, err: "start" });
+});
+
+test("the idle deadline stops a child that never speaks", async () => {
+	await using run = runOnFakeClock("setInterval(() => {}, 1000);");
+	jest.advanceTimersByTime(200);
+	expect(await run.pending).toMatchObject({ ok: false, timedOut: true, err: "" });
 });
 
 test("streamBounded hands stdout over as it arrives and closes on a clean exit", async () => {
