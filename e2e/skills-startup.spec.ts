@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -8,6 +8,7 @@ import {
 	openFixtureProject,
 	openPersistedChat,
 } from "./fixtures/app";
+import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 test("a chat restored on a fresh watcher asks for no skills reload until a skill really changes", async ({
@@ -27,6 +28,10 @@ test("a chat restored on a fresh watcher asks for no skills reload until a skill
 		return stale;
 	};
 
+	// What the fixture or an earlier spec wrote must be older than the time slack of the startup check.
+	const folders = [".", ".claude", ".claude/skills", ".claude/skills/e2e-portable"];
+	const written = folders.map((path) => statSync(join(E2E_FIXTURE_REPO, path)).ctimeMs);
+	await expect.poll(() => Date.now() - Math.max(...written)).toBeGreaterThan(3_000);
 	await openFixtureProject(page);
 	const worktree = loadPersistedWorkspaces()[0]?.worktreePath ?? "";
 	seedWorkspaceSession(worktree, {

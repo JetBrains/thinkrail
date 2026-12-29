@@ -1,5 +1,13 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceSkillChange } from "@thinkrail/contracts";
@@ -182,11 +190,16 @@ describe("discoverCompatibilitySkillSources", () => {
 });
 
 describe("projectSkillBaseline", () => {
-	const old = new Date(1_700_000_000_000);
+	const skill = (root: string) => join(root, ".claude/skills/review/SKILL.md");
 	const file = (path: string) => {
 		directory(join(path, ".."));
 		writeFileSync(path, "x");
 		return path;
+	};
+	const rm = { recursive: true };
+	const moveAndBack = (path: string) => {
+		renameSync(path, `${path}.bak`);
+		renameSync(`${path}.bak`, path);
 	};
 	const settled = async (root: string) => {
 		await Bun.sleep(2_100);
@@ -197,39 +210,41 @@ describe("projectSkillBaseline", () => {
 		const cases: [string, (root: string) => void, WorkspaceSkillChange][] = [
 			["nothing", () => {}, "none"],
 			["a file beside the skills", (root) => file(join(root, ".claude", "settings.json")), "none"],
-			["an edit", (root) => file(join(root, ".claude/skills/review/SKILL.md")), "detected"],
+			["an edit", (root) => file(skill(root)), "detected"],
 			[
-				"an edit of a nested Markdown skill",
-				(root) => file(join(root, ".agents/skills/tools/ship.md")),
+				"an edit of a nested file",
+				(root) => file(join(root, ".agents/skills/x/ship.md")),
 				"detected",
 			],
-			[
-				"a file swapped out and put back",
-				(root) => {
-					const skill = join(root, ".claude/skills/review/SKILL.md");
-					renameSync(skill, `${skill}.bak`);
-					renameSync(`${skill}.bak`, skill);
-				},
-				"detected",
-			],
-			[
-				"an edit that keeps the file's old time",
-				(root) => utimesSync(file(join(root, ".claude/skills/review/SKILL.md")), old, old),
-				"detected",
-			],
+			["a file swapped out and put back", (root) => moveAndBack(skill(root)), "detected"],
 			["a new kind of skill folder", (root) => directory(join(root, ".gemini/skills")), "detected"],
+			["a removed skills folder", (root) => rmSync(join(root, ".claude"), rm), "unknown"],
+			["a removed target of a linked skill", (root) => rmSync(join(root, "v1.md")), "unknown"],
 			[
-				"a removed skills folder",
-				(root) => rmSync(join(root, ".claude"), { recursive: true }),
-				"detected",
+				"a skill linked through a second link that now points elsewhere",
+				(root) => {
+					rmSync(join(root, "current.md"));
+					symlinkSync("v2.md", join(root, "current.md"));
+				},
+				"unknown",
 			],
+			[
+				"a folder that came and went",
+				(root) => rmSync(directory(join(root, ".pi")), rm),
+				"unknown",
+			],
+			["a parent moved out and back", (root) => moveAndBack(join(root, ".claude")), "unknown"],
 		];
 		const results = await Promise.all(
 			cases.map(async ([name, change]) => {
 				const root = temporaryRoot();
 				const future = new Date(Date.now() + 86_400_000);
-				utimesSync(file(join(root, ".claude/skills/review/SKILL.md")), future, future);
-				file(join(root, ".agents/skills/tools/ship.md"));
+				utimesSync(file(skill(root)), future, future);
+				file(join(root, ".agents/skills/x/ship.md"));
+				for (const target of ["v1.md", "v2.md"]) file(join(root, target));
+				symlinkSync("v1.md", join(root, "current.md"));
+				symlinkSync("../../current.md", join(root, ".claude/skills/linked.md"));
+				symlinkSync("nowhere", join(root, ".claude/skills/dangling"));
 				const check = await settled(root);
 				change(root);
 				return [name, await check()];

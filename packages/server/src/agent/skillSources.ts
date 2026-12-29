@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { lstat, opendir, stat } from "node:fs/promises";
+import { lstat, opendir, readlink, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import type { WorkspaceSkillChange } from "@thinkrail/contracts";
 
@@ -31,13 +31,21 @@ const MAX_SCANNED_ENTRIES = 5_000;
 const MAX_SCAN_MS = 1_000;
 const SCAN_BATCH = 32;
 
-function skillRootIds(roots: readonly string[]): string {
-	return roots
-		.map((root) => {
-			const stats = statSync(root, { bigint: true, throwIfNoEntry: false });
-			return stats ? `${stats.dev}:${stats.ino}` : "none";
-		})
-		.join();
+type IsRecent = (time: bigint) => boolean;
+
+/** Whether anything on the way to a path was moved, relinked, or came and went, which leaves no trace in the path itself. */
+async function routeDisturbed(path: string, isRecent: IsRecent, hops = 40): Promise<boolean> {
+	const parent = dirname(path);
+	if (parent === path) return false;
+	if (hops === 0 || (await routeDisturbed(parent, isRecent, hops - 1))) return true;
+	const parentStats = await stat(parent, { bigint: true }).catch(() => null);
+	if (!parentStats) return false;
+	const stats = await lstat(path, { bigint: true }).catch(() => null);
+	if (!stats) return isRecent(parentStats.ctimeMs);
+	// A moved folder gets a new change time only; one that gained or lost an entry gets both.
+	if (!stats.isSymbolicLink()) return stats.ctimeNs !== stats.mtimeNs && isRecent(stats.ctimeMs);
+	const target = resolve(await realpath(parent), await readlink(path));
+	return isRecent(stats.ctimeMs) || routeDisturbed(target, isRecent, hops - 1);
 }
 
 async function changedSince(
@@ -45,20 +53,22 @@ async function changedSince(
 	since: number,
 ): Promise<WorkspaceSkillChange> {
 	const deadline = Date.now() + MAX_SCAN_MS;
+	// A file dated in the future is not a fresh edit: its change time would be current.
+	const isRecent = (time: bigint) => time >= since && time <= Date.now() + TIME_SLACK_MS;
 	const seen = new Set<string>();
+	const links: string[] = [];
 	const pending = roots.filter((root) => existsSync(root));
 	let scanned = 0;
 	let changed = false;
 	const scan = async (path: string): Promise<void> => {
 		const link = await lstat(path, { bigint: true });
-		const stats = link.isSymbolicLink()
-			? await stat(path, { bigint: true }).catch(() => link)
-			: link;
-		// A file dated in the future is not a fresh edit: its change time would be current.
-		const latest = Date.now() + TIME_SLACK_MS;
-		changed ||= [link.ctimeMs, link.mtimeMs, stats.ctimeMs, stats.mtimeMs].some(
-			(time) => time >= since && time <= latest,
-		);
+		const stats = await stat(path, { bigint: true }).catch((error) => {
+			// A link without a target is judged by its route below; anything else unreadable can't be.
+			if (error.code !== "ENOENT") throw error;
+			return link;
+		});
+		if (link.isSymbolicLink()) links.push(path);
+		changed ||= [link.ctimeMs, link.mtimeMs, stats.ctimeMs, stats.mtimeMs].some(isRecent);
 		const id = `${stats.dev}:${stats.ino}`;
 		if (!stats.isDirectory() || seen.has(id)) return;
 		seen.add(id);
@@ -74,6 +84,12 @@ async function changedSince(
 		if (changed) return "detected";
 		if (scanned > MAX_SCANNED_ENTRIES || Date.now() > deadline) return "unknown";
 	}
+	const routes = [...roots, ...links];
+	while (routes.length > 0) {
+		const batch = routes.splice(0, SCAN_BATCH);
+		const disturbed = await Promise.all(batch.map((path) => routeDisturbed(path, isRecent)));
+		if (disturbed.includes(true) || Date.now() > deadline) return "unknown";
+	}
 	return "none";
 }
 
@@ -84,10 +100,8 @@ async function changedSince(
 export function projectSkillBaseline(worktreePath: string): () => Promise<WorkspaceSkillChange> {
 	const roots = PROJECT_SKILL_ROOTS.map((root) => join(worktreePath, root));
 	const since = Date.now() - TIME_SLACK_MS;
-	const before = skillRootIds(roots);
 	return async () => {
 		try {
-			if (skillRootIds(roots) !== before) return "detected";
 			return await Promise.race([
 				changedSince(roots, since),
 				setTimeout<WorkspaceSkillChange>(MAX_SCAN_MS, "unknown", { ref: false }),

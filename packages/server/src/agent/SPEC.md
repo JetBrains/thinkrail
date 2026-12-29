@@ -1678,7 +1678,7 @@ re-opened transcripts provider-valid.
   `.claude` and its `skills/` tree without dot-folders, which pi never scans) /
   `projectSkillBaseline(worktreePath)` (marks the present moment and returns an async check, bounded in entries
   and time, whether anything under those roots changed since; it goes by file and folder times inside the
-  roots, compared with the host's clock, so it needs no loader's discovery rules) /
+  roots and on the way to them, compared with the host's clock, so it needs no loader's discovery rules) /
   `hasLoadedSession(workspaceId)` (true while a chat of the workspace is loaded or loading);
   `reloadSessionResources(sessionId)` (active-chat reload; throws while the reload gate is blocked) +
   `requestSessionReload(sessionId)` (the deferring variant: `"reloaded"` now or `"deferred"` until the gate

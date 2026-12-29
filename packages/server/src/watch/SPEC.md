@@ -45,8 +45,10 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   `unknown` when a chat of the workspace had loaded its skills, or was loading them, before the watcher
   started, and `none` when no chat has loaded any since. For a chat that loaded in between, the project's skill
   folders are checked for anything that changed since the watcher was created: `none` when nothing did (a start
-  alone asks for no reload), `detected` when something did (an edit whose event was lost), `unknown` when the
-  folders can't be listed or the check hits its limit. `host` injects this as one seam,
+  alone asks for no reload), `detected` when something did (an edit whose event was lost), `unknown` when that
+  can't be told: a folder that can't be listed, a check over its limit, or a skill folder or link target that
+  may have come and gone or been swapped. A file created in the project root at that moment can look like
+  that and cost one needless reload. `host` injects this as one seam,
   `setSkillBaselineResolver`; without it the nudge stays `unknown`. The check walks the folders
   asynchronously and is bounded; readiness waits for it, one second at most.
   Its readiness promise resolves only after that publish. The web's resource-loading flows (session create,
