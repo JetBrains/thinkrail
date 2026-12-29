@@ -102,7 +102,7 @@ test("terminateProcess kills and reaps a live root with its child and grandchild
 			writeFileSync(${JSON.stringify(grandchildPidPath)}, "");
 			await Bun.sleep(50);
 			writeFileSync(${JSON.stringify(grandchildPidPath)}, String(process.pid));
-			await new Promise(() => {});
+			setInterval(() => {}, 1_000);
 		`;
 	const childSource = `
 			const { writeFileSync } = require("node:fs");
@@ -110,7 +110,7 @@ test("terminateProcess kills and reaps a live root with its child and grandchild
 			Bun.spawn([process.execPath, "-e", ${JSON.stringify(grandchildSource)}], {
 				stdin: "ignore", stdout: "ignore", stderr: "ignore"
 			});
-			await new Promise(() => {});
+			setInterval(() => {}, 1_000);
 		`;
 	const parent = Bun.spawn(
 		[
@@ -120,7 +120,7 @@ test("terminateProcess kills and reaps a live root with its child and grandchild
 			Bun.spawn([process.execPath, "-e", ${JSON.stringify(childSource)}], {
 				stdin: "ignore", stdout: "ignore", stderr: "ignore"
 			});
-			await new Promise(() => {});
+			setInterval(() => {}, 1_000);
 		`,
 		],
 		{

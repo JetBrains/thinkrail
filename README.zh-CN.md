@@ -80,7 +80,7 @@ ThinkRail 会读取已有的 pi 配置（`~/.pi/agent`）。如需切换配置�
 
 ## 从源码开发
 
-需要 Bun 1.4.4、Node.js 22.23.4 及以上（进程内的 pi 引擎需要 22.19 及以上，网站构建和类型检查需要 22.23.4 及以上）；使用 agent 还需要已认证的 pi 模型服务。
+需要 Bun 1.5.0、Node.js 22.23.4 及以上（进程内的 pi 引擎需要 22.19 及以上，网站构建和类型检查需要 22.23.4 及以上）；使用 agent 还需要已认证的 pi 模型服务。
 
 ```bash
 git clone https://github.com/thinkrail/thinkrail.git
