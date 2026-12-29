@@ -1,5 +1,12 @@
 # @thinkrail/extension-sdk
 
+## 1.1.2
+
+### Patch Changes
+
+- [#1856](https://github.com/thinkrail/thinkrail/pull/1856) [`cd9be56`](https://github.com/thinkrail/thinkrail/commit/cd9be56fc31fe50b39382805be312c61faac624c) Thanks [@Mark-Life](https://github.com/Mark-Life)! - The source repository moved to https://github.com/thinkrail/thinkrail. The package's repository and issue
+  links now point there.
+
 ## 1.1.1
 
 ### Patch Changes
