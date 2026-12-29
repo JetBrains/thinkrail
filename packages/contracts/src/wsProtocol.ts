@@ -1585,7 +1585,7 @@ export interface WsMethodMap {
 	"feedback.survey.submit": { params: SurveySubmitParams; result: Ack };
 	"client.reportError": { params: ClientErrorReport; result: Ack };
 	"history.search": {
-		params: { query: string; scope: HistoryScope; limit?: number };
+		params: { query: string; scope: HistoryScope; limit?: number; asOf?: number };
 		result: HistorySearchResult;
 	};
 	"history.repeat": {

@@ -59,15 +59,19 @@ to preserve).
   **per refresh** via pi's exported `getAgentDir()`, which reads `PI_CODING_AGENT_DIR` live — holding one
   level of per-cwd directories, including top-level symlinks Pi treats as candidate directories. Broken
   or non-directory symlinks degrade to the same unreadable-directory empty result as Pi. Freshness = `(mtime, size)`
-  revalidation throttled to ~2 s (pi appends live messages to the file, so the file IS the live feed — no
-  agent-module hook; size is compared alongside mtime so an append landing in the same coarse mtime tick
-  still reloads); only a **new or changed** file is read (once, `readFile`) and re-parsed — an unchanged
-  corpus costs one `readdir` walk + one `stat` per file, no reads, no parses. A warm revalidation runs in
-  the **background** — a bulk change (first refresh after restart, a git checkout) can still mean many
-  parses, so a search never blocks on it; results are at most one cycle stale, and the background
-  refresh swallows its own errors (an unhandled rejection could crash the in-process host). `indexing` is
-  reported whenever any build is in flight (cold OR a background revalidation), so the client's retry loop
-  polls until a just-written session lands — read-your-writes without blocking the search. Matching:
+  revalidation on **every** read, with no time throttle (pi appends live messages to the file, so the file IS
+  the live feed — no agent-module hook; size is compared alongside mtime so an append landing in the same
+  coarse mtime tick still reloads); only a **new or changed** file is read (once, `readFile`) and re-parsed —
+  an unchanged corpus costs one `readdir` walk + one `stat` per file, no reads, no parses. **A read is
+  complete only if its check started after the question was asked.** One check runs at a time; a read that
+  arrives during one needs the next, and all reads waiting for that next one share it. A read waits at most
+  `CHECK_BUDGET_MS` (a bulk change can mean many parses), then answers from the records it has with
+  `indexing: true` and `asOf`, the number of the check it needs. The client's retry sends `asOf` back, so it
+  waits for that same check instead of asking for a newer one: the retries end even when every check is
+  slower than the budget. `asOf` is clamped to the next check, so one from before a host restart is harmless.
+  A check swallows its own errors (an unhandled rejection could crash the in-process host). *Post-mortem:* a
+  ~2 s throttle used to skip the check yet answer `indexing: false`, so a prompt sent within 2 s of a search
+  was missing from the next one and nothing asked again (#1860). Matching:
   case-insensitive substring AND over whitespace terms (query length + result `limit` clamped to the
   protocol caps, `MAX_HISTORY_QUERY_LENGTH`/`MAX_HISTORY_LIMIT`, at both the handler and `search()`);
   strict recency order; prompts deduped by normalized text keeping newest; caps + true totals.
@@ -179,8 +183,8 @@ Verified against the installed `dist/core/session-manager.{js,d.ts}`. Re-verify 
 
 ## Boundary
 - **Narrow read for the search palette:** `HistoryIndex.sessions()` answers every indexed session's
-  identity, `title` and entries (read-only) with the same freshness as `search()`, waiting up to the
-  build budget for a cold build **or** a warm revalidation, and a `state` (`cold` / `refreshing` /
+  identity, `title` and entries (read-only) with the same freshness as `search()`, waiting up to
+  `CHECK_BUDGET_MS`, and a `state` (`cold` / `refreshing` /
   `ready`, **`HistoryState`**) instead of the prompt-recall `indexing` flag; the `search` module matches entries with the shared content matcher, so no second
   parse of the corpus exists (prompt recall keeps its own `matchesTerms` / `makeSnippet`).
 - **Public surface (`index.ts`):** `HistoryIndex` (+ `HistorySession`), `getHistoryIndex()`, `clampLimit`, `extractSession`, `findRepeat` (+ `instructionOf`, `mutedRepeatOf` / `MutedRepeat`, `REPEAT_*` thresholds), `locateEntry` (+ `EntryLocation`: an entry's `messageIndex` and anchor text in the display projection `extractSession` indexes, or its nearest shown ancestor's with `exact: false`, plus the `toolCallId` a text-less one shows — a tool result's call, a tool-call-only assistant message's first — since an empty anchor locates nothing, for extension chat jumps through `host`'s `messageAnchor`), `displayTranscriptMessages`, types. **No test helpers** — `writeFixtureSession`/`defaultSessionDirFor`/`delegationSessionDirFor`

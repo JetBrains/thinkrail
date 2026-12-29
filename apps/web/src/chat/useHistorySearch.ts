@@ -137,7 +137,12 @@ export function useHistorySearch(
 		if (!open || !result?.indexing) return;
 		const timer = setTimeout(() => {
 			getTransport()
-				.request("history.search", { query, scope, limit: 50 })
+				.request("history.search", {
+					query,
+					scope,
+					limit: 50,
+					...(result.asOf === undefined ? {} : { asOf: result.asOf }),
+				})
 				.then((res) => {
 					if (retryTokenRef.current !== token) return;
 					setResult(res);

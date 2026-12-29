@@ -225,7 +225,7 @@ images, HTML, markdown), the same path as a preview tab; a plan has no preview.
 
 - The host never blocks a keystroke on a corpus build beyond the bounded reload wait: file lists load off
   the request, spec snapshots build off the request (and only when read), plans are re-parsed only when
-  changed, and the history index keeps its build budget. A throwing provider or history read is logged
+  changed, and the history index keeps its check budget. A throwing provider or history read is logged
   (`log`, error type only) and answers its group `failed`.
 - Hit ids are stable (`kind:id[:locator]`) so the browser can keep a selection across replies; a
   transcript hit's locator is its message's pi entry id (`HistoryEntry.entryId`), never its index,
