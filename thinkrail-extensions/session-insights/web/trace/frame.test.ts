@@ -6,6 +6,7 @@ import {
 	densityAnchor,
 	hitTest,
 	layoutFrame,
+	listPosition,
 	mergePixels,
 	revealRow,
 	rowInView,
@@ -230,7 +231,11 @@ describe("re-revealing after a Density change", () => {
 	const height = before * 10;
 
 	function remounted(rows: number, viewport: number) {
-		const box = { clientHeight: viewport, scrollHeight: viewport, scrollTop: 0 };
+		const box = Object.assign(new EventTarget(), {
+			clientHeight: viewport,
+			scrollHeight: viewport,
+			scrollTop: 0,
+		});
 		return {
 			box,
 			scroller: box as unknown as HTMLElement,
@@ -239,6 +244,10 @@ describe("re-revealing after a Density change", () => {
 			},
 			scrollTo: (top: number) => {
 				box.scrollTop = Math.max(0, Math.min(top, box.scrollHeight - box.clientHeight));
+			},
+			readerScroll: (top: number) => {
+				box.scrollTop = top;
+				box.dispatchEvent(new Event("scroll"));
 			},
 		};
 	}
@@ -272,6 +281,7 @@ describe("re-revealing after a Density change", () => {
 				rows: 200,
 				rowHeight: after,
 				...anchor,
+				left: listPosition(null),
 				scrollTo: list.scrollTo,
 				onSettled: () => {
 					settled = true;
@@ -294,6 +304,7 @@ describe("re-revealing after a Density change", () => {
 				rows: 200,
 				rowHeight: after,
 				...anchor,
+				left: listPosition(null),
 				scrollTo: list.scrollTo,
 				onSettled: () => {
 					settled = true;
@@ -310,6 +321,85 @@ describe("re-revealing after a Density change", () => {
 		expect(settled).toBe(true);
 	});
 
+	test("a scroll the reader makes first is kept, whether or not the reveal has scrolled yet", () => {
+		for (const revealedFirst of [false, true]) {
+			const list = remounted(200, after * 9);
+			let settled = 0;
+			withBrowser(recordingContext().context, (flush) => {
+				revealRow({
+					scroller: list.scroller,
+					rows: 200,
+					rowHeight: after,
+					row: 40,
+					align: "start",
+					left: listPosition(null),
+					scrollTo: list.scrollTo,
+					onSettled: () => {
+						settled += 1;
+					},
+				});
+				list.layOut();
+				if (revealedFirst) flush();
+				expect(list.box.scrollTop).toBe(revealedFirst ? 40 * after : 0);
+				expect(settled).toBe(0);
+				list.readerScroll(600);
+				expect(settled).toBe(1);
+				flush();
+				flush();
+			});
+			expect(settled).toBe(1);
+			expect(list.box.scrollTop).toBe(600);
+		}
+	});
+
+	test("a reveal started after the reader scrolled gives way; one owed from there scrolls", () => {
+		const list = remounted(200, after * 9);
+		list.layOut();
+		const reveal = (left: ReturnType<typeof listPosition>) =>
+			withBrowser(recordingContext().context, (flush) => {
+				revealRow({
+					scroller: list.scroller,
+					rows: 200,
+					rowHeight: after,
+					row: 40,
+					align: "start",
+					left,
+					scrollTo: list.scrollTo,
+					onSettled: () => {},
+				});
+				flush();
+			});
+		const before = listPosition(list.scroller);
+		list.readerScroll(600);
+		reveal(before);
+		expect(list.box.scrollTop).toBe(600);
+		reveal(listPosition(list.scroller));
+		expect(list.box.scrollTop).toBe(40 * after);
+	});
+
+	test("a list that shrinks under the reveal is not taken for the reader's scroll", () => {
+		const list = remounted(200, after * 9);
+		list.layOut();
+		list.box.scrollTop = 4_000;
+		const left = listPosition(list.scroller);
+		list.box.scrollHeight = 100 * after;
+		list.readerScroll(list.box.scrollHeight - list.box.clientHeight);
+		withBrowser(recordingContext().context, (flush) => {
+			revealRow({
+				scroller: list.scroller,
+				rows: 100,
+				rowHeight: after,
+				row: 40,
+				align: "start",
+				left,
+				scrollTo: list.scrollTo,
+				onSettled: () => {},
+			});
+			flush();
+		});
+		expect(list.box.scrollTop).toBe(40 * after);
+	});
+
 	test("a selection already in view settles without a scroll", () => {
 		const list = remounted(200, after * 9);
 		list.layOut();
@@ -321,6 +411,7 @@ describe("re-revealing after a Density change", () => {
 				rowHeight: after,
 				row: 2,
 				align: "center",
+				left: listPosition(null),
 				scrollTo: list.scrollTo,
 				onSettled: () => {
 					settled = true;
