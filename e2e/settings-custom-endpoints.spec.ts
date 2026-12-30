@@ -6,6 +6,7 @@ import { CUSTOM_ENDPOINT_API_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	expandModelGroup,
+	keepComposerFull,
 	openWorkspaceChat,
 	revealModelGroups,
 	waitForAgentSettled,
@@ -115,6 +116,7 @@ test.beforeAll(async () => {
 test("a Responses gateway keeps its API through editing and sends declared image input", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
 	await openWorkspaceChat(page);
 	await openProviders(page);
@@ -267,6 +269,7 @@ test.afterAll(async () => {
 test("a keyed gateway is found, saved to models.json, chatted with, edited and removed", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	writeFileSync(modelsPath, JSON.stringify({ providers: {} }));
 	await openWorkspaceChat(page);
 	await openProviders(page);

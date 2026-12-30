@@ -1,5 +1,6 @@
 import { RiArrowDownSLine, RiArrowRightSLine, RiInformationLine } from "@remixicon/react";
 import {
+	type ExtensionBrowseEntry,
 	type ExtensionCatalogEntry,
 	type PackageInstallResult,
 	type PiPackageScope,
@@ -18,15 +19,19 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "@thinkrail/ui/dialog";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { cn } from "@thinkrail/ui/utils";
 import { Fragment, useId, useState } from "react";
 import { SettingsChoice, SettingsNotice } from "@/settingsKit";
 import { errorText, RequestTimeoutError, wsErrorCode } from "@/transport";
-import { CHIP_CLASS, GalleryLinks, packageChips } from "./PiPackagesSettings";
-
-const INPUT_CLASS =
-	"w-full min-w-0 rounded-sm border border-control-border-default bg-control-bg px-8 py-4 tr-code-text text-text-default placeholder:text-text-muted focus-visible:border-control-border-active focus-visible:focus-ring disabled:border-control-disabled-border disabled:bg-control-disabled-bg disabled:text-control-disabled-text";
+import {
+	EXTENSIONS_SHOWCASE_URL,
+	listingAddsLine,
+	listingByline,
+	PI_GALLERY_URL,
+} from "./ExtensionBrowse";
+import { CHIP_CLASS, packageChips } from "./PiPackagesSettings";
 
 /** A light reading of the source for the echo line only; the host is the validator. */
 export function describeSource(t: Translator, raw: string): string | null {
@@ -69,6 +74,7 @@ export interface InstallPreset {
 	version?: string | undefined;
 	author?: string | undefined;
 	description?: string | undefined;
+	halves?: readonly ExtensionBrowseEntry["halves"][number][] | undefined;
 }
 
 export type InstallStep =
@@ -148,26 +154,16 @@ export function installStepHeader(
 		case "confirm":
 			return {
 				title: t("settings.packages.installDialog.confirmTitle", { name: step.preset.title }),
-				description: [
-					t("settings.packages.installDialog.confirmFrom"),
-					step.preset.version,
-					step.preset.author,
-				]
-					.filter((part): part is string => Boolean(part))
-					.join(" · "),
+				description:
+					listingByline(t, step.preset) ?? t("settings.packages.installDialog.confirmFrom"),
 			};
-		case "installed": {
-			const extension = installedExtension(step.summary);
-			const name = extension?.title ?? step.summary.name;
-			const version = extension?.version ?? step.summary.version;
-			const description = extension?.description ?? step.summary.description;
+		case "installed":
 			return {
-				title: version
-					? `${t("settings.packages.installDialog.installedTitle", { name })} · ${version}`
-					: t("settings.packages.installDialog.installedTitle", { name }),
-				...(description ? { description } : {}),
+				title: t("settings.packages.installDialog.readyTitle", {
+					name: installedExtension(step.summary)?.title ?? step.summary.name,
+				}),
+				description: t("settings.packages.installDialog.readyDescription"),
 			};
-		}
 		case "scopeUnsupported":
 			return {
 				title: t("settings.packages.installDialog.scopeUnsupportedTitle", { name: step.name }),
@@ -177,7 +173,13 @@ export function installStepHeader(
 	}
 }
 
-function InstalledResult({ summary }: { summary: PackageInstallResult }) {
+function InstalledResult({
+	summary,
+	projectName,
+}: {
+	summary: PackageInstallResult;
+	projectName: string | undefined;
+}) {
 	const t = useT();
 	const extension = installedExtension(summary);
 	const isExtension = summary.installed === "extension";
@@ -232,15 +234,15 @@ function InstalledResult({ summary }: { summary: PackageInstallResult }) {
 					))}
 				</div>
 			) : null}
-			<span className="tr-text-metadata text-text-muted" data-testid="install-package-applies">
-				{t(
-					isExtension
-						? "settings.packages.installDialog.installedExtension"
-						: summary.scope === "project"
-							? "settings.packages.installDialog.installedOnProject"
-							: "settings.packages.installDialog.installedOnUser",
-				)}
-			</span>
+			{isExtension ? null : (
+				<span className="tr-text-metadata text-text-muted" data-testid="install-package-applies">
+					{summary.scope === "project"
+						? projectName
+							? t("settings.packages.installDialog.appliesOnly", { project: projectName })
+							: t("settings.packages.installDialog.appliesOnlyThis")
+						: t("settings.packages.installDialog.appliesAll")}
+				</span>
+			)}
 		</div>
 	);
 }
@@ -251,7 +253,10 @@ export interface InstallPackageBodyProps {
 	scope: PiPackageScope;
 	catalog: PiPackagesCatalog | null;
 	workspaceId: string | null;
-	extensionsSupported: boolean;
+	/** The active workspace's project, named in the scope choice and the result. */
+	projectName: string | undefined;
+	/** Links the ThinkRail extensions website too: only where the page has no Discover footer. */
+	showcaseLink: boolean;
 	onSourceChange: (source: string) => void;
 	onScopeChange: (scope: PiPackageScope) => void;
 	onSubmit: () => void;
@@ -294,6 +299,43 @@ function SourceHelp() {
 	);
 }
 
+function GalleryLinks({ showcase }: { showcase: boolean }) {
+	const t = useT();
+	const links = [
+		...(showcase
+			? [
+					{
+						testId: "extensions-gallery-link",
+						href: EXTENSIONS_SHOWCASE_URL,
+						label: t("settings.extensions.gallery"),
+					},
+				]
+			: []),
+		{
+			testId: "packages-gallery-link",
+			href: PI_GALLERY_URL,
+			label: t("settings.packages.gallery"),
+		},
+	];
+	return (
+		<span className="flex flex-wrap items-center gap-x-12 gap-y-4 self-center sm:mr-auto">
+			{links.map((link) => (
+				<a
+					key={link.testId}
+					tabIndex={0}
+					data-testid={link.testId}
+					href={link.href}
+					target="_blank"
+					rel="noopener noreferrer"
+					className="tr-text-metadata text-primary underline underline-offset-2 focus-visible:focus-ring"
+				>
+					{link.label} ↗
+				</a>
+			))}
+		</span>
+	);
+}
+
 function FailureDetails({ details }: { details: string }) {
 	const t = useT();
 	const [open, setOpen] = useState(false);
@@ -331,7 +373,8 @@ export function InstallPackageBody({
 	scope,
 	catalog,
 	workspaceId,
-	extensionsSupported,
+	projectName,
+	showcaseLink,
 	onSourceChange,
 	onScopeChange,
 	onSubmit,
@@ -347,6 +390,8 @@ export function InstallPackageBody({
 	const trimmed = parsePiPackageInput(source).source;
 	const name = sourceDisplayName(trimmed);
 	const echo = describeSource(t, source);
+	const confirmAdds =
+		step.kind === "confirm" && step.preset.halves ? listingAddsLine(t, step.preset.halves) : null;
 	const scopeHintPath =
 		effectiveScope === "project"
 			? (catalog?.projectSettingsPath ?? "")
@@ -375,7 +420,7 @@ export function InstallPackageBody({
 							<input
 								id={sourceInputId}
 								data-testid="install-package-source"
-								className={INPUT_CLASS}
+								className={inputClass("l", "w-full min-w-0 tr-code-text")}
 								value={source}
 								placeholder={t("settings.packages.installDialog.sourcePlaceholder")}
 								spellCheck={false}
@@ -395,34 +440,35 @@ export function InstallPackageBody({
 								</span>
 							) : null}
 						</div>
-						<div className="flex flex-wrap gap-x-12 gap-y-4">
-							<GalleryLinks extensions={extensionsSupported} />
-						</div>
 						<div className="flex flex-col gap-4">
 							<span className="tr-text-ui text-text-default">
 								{t("settings.packages.installDialog.scopeLabel")}
 							</span>
-							<div className="flex">
-								<SettingsChoice<PiPackageScope>
-									label={t("settings.packages.installDialog.scopeLabel")}
-									testId="install-package-scope"
-									value={effectiveScope}
-									onSelect={onScopeChange}
-									options={[
-										{
-											id: "user",
-											label: t("settings.packages.installDialog.scope.user"),
-											testId: "install-package-scope-user",
-										},
-										{
-											id: "project",
-											label: t("settings.packages.installDialog.scope.project"),
-											testId: "install-package-scope-project",
-											disabled: !projectAvailable,
-										},
-									]}
-								/>
-							</div>
+							<SettingsChoice<PiPackageScope>
+								label={t("settings.packages.installDialog.scopeLabel")}
+								testId="install-package-scope"
+								layout="list"
+								density={false}
+								value={effectiveScope}
+								onSelect={onScopeChange}
+								options={[
+									{
+										id: "user",
+										label: t("settings.packages.installDialog.scope.user"),
+										testId: "install-package-scope-user",
+									},
+									{
+										id: "project",
+										label: projectName
+											? t("settings.packages.installDialog.scope.project", {
+													project: projectName,
+												})
+											: t("settings.packages.installDialog.scope.projectThis"),
+										testId: "install-package-scope-project",
+										disabled: !projectAvailable,
+									},
+								]}
+							/>
 							<span className="tr-text-metadata text-text-muted">
 								{!projectAvailable && workspaceId === null
 									? t("settings.packages.installDialog.scopeNeedsWorkspace")
@@ -439,6 +485,7 @@ export function InstallPackageBody({
 						</div>
 					</div>
 					<DialogFooter>
+						<GalleryLinks showcase={showcaseLink} />
 						<Button variant="outline" onClick={onCancel}>
 							{t("common.cancel")}
 						</Button>
@@ -464,15 +511,25 @@ export function InstallPackageBody({
 						{step.preset.description ? (
 							<span className="tr-text-ui text-text-default">{step.preset.description}</span>
 						) : null}
+						{confirmAdds ? (
+							<span
+								data-testid="install-package-confirm-adds"
+								className="tr-text-ui text-text-default"
+							>
+								{confirmAdds}
+							</span>
+						) : null}
 						<code
 							data-testid="install-package-confirm-source"
 							className="rounded-sm bg-control-bg px-8 py-4 tr-code-text-small text-text-default break-all"
 						>
 							{step.preset.source}
 						</code>
-						<span className="tr-text-metadata text-text-muted">
-							{t("settings.packages.installDialog.confirmTrust")}
-						</span>
+						<SettingsNotice variant="warning" testId="install-package-confirm-trust">
+							<span className="break-words">
+								{t("settings.packages.installDialog.confirmTrust")}
+							</span>
+						</SettingsNotice>
 					</div>
 					<DialogFooter>
 						<Button variant="outline" onClick={onCancel}>
@@ -486,7 +543,7 @@ export function InstallPackageBody({
 			) : null}
 			{step.kind === "installed" ? (
 				<>
-					<InstalledResult summary={step.summary} />
+					<InstalledResult summary={step.summary} projectName={projectName} />
 					<DialogFooter>
 						<Button data-testid="install-package-done" onClick={onDone}>
 							{t("common.done")}
@@ -546,9 +603,10 @@ export interface InstallPackageDialogProps {
 	catalog: PiPackagesCatalog | null;
 	/** `null` when no workspace is active: the repository scope is then unavailable. */
 	workspaceId: string | null;
+	projectName?: string | undefined;
 	install: (request: { source: string; scope: PiPackageScope }) => Promise<PackageInstallResult>;
 	preset?: InstallPreset | null | undefined;
-	extensionsSupported: boolean;
+	showcaseLink: boolean;
 }
 
 export function InstallPackageDialog({
@@ -556,9 +614,10 @@ export function InstallPackageDialog({
 	onOpenChange,
 	catalog,
 	workspaceId,
+	projectName,
 	install,
 	preset,
-	extensionsSupported,
+	showcaseLink,
 }: InstallPackageDialogProps) {
 	const t = useT();
 	const [source, setSource] = useState(preset?.source ?? "");
@@ -606,7 +665,7 @@ export function InstallPackageDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={close}>
-			<DialogContent data-testid="install-package-dialog" className="max-w-[30rem]">
+			<DialogContent size="md" data-testid="install-package-dialog">
 				<DialogHeader>
 					<DialogTitle>{header.title}</DialogTitle>
 					{header.description ? <DialogDescription>{header.description}</DialogDescription> : null}
@@ -617,7 +676,8 @@ export function InstallPackageDialog({
 					scope={scope}
 					catalog={catalog}
 					workspaceId={workspaceId}
-					extensionsSupported={extensionsSupported}
+					projectName={projectName}
+					showcaseLink={showcaseLink}
 					onSourceChange={(next) => {
 						setSource(next);
 						if (parsePiPackageInput(next).local) setScope("project");

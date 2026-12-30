@@ -14,9 +14,9 @@ import {
 	recordCurrentDownloadBridge,
 } from "./attribution";
 import { installCommands } from "./installCommands";
+import { LATEST_DOWNLOAD_URL, REPO_URL } from "./repository";
 
 const maxContentKeyLength = 105;
-const githubRepositoryUrl = "https://github.com/JetBrains/thinkrail";
 
 type DesktopArtifact = Pick<
 	WebsiteDownloadStartedProperties,
@@ -56,36 +56,31 @@ export type DesktopClickEvents = readonly [
 ];
 
 const stableDesktopArtifacts = {
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-x64.dmg":
-		{
-			platform: "macos",
-			architecture: "x64",
-			artifact: "dmg",
-		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-darwin-arm64.dmg":
-		{
-			platform: "macos",
-			architecture: "arm64",
-			artifact: "dmg",
-		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-windows-x64.zip":
-		{
-			platform: "windows",
-			architecture: "x64",
-			artifact: "zip",
-		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-x64.tar.gz":
-		{
-			platform: "linux",
-			architecture: "x64",
-			artifact: "tar.gz",
-		},
-	"https://github.com/JetBrains/thinkrail/releases/latest/download/thinkrail-desktop-linux-arm64.tar.gz":
-		{
-			platform: "linux",
-			architecture: "arm64",
-			artifact: "tar.gz",
-		},
+	[`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-darwin-x64.dmg`]: {
+		platform: "macos",
+		architecture: "x64",
+		artifact: "dmg",
+	},
+	[`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-darwin-arm64.dmg`]: {
+		platform: "macos",
+		architecture: "arm64",
+		artifact: "dmg",
+	},
+	[`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-windows-x64.zip`]: {
+		platform: "windows",
+		architecture: "x64",
+		artifact: "zip",
+	},
+	[`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-linux-x64.tar.gz`]: {
+		platform: "linux",
+		architecture: "x64",
+		artifact: "tar.gz",
+	},
+	[`${LATEST_DOWNLOAD_URL}/thinkrail-desktop-linux-arm64.tar.gz`]: {
+		platform: "linux",
+		architecture: "arm64",
+		artifact: "tar.gz",
+	},
 } as const satisfies Record<string, DesktopArtifact>;
 
 const locationSelectors = [
@@ -202,10 +197,10 @@ export function githubLocationForElement(element: ClosestElement): WebsiteGithub
 export function githubTargetForUrl(
 	url: string,
 ): WebsiteGithubClickedProperties["target"] | undefined {
-	if (!url.startsWith(githubRepositoryUrl) || desktopArtifactForUrl(url) !== undefined) {
+	if (!url.startsWith(REPO_URL) || desktopArtifactForUrl(url) !== undefined) {
 		return undefined;
 	}
-	const rest = url.slice(githubRepositoryUrl.length);
+	const rest = url.slice(REPO_URL.length);
 	if (rest === "" || rest === "/" || rest.startsWith("#") || rest.startsWith("?")) return "repo";
 	if (!rest.startsWith("/")) return undefined;
 	return /^\/releases(?:[/?#]|$)/.test(rest) ? "releases" : "other";

@@ -9,9 +9,10 @@ import { CodedError } from "@thinkrail/shared/codedError";
 import { plainText, stripAnsi } from "@thinkrail/shared/stripAnsi";
 import { plainTextTheme } from "./plainTextTheme";
 
-/** Clients whose protocol version is below `belowProtocol`; absent means every client. */
+/** Clients matching the protocol version bounds; absent means every client. */
 export interface ExtUiAudience {
-	belowProtocol: number;
+	belowProtocol?: number;
+	atLeastProtocol?: number;
 }
 type ExtUiPublisher = (request: ExtUiRequest, audience?: ExtUiAudience) => void;
 

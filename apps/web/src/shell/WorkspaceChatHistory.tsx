@@ -71,9 +71,12 @@ export function WorkspaceChatHistory({
 						event.preventDefault();
 					}
 				}}
-				className="max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-[16rem] overflow-y-auto p-4"
+				className="max-h-[min(60vh,var(--radix-popover-content-available-height))] min-w-192 max-w-[min(26rem,var(--radix-popover-content-available-width))] p-4"
 			>
-				<div id={headingId} className="px-8 py-4 tr-text-eyebrow text-text-muted">
+				<div
+					id={headingId}
+					className="flex min-h-menu-row items-center px-8 tr-text-eyebrow text-text-muted"
+				>
 					{t("shell.chatHistory.recentlyClosed")}
 				</div>
 				{closed.map((chat) => (
@@ -220,7 +223,7 @@ function ClosedChatRow({
 						<IconButton
 							key={action.id}
 							variant="ghost"
-							size="m"
+							size="s"
 							icon={action.icon}
 							label={t("shell.chatHistory.actionNamed", {
 								action: action.menuLabel,
@@ -238,11 +241,11 @@ function ClosedChatRow({
 				: null}
 			{onRenameChat ? (
 				editing ? (
-					<span aria-hidden className="w-24 shrink-0" />
+					<span aria-hidden className="w-20 shrink-0" />
 				) : (
 					<IconButton
 						variant="ghost"
-						size="m"
+						size="s"
 						icon={Pencil}
 						label={t("shell.chatHistory.renameNamed", { title: label.text })}
 						tooltip={t("shell.chatHistory.renameChat")}

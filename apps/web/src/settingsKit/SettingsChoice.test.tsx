@@ -76,6 +76,31 @@ describe("SettingsChoice markup", () => {
 		}
 	});
 
+	test("a list follows the density's menu-row height unless its caller opts out to a fixed 32px floor", () => {
+		const list = (density?: boolean) =>
+			choices(
+				renderToStaticMarkup(
+					<SettingsChoice
+						label="Scope"
+						layout="list"
+						options={OPTIONS}
+						value="oldest"
+						onSelect={() => {}}
+						{...(density === undefined ? {} : { density })}
+					/>,
+				),
+			);
+		for (const option of list()) {
+			expect(option).toContain("min-h-menu-row");
+			expect(option).not.toContain("min-h-32");
+		}
+		for (const option of list(false)) {
+			expect(option).not.toContain("min-h-menu-row");
+			expect(option).toContain("min-h-32");
+			expect(option).not.toMatch(/\bpy-\d/);
+		}
+	});
+
 	test("an expensive choice waiting for Enter marks the pending option and says so", () => {
 		const idle = renderToStaticMarkup(
 			<SettingsChoiceGroup

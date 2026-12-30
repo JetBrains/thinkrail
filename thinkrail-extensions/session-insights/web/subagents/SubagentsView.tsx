@@ -1,9 +1,9 @@
 import { RiChatQuoteLine, RiRobot2Line } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { SessionSubagents, SpawnWave, SubagentRun } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { useState } from "react";
 import { isBadged } from "../copy";
 import { RATIONALE_SOURCE } from "../details/SubagentTab";
@@ -18,6 +18,7 @@ import {
 	formatTokens,
 } from "../format";
 import { InfoHint } from "../InfoHint";
+import { usePanelRowHeight } from "../rowHeight";
 import { useCanvasLook } from "../trace/look";
 import type { TraceModel } from "../trace/model";
 import { roleSeries } from "../trace/roles";
@@ -27,7 +28,7 @@ import { drawWave, waveRows } from "./draw";
 
 /** Waves shown before *Show N more*. */
 const WAVES_SHOWN = 4;
-const ROW_CLASS = "h-24";
+const ROW_CLASS = "h-panel-row";
 
 function failed(run: SubagentRun): boolean {
 	return run.status === "failed" || run.status === "error" || run.status === "aborted";
@@ -96,6 +97,7 @@ function Wave({
 	const [root, setRoot] = useState<HTMLElement | null>(null);
 	const [hovered, setHovered] = useState<string | null>(null);
 	const { palette } = useCanvasLook(root);
+	const rowHeight = usePanelRowHeight();
 	const rows = waveRows(wave, runs);
 	const turn = wave.turnId ? model.at(model.indexOf(wave.turnId)) : undefined;
 	const reads = new Set(rows.flatMap((run) => (run.consumedBy ? [run.consumedBy] : []))).size;
@@ -209,7 +211,7 @@ function Wave({
 							? (context, width, height) =>
 									drawWave(
 										context,
-										{ width, left: 6, t0: wave.t0, t1: wave.t1 },
+										{ width, left: 6, t0: wave.t0, t1: wave.t1, rowHeight },
 										height,
 										rows,
 										palette,

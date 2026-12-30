@@ -10,13 +10,14 @@ Everything is computed locally: no network, no API key.
 
 ## Install
 
-In ThinkRail, open **Settings → Extensions & skills → Install package…** and paste
+In ThinkRail, open **Settings → Extensions**, choose **Add extension**, then **Install from a link…** and paste
 `npm:@thinkrail/example-extension-palette`, or the path of this folder after building it.
 
 ## How it is made
 
-This package is the walkthrough of ThinkRail's extension guide; it uses only
-[`@thinkrail/extension-sdk`](../../packages/extension-sdk/README.md).
+This is the sample from ThinkRail's [extension guide](https://thinkrail.ai/docs/build-an-extension/).
+It targets API 1.1 with [`@thinkrail/extension-sdk`](../../packages/extension-sdk/README.md) `~1.1.0`.
+It needs no history access or panel queries.
 
 - `package.json` carries the `thinkrail` manifest and the `thinkrail-extension` keyword. pi and typebox
   are peer dependencies: ThinkRail provides them. The SDK is a dev dependency, so installing the

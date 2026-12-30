@@ -6,7 +6,7 @@ import type {
 	LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import type { ExtensionSessionServices, ServerExtension } from "@thinkrail/extension-api/server";
-import { EXTENSION_LOAD_TIMEOUT_MS } from "./installed";
+import { EXTENSION_LOAD_TIMEOUT_MS, workspaceFilesFor } from "./installed";
 import { type ServerExtensionEntry, serverExtensions } from "./registry";
 
 export type RegistryExtensionKind = "extensions" | "childExtensions";
@@ -26,6 +26,7 @@ export function extensionSessionServices(
 ): ExtensionSessionServices {
 	return {
 		...host,
+		workspaceFiles: workspaceFilesFor(extension, host.workspaceFiles),
 		setting: (key) => {
 			const declared = extension.settings?.[key];
 			if (!declared) throw new Error(`extension ${extension.name} has no setting "${key}"`);
@@ -112,7 +113,18 @@ export function registryInlineExtensions(
 			factory: async (pi) => {
 				if (isDisabled(name)) return;
 				if (!entry.installed) return factory(pi);
-				const loading = Promise.resolve().then(() => factory(pi));
+				const protectedTools = entry.installed.protectedTools;
+				const view = protectedTools?.size
+					? new Proxy(pi, {
+							get(target, key) {
+								if (key !== "registerTool") return Reflect.get(target, key);
+								return (tool: Parameters<typeof pi.registerTool>[0]) => {
+									if (!protectedTools.has(tool.name)) target.registerTool(tool);
+								};
+							},
+						})
+					: pi;
+				const loading = Promise.resolve().then(() => factory(view));
 				if (!(await settlesWithinLoadTimeout(loading))) {
 					throw new Error(
 						`${name} did not finish loading within ${EXTENSION_LOAD_TIMEOUT_MS / 1000} s`,
@@ -149,7 +161,7 @@ export function omitDisabledRegistryExtensions(
 
 const packageNames = new Map<string, string | null>();
 
-/** The `name` of the nearest `package.json` above a loaded extension file, memoized per folder. */
+/** The nearest vanilla package name, never a ThinkRail extension, memoized per folder. */
 export function packageNameOf(file: string): string | null {
 	const visited: string[] = [];
 	let name: string | null = null;
@@ -163,7 +175,10 @@ export function packageNameOf(file: string): string | null {
 		try {
 			const manifest: unknown = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
 			const value =
-				typeof manifest === "object" && manifest !== null && "name" in manifest
+				typeof manifest === "object" &&
+				manifest !== null &&
+				!("thinkrail" in manifest) &&
+				"name" in manifest
 					? manifest.name
 					: null;
 			name = typeof value === "string" ? value : null;
@@ -191,7 +206,7 @@ function loadedPackageName(
 	extension: LoadExtensionsResult["extensions"][number],
 	nameOf: (file: string) => string | null,
 ): string | null {
-	return extension.path.startsWith("<inline:")
+	return extension.path.startsWith("<inline:") || extension.path.startsWith("builtin:")
 		? null
 		: nameOf(extension.resolvedPath || extension.path);
 }

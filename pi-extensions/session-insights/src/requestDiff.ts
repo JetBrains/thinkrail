@@ -136,6 +136,7 @@ function requestAt(
 			const message = value as unknown as Record<string, unknown>;
 			flat.push(message);
 			if (message.role === "system") return;
+			if (message.role === "bashExecution" && message.excludeFromContext) return;
 			const role =
 				typeof message.role === "string" && ROLES.has(message.role) ? message.role : "other";
 			messages.push({

@@ -95,7 +95,7 @@ function SendButtonBase({
 		<div className="inline-flex shrink-0 items-center gap-2">
 			<Button
 				variant="primary"
-				size="m"
+				size="s"
 				iconLeft={Send}
 				data-testid={testid}
 				loading={busy}

@@ -33,6 +33,7 @@ import {
 	E2E_PLAIN_DIR,
 } from "./paths";
 import { fixtureRepoHealthy, seedFixtureRepo } from "./repo";
+import { baselineExtensionSources } from "./standaloneExtensions";
 import { E2eWire } from "./wire";
 
 export const PHONE_VIEWPORT = { width: 390, height: 780 } as const;
@@ -148,8 +149,9 @@ function resetInstalledExtensions(): void {
 	} catch {
 		return;
 	}
-	if (Array.isArray(declared) && declared.length === 0) return;
-	writeFileSync(file, `${JSON.stringify({ extensions: [] }, null, 2)}\n`);
+	const baseline = baselineExtensionSources();
+	if (JSON.stringify(declared) === JSON.stringify(baseline)) return;
+	writeFileSync(file, `${JSON.stringify({ extensions: baseline }, null, 2)}\n`);
 }
 
 function resetChats(): void {
@@ -273,7 +275,16 @@ export async function enterDefaultWorkspace(page: Page): Promise<void> {
 // Use this helper when a pane must be visible; rail controls toggle on each click, and the app may reveal a tool itself between the read and the click. "files" means Files in All mode, "changes" Files in Changed mode.
 export async function revealWorkbenchTool(
 	page: Page,
-	tool: "projects" | "specs" | "files" | "changes" | "review" | "plan" | "artifacts" | "context",
+	tool:
+		| "projects"
+		| "specs"
+		| "files"
+		| "changes"
+		| "review"
+		| "plan"
+		| "artifacts"
+		| "context"
+		| "resources",
 ): Promise<void> {
 	const railTool = tool === "changes" ? "files" : tool;
 	const control = page.getByTestId(`tool-rail-${railTool}`);
@@ -361,6 +372,29 @@ export async function openWorkspaceMenu(row: Locator): Promise<void> {
 export async function goProjectHome(page: Page): Promise<void> {
 	await page.getByTestId("project-item").first().getByText("sample-project").click();
 	await expect(page.getByTestId("welcome")).toBeVisible();
+}
+
+export async function openChatMenu(page: Page): Promise<Locator> {
+	await page.getByTestId("chat-header-more").filter({ visible: true }).first().click();
+	const menu = page.getByTestId("chat-header-menu");
+	await expect(menu).toBeVisible();
+	return menu;
+}
+
+export async function expectResourcesCount(
+	page: Page,
+	count: string,
+	timeout?: number,
+): Promise<void> {
+	await expect(
+		page.getByTestId("chat-header-more").filter({ visible: true }).first(),
+	).toHaveAttribute("data-resources-active", count, timeout ? { timeout } : {});
+}
+
+export async function keepComposerFull(page: Page): Promise<void> {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-composer-collapse:${location.origin}`, "false");
+	});
 }
 
 export async function openWorkspaceChat(page: Page): Promise<Workspace> {

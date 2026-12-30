@@ -4,8 +4,8 @@ type: module-design
 status: draft
 title: Session insights extension
 parent: module-thinkrail-extensions
-depends-on: [module-pi-session-insights, module-extension-api, module-ui, module-locales]
-references: [submodule-server-extensions, submodule-web-extensions, submodule-web-shell, submodule-server-history, module-ext-hint-mode]
+depends-on: [module-pi-session-insights, module-extension-sdk]
+references: [submodule-server-extensions, submodule-web-extensions, submodule-web-shell, submodule-server-history, module-ext-hint-mode, web-spacing]
 tags: [extensions, session-insights]
 ---
 
@@ -90,8 +90,8 @@ hub. Each is a declaration the shell renders ([[submodule-web-shell]] § Extensi
 hidden while the extension is off, the host too old to answer queries or its catalog lacks the
 extension, like the palette row.
 - **From a chat.** The hub declares a `chatAction` (`params: () => ({})`, an `intent` naming the chat's
-  session, the menu item "Open in Insights" / «Открыть в разборе»): the chat header shows the link
-  "Insights" / «Разбор» after the token and cost figures, before *Resources*, and the chat tab's menu, a
+  session, the menu item "Open in Insights" / «Открыть в разборе»): the chat header's `⋯` menu shows
+  the row "Insights" / «Разбор», and the chat tab's menu, a
   Chats list row's ⋯ menu and each recently closed chat offer *Open in Insights*. Each opens or focuses
   the active workspace's hub (on Project Home the chat's workspace first) and adds that session under
   *Open sessions* or selects it — never a second tab, and nothing beside the chat (*Decisions*). A chat
@@ -120,10 +120,10 @@ extension, like the palette row.
 
 ## Boundary
 
-- The server half imports `extension-api/server` and its pi package only. The web half imports
-  `extension-api/web`, `ui` (the Context, Files, Timeline, Turns and Trace header toolbars are
-  `@thinkrail/ui/toolbar`: one Tab stop, ←/→ and Home/End, the trace's search field its own Tab stop),
-  `locales`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
+- The server requests `history: true` for cross-project analysis. It imports `extension-sdk/server` and its pi package only. The web half imports
+  `extension-sdk/web`, `ui` (the Context, Files, Timeline, Turns and Trace header toolbars are
+  `@thinkrail/extension-sdk/ui/toolbar`: one Tab stop, ←/→ and Home/End, the trace's search field its own Tab stop),
+  `extension-sdk/i18n`, React, react-virtuoso and Remix Icon, `@xyflow/react` and
   `@dagrejs/dagre` (the process map only, in its own lazy chunk), and **type-only**
   `@thinkrail/pi-session-insights/core`. Constants it needs are typed against the core's literal types,
   and the metric sources arrive in the payload.
@@ -414,7 +414,8 @@ only through host-injected locators.
   caret it lists the scope's values from the server's vocabulary with their event counts (`model:` → the
   models, `error:` → yes, no and the error clusters, `file:` → workspace-relative paths, `label:` → the
   user's labels), a bare word
-  starting a key suggests the key; ↑/↓ choose, Enter takes a chosen value, Tab the first, Esc closes.
+  starting a key suggests the key; ↑/↓ choose (wrapping, and scrolling the chosen one into the capped
+  list while focus stays in the field), Enter takes a chosen value, Tab the first, Esc closes.
   `project:` is offered across projects only. ↓ with no suggestions open moves into the results.
 - **Data.** `useSearch` drives the panel's job (`search`, a random client id per panel): a query, after
   200 ms of no typing, starts a new `seq` with `facets: true`; an answer that ran out of time is followed
@@ -474,7 +475,8 @@ only through host-injected locators.
 - **A hub item, or a tab of its own.** One view (`SessionView`) serves both: a session under the hub's
   *Open sessions* (*Hub*), and `session { sessionId }`, the tab *Open in new tab* opens, which the shell
   keeps one of per session — so two sessions still sit side by side when wanted — and a reload restores.
-- **Header** from `session.summary`, one 40 px row (user decision 2026-11-22, option 5A): the title (else
+- **Header** from `session.summary`, one header-strip row (user decision 2026-11-22, option 5A). It was
+  40 px until the user moved it onto `h-panel-header-row` with every other header strip (2026-12-14, *Density*): the title (else
   the quoted first prompt; truncated, the full text in its title), the user's labels as chips, the note
   as an icon whose tooltip holds it (a click opens the editor), project › workspace with the live and
   removed badges, then figure chips — start, wall time (to the last work, `counted`), active time
@@ -598,7 +600,7 @@ only through host-injected locators.
   ancestors still opening is not left out of sight. Bodies come one event at a time from `event.get` when a row is
   selected; the search box asks `trace.search` (debounced, two characters at least) and highlights the
   returned ids.
-- **Tree column.** react-virtuoso with fixed 24 px rows: turn (a prompt, or a completion that woke the
+- **Tree column.** react-virtuoso with fixed rows of the live panel row height (*Density*): turn (a prompt, or a completion that woke the
   agent, titled "#n · background done" / "#n · subagent done" with a terminal or robot icon, whose details
   show the message as *Content*) → model call → tool calls → a subagent row (role in its role colour — a
   stable hash onto the categorical series —, the task title without the shared preamble, status,
@@ -708,7 +710,8 @@ only through host-injected locators.
   parent's line with a ring per spawn and a dot where it read each result, a curve to each run's bar
   (dashed when the parent waited, solid for background runs, red when it failed) with the run's own
   activity ticks, and a dashed curve from its end to the read, so read delays show as distance. Each run
-  is a DOM row (role, title, failures inside) over a canvas; its tooltip quotes why, the parent's words
+  is a DOM row (role, title, failures inside) over a canvas that lays its lanes on the same live row
+  height (*Density*); its tooltip quotes why, the parent's words
   and what came back with the read delay (the server's `readDelayMs`), and a click opens it in the trace, expanded and selected.
 - **The subagent tab** of a subagent row (`subagent.get`): role, status, waited-for or background,
   model, duration / spend / tokens with provenance; *Why* — the title, the parent's words before the spawn
@@ -759,9 +762,10 @@ The second half of *Cost & context*.
   since the previous call (the server's per-category changes, badged estimate), *Compare with the previous
   request* and *Show in the trace*. The selection is the panel's: a selected tool selects the call that
   issued it.
-- **Request diff** (the section's second view, `request.diff`): a virtualized list of every call (context,
+- **Request diff** (the section's second view, `request.diff`): a virtualized list of every call, on the
+  trace's live row height (*Density*) (context,
   growth, a cache share bar, flags S system or tools, M model, P pause, U new turn; ↑/↓/PageUp/PageDown/
-  Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/ui/toolbar`, whose
+  Home/End — its own vertical `role=toolbar` keys, the named exception to `@thinkrail/extension-sdk/ui/toolbar`, whose
   rows mount and unmount as the list scrolls) beside the reconstruction of the selected call: the two requests' figures and the pause, the
   share served from cache, on a miss where the requests first differ (an inference), the checked causes,
   the system prompt's changed sections with their character-level diff and the count of unchanged ones,
@@ -828,6 +832,34 @@ The first half of *Cost & context*.
 
 ## Decisions
 
+- **Density** reaches the lists and header strips, not the charts. One-line list rows sit on the app's
+  `h-panel-row` / `min-h-panel-row` (the search suggestions, a picker, on `min-h-menu-row`) without
+  vertical padding, and header strips — the session header, the call details' tabs, the comparison's
+  rows and turn headers — on `h-panel-header-row`, their text buttons size S
+  ([[web-spacing]] § Density). A virtualized list and everything that does maths on its rows reads one
+  height: `usePanelRowHeight` (`rowHeight.ts`) reads `--panel-row-height` from the root's computed style
+  as whole pixels and re-reads it when `data-density` changes (a `MutationObserver` behind
+  `useSyncExternalStore`), since the web half cannot import the app's store. The trace passes it to the
+  `h-panel-row` rows' `fixedItemHeight`, the Gantt's drawing and hit testing (`GanttState.rowHeight`) and
+  every scroll and reveal (`rowInView`, `scrollTarget`, `hitTest` and `layoutFrame` take it), the request
+  diff to its list and reveal, and the subagent waves to their canvas lanes; no row height is a constant.
+  Both virtualizers are keyed by that height and remount on a change: react-virtuoso seeds fixed sizes only
+  into an empty size tree (4.18.19), so a new `fixedItemHeight` alone left its offsets at the old height.
+  After the remount both re-reveal alike (`densityAnchor`): the selection kept in view if all of it showed,
+  else the old top row back on top (the row most of which showed, not a sliver above it) — the trace by
+  event id, the request diff by call — judged on the scroll
+  position and height `useViewport` recorded while the old scroller was attached (an unmounted one reads 0,
+  and the browser clamps a kept scroll position once the list shrinks), and scrolled once the new list's
+  rows have laid out (`revealRow`, which retries each frame for about a second). A reveal still owed gives
+  way to the reader: any scroll the list did not make itself — wheel, scrollbar, a drag on the Gantt —
+  drops it, also one made while the selected event's page was still loading. It used to win, throwing
+  the reader back to the selection on opening the trace, and a reveal left owed that way made the next
+  Density change bring back a selection long scrolled past. The list tells the two apart by position
+  (`ListPosition`, kept with the owed reveal so an effect restart cannot lose it), not by input events,
+  since the Gantt scrolls the tree from script; the browser clamping a list that got shorter is not the
+  reader. Chart bands are
+  chart geometry, not density roles: one overview (28 px) and axis (22 px) for the trace, the timeline
+  and the context chart (`chartBands.ts`; the timeline's overview was 30).
 - **Simplified again** (user decisions 2026-12-04, after #1557 added coloured counts on every entry point).
   - *Colour belongs to marks.* Chart bars, lines and swatches, severity dots, status icons and ✓/✕, the
     chains' and turns' error edges, diff highlighting and error-output blocks keep their colour; A/B
@@ -882,7 +914,7 @@ The first half of *Cost & context*.
   viewer needs cut chips and embedded-JSON parsing nobody else does. It moves to `packages/ui` with a
   second consumer.
 - **Canvas never parses a token's `color-mix()`.** Colours reach canvas through a probe's computed
-  `color` canonicalized by `cssColorToHex` (moved to `@thinkrail/ui/theme`), re-read on `onThemeSwap` and
+  `color` canonicalized by `cssColorToHex` (moved to `@thinkrail/extension-sdk/ui/theme`), re-read on `onThemeSwap` and
   `onFontsChange`. This resolves the unconfirmed assumption that WebKit 17's canvas accepts `color-mix()`:
   it was not verified (no WebKit runtime here), and the trace no longer depends on it.
 - **Files open by workspace-relative path only.** Bodies are redacted (home → `~`), so the server resolves
@@ -896,7 +928,7 @@ The first half of *Cost & context*.
   moved from `apps/web/src/panels` to `@thinkrail/ui/tree-row`, `/diff-stat-badge` and `/folder-chains`
   when the heat tree became their second consumer; `ChangesTree` stays app-local. The heat tree is gone
   (*Simplified again*), the rows stay: the app's trees use them and the session Overview's files card
-  `DiffStatBadge`, so moving them back would only churn imports.
+  `DiffStatBadge` (through `@thinkrail/extension-sdk/ui/diff-stat-badge`, the only one of them the SDK shares), so moving them back would only churn imports.
 - **The process map is its own lazy chunk.** `@xyflow/react` and `@dagrejs/dagre` (exact catalog pins)
   load only when the map view is shown: about 186 KB (60 KB gzipped) plus 11 KB of xyflow's structural
   CSS, none of it in the entry chunk or the statistics chunk. Edge labels are SVG inside the custom edge

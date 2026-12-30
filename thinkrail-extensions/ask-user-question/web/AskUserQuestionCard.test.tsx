@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { ASK_DISCUSS_PROTOCOL_VERSION } from "@thinkrail/contracts";
-import type { ToolInteraction } from "@thinkrail/extension-api/web";
+import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
 import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../scripts/extensionTestHost";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { dockState, forgetDockState, requestDockFocus, setDockCollapsed } from "./dockState";
+import { ASK_DISCUSS_PROTOCOL_VERSION } from "./protocol";
 
 const noop = () => undefined;
 const interaction: ToolInteraction = {
@@ -108,6 +108,10 @@ describe("placements", () => {
 		expect(html).toContain('data-tone="docked"');
 		expect(html).toContain('data-testid="ask-docked-open"');
 		expect(html).toContain("2 questions");
+		expect(html).toMatch(
+			/data-testid="ask-docked-open"[^>]*>(<svg[\s\S]*?<\/svg>)?Answer<\/button>/,
+		);
+		expect(html).not.toMatch(/below|above/i);
 		expect(html).not.toContain('data-testid="ask-question-text"');
 	});
 

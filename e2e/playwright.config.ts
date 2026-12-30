@@ -28,6 +28,7 @@ import {
 	E2E_PICK_DIR_POINTER,
 	E2E_PORT,
 	E2E_SPEECH_MANIFEST,
+	SEPARATE_SUITES,
 } from "./fixtures/paths";
 import { REAL_SPEECH_E2E_ENV } from "./fixtures/speech";
 
@@ -52,7 +53,7 @@ export default defineConfig({
 	testDir: ".",
 	// The headless workflow-test suite has its own config (e2e/playwright.workflows.config.ts) — no browser,
 	// no webServer; `bun run test:workflows`. Never picked up by the browser suites.
-	testIgnore: "workflows/**",
+	testIgnore: SEPARATE_SUITES,
 	...(centralMode ? { grep: /@agent/ } : { grepInvert: /@agent/ }),
 	// One worker owns one stateful host; the shard runner deals tests to lanes through test lists.
 	workers: 1,
@@ -118,7 +119,7 @@ export default defineConfig({
 			// Keep the suite hermetic: `model.list` fires a detached pi.dev catalog refresh (issue #98) that
 			// must never leave the machine in tests — PI_OFFLINE is pi's own convention and our guard honors it.
 			PI_OFFLINE: "1",
-			// Lane-local `central` + `code` stubs: deterministic and safe under process-level sharding.
+			// Lane-local `air` + `code` stubs: deterministic and safe under process-level sharding.
 			PATH: hostPath,
 			SHELL: hermeticE2eShell(E2E_FAKE_BIN_DIR),
 			CENTRAL_STUB_STATE: E2E_CENTRAL_STATE,

@@ -66,7 +66,7 @@ function allowListed(specifier: string, module: object): Record<string, unknown>
 function host() {
 	const asText = (value: unknown) => (typeof value === "string" ? value : "");
 	return {
-		api: "1.0",
+		api: "1.1",
 		modules: {
 			react: allowListed("react", React),
 			"react/jsx-runtime": allowListed("react/jsx-runtime", jsxRuntime),

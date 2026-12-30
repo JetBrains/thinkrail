@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ExtensionBrowseEntry } from "@thinkrail/contracts";
+import { t } from "@thinkrail/locales/react";
 import { localKeys } from "@thinkrail/ui/local-keys";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -14,9 +15,13 @@ import {
 import { settingsKeyDown } from "../settingsKit/useSettingsKeyboard";
 import {
 	AUTHORING_GUIDE_URL,
+	EXTENSIONS_SHOWCASE_URL,
 	ExtensionBrowse,
 	type ExtensionBrowseRead,
+	listingAddsLine,
+	listingByline,
 	matchesBrowseQuery,
+	PI_GALLERY_URL,
 } from "./ExtensionBrowse";
 
 const WEATHER: ExtensionBrowseEntry = {
@@ -62,6 +67,7 @@ function render(read: ExtensionBrowseRead, query = "") {
 				onQueryChange={() => {}}
 				onRetry={() => {}}
 				onInstall={() => {}}
+				onInstallFromLink={() => {}}
 			/>
 		</TooltipProvider>,
 	);
@@ -72,25 +78,84 @@ const loaded = (extensions: ExtensionBrowseEntry[]): ExtensionBrowseRead => ({
 	result: { generatedAt: "2026-11-17T12:00:00.000Z", extensions },
 });
 
-test("a card shows its copy, halves, links and the right action, and never an author-chosen image", () => {
+function card(root: FakeNode, name: string): FakeNode {
+	const found = root.querySelector(`[data-testid="extension-browse-card"][data-name="${name}"]`);
+	if (!found) throw new Error(`no card ${name}`);
+	return found;
+}
+
+const text = (markup: string, testId: string) =>
+	markup.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`))?.[1];
+
+test("a listing shows its byline, description, what it adds, its links and action, and never an author-chosen image", () => {
 	const withImage = { ...WEATHER, image: "https://example.com/preview.png" };
 	const markup = render(loaded([withImage, CARDS, JIRA]));
-	expect(markup).toContain("Listings are automatic and unreviewed");
-	expect(markup).toContain("runs code on this machine and in the app");
-	expect(markup).toContain("Weather");
-	expect(markup).toContain("thinkrail-ext-weather · Jane Doe");
-	expect(markup).toContain("Forecasts in chat.");
-	expect(markup).toContain('data-testid="extension-browse-tools"');
-	expect(markup).toContain('data-testid="extension-browse-cards"');
-	expect(markup).toContain('href="https://www.npmjs.com/package/thinkrail-ext-weather"');
-	expect(markup).toContain('href="https://github.com/jane/thinkrail-ext-weather"');
 	expect(markup).not.toContain("<img");
 	expect(markup).not.toContain("example.com");
-	expect(markup.match(/data-testid="extension-browse-install"/g)).toHaveLength(1);
-	expect(markup).toContain('data-testid="extension-browse-installed"');
-	expect(markup).toContain('data-testid="extension-browse-incompatible"');
-	expect(markup).toContain("Needs a newer ThinkRail");
-	expect(markup).toContain("Built for extension API 2.0, which this ThinkRail can&#x27;t load.");
+
+	const weather = render(loaded([withImage]));
+	expect(weather).toContain("Weather");
+	expect(text(weather, "extension-browse-byline")).toBe("by Jane Doe · v1.2.0");
+	expect(weather).toContain("Forecasts in chat.");
+	expect(text(weather, "extension-browse-adds")).toBe("Adds agent features · chat cards");
+	expect(weather).toContain('href="https://www.npmjs.com/package/thinkrail-ext-weather"');
+	expect(weather).toContain('href="https://github.com/jane/thinkrail-ext-weather"');
+	expect(text(weather, "extension-browse-repository")).toBe("Source ↗");
+	expect(weather).toMatch(/data-testid="extension-browse-install"(?![^>]*disabled)[^>]*>Install</);
+
+	const installed = render(loaded([CARDS]));
+	expect(installed).toContain('data-testid="extension-browse-installed"');
+	expect(installed).not.toContain('data-testid="extension-browse-install"');
+	expect(text(installed, "extension-browse-byline")).toBe("v0.3.1");
+	expect(text(installed, "extension-browse-adds")).toBe("Adds chat cards");
+
+	const jira = render(loaded([JIRA]));
+	expect(text(jira, "extension-browse-incompatible")).toBe("Needs a newer ThinkRail");
+	expect(jira).toContain("Built for extension API 2.0, which this ThinkRail can&#x27;t load.");
+	expect(jira).not.toContain("extension-browse-adds");
+	expect(jira).toMatch(/data-testid="extension-browse-install" disabled=""[^>]*>Install</);
+});
+
+test("one safety note sits above the listings and the footer stays reachable in every state", () => {
+	const reads: ExtensionBrowseRead[] = [
+		loaded([WEATHER]),
+		loaded([]),
+		{ status: "loading" },
+		{ status: "failed", code: "EXTENSION_CATALOG_OFFLINE" },
+	];
+	for (const read of reads) {
+		const markup = render(read);
+		expect(markup.match(/data-testid="extension-browse-trust"/g)).toHaveLength(1);
+		expect(markup).toContain(
+			"Community extensions aren&#x27;t reviewed. Each one runs code on your computer — install ones you trust.",
+		);
+		const root = parseMarkup(markup);
+		const footer = root.querySelector('[data-testid="extension-browse-footer"]');
+		expect(footer?.getAttribute("data-setting-row")).toBe("extension-browse-footer");
+		expect(footer?.getAttribute("data-setting-id")).toBe("install-package");
+		const install = footer?.querySelector('[data-testid="packages-install"]');
+		expect(install?.getAttribute("aria-haspopup")).toBe("dialog");
+		expect(text(markup, "packages-install")).toBe("Install from a link…");
+		const hrefs = [
+			"extensions-gallery-link",
+			"packages-gallery-link",
+			"extension-browse-build",
+		].map((id) => footer?.querySelector(`[data-testid="${id}"]`)?.getAttribute("href"));
+		expect(hrefs).toEqual([EXTENSIONS_SHOWCASE_URL, PI_GALLERY_URL, AUTHORING_GUIDE_URL]);
+		expect(markup.indexOf("extension-browse-trust")).toBeLessThan(
+			markup.indexOf("extension-browse-footer"),
+		);
+	}
+});
+
+test("a listing's byline and Adds line read in plain words", () => {
+	expect(listingByline(t, { author: "Jane", version: "1.0.0" })).toBe("by Jane · v1.0.0");
+	expect(listingByline(t, { author: "Jane" })).toBe("by Jane");
+	expect(listingByline(t, {})).toBeNull();
+	expect(listingAddsLine(t, ["server"])).toBe("Adds agent features");
+	expect(listingAddsLine(t, ["server", "web"])).toBe("Adds agent features · chat cards");
+	expect(listingAddsLine(t, ["server"])).not.toMatch(/tool/);
+	expect(listingAddsLine(t, [])).toBeNull();
 });
 
 test("listings are one keyboard list after the search field, said in visible text", () => {
@@ -104,7 +169,6 @@ test("listings are one keyboard list after the search field, said in visible tex
 	expect(markup).toMatch(/<li[^>]*data-setting-row="extension-browse\/[^"]+"[^>]*tabindex="-1"/);
 	expect(markup).toMatch(/aria-haspopup="dialog"[^>]*data-testid="extension-browse-install"/);
 	expect(markup).not.toContain("data-setting-primary");
-	expect(markup).not.toContain("aria-disabled");
 	expect(markup).toMatch(/tabindex="(0|-1)"[^>]*data-testid="extension-browse-install"/);
 	expect(markup).toMatch(/tabindex="(0|-1)"[^>]*data-testid="extension-browse-npm"/);
 	expect(markup).not.toContain("truncate");
@@ -167,5 +231,5 @@ test("the row walk reaches a listing's Install after its links, and Install has 
 		target = focused;
 	}
 	expect(landed).toEqual(["extension-browse-repository", "extension-browse-install"]);
-	expect(root.querySelectorAll('[aria-haspopup="dialog"]')).toHaveLength(1);
+	expect(card(root, WEATHER.name).querySelectorAll('[aria-haspopup="dialog"]')).toHaveLength(1);
 });

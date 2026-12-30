@@ -636,6 +636,19 @@ test("turnDivider counts tools, collects only edit/write files, and measures use
 	expect(d?.elapsedMs).toBe(72_000);
 });
 
+test("turnDivider without a receipt lists the confirmed edit target", () => {
+	const turns = [
+		user("u1", 0),
+		assistantWithPaths("a", [{ name: "edit", path: "don't.md" }]),
+		done("s", 1000),
+	];
+	const raw = { details: { patch: "--- don’t.md\n+++ don’t.md\n@@ -1 +1 @@\n-a\n+b\n" } };
+	const divider = turnDivider(turns, 2, undefined, [], undefined, [], {
+		"a-0": { status: "done", raw },
+	});
+	expect(divider?.changedFiles).toEqual(["don’t.md"]);
+});
+
 test("turnDivider spans multiple assistant turns in the round and dedupes files", () => {
 	const turns: ChatTurn[] = [
 		user("u1", 0),

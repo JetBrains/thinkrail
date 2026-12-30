@@ -381,6 +381,13 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 				);
 			case "terminal":
 				return hasOnlyKeys(tab, ["kind", "id", "name", "tabKey"]) && typeof tab.tabKey === "string";
+			case "resource":
+				return (
+					hasOnlyKeys(tab, ["kind", "id", "name", "sessionId", "resource", "resourceId"]) &&
+					typeof tab.sessionId === "string" &&
+					(tab.resource === "command" || tab.resource === "subagent" || tab.resource === "mcp") &&
+					typeof tab.resourceId === "string"
+				);
 			case "extension":
 				return (
 					hasOnlyKeys(tab, ["kind", "id", "name", "extension", "panel", "titleKey", "params"]) &&
@@ -550,6 +557,27 @@ function keptPanelViews(
 	return Object.keys(kept).length > 0 ? kept : undefined;
 }
 
+function withoutResourceNames(
+	viewsByWorkspace: Record<string, WorkspaceViewState>,
+): Record<string, WorkspaceViewState> {
+	return Object.fromEntries(
+		Object.entries(viewsByWorkspace).map(([workspaceId, view]) => [
+			workspaceId,
+			{
+				groups: Object.fromEntries(
+					Object.entries(view.groups).map(([groupId, group]) => [
+						groupId,
+						{
+							...group,
+							tabs: group.tabs.map((tab) => (tab.kind === "resource" ? { ...tab, name: "" } : tab)),
+						},
+					]),
+				),
+			},
+		]),
+	);
+}
+
 function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): string | null {
 	if (!state.layoutStateReady || !state.workbenchFrame) return null;
 	const panelViewsByWorkspace = keptPanelViews(
@@ -559,7 +587,7 @@ function encodeLocalLayout(state: ReturnType<typeof useAppStore.getState>): stri
 	const value: PersistedLocalLayout = {
 		version: LOCAL_LAYOUT_VERSION,
 		frame: state.workbenchFrame,
-		viewsByWorkspace: state.workspaceViewsByWorkspace,
+		viewsByWorkspace: withoutResourceNames(state.workspaceViewsByWorkspace),
 		attentionByWorkspace: state.layoutAttentionByWorkspace,
 		preferences: state.localLayoutPreferences,
 	};

@@ -507,6 +507,28 @@ test("a dialog tied to no tool call docks above the composer, and a host dismiss
 	await expect(page.getByTestId("ext-ui-prompt")).toHaveCount(0);
 });
 
+test("in newest first a dialog tied to no tool call docks on the composer side, above the transcript", async ({
+	page,
+}) => {
+	await page.addInitScript(() => {
+		localStorage.setItem(`thinkrail-chat-message-order:${location.origin}`, "newest-first");
+	});
+	const wire = await routeWire(page);
+	const sessionId = await openSeededChat(page, "Dialog docked in newest first");
+	wire.ask({ id: "extui-top", sessionId, kind: "confirm", title: "Run it?", message: "Sure?" });
+	const dock = page.getByTestId("ext-ui-dock");
+	await expect(dock.getByTestId("ext-ui-prompt")).toBeVisible();
+	const [dockBox, transcriptBox] = await Promise.all([
+		dock.boundingBox(),
+		page.getByTestId("chat-transcript-scroll").filter({ visible: true }).boundingBox(),
+	]);
+	if (!dockBox || !transcriptBox)
+		throw new Error("the dock and the transcript were not measurable");
+	expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(transcriptBox.y + 1);
+	wire.dismiss({ id: "extui-top", sessionId, kind: "confirm", title: "Run it?", message: "Sure?" });
+	await expect(dock).toHaveCount(0);
+});
+
 test("options stack in one column in a narrow prompt, and a tall docked prompt scrolls inside its bound", async ({
 	page,
 }) => {

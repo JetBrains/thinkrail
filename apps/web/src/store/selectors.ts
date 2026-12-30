@@ -5,6 +5,7 @@ import {
 	ARTIFACTS_PROTOCOL_VERSION,
 	type BackgroundCommandSummary,
 	BROWSER_VIEW_PROTOCOL_VERSION,
+	blocksWorkspaceSettle,
 	CHAT_RESOURCES_PROTOCOL_VERSION,
 	CHATS_PROTOCOL_VERSION,
 	canMarkCompletionUnread,
@@ -43,20 +44,23 @@ import {
 	tallyResources,
 	type WireModel,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	type WorkspaceArtifactsSnapshot,
+	type WorkspaceSettleObservations,
 } from "@thinkrail/contracts";
 import type { Translator } from "@thinkrail/locales/react";
 import type { LoginState } from "../auth";
+import type { ChatMessageOrder } from "../chat/chatPreferences";
 import {
 	chatDisplayName,
 	compactAge,
 	isAbsolutePath,
 	isMcpActiveState,
-	isMcpAttentionState,
 	type LayoutAttention,
 	layoutResourceIdentity,
+	mcpNeedsAction,
 	normalizePath,
 	readLayoutSelection,
 	relativeTime,
@@ -66,6 +70,7 @@ import type {
 	LayoutAuxiliaryRegion,
 	LayoutCenterTab,
 	LayoutTab,
+	LayoutToolId,
 	WorkspaceLayoutDocument,
 } from "../shell/layout";
 import type {
@@ -78,6 +83,7 @@ import type {
 	FilesTreeView,
 	MarkedUnread,
 	PendingMarkUnread,
+	ResourcesCardEdge,
 	RouteChatTarget,
 	SessionRuntime,
 	TerminalTab,
@@ -223,6 +229,7 @@ export function selectInstalledExtensions(catalog: ExtensionCatalogRead): Extens
 }
 
 export interface InstalledWebHalf {
+	api?: string;
 	name: string;
 	url: string;
 	styles?: string;
@@ -242,6 +249,7 @@ export function selectInstalledWebHalves(
 					{
 						name: entry.name,
 						url: entry.web.url,
+						...(entry.web.api ? { api: entry.web.api } : {}),
 						...(entry.web.styles ? { styles: entry.web.styles } : {}),
 						...(entry.web.shadowed?.length ? { shadowed: entry.web.shadowed } : {}),
 						...(entry.tools.length ? { serverTools: entry.tools } : {}),
@@ -377,7 +385,7 @@ export function orderMcpResources(
 		.slice()
 		.sort(
 			(a, b) =>
-				Number(isMcpAttentionState(b.state)) - Number(isMcpAttentionState(a.state)) ||
+				Number(mcpNeedsAction(b.state)) - Number(mcpNeedsAction(a.state)) ||
 				a.name.localeCompare(b.name),
 		);
 }
@@ -425,8 +433,7 @@ export function selectChatResourceGroups(
 		activeCount: commands.length + subagents.length,
 		mcpServers,
 		mcpActiveCount: mcpServers?.filter((server) => isMcpActiveState(server.state)).length ?? 0,
-		mcpAttentionCount:
-			mcpServers?.filter((server) => isMcpAttentionState(server.state)).length ?? 0,
+		mcpAttentionCount: mcpServers?.filter((server) => mcpNeedsAction(server.state)).length ?? 0,
 	};
 }
 
@@ -474,6 +481,10 @@ export type WorkspaceOrder = "created" | "recent";
 
 export function supportsWorkspaceSettling(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_PROTOCOL_VERSION;
+}
+
+export function supportsWorkspaceSettlePastAttention(protocolVersion: number | null): boolean {
+	return protocolVersion !== null && protocolVersion >= WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION;
 }
 
 export function supportsSettledRemoval(protocolVersion: number | null): boolean {
@@ -528,6 +539,7 @@ export interface WorkspacePartition {
 
 interface PartitionState extends SessionStateProjection {
 	workspaceSettlingSupported: boolean;
+	workspaceSettleAttentionSupported?: boolean;
 	activeWorkspaceId: string | null;
 	activeWorkspaceLiveLatch: boolean;
 	settleIdleDays: number | null;
@@ -545,16 +557,19 @@ export function selectWorkspaceSettledReason(
 		isChatWorkspace(workspace)
 	)
 		return null;
-	if (
-		selectWorkspaceIsRunning(state, workspace.id) ||
-		selectWorkspaceNeedsAttention(state, workspace.id)
-	) {
+	if (selectWorkspaceSettleBlocked(state, workspace.id)) {
+		return null;
+	}
+	if (hasUnparkedAttention(state, workspace)) {
 		return null;
 	}
 	if (workspace.settledOverride === "settled") {
 		return workspace.settledAt === undefined
 			? { kind: "override" }
 			: { kind: "override", since: workspace.settledAt };
+	}
+	if (selectWorkspaceNeedsAttention(state, workspace.id)) {
+		return null;
 	}
 	if (workspace.settledOverride === "active") return null;
 	if (state.activeWorkspaceId === workspace.id && state.activeWorkspaceLiveLatch) return null;
@@ -628,20 +643,67 @@ export function settledSince(row: SettledRow, settleIdleDays: number | null): nu
 	}
 }
 
+function selectWorkspaceHasNeedsInput(state: SessionStateProjection, workspaceId: string): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some(
+		(record) => record.state.needsInput !== null,
+	);
+}
+
+export function selectWorkspaceSettleObservations(
+	state: SessionStateProjection,
+	workspaceId: string,
+): WorkspaceSettleObservations {
+	const observed: WorkspaceSettleObservations = { observedUnread: {}, observedQuestions: {} };
+	for (const { sessionId, state: session } of Object.values(
+		state.sessionStateByWorkspace[workspaceId] ?? {},
+	)) {
+		if (session.completionUnread && session.completion) {
+			observed.observedUnread[sessionId] = session.completion.completionId;
+		}
+		if (session.needsInput?.kind === "tool-response") {
+			observed.observedQuestions[sessionId] = {
+				runId: session.runId,
+				interactionId: session.needsInput.interactionId,
+			};
+		}
+	}
+	return observed;
+}
+
+function hasUnparkedAttention(state: SessionStateProjection, workspace: Workspace): boolean {
+	return Object.values(state.sessionStateByWorkspace[workspace.id] ?? {}).some(
+		({ sessionId, state: session }) => {
+			if (session.completionUnread) return true;
+			if (!session.needsInput) return false;
+			const parked = workspace.settledQuestions?.[sessionId];
+			return (
+				parked?.interactionId !== session.needsInput.interactionId || parked.runId !== session.runId
+			);
+		},
+	);
+}
+
 /** Settled rows across loaded projects that have stayed on the shelf for `settledRemovalDays`. */
 export function selectSettledRemovalCandidates(
 	state: PartitionState & {
 		workspaces: Record<string, Workspace[]>;
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
+		sessionStateSnapshotInstalled: boolean;
 	},
 	now: number,
 ): SettledRow[] {
 	const days = state.settledRemovalDays;
-	if (days === null || !supportsSettledRemoval(state.protocolVersion)) return [];
+	if (
+		days === null ||
+		!supportsSettledRemoval(state.protocolVersion) ||
+		!state.sessionStateSnapshotInstalled
+	)
+		return [];
 	const candidates: SettledRow[] = [];
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
+			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
 		}
@@ -717,31 +779,73 @@ export function selectWorkspaceIsRunning(
 	);
 }
 
+interface SettleBlockedState extends SessionStateProjection {
+	workspaceSettleAttentionSupported?: boolean;
+}
+
 export function selectWorkspaceSettleBlocked(
-	state: SessionStateProjection,
+	state: SettleBlockedState,
 	workspaceId: string,
 ): boolean {
-	return (
-		selectWorkspaceIsRunning(state, workspaceId) ||
-		selectWorkspaceNeedsAttention(state, workspaceId)
+	if (!state.workspaceSettleAttentionSupported) {
+		return (
+			selectWorkspaceIsRunning(state, workspaceId) ||
+			selectWorkspaceNeedsAttention(state, workspaceId)
+		);
+	}
+	return Object.values(state.sessionStateByWorkspace[workspaceId] ?? {}).some((record) =>
+		blocksWorkspaceSettle(record.state),
 	);
 }
 
-export function selectProjectNeedsAttention(
-	state: SessionStateProjection,
+interface ProjectRollupState extends SettleBlockedState {
+	workspaces?: Record<string, Workspace[]>;
+	workspaceSettlingSupported?: boolean;
+}
+
+function settledQuietWorkspaceIds(
+	state: ProjectRollupState,
 	projectId: string,
-): boolean {
+): Set<string> | null {
+	if (!state.workspaceSettlingSupported || !state.workspaceSettleAttentionSupported) return null;
+	const rows = state.workspaces?.[projectId];
+	if (!rows) return null;
+	let quiet: Set<string> | null = null;
+	for (const workspace of rows) {
+		if (
+			workspace.settledOverride === "settled" &&
+			!isDefaultWorkspace(workspace) &&
+			!isChatWorkspace(workspace) &&
+			!selectWorkspaceSettleBlocked(state, workspace.id) &&
+			!hasUnparkedAttention(state, workspace)
+		) {
+			quiet ??= new Set();
+			quiet.add(workspace.id);
+		}
+	}
+	return quiet;
+}
+
+export function selectProjectNeedsAttention(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && sessionNeedsAttention(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				sessionNeedsAttention(record.state),
 		),
 	);
 }
 
-export function selectProjectIsRunning(state: SessionStateProjection, projectId: string): boolean {
+export function selectProjectIsRunning(state: ProjectRollupState, projectId: string): boolean {
+	const quiet = settledQuietWorkspaceIds(state, projectId);
 	return Object.values(state.sessionStateByWorkspace).some((records) =>
 		Object.values(records).some(
-			(record) => record.projectId === projectId && isSessionWorking(record.state),
+			(record) =>
+				record.projectId === projectId &&
+				!quiet?.has(record.workspaceId) &&
+				isSessionWorking(record.state),
 		),
 	);
 }
@@ -751,6 +855,20 @@ interface CompletionAckState extends SessionStateProjection, MarkedUnreadState {
 	connectionGeneration: number;
 	sessions: Record<string, SessionRuntime>;
 	renderedCompletionBySession: Record<string, string>;
+}
+
+export function selectPromptMayQueue(
+	state: { sessions: Record<string, SessionRuntime> },
+	sessionId: string,
+): boolean {
+	const runtime = state.sessions[sessionId];
+	return (
+		!!runtime &&
+		(runtime.isStreaming ||
+			runtime.hostState?.settleBusy === true ||
+			runtime.queue.steering.length > 0 ||
+			runtime.queue.followUp.length > 0)
+	);
 }
 
 export function selectReadyCompletionAck(
@@ -858,12 +976,46 @@ export function selectLayoutIdentityPlacement(
 	return findLayoutPlacement(document, (tab) => layoutResourceIdentity(tab) === identity);
 }
 
+export function selectLayoutTabPreview(
+	state: LayoutDocumentState,
+	workspaceId: string,
+	tabId: string,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	if (!document) return false;
+	const visit = (node: WorkspaceLayoutDocument["center"]): boolean =>
+		node.kind === "split"
+			? visit(node.children[0]) || visit(node.children[1])
+			: node.previewTabId === tabId;
+	return visit(document.center);
+}
+
 export function selectLayoutTabPlaced(
 	state: LayoutDocumentState,
 	workspaceId: string,
 	tabId: string,
 ): boolean {
 	return selectLayoutTabPlacement(state, workspaceId, tabId) !== null;
+}
+
+export function selectLayoutToolShowing(
+	state: LayoutAttentionState,
+	workspaceId: string,
+	tool: LayoutToolId,
+): boolean {
+	const document = state.layoutDocumentsByWorkspace[workspaceId];
+	const attention = state.layoutAttentionByWorkspace[workspaceId];
+	if (!document || !attention) return false;
+	return (["left", "right", "bottom"] as const).some(
+		(region) =>
+			document[region].visible &&
+			document[region].groups.some((group) => {
+				if (group.folded) return false;
+				const selection = readLayoutSelection(attention, group.id);
+				const shown = group.tabs.find((tab) => tab.id === selection) ?? group.tabs[0];
+				return shown?.kind === "tool" && shown.tool === tool;
+			}),
+	);
 }
 
 export function selectPanelViewState(
@@ -940,6 +1092,13 @@ export function selectQuestionMayClaimFocus(
 	return state.sessions[sessionId]?.composerFocusWonOver !== toolCallId;
 }
 
+export function selectResourcesCardEdge(state: {
+	chatMessageOrder: ChatMessageOrder;
+	resourcesCardEdge: ResourcesCardEdge;
+}): ResourcesCardEdge {
+	return state.chatMessageOrder === "newest-first" ? state.resourcesCardEdge : "bottom";
+}
+
 export function selectComposerFocusRequestStale(
 	state: ChatAttentionState & {
 		composerFocusRequest: ComposerFocusRequest | null;
@@ -989,6 +1148,7 @@ export function selectAttentionCenterResourceCacheKey(
 			case "diff":
 			case "changes":
 			case "chat":
+			case "resource":
 				return tab.kind === selected.kind && layoutResourceIdentity(tab) === identity;
 			case "doc":
 				return selected.kind === "document" && tab.sourceId === selected.sourceId;
@@ -1152,12 +1312,14 @@ export function selectHistoryTarget(state: {
 }
 
 export function selectRailPlanSessionId(
-	state: {
+	state: LayoutAttentionState & {
 		tabsByWorkspace: Record<string, EditorTab[]>;
 		activeTabByWorkspace: Record<string, string | null>;
 	},
 	workspaceId: string,
 ): string | null {
+	const active = selectAttentionCenterTab(state, workspaceId);
+	if (active?.kind === "resource") return active.sessionId;
 	return selectWorkspaceChatTab(state, workspaceId)?.sessionId ?? null;
 }
 
@@ -1533,22 +1695,28 @@ export function supportsArtifactRoles(protocolVersion: number | null): boolean {
 
 const OUTPUTS_EXTENSION = "outputs";
 
-export function selectArtifactOutputsOffered(state: {
+interface ArtifactOutputsState {
 	protocolVersion: number | null;
 	disabledExtensions: readonly string[];
-}): boolean {
-	return (
-		state.protocolVersion !== null &&
-		state.protocolVersion >= ARTIFACT_OUTPUTS_PROTOCOL_VERSION &&
-		!state.disabledExtensions.includes(OUTPUTS_EXTENSION)
-	);
+	extensionCatalog: ExtensionCatalogRead;
 }
 
-export function selectArtifactsView(state: {
-	artifactsView: ArtifactsView | null;
-	protocolVersion: number | null;
-	disabledExtensions: readonly string[];
-}): ArtifactsView {
+export function selectArtifactOutputsOffered(state: ArtifactOutputsState): boolean {
+	if (state.protocolVersion === null || state.protocolVersion < ARTIFACT_OUTPUTS_PROTOCOL_VERSION)
+		return false;
+	const enabled = (name: string) => !state.disabledExtensions.includes(name);
+	const catalog = Array.isArray(state.extensionCatalog) ? state.extensionCatalog : null;
+	const publishers = catalog?.filter((entry) => entry.publishes) ?? [];
+	// A host from before `publishes` lists the built-in publisher without it; an unread catalog says nothing.
+	const unmarked =
+		publishers.length === 0 &&
+		(!catalog || catalog.some((entry) => entry.name === OUTPUTS_EXTENSION));
+	return unmarked ? enabled(OUTPUTS_EXTENSION) : publishers.some(({ name }) => enabled(name));
+}
+
+export function selectArtifactsView(
+	state: ArtifactOutputsState & { artifactsView: ArtifactsView | null },
+): ArtifactsView {
 	const outputs = selectArtifactOutputsOffered(state);
 	const smart = supportsArtifactRoles(state.protocolVersion);
 	const fallback = outputs ? "outputs" : smart ? "smart" : "list";
@@ -1560,11 +1728,9 @@ export function selectArtifactsView(state: {
 
 export type ArtifactsRoundFilter = "published" | "results" | "all";
 
-export function selectArtifactsRoundFilter(state: {
-	artifactsView: ArtifactsView | null;
-	protocolVersion: number | null;
-	disabledExtensions: readonly string[];
-}): ArtifactsRoundFilter {
+export function selectArtifactsRoundFilter(
+	state: ArtifactOutputsState & { artifactsView: ArtifactsView | null },
+): ArtifactsRoundFilter {
 	const view = selectArtifactsView(state);
 	return view === "outputs" ? "published" : view === "smart" ? "results" : "all";
 }

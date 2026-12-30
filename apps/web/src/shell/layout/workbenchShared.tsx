@@ -401,6 +401,8 @@ export function tabSearchKeywords(
 			return [name, tab.kind, tab.sourceId, tab.docPath];
 		case "extension":
 			return [name, tab.kind, tab.extension, tab.panel];
+		case "resource":
+			return [name, tab.kind, tab.resource, tab.resourceId];
 		case "terminal":
 			return [name, tab.kind, tab.tabKey];
 		case "tool":

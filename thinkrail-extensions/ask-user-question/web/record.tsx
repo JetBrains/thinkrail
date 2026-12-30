@@ -1,5 +1,4 @@
 import {
-	RiArrowDownLine as ArrowDown,
 	RiChat3Line as ChatLine,
 	RiCheckLine as Check,
 	RiCheckboxCircleLine as CheckCircle,
@@ -9,17 +8,18 @@ import {
 	RiEditLine as EditLine,
 	RiErrorWarningLine as ErrorGlyph,
 	RiQuestionnaireLine as MessageCircleQuestion,
+	RiReplyLine as Reply,
 	RiSkipForwardLine as SkipForward,
 	RiStopCircleLine as StopGlyph,
 } from "@remixicon/react";
-import type { ToolInteraction } from "@thinkrail/extension-api/web";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
 import type {
 	AskUserQuestionAnswer,
 	AskUserQuestionItem,
 	AskUserQuestionResult,
 } from "@thinkrail/pi-ask-user-question/core";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { CompareOverlay } from "./CompareOverlay";
 import { compareIndexOf } from "./compareModel";
@@ -116,8 +116,8 @@ export function DockedStub({ count, onOpen }: { count: number; onOpen: () => voi
 				onClick={onOpen}
 				className="flex shrink-0 items-center gap-2 rounded-sm px-4 text-primary hover:bg-control-bg-hovered focus-visible:focus-ring"
 			>
+				<Reply aria-hidden="true" className="size-14" />
 				{t("tools.ask.dockedOpen")}
-				<ArrowDown aria-hidden="true" className="size-14" />
 			</button>
 		</div>
 	);

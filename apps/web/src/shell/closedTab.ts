@@ -16,7 +16,8 @@ export function releaseClosedTab(workspaceId: string, tab: LayoutTab): void {
 		tab.kind !== "diff" &&
 		tab.kind !== "changes" &&
 		tab.kind !== "document" &&
-		tab.kind !== "extension"
+		tab.kind !== "extension" &&
+		tab.kind !== "resource"
 	) {
 		return;
 	}

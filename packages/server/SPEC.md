@@ -99,7 +99,7 @@ internals**. The edges between them are owned here (see the dependency graph), n
 | `agent` | in-process pi sessions + current/retained runtime generations + one-shot completions | [agent/SPEC.md](src/agent/SPEC.md) |
 | `images` | image bytes off the WebSocket: `ImageContent` → `WireImage` reference projection, the bounded reference cache, and `GET /images/…` | [images/SPEC.md](src/images/SPEC.md) |
 | `extensions` | the server registry of ThinkRail extensions — built in (`@thinkrail/ext-*/server`) and installed at runtime (`installed/`: `extensions.json`, install root, descriptor loader, web-half assets): the runtime list, inline flattening, owner-scoped skill resolution | [extensions/SPEC.md](src/extensions/SPEC.md) |
-| `extension-catalog` | the community extension catalog (`catalog.json`) fetched, validated and cached for in-app Browse (`extensions.browse`) | [extension-catalog/SPEC.md](src/extension-catalog/SPEC.md) |
+| `extension-catalog` | the community extension catalog (`catalog.json`) fetched, validated and cached for the in-app Discover tab (`extensions.browse`) | [extension-catalog/SPEC.md](src/extension-catalog/SPEC.md) |
 | `auth` | provider status/login plus native JetBrains Central lifecycle and quota orchestration | [auth/SPEC.md](src/auth/SPEC.md) |
 | `assist` | ad-hoc one-shot tasks (plan summaries, PR descriptions) on a cheap model, best-effort | [assist/SPEC.md](src/assist/SPEC.md) |
 | `analytics` | always-on basic events + sanitized error reports, and preference-controlled optional insights → PostHog sink (privacy contract in its spec) | [analytics/SPEC.md](src/analytics/SPEC.md) |
@@ -166,6 +166,9 @@ the host from env via `bootHost` for dev/e2e.
 - `extension-catalog` → `contracts` (types), `@thinkrail/shared/codedError`; a leaf whose only outbound request is
   the catalog URL — `host/extensions.ts` passes it the installed names from `extensions`, so it imports neither
 - `resourceHistory` → `persistence` (`dataDir`), `log`
+- `agent` and `artifacts` share the Node-only `src/piPaths.ts` mirror of pi's local path rules
+  ([[pi-compatibility]]). This keeps artifact attribution consistent with tool execution without
+  importing the agent or loading pi from the artifact index.
 - `artifacts` → `persistence` (`dataDir`, workspace records), `git` (`gitAsync` — the ignored-root listing), `trash` (a discarded kept copy), `log`; it never imports `agent` or `watch` — `host` feeds it session events and change nudges, the same composition as `turns`
 - `persistence`, `dialog`, `history`, `templates`, `authoring`, `subprocess`, `trash`, `images` → (leaves)
 

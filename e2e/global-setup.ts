@@ -33,6 +33,10 @@ import {
 import { seedFixtureRepo } from "./fixtures/repo";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 import { seedSpeechFixture } from "./fixtures/speech";
+import {
+	declareStandaloneExtensions,
+	waitForStandaloneExtensions,
+} from "./fixtures/standaloneExtensions";
 import { seedTemplateFixtures } from "./fixtures/templates";
 import { E2eWire } from "./fixtures/wire";
 
@@ -41,7 +45,7 @@ function centralSetupFailure(error: unknown): Error {
 	if (error instanceof Error && error.message.startsWith("THINKRAIL_E2E_MODEL")) return error;
 	if (error instanceof Error && error.message.startsWith("Real-Central E2E requires")) return error;
 	return new Error(
-		"Real-Central E2E setup failed. Verify Central is installed and its global PI extension is current, then retry.",
+		"Real-Central E2E setup failed. Verify Air CLI is installed and its global PI extension is current, then retry.",
 	);
 }
 
@@ -75,7 +79,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		for (const rc of [".zshrc", ".bashrc"]) writeFileSync(join(E2E_HOME_DIR, rc), "");
 
 		mkdirSync(E2E_FAKE_BIN_DIR, { recursive: true });
-		for (const command of ["central", "code", "github-ssh"]) {
+		for (const command of ["air", "code", "github-ssh"]) {
 			const target = join(E2E_FAKE_BIN_DIR, command);
 			copyFileSync(new URL(`./fixtures/bin/${command}`, import.meta.url), target);
 			chmodSync(target, 0o755);
@@ -108,6 +112,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
 		writeFileSync(E2E_INSTALLED_FONTS, "[]");
 		seedSpeechFixture();
+		declareStandaloneExtensions();
 	} catch (error) {
 		if (!centralMode) throw error;
 		removeTree(E2E_DATA_DIR);
@@ -120,6 +125,7 @@ export default function globalSetup(config?: FullConfig): void | Promise<void> {
 		return E2eWire.connect(Number(new URL(baseURL).port))
 			.then(async (wire) => {
 				try {
+					await waitForStandaloneExtensions(wire);
 					await seedE2eDefaultModel(wire);
 					await wire.request("settings.update", { config: { onboardingDismissed: true } });
 				} finally {

@@ -14,7 +14,7 @@ import {
 	renderReport,
 } from "./ciFlakes";
 
-const REPO = "JetBrains/thinkrail";
+const REPO = "thinkrail/thinkrail";
 
 const bunLog = [
 	"2026-10-23T07:36:55.5494219Z ##[group]src/terminal/terminalManager.test.ts:",

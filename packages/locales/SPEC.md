@@ -12,11 +12,12 @@ tags: [i18n]
 
 The single owner of ThinkRail's UI strings and of the rules every locale source obeys
 ([[architecture]] Decision 23). It ships the bundled catalogs — `en.json` is the English source of truth
-and the file translators start from, and each `<tag>.json` beside it is a translation (currently
-Spanish, Japanese, Korean, Polish, Russian, Simplified Chinese, and Traditional Chinese (Taiwan)) — and the pure
+and the file translators start from, and each `<tag>.json` beside it is a translation — and the pure
 functions that validate a catalog, name a file's language, and pick the language to render. Its `./react`
 entry holds the **one** i18next instance every browser surface (`apps/web`, `packages/ui`, extension web
-halves) renders through, so they cannot drift onto separate instances.
+halves) renders through, so they cannot drift onto separate instances. The shipped languages are
+`BUNDLED_LOCALES`, not a list kept here: adding one changes its catalog, the registry entry and the
+README.
 
 ## Public surface
 
@@ -91,8 +92,8 @@ no setup — renders English.
 
 Keys are named by surface (`settings.language.title`, `chat.composer.placeholder`), never English text: a
 wording fix must not orphan translations. `en.json` stays sorted; a bundled translation holds a sorted
-subset of its keys plus the CLDR categories its language needs that English lacks (Spanish adds `_many`),
-so the files diff cleanly.
+subset of its keys plus the CLDR categories its language needs that English lacks (Spanish adds `_many`,
+Ukrainian adds `_few` and `_many`), so the files diff cleanly.
 
 ## Boundary
 
@@ -210,6 +211,29 @@ concepts stay Polish.
 - The shipped catalog is the glossary's other half: it says «podagent» and «skill» throughout, so a new
   string does too — `skill` is the term for an agent skill (never «umiejętność»), and Settings → Extensions
   labels the same resources with it as the Settings package rows.
+
+## Ukrainian terminology
+
+`uk.json` follows one glossary: git and GitHub terms stay close to git, ThinkRail concepts stay
+Ukrainian, and the catalog is complete — every `en.json` key has a translation.
+
+| English | Ukrainian |
+|---|---|
+| push; pull / fetch; merge; rebase; squash | «надіслати» («Надіслати {{count}} коміт», «Гілку надіслано»); «отримати»; «злити»; «перебазувати»; «стиснути» |
+| commit (noun / verb), uncommitted | «коміт» declined («коміту», «коміти», «комітів»); «незакомічені зміни» |
+| branch; worktree; workspace | «гілка»; «робоче дерево»; «робочий простір» |
+| pull request; diff; hunk | «запит на злиття» in prose, «PR» in a chip or a header; «зміни»; «фрагмент» |
+| skill; subagent; session | «навичка»; «субагент»; «сесія» |
+| settled (the shelf) | «Архівні» for the shelf («розділ «Архівні»»), «архівований робочий простір» in prose |
+| insights; context window; token | «Аналітика» for the tab and its views; «вікно контексту»; «токен» declined |
+
+- Buttons and menu items are the infinitive («Надіслати», «Зберегти», «Видалити»); prose addresses the
+  user with the polite plural («Виберіть», «Ваше повідомлення»).
+- A quoted interface name takes Ukrainian guillemets («…»), and the apostrophe is the typographic ’, never
+  the straight one. A literal the user must type — a command, flag, key or file name — keeps its exact
+  spelling.
+- Counters carry all four forms Ukrainian needs (`_one`, `_few`, `_many`, `_other`): «1 файл», «3 файли»,
+  «5 файлів», «1,5 файлу».
 
 ## Deferred
 

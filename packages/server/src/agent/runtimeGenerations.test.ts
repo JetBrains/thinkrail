@@ -6,19 +6,26 @@ import { fileURLToPath } from "node:url";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { readToolResponseMessage, TOOL_RESPONSE_CUSTOM_TYPE } from "@thinkrail/contracts";
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import {
 	createSession,
 	disposeAllSessions,
+	ensureSessionAttached,
+	getContextBreakdown,
 	getSessionMessages,
+	getSessionState,
+	getSessionStats,
 	listAvailableModels,
 	piBranchSelection,
 	promptSession,
+	respondToTool,
 	setSessionManagerFactory,
 	setSessionModel,
 	toWireModel,
 	usePiRuntime,
 } from "./agentSessionManager";
+import { delegationServiceFor } from "./delegation";
 import { refreshModelListings } from "./modelAvailability";
 import { fixtureProviderExtensionSource } from "./packages/testFixtures";
 import {
@@ -216,6 +223,218 @@ describe("PI runtime generations", () => {
 		expect(await usePiRuntime((runtime) => runtime === candidate)).toBe(true);
 		releaseTurn?.();
 		await turn;
+	});
+
+	test("a new chat never runs on a model pi picked that the host does not offer", async () => {
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("google-ai-ultra", async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}));
+		const runtime = await ModelRuntime.create({
+			credentials,
+			modelsPath: null,
+			allowModelNetwork: false,
+		});
+		configurePiRuntime(runtime);
+		expect(runtime.getAvailableSnapshot().some((m) => m.provider === "google-ai-ultra")).toBe(true);
+		expect(await listAvailableModels()).toEqual([]);
+
+		const created = await createSession({ workspaceId: "workspace-generation", cwd });
+		expect(created.model).toBeNull();
+		const opened = await getSessionMessages(created.sessionId, "workspace-generation", cwd);
+		expect(opened.summary.model).toBeNull();
+		const stats = getSessionStats(created.sessionId);
+		expect(stats.contextUsage).toBeUndefined();
+		expect(stats.tokens).toEqual({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 });
+		expect(stats.cost).toBe(0);
+		const breakdown = getContextBreakdown(created.sessionId);
+		expect(breakdown.model).toBeNull();
+		expect(breakdown.contextWindow).toBeNull();
+		await expect(promptSession(created.sessionId, "hello")).rejects.toThrow(
+			"No model is selected for this chat. Choose a model to continue.",
+		);
+		const hidden = runtime.getModels("google-ai-ultra")[0];
+		if (!hidden) throw new Error("pi lists no Google AI Ultra model");
+		await expect(setSessionModel(created.sessionId, toWireModel(hidden))).rejects.toThrow(
+			"Unknown or unavailable model",
+		);
+		runtime.registerProvider("visible-faux", {
+			api: faux.api,
+			baseUrl: "http://visible.test",
+			apiKey: "faux",
+			streamSimple: faux.streamSimple,
+			models: [{ ...modelDef("visible-model"), api: faux.api }],
+		});
+		const visible = runtime.getModel("visible-faux", "visible-model");
+		if (!visible) throw new Error("registered visible model missing");
+		await setSessionModel(created.sessionId, toWireModel(visible));
+		expect(getSessionStats(created.sessionId).contextUsage?.contextWindow).toBe(
+			visible.contextWindow,
+		);
+		expect(getContextBreakdown(created.sessionId)).toMatchObject({
+			model: { provider: "visible-faux", id: "visible-model", name: "visible-model" },
+			contextWindow: visible.contextWindow,
+		});
+	});
+
+	test("a virtual model routing to a hidden provider is blocked before credential resolution or streaming in parent and delegated sessions", async () => {
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("google-ai-ultra", async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}));
+		const runtime = await ModelRuntime.create({
+			credentials,
+			modelsPath: null,
+			allowModelNetwork: false,
+		});
+		const hidden = runtime.getModels("google-ai-ultra")[0];
+		if (!hidden) throw new Error("pi lists no Google AI Ultra model");
+		runtime.registerVirtualModel({
+			provider: "router-hidden",
+			id: "auto",
+			name: "Auto",
+			route: async () => ({
+				model: hidden,
+				thinkingLevel: "off",
+			}),
+		});
+		configurePiRuntime(runtime);
+
+		expect(runtime.hasConfiguredAuth("google-ai-ultra")).toBe(false);
+		expect(await runtime.checkAuth("google-ai-ultra")).toBeUndefined();
+		expect(await runtime.getAuth("google-ai-ultra")).toBeUndefined();
+		expect(await runtime.getAuth(hidden)).toBeUndefined();
+		const direct = await runtime
+			.streamSimple(hidden, { messages: [{ role: "user", content: "hi", timestamp: 1 }] })
+			.result();
+		expect(direct.stopReason).toBe("error");
+		expect(direct.errorMessage).toContain("google-ai-ultra");
+
+		const router = runtime.getModel("router-hidden", "auto");
+		if (!router) throw new Error("virtual router model missing");
+		const created = await createSession({
+			workspaceId: "workspace-generation",
+			cwd,
+			model: toWireModel(router),
+		});
+		await promptSession(created.sessionId, "route to hidden");
+		const parentMessages = await getSessionMessages(created.sessionId, "workspace-generation", cwd);
+		const parentReply = parentMessages.messages.at(-1);
+		expect(parentReply?.role).toBe("assistant");
+		if (parentReply?.role === "assistant") {
+			expect(parentReply.stopReason).toBe("error");
+			expect(parentReply.provider).toBe("router-hidden");
+			expect(parentReply.errorMessage).toContain("google-ai-ultra");
+		}
+
+		const child = await delegationServiceFor("workspace-generation").createChild({
+			parent: created.sessionId,
+			visibility: "hidden",
+			info: { createdBy: "tool:Agent", roleName: "scout", roleSource: "builtin" },
+			session: {
+				systemPrompt: "Test child.",
+				model: { provider: "router-hidden", id: "auto" },
+			},
+		});
+		try {
+			const outcome = await child.runQueued("route child to hidden");
+			expect(outcome.status).toBe("error");
+			expect(outcome.errorMessage).toContain("google-ai-ultra");
+		} finally {
+			await child.dispose();
+		}
+	});
+
+	test("a restored questionnaire on a chat with an unoffered auto-picked model still persists its answer without starting a turn", async () => {
+		setSessionManagerFactory((sessionCwd) => SessionManager.create(sessionCwd));
+		const credentials = new InMemoryCredentialStore();
+		await credentials.modify("google-ai-ultra", async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}));
+		const runtime = await ModelRuntime.create({
+			credentials,
+			modelsPath: null,
+			allowModelNetwork: false,
+		});
+		configurePiRuntime(runtime);
+
+		const toolCallId = "restored-ask-unoffered";
+		const dir = defaultSessionDirFor(agentDir, cwd);
+		const fixture = writeFixtureSession(dir, {
+			id: "restored-ask-unoffered-session",
+			cwd,
+			messages: [
+				{ role: "user", text: "Pick one.", timestamp: 1 },
+				{
+					role: "assistant",
+					timestamp: 2,
+					stopReason: "toolUse",
+					content: [
+						{
+							type: "toolCall",
+							id: toolCallId,
+							name: "ask_user_question",
+							arguments: {
+								questions: [
+									{
+										question: "Which runtime?",
+										header: "Runtime",
+										options: [
+											{ label: "Bun", description: "fast" },
+											{ label: "Node", description: "compatible" },
+										],
+									},
+								],
+							},
+						},
+					],
+				},
+			],
+		});
+
+		expect(await ensureSessionAttached(fixture.id, "workspace-generation", cwd)).toBe(true);
+		const opened = await getSessionMessages(fixture.id, "workspace-generation", cwd);
+		expect(opened.summary.model).toBeNull();
+		expect(getSessionState(fixture.id).needsInput).toMatchObject({ toolCallId });
+
+		await respondToTool(fixture.id, toolCallId, {
+			cancelled: false,
+			answers: [{ questionIndex: 0, question: "Which runtime?", kind: "option", answer: "Bun" }],
+		});
+		expect(getSessionState(fixture.id).needsInput).toBeNull();
+		const answered = await getSessionMessages(fixture.id, "workspace-generation", cwd);
+		const responseMessage = answered.messages.find(
+			(message) => readToolResponseMessage(message)?.toolCallId === toolCallId,
+		);
+		expect(responseMessage?.role).toBe("custom");
+		if (responseMessage?.role === "custom") {
+			expect(responseMessage.customType).toBe(TOOL_RESPONSE_CUSTOM_TYPE);
+			expect(responseMessage.content).toContain('"Which runtime?"="Bun"');
+		}
+		expect(answered.messages.filter((m) => m.role === "assistant")).toHaveLength(1);
+		await expect(promptSession(fixture.id, "continue")).rejects.toThrow(
+			"No model is selected for this chat. Choose a model to continue.",
+		);
+	});
+
+	test("a chat pi found no model for is not held back by the unoffered-model guard", async () => {
+		configurePiRuntime(await runtimeWithFaux(false));
+		const created = await createSession({ workspaceId: "workspace-generation", cwd });
+		const failure = await promptSession(created.sessionId, "hello").then(
+			() => undefined,
+			(error: unknown) => (error instanceof Error ? error.message : String(error)),
+		);
+		expect(failure).toBeDefined();
+		expect(failure).not.toContain("Choose a model to continue");
 	});
 
 	test("a disk reattach never sends on a model the user did not choose", async () => {

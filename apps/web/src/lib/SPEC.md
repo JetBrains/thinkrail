@@ -81,7 +81,8 @@ not this module; the theme-aware highlighter remains app-local.
   **`mcpState.ts`** (the MCP server-state vocabulary — `MCP_STATE_KEY` / `mcpStateLabel(t, state)`,
   `mcpStateTone` (a connected server reporting zero tools warns), `mcpStatusLabel` / `mcpToolCountLabel`
   (the text helpers here take the caller's translator first, so render output follows a language change),
-  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `isMcpActiveState` (connected,
+  and the `isMcpAttentionState` (needs sign-in, failed, pending approval) / `mcpNeedsAction` (those plus an
+  invalid configuration — what the chat Resources card and bubble count as attention) / `isMcpActiveState` (connected,
   starting) predicates — shared by `store`'s selectors, Settings, and the props-only chat Resources rows,
   which may import nothing else in common), **`chatActions.ts`** (the `ChatAction` / `ChatActionTarget`
   shapes, types only: something the shell offers for one chat, such as an extension panel opened for it,
@@ -150,8 +151,9 @@ not this module; the theme-aware highlighter remains app-local.
   and cmd, so it may be interpolated into a command a human copies and runs), `parseSkillInvocation`, `matchesSkillInvocationCommand`,
   `relativeTime`, `compactAge`, the render-time default names `chatName` / `terminalName` (+ the
   language-neutral `defaultTerminalTitle` / `defaultTerminalIndex`) / `changesTabName` / `diffTabName` /
-  `turnTimeLabel` / `planDocumentName` (stored tab names carry no translated text; these word them for the
-  caller's translator), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
+  `turnTimeLabel` / `planDocumentName` / `resourceTabName` (stored tab names carry no translated text; these
+  word them for the caller's translator — `resourceTabName` renders a resource tab's empty, never-persisted
+  name as Command, Subagent or the MCP server's name), **`chatLabel(t, name, firstPrompt)`** → `{ text, source, tooltip? }` with its
   projections **`chatDisplayName`** (the text) and **`fallbackChatTitle`** (the one derivation of an unnamed
   chat's label: a trimmed real name wins as `source: "name"`; else contracts' first-prompt head cut at a word
   boundary at 48 UTF-16 units with `…` — never inside a surrogate pair — as `source: "prompt"` with the full
@@ -159,7 +161,7 @@ not this module; the theme-aware highlighter remains app-local.
   title renders one `chatLabel`, so trimming, the `data-title-source` marker and the tooltip agree and the
   agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
-  `isMcpActiveState`, the `McpStateTone` type,
+  `mcpNeedsAction`, `isMcpActiveState`, the `McpStateTone` type,
   `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,
   `extensionParamsKey`, `isMessageKey`,
   `readLayoutSelection`, `readLayoutNavigationClock`, `sameLayoutAttention`, `nullProto`, the `LayoutAttention`

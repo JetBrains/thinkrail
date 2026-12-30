@@ -161,11 +161,13 @@ export function useArgumentCompletion<T extends SlashCommandItem>({
 export function ArgumentCompletionMenu({
 	anchor,
 	container = null,
+	side = "top",
 	children,
 	className,
 }: {
 	anchor: RefObject<HTMLElement | null>;
 	container?: HTMLElement | null;
+	side?: "top" | "bottom";
 	children: ReactNode;
 	className?: string;
 }) {
@@ -173,7 +175,7 @@ export function ArgumentCompletionMenu({
 		<Popover open>
 			<PopoverAnchor virtualRef={anchor as RefObject<HTMLElement>} />
 			<PopoverContent
-				side="top"
+				side={side}
 				align="start"
 				sideOffset={4}
 				collisionPadding={8}

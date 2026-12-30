@@ -1,20 +1,23 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type WebSocket } from "@playwright/test";
 import {
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	type Workspace,
 	WS_CHANNELS,
 } from "@thinkrail/contracts";
+import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import {
 	closeSettings,
 	createWorkspaceViaDialog,
 	openFixtureProject,
 	openSettingsSection,
+	PHONE_VIEWPORT,
 	pressPlatformShortcut,
 	worktreeRows,
 } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
+import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -73,12 +76,34 @@ test("a workspace settles by hand and comes back with Keep active", async ({ pag
 	await expect(page.getByTestId("scope-workspace-settled-option")).toHaveCount(1);
 	await page.keyboard.press("Escape");
 
-	// Opening a settled workspace keeps it settled: force-revealed in the shelf, announced in the caption.
+	// Opening a settled workspace keeps it settled: force-revealed in the shelf, tagged in the topbar pill.
 	await settledRow.getByRole("treeitem", { name: first.name, exact: true }).click();
 	await expect(page.getByTestId("scope-name")).toHaveText(first.name);
 	await expect(page.getByTestId("scope-workspace-settled")).toBeVisible();
+	await expect(page.getByTestId("scope-workspace")).toHaveAccessibleDescription("settled");
 	await expect(settledRow).toHaveAttribute("data-active", "true");
 	await expect(shelf).toHaveAttribute("data-count", "1");
+
+	// Squeezed to its 64px minimum, the pill gives the room to the name and lets the tag go first.
+	const viewport = page.viewportSize();
+	await page.setViewportSize(PHONE_VIEWPORT);
+	await page.evaluate(() => {
+		document.documentElement.style.setProperty("--window-chrome-inset-left", "80px");
+		document.documentElement.style.setProperty("--window-chrome-inset-right", "138px");
+	});
+	await expect
+		.poll(async () => (await page.getByTestId("scope-workspace").boundingBox())?.width)
+		.toBe(64);
+	const nameWidth = (await page.getByTestId("scope-name").boundingBox())?.width ?? 0;
+	const tagWidth = (await page.getByTestId("scope-workspace-settled").boundingBox())?.width ?? 0;
+	expect(nameWidth).toBeGreaterThan(24);
+	expect(nameWidth).toBeGreaterThan(tagWidth);
+	await expect(page.getByTestId("scope-workspace")).toHaveAccessibleDescription("settled");
+	await page.evaluate(() => {
+		document.documentElement.style.removeProperty("--window-chrome-inset-left");
+		document.documentElement.style.removeProperty("--window-chrome-inset-right");
+	});
+	if (viewport) await page.setViewportSize(viewport);
 
 	// Keep active from the topbar menu returns it to the live list.
 	await page.getByTestId("scope-workspace").click();
@@ -308,4 +333,174 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await expect(shelf).toBeVisible();
 	await expect(dialog).toBeHidden();
 	await setSettledRemovalDays(baseURL, null);
+});
+
+test("workspaces with unread results or unanswered questions can be settled from the rail checkmark", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const unread = await createWorkspaceViaDialog(page);
+	const question = await createWorkspaceViaDialog(page);
+	const anchor = await createWorkspaceViaDialog(page);
+
+	const askArgs = {
+		questions: [
+			{
+				question: "Which target?",
+				header: "Target",
+				options: [
+					{ label: "Alpha", description: "First option" },
+					{ label: "Beta", description: "Second option" },
+				],
+			},
+		],
+	} satisfies AskUserQuestionArgs;
+	const now = Date.now();
+	const unreadSession = seedWorkspaceSession(unread.worktreePath, {
+		name: "unread completion",
+		messages: [
+			{ role: "user", text: "Finish the task.", timestamp: now - 2_000 },
+			{ role: "assistant", text: "All done.", timestamp: now - 1_000 },
+		],
+	});
+	const questionSession = seedWorkspaceSession(question.worktreePath, {
+		name: "open question",
+		messages: [
+			{ role: "user", text: "Ask a question.", timestamp: now - 2_000 },
+			{
+				role: "assistant",
+				content: [
+					{
+						type: "toolCall",
+						id: "settle-open-question",
+						name: "ask_user_question",
+						arguments: askArgs,
+					},
+				],
+				stopReason: "toolUse",
+				timestamp: now - 1_000,
+			},
+		],
+	});
+
+	try {
+		await page.reload();
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		// Keep an unrelated workspace active so neither seeded sibling clears unread on visit.
+		await worktreeRows(page)
+			.filter({ hasText: anchor.name })
+			.getByRole("treeitem", { name: anchor.name, exact: true })
+			.click();
+
+		const unreadRow = worktreeRows(page).filter({ hasText: unread.name });
+		const questionRow = worktreeRows(page).filter({ hasText: question.name });
+		await expect(unreadRow).toHaveAttribute("data-attention", "true");
+		await expect(questionRow).toHaveAttribute("data-attention", "true");
+
+		// Settling the unread workspace works via ✓ and clears its unread green dot.
+		await unreadRow.hover();
+		await expect(unreadRow.getByTestId("workspace-settle")).toBeEnabled();
+		await unreadRow.getByTestId("workspace-settle").click();
+
+		const shelf = page.getByTestId("settled-shelf");
+		await expect(shelf).toHaveAttribute("data-count", "1");
+
+		// Settling the unanswered-question workspace works via ✓ and stays quiet while settled.
+		await questionRow.hover();
+		await expect(questionRow.getByTestId("workspace-settle")).toBeEnabled();
+		await questionRow.getByTestId("workspace-settle").click();
+		await expect(shelf).toHaveAttribute("data-count", "2");
+
+		// Collapsing the project stays quiet too — even after a full reload while collapsed.
+		const project = page.getByTestId("project-item").first();
+		const expand = project.getByTestId("project-expand");
+		await expand.click();
+		await expect(project).not.toHaveAttribute("data-attention", /.+/);
+		await expect(project).not.toHaveAttribute("data-running", /.+/);
+
+		const stateListLoaded = new Promise<void>((resolve) => {
+			let requestId: number | string | null = null;
+			const onSocket = (ws: WebSocket) => {
+				ws.on("framesent", (frame) => {
+					try {
+						const msg = JSON.parse(String(frame.payload)) as {
+							id?: number | string;
+							method?: string;
+						};
+						if (msg.method === "session.stateList" && msg.id !== undefined) requestId = msg.id;
+					} catch {}
+				});
+				ws.on("framereceived", (frame) => {
+					if (requestId === null) return;
+					try {
+						const msg = JSON.parse(String(frame.payload)) as {
+							id?: number | string;
+							result?: { workspaceId?: string; state?: { needsInput?: unknown } }[];
+						};
+						if (
+							msg.id === requestId &&
+							Array.isArray(msg.result) &&
+							msg.result.some(
+								(record) => record.workspaceId === question.id && record.state?.needsInput !== null,
+							)
+						) {
+							page.off("websocket", onSocket);
+							resolve();
+						}
+					} catch {}
+				});
+			};
+			page.on("websocket", onSocket);
+		});
+
+		await page.goto("/");
+		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+		await stateListLoaded;
+		const reloadedProject = page.getByTestId("project-item").first();
+		await expect(reloadedProject.getByTestId("project-expand")).toHaveAttribute(
+			"data-expanded",
+			"false",
+		);
+		await expect(reloadedProject.getByTestId("project-workspace-count")).toHaveText("3");
+		await page.evaluate(
+			() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+		);
+		await expect(reloadedProject).not.toHaveAttribute("data-attention", /.+/);
+		await expect(reloadedProject).not.toHaveAttribute("data-running", /.+/);
+		await expect(page.getByTestId("projects-section-toggle")).not.toHaveAttribute(
+			"data-attention",
+			/.+/,
+		);
+		await reloadedProject.getByTestId("project-expand").click();
+
+		// Expanding Settled shows both rows quiet.
+		await page.getByTestId("settled-shelf-toggle").click();
+		const settledUnread = page
+			.locator('[data-testid="workspace-item"][data-settled="override"]')
+			.filter({ hasText: unread.name });
+		const settledQuestion = page
+			.locator('[data-testid="workspace-item"][data-settled="override"]')
+			.filter({ hasText: question.name });
+		await expect(settledUnread).not.toHaveAttribute("data-attention", /.+/);
+		await expect(settledQuestion).not.toHaveAttribute("data-attention", /.+/);
+
+		// Keep active brings unread back WITHOUT a dot (it was marked read on settle),
+		// and brings the unanswered-question workspace back WITH its dot intact.
+		await settledUnread.hover();
+		await settledUnread.getByTestId("workspace-keep-active").click();
+		await expect(worktreeRows(page).filter({ hasText: unread.name })).not.toHaveAttribute(
+			"data-attention",
+			/.+/,
+		);
+
+		await settledQuestion.hover();
+		await settledQuestion.getByTestId("workspace-keep-active").click();
+		await expect(worktreeRows(page).filter({ hasText: question.name })).toHaveAttribute(
+			"data-attention",
+			"true",
+		);
+	} finally {
+		rmSync(unreadSession.path, { force: true });
+		rmSync(questionSession.path, { force: true });
+	}
 });

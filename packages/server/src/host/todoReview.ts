@@ -1,4 +1,5 @@
 import type { ReviewComment, ReviewSnapshot } from "@thinkrail/contracts";
+import { logger } from "../log";
 import { getProjects } from "../projects";
 import { getReviewSnapshot } from "../reviews";
 import {
@@ -14,6 +15,19 @@ interface ItemRef {
 	workspaceId: string;
 	sessionId: string;
 	id: string;
+}
+
+export function reviewDeliveryFailure(rollback: (error: unknown) => void) {
+	let handled = false;
+	return (error: unknown = new Error("The fix left the queue before delivery")) => {
+		if (handled) return;
+		handled = true;
+		try {
+			rollback(error);
+		} catch (failure) {
+			logger("review").warn("review delivery rollback failed", failure);
+		}
+	};
 }
 
 const activeFixItems = new Set<string>();

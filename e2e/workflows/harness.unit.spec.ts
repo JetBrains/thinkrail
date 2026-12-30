@@ -26,6 +26,7 @@ import {
 	unmaskFixtureMarkdown,
 	watchSignals,
 } from "./harness";
+import { namesSettingsSection } from "./hostGuideScenarios";
 
 const SKILLS = "/repo/packages/pi-thinkrail-workflow/skills";
 
@@ -267,4 +268,41 @@ test("checks: skill ordering, tool discipline, files, spec frontmatter", () => {
 		{ log, cwd },
 	);
 	expect(failing.every((r) => !r.pass)).toBe(true);
+});
+
+test("a Settings breadcrumb names a section only when it ends there", () => {
+	const names = (text: string) => namesSettingsSection(text, "Skills", ["from other agents"]);
+	for (const text of [
+		"Open Settings › Skills and turn it on.",
+		"Go to **Settings → Skills** (Skills from other agents).",
+		"Settings > Skills > Skills from other agents",
+		"Settings › **Skills** › **Skills from other agents**",
+		"Turn it on in Settings → Skills",
+		"Turn it on in Settings → Skills   ",
+		"Settings › Skills page, then the switch",
+		"Settings › `Skills`: Skills from other agents",
+		"In **Settings › Skills** you can enable **Skills from other agents**.",
+	]) {
+		expect(names(text), text).toBe(true);
+	}
+	for (const text of [
+		"Open Settings › Skills & MCP servers.",
+		"Open Settings › **Skills** & MCP servers.",
+		"Open Settings › Skills and MCP servers.",
+		"Open Settings › Skills and mcp servers.",
+		"Open Settings › Skills from other agents.",
+		"Open Settings › **Skills from other agents**.",
+		"Open Settings › Skillset.",
+		"Open Settings › Extensions & skills.",
+	]) {
+		expect(names(text), text).toBe(false);
+	}
+	for (const text of [
+		"Under **Settings › Workspaces** set your Projects folder.",
+		"Settings › Workspaces to change the folder",
+		"Settings → Workspaces",
+	]) {
+		expect(namesSettingsSection(text, "Workspaces"), text).toBe(true);
+	}
+	expect(namesSettingsSection("Settings › Workspaces & projects", "Workspaces")).toBe(false);
 });

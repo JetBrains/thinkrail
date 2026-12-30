@@ -11,10 +11,12 @@ import {
 	LAYOUT_PLAN_PRESET_PROTOCOL_VERSION,
 	type LayoutPreset,
 	type LayoutToolId,
+	RESOURCES_TOOL_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
 import { t as translate, useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
 import { cn } from "@thinkrail/ui/utils";
@@ -28,9 +30,8 @@ import {
 } from "../panels/settingDefaults";
 import { SETTING, settingProps } from "../panels/settingsCatalog";
 import {
-	SETTINGS_INPUT,
-	SETTINGS_LIST_PRIMARY,
 	SETTINGS_LIST_ROW,
+	SETTINGS_LIST_ROW_PRIMARY,
 	SETTINGS_ROWS,
 	SETTINGS_TAG,
 	SettingsChoice,
@@ -93,6 +94,11 @@ const NEWER_HOST_TOOLS: readonly { tool: LayoutToolId; since: number; message: M
 		tool: "context",
 		since: CONTEXT_BREAKDOWN_PROTOCOL_VERSION,
 		message: "workbench.layoutSettings.contextNeedsNewerHost",
+	},
+	{
+		tool: "resources",
+		since: RESOURCES_TOOL_PROTOCOL_VERSION,
+		message: "workbench.layoutSettings.resourcesNeedsNewerHost",
 	},
 ];
 
@@ -250,7 +256,7 @@ export function PresetRow({
 					}}
 					aria-label={t("workbench.layoutSettings.renameNamed", { name })}
 					maxLength={200}
-					className={cn(SETTINGS_INPUT, "min-w-160 flex-1")}
+					className={inputClass("l", "min-w-160 flex-1")}
 				/>
 			) : (
 				<button
@@ -261,7 +267,7 @@ export function PresetRow({
 					onClick={() => {
 						if (appliable) onApply();
 					}}
-					className={SETTINGS_LIST_PRIMARY}
+					className={SETTINGS_LIST_ROW_PRIMARY}
 				>
 					<span className="flex flex-wrap items-center gap-8">
 						<Icon aria-hidden className="size-16 shrink-0 text-text-muted" />
@@ -305,7 +311,7 @@ export function PresetRow({
 					<>
 						<Button
 							variant="soft-primary"
-							size="s"
+							size="l"
 							{...sideProps}
 							aria-label={t("workbench.layoutSettings.saveName", { name })}
 							disabled={!renaming.name.trim() || saving}
@@ -315,7 +321,7 @@ export function PresetRow({
 						</Button>
 						<Button
 							variant="ghost"
-							size="s"
+							size="l"
 							{...sideProps}
 							aria-label={t("workbench.layoutSettings.cancelRename", { name })}
 							onClick={() => onRename(null)}
@@ -423,7 +429,8 @@ function AddLayoutRow({
 					<PopoverContent
 						align="end"
 						container={container}
-						className="w-280 p-12"
+						collisionBoundary={container}
+						className="w-320 p-12"
 						onOpenAutoFocus={(event) => {
 							event.preventDefault();
 							input.current?.focus();
@@ -451,7 +458,7 @@ function AddLayoutRow({
 								placeholder={t("workbench.layoutSettings.namePlaceholder")}
 								aria-label={t("workbench.layoutSettings.nameLabel")}
 								maxLength={200}
-								className={cn(SETTINGS_INPUT, "w-full")}
+								className={inputClass("l", "w-full")}
 							/>
 							<div className="flex justify-end gap-8">
 								<Button

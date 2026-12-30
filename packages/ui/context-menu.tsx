@@ -15,7 +15,7 @@ function ContextMenuContent({
 			<ContextMenuPrimitive.Content
 				className={cn(
 					menuContentClass,
-					"max-h-[min(60vh,var(--radix-context-menu-content-available-height))]",
+					"max-h-[min(60vh,var(--radix-context-menu-content-available-height))] min-w-[min(12rem,var(--radix-context-menu-content-available-width))] max-w-[min(26rem,var(--radix-context-menu-content-available-width))]",
 					className,
 				)}
 				{...props}

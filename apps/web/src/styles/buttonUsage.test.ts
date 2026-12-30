@@ -52,7 +52,7 @@ describe("button system adoption", () => {
 		const bad: string[] = [];
 		for (const f of FILES) {
 			const src = code(f);
-			for (const tag of ["Button", "IconButton"])
+			for (const tag of ["Button", "IconButton", "InlineButton"])
 				for (const t of openingTags(src, tag))
 					if (legacy.test(t.text)) bad.push(`${designSourceLabel(f)}:${t.line}`);
 			for (const m of src.matchAll(/buttonVariants\(\{[^}]*\}\)/g))
@@ -67,7 +67,7 @@ describe("button system adoption", () => {
 		for (const f of FILES) {
 			if (f.endsWith(BUTTON_SOURCE)) continue;
 			const src = code(f);
-			for (const tag of ["Button", "IconButton"])
+			for (const tag of ["Button", "IconButton", "InlineButton"])
 				for (const t of openingTags(src, tag)) {
 					const skins = classText(t.text, src)
 						.split(/\s+/)
@@ -187,5 +187,11 @@ const OVERRIDES: Exception[] = [
 		contains: 'data-testid="chat-abort"',
 		reason:
 			"container-query collapse: below @md its label hides and Stop becomes the 24px icon-only square beside the history IconButton",
+	},
+	{
+		file: "chat/resources/ResourcesRoster.tsx",
+		contains: 'data-testid="resources-stop-all"',
+		reason:
+			"Stop all rests neutral in the calm Resources lists and turns destructive only on hover, focus or press; no tone expresses hover-only danger",
 	},
 ];

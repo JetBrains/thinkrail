@@ -1,4 +1,4 @@
-import { cssColorToHex } from "@thinkrail/ui/theme";
+import { cssColorToHex } from "@thinkrail/extension-sdk/ui/theme";
 import type { SeriesKey } from "./model";
 
 export interface Palette {

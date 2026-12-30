@@ -324,11 +324,12 @@ test("Shift on a hidden Resources row action's label focuses it, and it stays sh
 	try {
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "Hint resources");
-		const row = page.getByTestId("resources-dock").getByTestId("resource-command");
+		await page.getByTestId("island-bubble-commands").click();
+		const row = page.getByTestId("resources-card").getByTestId("resource-command");
 		await expect(row).toHaveAttribute("data-status", "running");
 		const stop = row.getByTestId("resource-stop");
 		await page.mouse.move(5, 5);
-		await page.getByTestId("open-search").focus();
+		await page.getByTestId("resources-card-open-all").focus();
 		await expect(stop).toBeHidden();
 
 		await page.keyboard.press("f");
@@ -449,9 +450,9 @@ test("Settings → Extensions lists hint mode; off, F and Mod+; do nothing and i
 }) => {
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
-	const row = section.getByTestId("extension-row-hint-mode");
+	const row = section.locator('[data-testid="extension-list-row"][data-name="hint-mode"]');
 	await expect(row).toContainText("Hint mode");
-	await expect(row.locator('[data-testid^="extension-tool-"]')).toHaveCount(0);
+	await expect(row.getByTestId("extension-adds")).toHaveText("For you, not the agent");
 	await expect(row.getByTestId(HINT_TOGGLE)).toHaveAttribute("aria-checked", "true");
 	await closeSettings(page);
 

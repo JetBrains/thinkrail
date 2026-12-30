@@ -1,13 +1,12 @@
 import { type RemixiconComponentType, RiSearchLine, RiSettings3Line } from "@remixicon/react";
 import { useT } from "@thinkrail/locales/react";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Keycaps } from "@thinkrail/ui/keycaps";
 import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { cn } from "@thinkrail/ui/utils";
 import type { ChangeEvent, FocusEvent, KeyboardEvent, MouseEvent, Ref } from "react";
 import { highlightRanges } from "@/components/MatchHighlight";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
-import { SETTINGS_INPUT } from "@/settingsKit";
 import type { SettingsSection } from "@/store";
 import type { SettingsSearchResult } from "./settingsSearch";
 
@@ -45,7 +44,7 @@ export function SettingsSearchField({
 				aria-keyshortcuts={keys.aria("settings.nav.search")}
 				placeholder={t("settings.search.placeholder")}
 				data-testid="settings-search"
-				className={cn(SETTINGS_INPUT, "peer w-full min-w-0 pr-24 pl-24")}
+				className={inputClass("l", "peer w-full min-w-0 pr-24 pl-24")}
 				onChange={(event: ChangeEvent<HTMLInputElement>) => onQuery(event.currentTarget.value)}
 				onKeyDown={(event) => {
 					if (!isImeComposing(event.nativeEvent)) onKeyDown(event);

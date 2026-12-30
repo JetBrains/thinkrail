@@ -83,7 +83,7 @@ src/pages/{vibecoding,agentic-development,agentic-ide}/index.astro ──▶ src
 src/pages/{vibecoding,agentic-development,agentic-ide}/index.astro ──▶ src/components/Analytics.astro
 landing + ShellLayout (blog, docs, extensions)                     ──▶ src/components/Analytics.astro
 src/pages/extensions/**, src/validateBuild.ts                      ──▶ src/extensionCatalog*.ts, src/extensionDenylist.ts, src/extensionManifest.ts
-src/main.ts, src/vibecoding                                        ──▶ src/installLinkShare.ts, src/installCommands.ts, src/installPlatform.ts, src/githubStars.ts
+src/main.ts, src/vibecoding                                        ──▶ src/installLinkShare.ts, src/installCommands.ts, src/installPlatform.ts, src/githubStars.ts, src/repository.ts
 ```
 
 `src/installLinkShare.ts` is the one framework-free phone "send link" helper both route families use: phone/tablet
@@ -91,7 +91,9 @@ detection (Android, iPhone/iPad/iPod, or a touch Mac), the share URL, and native
 `src/installCommands.ts` owns the install commands and `installCommandFor`, the title-bar command for a detected
 OS (PowerShell on Windows, `install.sh` otherwise). `src/githubStars.ts` fetches the repository's star count from
 the GitHub API and formats it (thousands as `1.2k`) for the title bar, the hero, and the promo header; nothing
-shows until it returns. All three import nothing, so the vibecoding island can reuse them without reaching the
+shows until it returns. `src/repository.ts` owns the site's GitHub addresses: a copy of the slug in
+`packages/contracts`, held equal by `scripts/repositoryAddress.test.ts`. All of them import at most
+`repository.ts`, so the vibecoding island can reuse them without reaching the
 IDE shell.
 
 - **Fonts are self-hosted; the site makes no external font request.** Packages and stacks are copied
@@ -292,7 +294,7 @@ primary-button click on a `[data-copy]` control whose value is a known install c
 (title-bar chip, popover) or `post_header` (post-row chip) location
 (other copy values emit nothing — the extensions page's `npm:<name>` Copy buttons included; selecting
 and copying the text manually is not observed). Any other
-link into the `JetBrains/thinkrail` repository (exact repo, `#`/`?` suffix, or sub-path; never a
+link into the `thinkrail/thinkrail` repository (exact repo, `#`/`?` suffix, or sub-path; never a
 sibling repository or a desktop alias) emits `github_clicked` with a `repo`/`releases`/`other` target
 and a location from the containing blog post, final CTA, quick start, install section, hero (`#readme`
 or the vibecoding `#top`), header, footer, terminal, or mock-callout tooltip — `other` when none
@@ -566,7 +568,7 @@ current desktop-first hierarchy rather than freezing obsolete CLI-only instructi
 ## Extensions page and catalog
 
 `/extensions/` showcases installable ThinkRail extensions, and the site publishes the catalog behind it
-— `https://thinkrail.ai/extensions/catalog.json`, the file the app's Browse also reads. The schema and the
+— `https://thinkrail.ai/extensions/catalog.json`, the file the app's Discover tab also reads. The schema and the
 listing rule (every npm package whose latest `package.json` carries the `thinkrail-extension` keyword
 and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-thinkrail-extensions]]
 § Installed extensions; this module owns how the file is built and shown.
@@ -631,11 +633,12 @@ and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-
   half and `Chat cards` for a web half — halves, not tool names, which live in code the site cannot run —,
   the `npm:<name>` install source with the site's `data-copy` button, and npm and repository links (the
   repository with `rel="ugc nofollow"`, since it is unreviewed). One hint line says to install from
-  Settings → Extensions & skills → Browse, or to paste the source into Install package… there. The page
+  Settings → Extensions → Discover, or to paste the source into Install from a link… there (into Add
+  extension on an older app without Discover). The page
   always states that listings are automatic, unreviewed and subject to delisting, and links the guide; an
   empty catalog shows an empty state inviting the first extension. The Files rail shows `README.md` (the
   page) and `catalog.json`. The page cannot know a visitor's ThinkRail version, so it does not mark
-  listings built for a newer extension API; the app's Browse does.
+  listings built for a newer extension API; the app's Discover tab does.
 - **First-party output checks never read catalog-supplied text; catalog text is validated by its own
   rules.** `validateBuild`'s text checks — the forbidden artifact markers (`lovable`, the Google Fonts
   hosts, …), the analytics-loader counts, the header install panel, the React-island ban, local-link
@@ -665,7 +668,7 @@ and a valid manifest; nothing reviewed, hidden or marked) are owned by [[module-
     a template change lets catalog text out of the region. Preview pages show it under the Sample data
     banner.
 - **No third-party images** (decision reversed on the #1433 review): an author-chosen image URL makes
-  every visitor's browser — and, in Browse, every app — request a host the author picks, exposing their
+  every visitor's browser — and, in Discover, every app — request a host the author picks, exposing their
   address. The catalog carries no `image` (`catalogErrors` rejects the field, so `validateBuild` fails a
   build that emits one), the page renders none, and `validateBuild` fails an extensions page with an
   `<img>` from another origin outside the catalog region and any `<img>` inside it. Rehosting images at build time was rejected: the site would serve

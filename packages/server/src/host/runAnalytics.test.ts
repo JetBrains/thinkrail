@@ -85,6 +85,33 @@ test("canonical start precedes a fast settlement and ack; attempts never settle 
 	expect(JSON.stringify(f.events)).not.toContain("secret");
 });
 
+test.each(["stable", "pre-grant", "already running"])(
+	"a later background wake does not inherit the staged command's intent: %s",
+	async (scenario) => {
+		const f = fixture();
+		if (scenario === "pre-grant") f.revoke();
+		const command = await f.observer.send("chat", "user", async (stage) => stage());
+		if (scenario === "pre-grant") f.grant();
+		if (scenario === "already running") f.observer.observe("chat", start);
+		await command.run(async () => {
+			command.claim(true);
+			const send = command.bindExtensionSend(async () => {
+				await Promise.resolve();
+				if (scenario !== "already running") f.observer.observe("chat", start);
+				f.observer.observe("chat", settle);
+				await Promise.resolve();
+				f.observer.observe("chat", start);
+				f.observer.observe("chat", settle);
+			})();
+			command.finish(false);
+			await send;
+		});
+		const origins = f.events.map(({ params }) => ("origin" in params ? params.origin : null));
+		expect(origins.slice(-2)).toEqual(["unknown", "unknown"]);
+		expect(origins).toHaveLength(scenario === "pre-grant" ? 2 : 4);
+	},
+);
+
 test("unknown automatic work and internal sends are never labeled user activation", async () => {
 	const f = fixture();
 	f.observer.observe("unmarked", start);

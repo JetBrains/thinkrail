@@ -18,9 +18,14 @@ import {
 	type SettingsReset,
 	SettingsRow,
 } from "@/settingsKit";
-import { useAppStore } from "@/store";
+import { CLIENT_PREFERENCE_DEFAULTS, type ResourcesCardEdge, useAppStore } from "@/store";
 import { saveSettings } from "./saveSettings";
-import { isClientPreferenceDefault, isConfigDefault, useConfigReset } from "./settingDefaults";
+import {
+	isClientPreferenceDefault,
+	isConfigDefault,
+	useClientPreferenceReset,
+	useConfigReset,
+} from "./settingDefaults";
 import { SETTING, settingProps } from "./settingsCatalog";
 
 type OptionSpec<T extends string> = SettingsChoiceOption<T> & { label: MessageKey };
@@ -35,6 +40,19 @@ const MESSAGE_ORDER_OPTIONS: OptionSpec<ChatMessageOrder>[] = [
 		id: "newest-first",
 		label: "settings.chat.order.newestFirst",
 		testId: "chat-order-newest-first",
+	},
+];
+
+const CARD_EDGE_OPTIONS: OptionSpec<ResourcesCardEdge>[] = [
+	{
+		id: "header",
+		label: "settings.chat.resourcesCardEdge.header",
+		testId: "resources-card-edge-header",
+	},
+	{
+		id: "bottom",
+		label: "settings.chat.resourcesCardEdge.bottom",
+		testId: "resources-card-edge-bottom",
 	},
 ];
 
@@ -79,13 +97,22 @@ export function QuestionPanelHeightControl({
 
 export interface ChatPageProps {
 	messageOrder: ChatMessageOrder;
+	cardEdge: ResourcesCardEdge;
 	growthLimit: ComposerGrowthLimit;
 	panelHeight: number;
 	protocolVersion: number | null;
 	onMessageOrder: (order: ChatMessageOrder) => void;
+	onCardEdge: (edge: ResourcesCardEdge) => void;
 	onGrowthLimit: (limit: ComposerGrowthLimit) => void;
 	onPanelHeight: (height: number) => Promise<boolean>;
+	collapse?: SwitchControl | undefined;
 	repeatHints?: RepeatHintsControl | undefined;
+}
+
+export interface SwitchControl {
+	enabled: boolean;
+	onChange: (enabled: boolean) => void;
+	reset: SettingsReset;
 }
 
 export interface RepeatHintsControl {
@@ -96,12 +123,15 @@ export interface RepeatHintsControl {
 
 export function ChatPage({
 	messageOrder,
+	cardEdge,
 	growthLimit,
 	panelHeight,
 	protocolVersion,
 	onMessageOrder,
+	onCardEdge,
 	onGrowthLimit,
 	onPanelHeight,
+	collapse,
 	repeatHints,
 }: ChatPageProps) {
 	const t = useT();
@@ -130,6 +160,39 @@ export function ChatPage({
 					reset={{
 						changed: !isClientPreferenceDefault("chatMessageOrder", messageOrder),
 						onReset: () => onMessageOrder(DEFAULT_CHAT_MESSAGE_ORDER),
+					}}
+				/>
+				{collapse ? (
+					<SettingsRow
+						{...settingProps(t, SETTING.composerCollapse)}
+						testId="composer-collapse-row"
+						control={
+							<Switch
+								checked={collapse.enabled}
+								label={t("settings.chat.composerCollapse")}
+								testId="composer-collapse-toggle"
+								tabIndex={0}
+								onCheckedChange={collapse.onChange}
+							/>
+						}
+						reset={collapse.reset}
+					/>
+				) : null}
+				<SettingsRow
+					{...settingProps(t, SETTING.resourcesCardEdge)}
+					control={
+						<SettingsChoice
+							label={t("settings.chat.resourcesCardEdge")}
+							options={CARD_EDGE_OPTIONS.map((option) => ({ ...option, label: t(option.label) }))}
+							value={cardEdge}
+							cost="cheap"
+							onSelect={onCardEdge}
+							testId="resources-card-edge-control"
+						/>
+					}
+					reset={{
+						changed: !isClientPreferenceDefault("resourcesCardEdge", cardEdge),
+						onReset: () => onCardEdge(CLIENT_PREFERENCE_DEFAULTS.resourcesCardEdge),
 					}}
 				/>
 				<SettingsRow
@@ -184,18 +247,25 @@ export function ChatSettings() {
 	const panelHeight = useAppStore((state) => state.questionPanelHeight);
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const setChatMessageOrder = useAppStore((state) => state.setChatMessageOrder);
+	const cardEdge = useAppStore((state) => state.resourcesCardEdge);
+	const setResourcesCardEdge = useAppStore((state) => state.setResourcesCardEdge);
 	const repeatHints = useAppStore((state) => state.repeatHints);
+	const composerCollapse = useAppStore((state) => state.composerCollapse);
+	const setComposerCollapse = useAppStore((state) => state.setComposerCollapse);
+	const collapseReset = useClientPreferenceReset("composerCollapse");
 	const repeatHintsReset = useConfigReset("repeatHints", "settings.chat.repeatHintsFailed");
 
 	return (
 		<ChatPage
 			messageOrder={messageOrder}
+			cardEdge={cardEdge}
 			growthLimit={growthLimit}
 			panelHeight={panelHeight}
 			protocolVersion={protocolVersion}
 			onMessageOrder={(order) => {
 				if (order !== messageOrder) setChatMessageOrder(order);
 			}}
+			onCardEdge={setResourcesCardEdge}
 			onGrowthLimit={(composerGrowthLimit) => {
 				if (composerGrowthLimit === growthLimit) return;
 				void saveSettings({ composerGrowthLimit }, t("settings.chat.growthFailed"));
@@ -203,6 +273,11 @@ export function ChatSettings() {
 			onPanelHeight={(questionPanelHeight) =>
 				saveSettings({ questionPanelHeight }, t("settings.chat.questionPanelHeightFailed"))
 			}
+			collapse={{
+				enabled: composerCollapse,
+				onChange: setComposerCollapse,
+				reset: collapseReset,
+			}}
 			repeatHints={{
 				enabled: repeatHints,
 				onChange: (enabled) =>

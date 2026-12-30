@@ -1,14 +1,15 @@
-import { RiArrowDownSLine as ChevronDown } from "@remixicon/react";
+import { RiArrowRightSLine as PathChevron, type RemixiconComponentType } from "@remixicon/react";
+import { IconTooltip } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import type { ReactNode } from "react";
 
 export function Segment({
-	caption,
+	separated = false,
 	children,
 	className,
 	testid,
 }: {
-	caption: ReactNode;
+	separated?: boolean;
 	children: ReactNode;
 	className?: string | undefined;
 	testid?: string | undefined;
@@ -16,30 +17,54 @@ export function Segment({
 	return (
 		<div
 			data-testid={testid}
-			className={cn("flex min-w-0 flex-col justify-center pl-8", className)}
+			className={cn("flex min-w-0 items-center gap-4", separated && "sm:pl-4", className)}
 		>
-			<span className="flex h-14 min-w-0 items-center gap-4 truncate pl-8 text-text-subtle tr-text-metadata">
-				{caption}
-			</span>
-			<div className="flex h-20 min-w-0 items-center gap-4">{children}</div>
+			{separated ? (
+				<PathChevron
+					aria-hidden="true"
+					data-testid="scope-separator"
+					className="hidden size-14 shrink-0 text-text-subtle sm:block"
+				/>
+			) : null}
+			{children}
 		</div>
 	);
 }
 
-export const pillClass =
-	"group/pill window-no-drag inline-flex h-20 min-w-0 items-center gap-4 rounded-sm px-8 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring data-[state=open]:bg-control-bg-selected data-[state=open]:text-text-default";
-
-export function PillChevron({ className }: { className?: string | undefined }) {
+export function StatusSegment({
+	icon: Icon,
+	caption,
+	children,
+	className,
+	testid,
+}: {
+	icon: RemixiconComponentType;
+	caption: string;
+	children: ReactNode;
+	className?: string | undefined;
+	testid?: string | undefined;
+}) {
 	return (
-		<ChevronDown
-			aria-hidden="true"
-			className={cn(
-				"size-14 shrink-0 text-text-subtle opacity-0 transition-opacity group-hover/pill:opacity-100 group-focus-visible/pill:opacity-100 group-data-[state=open]/pill:opacity-100",
-				className,
-			)}
-		/>
+		<fieldset
+			data-testid={testid}
+			aria-label={caption}
+			className={cn("flex min-w-0 items-center gap-4 pl-8 md:pl-12", className)}
+		>
+			<IconTooltip label={caption}>
+				<span
+					data-testid="scope-caption-icon"
+					className="window-no-drag hidden size-20 shrink-0 items-center justify-center text-text-subtle md:flex"
+				>
+					<Icon aria-hidden="true" className="size-14" />
+				</span>
+			</IconTooltip>
+			{children}
+		</fieldset>
 	);
 }
+
+export const pillClass =
+	"window-no-drag inline-flex h-24 min-w-0 items-center gap-4 rounded-sm px-8 text-text-muted transition-colors hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring-inset data-[state=open]:bg-control-bg-selected data-[state=open]:text-text-default";
 
 export type ChipTone = "neutral" | "success" | "warning" | "info";
 

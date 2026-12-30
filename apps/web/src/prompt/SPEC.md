@@ -47,8 +47,9 @@ candidates, Enter picks (Shift+Enter and an empty list let Enter through, so the
 as typed), Tab / Shift+Tab hand focus to the caller's filter row, Escape dismisses until the query
 changes — and the caller decides what the candidates are, when an argument is complete (the menu then
 closes for whatever follows it, such as a focus note), and renders rows, header and footer through
-`ArgumentCompletionFrame` inside `ArgumentCompletionMenu`. The menu is a popover anchored above the
-caller's prompt that never flips below it and is capped to the space left above (and 60vh), so a
+`ArgumentCompletionFrame` inside `ArgumentCompletionMenu`. The menu is a popover anchored on the
+caller's chosen `side` of its prompt — above by default; below for a prompt at the top of its panel,
+such as the newest-first chat composer — that never flips and is capped to the space left there (and 60vh), so a
 prompt low in the window — the New Workspace dialog near its bottom — shrinks the rows, which alone
 scroll, and the header with the filters stays in view; positioned as a plain `bottom-full` box it grew
 past the window's top edge and hid them. A pick replaces the argument and adds one space. `slashArgumentTint` splits

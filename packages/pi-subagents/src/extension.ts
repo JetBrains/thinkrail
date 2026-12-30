@@ -1,3 +1,4 @@
+import type { Model } from "@earendil-works/pi-ai";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -37,6 +38,7 @@ export interface SubagentsExtensionOptions {
 	isEnabled?: () => boolean;
 	isAgentEnabled?: (name: string) => boolean;
 	canDeliverCompletion?: () => boolean;
+	availableModels?: (ctx: ExtensionContext) => readonly Pick<Model<string>, "provider" | "id">[];
 }
 
 export interface Subagents {
@@ -351,7 +353,9 @@ ${known}`,
 					const service = serviceFor(ctx);
 					const mapping = toSpawnMapping(definition, {
 						cwd: ctx.cwd,
-						availableModels: ctx.modelRegistry.getAvailable(),
+						availableModels: options.availableModels
+							? options.availableModels(ctx)
+							: ctx.modelRegistry.getAvailable(),
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
 					const fallback = mapping.modelFallback;

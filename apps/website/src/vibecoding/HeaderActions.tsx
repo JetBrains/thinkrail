@@ -2,6 +2,7 @@ import { Check, ChevronDown, Copy, Download, Send } from "lucide-react";
 import { useEffect, useState } from "react";
 import { fetchStarCount } from "../githubStars";
 import { installCommandFor } from "../installCommands";
+import { REPO_URL } from "../repository";
 import { DiscordIcon } from "./DiscordIcon";
 import { GithubIcon } from "./GithubIcon";
 import {
@@ -83,11 +84,7 @@ export function HeaderActions() {
 
 	return (
 		<div className="flex min-w-0 items-center gap-2">
-			<a
-				href="https://github.com/JetBrains/thinkrail"
-				aria-label="ThinkRail on GitHub"
-				className={iconLink}
-			>
+			<a href={REPO_URL} aria-label="ThinkRail on GitHub" className={iconLink}>
 				<GithubIcon className="h-6 w-6" />
 				{stars && <span className="font-mono text-[12px]">{stars}</span>}
 			</a>
@@ -124,12 +121,7 @@ export function HeaderActions() {
 				</p>
 				<InstallPicker />
 				<div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border-muted pt-2.5 text-[13px]">
-					<a
-						href="https://github.com/JetBrains/thinkrail"
-						target="_blank"
-						rel="noopener noreferrer"
-						className={panelLink}
-					>
+					<a href={REPO_URL} target="_blank" rel="noopener noreferrer" className={panelLink}>
 						<GithubIcon className="h-4 w-4" />
 						Star on GitHub
 					</a>

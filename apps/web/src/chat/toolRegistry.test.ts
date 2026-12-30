@@ -4,6 +4,7 @@ import { applyLocale, currentTranslator } from "@thinkrail/locales/react";
 import {
 	DefaultToolRenderer,
 	getToolChrome,
+	getToolFrame,
 	getToolRenderer,
 	getToolSummary,
 	getToolWidth,
@@ -63,6 +64,16 @@ describe("toolRegistry chrome", () => {
 	it("honors a registered 'bare' chrome (renderer owns its frame)", () => {
 		registerToolRenderer("bare-chrome-tool", () => null, { chrome: "bare" });
 		expect(getToolChrome("bare-chrome-tool")).toBe("bare");
+	});
+});
+
+describe("toolRegistry frame", () => {
+	it("frames a card tool as a card unless a built-in registration asks for the frameless row", () => {
+		registerToolRenderer("framed-tool", () => null);
+		registerToolRenderer("row-tool", () => null, { prominence: "primary", frame: "row" });
+		expect(getToolFrame("framed-tool")).toBe("card");
+		expect(getToolFrame("never-registered-frame")).toBe("card");
+		expect(getToolFrame("row-tool")).toBe("row");
 	});
 });
 

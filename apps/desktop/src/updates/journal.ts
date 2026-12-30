@@ -27,6 +27,20 @@ export interface UpdateJournalStore {
 	clear(): void;
 }
 
+export function unreconciledInstallResult(
+	pending: Extract<UpdateJournal, { state: "pending" }>,
+	runningVersion: string,
+): NativeUpdateInstallResult {
+	return {
+		outcome: runningVersion === pending.toVersion ? "installed" : "unreported",
+		fromVersion: pending.fromVersion,
+		toVersion: pending.toVersion,
+		failedStep: null,
+		detail: null,
+		log: pending.log,
+	};
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }

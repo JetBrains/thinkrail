@@ -20,7 +20,7 @@ describe("fetchStarCount", () => {
 	test("formats the repository's stargazer count", async () => {
 		fetchSpy.mockResolvedValue(Response.json({ stargazers_count: 2345 }));
 		expect(await fetchStarCount()).toBe("2.3k");
-		expect(fetchSpy).toHaveBeenCalledWith("https://api.github.com/repos/JetBrains/thinkrail");
+		expect(fetchSpy).toHaveBeenCalledWith("https://api.github.com/repos/thinkrail/thinkrail");
 	});
 
 	test.each([

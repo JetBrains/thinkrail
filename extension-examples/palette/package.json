@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/example-extension-palette",
-	"version": "0.1.0",
+	"version": "0.1.2",
 	"description": "A sample ThinkRail extension: the agent builds colour palettes from a base colour, and chat shows them as swatches with WCAG contrast ratings.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -14,10 +14,10 @@
 	"homepage": "https://thinkrail.ai/",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "extension-examples/palette"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"server",
@@ -27,7 +27,7 @@
 		"LICENSE"
 	],
 	"thinkrail": {
-		"api": "1.0",
+		"api": "1.1",
 		"server": "./server/index.ts",
 		"web": "./dist/web.js",
 		"styles": "./dist/web.css",

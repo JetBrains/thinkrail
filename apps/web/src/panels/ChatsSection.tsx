@@ -200,6 +200,7 @@ function ChatRow({
 			? (s.projects.find((project) => project.id === link.projectId)?.name ?? null)
 			: null;
 	});
+	const twoLine = pending || Boolean(continuedProject);
 	const openMenuFromContext = (event: MouseEvent) => {
 		event.preventDefault();
 		setMenuOpen(true);
@@ -220,7 +221,8 @@ function ChatRow({
 				data-deletion-pending={pending || undefined}
 				onContextMenu={openMenuFromContext}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-8 transition-colors",
+					"group relative flex min-w-0 items-center gap-8 rounded-sm pr-4 pl-8 transition-colors",
+					twoLine ? "min-h-panel-two-line-row" : "min-h-panel-row",
 					isActive || menuOpen ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
@@ -240,39 +242,50 @@ function ChatRow({
 						else return;
 						event.preventDefault();
 					}}
-					className="flex min-w-0 flex-1 items-center gap-4 text-left focus-visible:focus-ring-inset"
+					className="flex min-w-0 flex-1 items-center self-stretch text-left focus-visible:focus-ring-inset"
 				>
-					{isRunning ? (
-						<RunningIcon className={cn("size-14", isActive ? "text-primary" : "text-text-muted")} />
-					) : (
-						<Icon
-							className={cn("size-14 shrink-0", isActive ? "text-primary" : "text-text-muted")}
-						/>
-					)}
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span
-							data-testid="chat-title"
-							data-title-source={label.source}
-							title={label.tooltip}
-							className={cn(
-								"truncate tr-text-ui leading-tight",
-								isActive ? "text-primary" : "text-text-muted",
-							)}
-						>
-							{label.text}
-						</span>
-						{pending ? (
-							<span className="truncate text-feedback-warning tr-text-metadata leading-tight">
-								{t("panels.chats.deletionPending")}
-							</span>
-						) : continuedProject ? (
+					<span
+						className={cn("flex min-w-0 flex-1 gap-4", twoLine ? "items-start" : "items-center")}
+					>
+						{isRunning ? (
+							<RunningIcon
+								className={cn(
+									"size-14",
+									twoLine && "mt-2",
+									isActive ? "text-primary" : "text-text-muted",
+								)}
+							/>
+						) : (
+							<Icon
+								className={cn(
+									"size-14 shrink-0",
+									twoLine && "mt-2",
+									isActive ? "text-primary" : "text-text-muted",
+								)}
+							/>
+						)}
+						<span className="flex min-w-0 flex-1 flex-col">
 							<span
-								data-testid="chat-continued"
-								className="truncate text-text-subtle tr-text-metadata leading-tight"
+								data-testid="chat-title"
+								data-title-source={label.source}
+								title={label.tooltip}
+								className={cn("truncate tr-text-ui", isActive ? "text-primary" : "text-text-muted")}
 							>
-								{t("panels.chats.continuedTo", { project: continuedProject })}
+								{label.text}
 							</span>
-						) : null}
+							{pending ? (
+								<span className="truncate text-feedback-warning tr-text-metadata">
+									{t("panels.chats.deletionPending")}
+								</span>
+							) : continuedProject ? (
+								<span
+									data-testid="chat-continued"
+									className="truncate text-text-subtle tr-text-metadata"
+								>
+									{t("panels.chats.continuedTo", { project: continuedProject })}
+								</span>
+							) : null}
+						</span>
 					</span>
 				</button>
 				{needsAttention ? <AttentionDot /> : null}

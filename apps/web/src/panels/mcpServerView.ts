@@ -30,6 +30,8 @@ export interface McpRowView {
 }
 
 const DISABLED_IN_PI_SETTINGS = "pi settings (-builtin:mcp)";
+/** The host's `handledElsewhere.by` while pi's MCP client is on but a live chat has no `/mcp` yet (it has not reloaded). */
+export const MCP_AWAITING_CHAT_RELOAD = "pi settings";
 
 export function mcpHandledElsewhereText(t: Translator, by: string): string {
 	return by === DISABLED_IN_PI_SETTINGS

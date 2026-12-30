@@ -11,8 +11,9 @@ tags: [pi, extensions]
 
 ## Responsibility
 
-What ThinkRail owns around pi's package manager so Settings → Extensions & skills can list and manage the pi
-packages, loose extension files and built-ins a chat loads: a **read-only catalog** that never installs
+What ThinkRail owns around pi's package manager so Settings can list and manage what a chat loads —
+Settings → Extensions the pi packages and loose extension files, Settings → MCP servers → **Engine
+features** pi's built-ins (MCP client, Tool search): a **read-only catalog** that never installs
 and never runs extension code, the **settings views** every pi loader in the host goes through, pi's
 **package identity rule** for the host-wide package switch, and the install / remove / update / toggle
 mutations in pi's own settings format. Installing and resolving stay pi's (`DefaultPackageManager`);
@@ -49,7 +50,12 @@ this module never spawns npm or git itself.
   set closed over pi's equivalence: when any declaration of a pi identity is switched off, every alias
   is — hiding one must never let pi load the package through another; the `enabled` view and the
   catalog's `enabled` both use it), `resolveLocalSource` (pi's private `resolvePath` for a local
-  source: trim, `~`, `file://`, then the base dir), `piResourcePathKey` (pi's private `getResourcePathKey`:
+  source: trim the declaration, then use the shared Node-only `src/piPaths.ts` mirror for Windows shell
+  drives, `~` with `HOME` preferred, `file://` and the base dir; `@` and internal spaces stay literal;
+  stored switch keys are not migrated when this resolution changes — accepted for pi 1.11, which moved
+  `~//x` from the disk root and Windows `~\x` from the settings directory to the home folder, so such a
+  switched-off package loads again until switched off anew),
+  `piResourcePathKey` (pi's private `getResourcePathKey`:
   synthetic paths as-is, files by realpath, case-folded on Windows — the path identity of agent's Central
   exclusion), `settingsBaseDir`, `isOfflineMode` (`PI_OFFLINE`).
 - `settingsView.ts` — `createPiSettings(cwd, agentDir, { projectTrusted?, packages })` and the
@@ -71,7 +77,7 @@ this module never spawns npm or git itself.
   Bun's module registry keeps a path's first evaluation, so a rewritten extension file is seen only at a
   new path; tests give each extension body its own file name. Such a test fails alone but may pass in the
   package run, where an earlier file's dynamic import makes jiti's `moduleCache: false` eviction work
-  (Bun 1.4.4). The binary and desktop bundle are unaffected: pi's embedded-modules loader never imports
+  (seen on Bun 1.4.4). The binary and desktop bundle are unaffected: pi's embedded-modules loader never imports
   natively.
 - `catalog.ts` — `listPiPackageCatalog(options)`: rows are seeded from `listConfiguredPackages()`, one per
   declaration — a declaration with no install on disk is a row without `installedPath` (the UI's **Not
@@ -86,7 +92,8 @@ this module never spawns npm or git itself.
   Central exclusion ([[submodule-server-agent]]) to the extensions. Human-readable metadata comes only from a package's
   `package.json` (a loaded `Extension` has no name). The result cache is long-lived because every change
   path calls `invalidatePiPackageCatalog()`; a file dropped into a scanned folder by hand is the one change
-  no path sees, so the Extensions page's opening read (`packages.list` with `force`) drops the cache first. `listPiPackageRevealTargets` validates a reveal path from
+  no path sees, so each consumer's opening read (`packages.list` with `force` — the Extensions page, and Engine features
+on the MCP servers page, which also re-lists with `force` on every trust transition) drops the cache first. `listPiPackageRevealTargets` validates a reveal path from
   the same reads.
 - `mutations.ts` — one module queue (two `SettingsManager`s racing on one field would lose a write);
   every write validates `scope` / `type` at the boundary, is opened on the scope it writes
@@ -114,7 +121,8 @@ this module never spawns npm or git itself.
     *input* against the process cwd, so Remove and Update hand pi the absolute path (`declaredAsInput`).
   - `setPiResourceEnabled`: re-resolves, finds the resource by path and scope, writes `±<relative path>`
     into the scope's array of that kind, replacing an existing override of the same file whether it was
-    written relative to the scope's base dir or absolute — pi honours both spellings (keeping a plain
+    written relative to the scope's base dir or absolute — pi normalizes exact patterns without trimming,
+    including `~` and `file://`, preserving `@` and Unicode spaces (keeping a plain
     explicit entry beside its override — pi's TUI replaces it, after which the file is no longer
     discovered) or `±builtin:<name>` in the scope that
     decides the built-in; a resource inside a package is refused with `PACKAGE_SOURCE_INVALID`.
@@ -180,7 +188,7 @@ onto a `PiPackagesTarget`; every other `agent/` module opens pi settings through
 
 ## Boundary
 
-- **Allowed deps:** `@earendil-works/pi-coding-agent`, `@thinkrail/contracts`,
+- **Allowed deps:** the Node-only `src/piPaths.ts` path mirror, `@earendil-works/pi-coding-agent`, `@thinkrail/contracts`,
   `@thinkrail/shared/codedError`, Node `fs` / `path` / `os` / `url`.
 - **Forbidden:** `host`, `settings`, sibling `agent` files (trust, the agent dir and excluded paths
   arrive as parameters; the disabled set arrives through `setDisabledPackagesResolver`), spawning npm/git

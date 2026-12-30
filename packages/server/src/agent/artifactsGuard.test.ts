@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	ARTIFACTS_RULE,
@@ -26,7 +27,8 @@ afterEach(() => {
 test("temporary folders outside the workspace are refused, everything else is allowed", () => {
 	const home = join(homedir(), "notes.md");
 	expect(temporaryWriteTarget("/tmp/report.md", workspace)).toBe("/tmp/report.md");
-	expect(temporaryWriteTarget("@/tmp/shot.png", workspace)).toBe("/tmp/shot.png");
+	expect(temporaryWriteTarget("@/tmp/shot.png", workspace)).toBeNull();
+	expect(temporaryWriteTarget("file:///bad%ZZ", workspace)).toBeNull();
 	expect(temporaryWriteTarget("/var/tmp/x/y.txt", workspace)).toBe("/var/tmp/x/y.txt");
 	expect(temporaryWriteTarget(join(tmpdir(), "a.md"), workspace)).not.toBeNull();
 	expect(temporaryWriteTarget("../outside.md", workspace)).not.toBeNull();
@@ -59,6 +61,11 @@ test("the extension adds the artifacts rule and refuses only a new file in a tem
 		reason: expect.stringContaining(".thinkrail/context/report.md"),
 	});
 	expect(call("write", existing)).toBeUndefined();
+	expect(call("write", pathToFileURL(existing).href)).toBeUndefined();
+	writeFileSync(join(base, "report 1.md"), "old");
+	expect(call("write", pathToFileURL(join(base, "report\u30001.md")).href)).toMatchObject({
+		block: true,
+	});
 	expect(call("edit", existing)).toBeUndefined();
 	expect(call("edit", fresh)).toBeUndefined();
 	expect(call("write", ".thinkrail/context/report.md")).toBeUndefined();

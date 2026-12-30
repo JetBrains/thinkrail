@@ -3,7 +3,7 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { refreshModelListings, setModelListingPublisher } from "./modelAvailability";
 import { PI_DEFAULT_MODEL_PER_PROVIDER, preferredDefaultModel } from "./modelDefaults";
-import { settledAvailableModels } from "./piRuntime";
+import { configurePiRuntime, getPiRuntimeGeneration, settledAvailableModels } from "./piRuntime";
 
 let priorOffline: string | undefined;
 let servers: ReturnType<typeof Bun.serve>[] = [];
@@ -78,6 +78,33 @@ test("Sign in with ChatGPT offers only the models the ChatGPT backend serves", a
 	);
 });
 
+test("pi's Google AI Ultra plan is hidden: its models are never offered, even with a stored sign-in", async () => {
+	const runtime = await runtimeWith({
+		"google-ai-ultra": async () => ({
+			type: "oauth",
+			access: "access",
+			refresh: "refresh",
+			expires: Date.now() + 3_600_000,
+		}),
+		anthropic: async () => ({ type: "api_key", key: "sk-test" }),
+	});
+	expect(runtime.getProvider("google-ai-ultra")?.auth.oauth).toBeDefined();
+	expect(
+		runtime.getAvailableSnapshot().filter((model) => model.provider === "google-ai-ultra").length,
+	).toBeGreaterThan(0);
+	expect(modelIds(runtime, "google-ai-ultra")).toEqual([]);
+	expect(modelIds(runtime, "anthropic").length).toBeGreaterThan(0);
+	configurePiRuntime(runtime);
+	try {
+		const generation = await getPiRuntimeGeneration();
+		expect(generation.providerStatusIds.has("google-ai-ultra")).toBe(false);
+		expect(generation.providerStatusNames.has("google-ai-ultra")).toBe(false);
+		expect(generation.providerStatusIds.has("anthropic")).toBe(true);
+	} finally {
+		configurePiRuntime(null);
+	}
+});
+
 test("an OpenAI API key keeps the full OpenAI catalog", async () => {
 	const runtime = await runtimeWith({
 		openai: async () => ({ type: "api_key", key: "sk-test" }),
@@ -94,7 +121,7 @@ test("a proxy's advertised listing hides catalog models it does not serve, match
 	);
 	const anthropic = serveListing(
 		"/v1/models",
-		["claude-opus-4-8", "claude-sonnet-4-5-20250929"],
+		["claude-opus-4-8", "claude-haiku-4-5-20251001"],
 		(request) =>
 			request.headers.get("x-api-key") === "wire-proxy" &&
 			request.headers.get("anthropic-version") !== null,
@@ -118,9 +145,9 @@ test("a proxy's advertised listing hides catalog models it does not serve, match
 		"gpt-6-sol",
 	]);
 	expect(modelIds(runtime, "anthropic").sort()).toEqual([
+		"claude-haiku-4-5",
+		"claude-haiku-4-5-20251001",
 		"claude-opus-4-8",
-		"claude-sonnet-4-5",
-		"claude-sonnet-4-5-20250929",
 	]);
 	expect(await refreshModelListings(runtime, new Set(["openai", "anthropic"]))).toBe(false);
 	expect(

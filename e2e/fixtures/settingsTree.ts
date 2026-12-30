@@ -4,7 +4,7 @@ import { openSettingsSection } from "./app";
 const UNIT = '[data-setting-row], [role="treeitem"]';
 
 const CONTROL =
-	'[role="listbox"], textarea, select, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input[type="password"], input[type="tel"], input[type="range"]';
+	'[role="listbox"], [role="tablist"], textarea, select, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="number"], input[type="password"], input[type="tel"], input[type="range"]';
 
 interface Focus {
 	readonly tab: string | null;
@@ -47,9 +47,11 @@ const focusNow = (page: Page) =>
 					: [];
 			const container = unit !== null && !unit.hasAttribute("tabindex");
 			const stop = container ? owned("button, a[href], input, [tabindex]")[0] : unit;
-			const listbox = active.closest('[role="listbox"]');
+			const listbox = active.closest('[role="listbox"], [role="tablist"]');
 			const options = Array.from(
-				listbox?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? [],
+				listbox?.querySelectorAll<HTMLButtonElement>(
+					'[role="option"]:not(:disabled), [role="tab"]:not(:disabled)',
+				) ?? [],
 			);
 			const range = active instanceof HTMLInputElement && active.type === "range";
 			const leavesOnRight = listbox
@@ -107,7 +109,7 @@ async function unreached(page: Page, visited: ReadonlySet<string>): Promise<stri
 				const rovesWithItem =
 					unit?.getAttribute("role") === "treeitem" &&
 					unit.tabIndex < 0 &&
-					!element.matches('[role="option"]');
+					!element.matches('[role="option"], [role="tab"]');
 				if ((element.tabIndex < 0 && !rovesWithItem) || element.matches(":disabled")) continue;
 				if (!element.checkVisibility() || element.closest('[aria-hidden="true"]')) continue;
 				if (seen.includes(element.dataset.e2eTab ?? "")) continue;

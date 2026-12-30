@@ -4,6 +4,7 @@ import {
 	type CenterNavigationStamp,
 	type LayoutOpenOptions,
 	layoutOpenOptionsForNavigation,
+	selectPromptMayQueue,
 	toast,
 	useAppStore,
 } from "../store";
@@ -17,7 +18,8 @@ import {
 import { startProjectlessChat } from "./chatActions";
 
 function sendPrompt(sessionId: string, text: string): void {
-	useAppStore.getState().appendUserMessage(sessionId, text);
+	const store = useAppStore.getState();
+	if (!selectPromptMayQueue(store, sessionId)) store.appendUserMessage(sessionId, text);
 	void getTransport()
 		.request("session.prompt", { sessionId, text })
 		.catch((err) => useAppStore.getState().appendErrorTurn(sessionId, errorText(err)));
@@ -109,7 +111,10 @@ export async function openChatInTab(
 		store.openTab(tab, "keep", true, options);
 		return;
 	}
-	if (store.sessions[sessionId]) {
+	if (
+		store.sessions[sessionId] &&
+		store.closedChatsByWorkspace[workspaceId]?.some((chat) => chat.sessionId === sessionId)
+	) {
 		store.reopenChat(workspaceId, sessionId, options);
 		return;
 	}

@@ -167,7 +167,7 @@ function McpFullOutput({
 					{t("mcp.fullOutput.title")}
 				</button>
 			</DialogTrigger>
-			<DialogContent data-testid="mcp-full-output-dialog" className="max-w-3xl">
+			<DialogContent size="xl" data-testid="mcp-full-output-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("mcp.fullOutput.title")}</DialogTitle>
 					<DialogDescription className="truncate">{title}</DialogDescription>

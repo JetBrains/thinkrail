@@ -120,20 +120,21 @@ export function JsonTree({
 	const row = (
 		<div
 			data-json-nested-changes={nested ? "" : undefined}
-			className={`relative flex min-h-28 items-start gap-4 rounded-sm px-4 py-2 ${tint(mark)} ${
+			className={`relative flex min-h-panel-row items-center gap-4 rounded-sm px-4 ${tint(mark)} ${
 				threads.length > 0 ? "outline-2 -outline-offset-2 outline-text-subtle" : ""
 			}`}
 		>
 			{branch ? (
 				<IconButton
 					icon={expanded ? ChevronDown : ChevronRight}
+					size="s"
 					label={expanded ? t("viewer.json.collapseNode") : t("viewer.json.expandNode")}
 					className="shrink-0"
 					aria-expanded={expanded}
 					onClick={() => setExpanded((value) => !value)}
 				/>
 			) : (
-				<span className="block size-24 shrink-0" />
+				<span className="block size-20 shrink-0" />
 			)}
 			{nested ? (
 				<span aria-hidden className="size-6 shrink-0 self-center rounded-full bg-feedback-info" />
@@ -141,7 +142,7 @@ export function JsonTree({
 			<button
 				type="button"
 				disabled={node.pointer.length === 0}
-				className="min-w-0 flex-1 truncate py-2 text-left tr-code-text text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
+				className="min-w-0 flex-1 truncate text-left tr-code-text text-text-default focus-visible:focus-ring-inset disabled:pointer-events-none"
 				onClick={() => onSelect(node)}
 			>
 				{node.key !== undefined ? (
@@ -150,7 +151,7 @@ export function JsonTree({
 				{renderValue ? renderValue(node, mark) : summary(node)}
 			</button>
 			{threads.length > 0 ? (
-				<span className="flex shrink-0 gap-2 py-2">
+				<span className="flex shrink-0 gap-2">
 					{threads.map((entry) => (
 						<button
 							key={entry.thread.id}

@@ -6,6 +6,7 @@ import {
 	COSTLY_LEVELS,
 	costLabel,
 	describeAuth,
+	effortShare,
 	formatContext,
 	formatPrice,
 	groupByProvider,
@@ -96,6 +97,15 @@ describe("litBars", () => {
 		const three = ["low", "high", "max"] as const;
 		expect(three.map((l) => litBars(l, three))).toEqual([1, 3, 4]);
 		expect(litBars("high", ["off"])).toBe(0);
+	});
+});
+
+describe("effortShare", () => {
+	test("fills the ring by the level's rank among reasoning levels, with off empty", () => {
+		const four = ["off", "low", "medium", "high"] as const;
+		expect(four.map((l) => effortShare(l, four))).toEqual([0, 1 / 3, 2 / 3, 1]);
+		expect(effortShare("max", ["low", "max"])).toBe(1);
+		expect(effortShare("high", ["off"])).toBe(0);
 	});
 });
 

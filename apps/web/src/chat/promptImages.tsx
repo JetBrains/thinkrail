@@ -406,11 +406,13 @@ export function AttachFilesButton({
 	onPicked,
 	disabled,
 	testId = "attach-files",
+	size,
 }: {
 	onFiles: (files: File[]) => void;
 	onPicked: () => void;
 	disabled?: boolean;
 	testId?: string;
+	size?: "s" | "m" | "l" | undefined;
 }) {
 	const t = useT();
 	const buttonRef = useRef<HTMLButtonElement>(null);
@@ -431,6 +433,7 @@ export function AttachFilesButton({
 				data-testid={testId}
 				label={t("chat.attachments.attach")}
 				disabled={disabled}
+				{...(size ? { size } : {})}
 				onClick={() => inputRef.current?.click()}
 			/>
 			<input

@@ -60,8 +60,8 @@ test("lists System, built-in, local, and broken languages with the folder helper
 });
 
 test("a missing selected file shows as an unselectable entry", () => {
-	const markup = render("uk", { dir: "/d", files: [] });
-	const missing = option(markup, "language-missing-uk");
+	const markup = render("tlh", { dir: "/d", files: [] });
+	const missing = option(markup, "language-missing-tlh");
 	expect(missing).toContain('data-active="true"');
 	expect(missing).toContain("disabled");
 	expect(markup).toContain("File not found");
@@ -69,7 +69,7 @@ test("a missing selected file shows as an unselectable entry", () => {
 
 test("the English source link pins released versions and falls back to main", () => {
 	expect(englishSourceUrl("0.3.0-nightly.1")).toBe(
-		"https://github.com/JetBrains/thinkrail/blob/v0.3.0-nightly.1/packages/locales/en.json",
+		"https://github.com/thinkrail/thinkrail/blob/v0.3.0-nightly.1/packages/locales/en.json",
 	);
 	expect(englishSourceUrl("0.0.0")).toContain("/blob/main/");
 	expect(englishSourceUrl(null)).toContain("/blob/main/");

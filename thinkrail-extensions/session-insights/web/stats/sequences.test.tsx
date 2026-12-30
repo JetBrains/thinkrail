@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	CompareMetric,
 	SequenceCell,
@@ -8,9 +8,9 @@ import type {
 	StatsSequences,
 	StatsSequencesResult,
 } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { SOURCES } from "../fixtures.test";
 import { VersionSkew } from "../session/api";
 import { loadCompare, loadSequences } from "./api";

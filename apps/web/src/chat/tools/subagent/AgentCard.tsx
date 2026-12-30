@@ -106,7 +106,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 				<button
 					type="button"
 					data-testid="agent-open-transcript"
-					onClick={() => actions.openSubagentTranscript(details.childSessionId)}
+					onClick={() => actions.openSubagentTranscript(details.childSessionId, details.roleName)}
 					className="flex items-center gap-4 self-start text-primary tr-text-metadata hover:underline"
 				>
 					<ScrollText className="size-12 shrink-0" />

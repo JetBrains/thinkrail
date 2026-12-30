@@ -15,6 +15,7 @@ import {
 	E2E_PI_AGENT_DIR,
 	E2E_PICK_DIR_POINTER,
 	E2E_SPEECH_MANIFEST,
+	SEPARATE_SUITES,
 } from "./fixtures/paths";
 
 export function artifactHostEnvironment(cacheDir: string): Record<string, string> {
@@ -51,7 +52,7 @@ export function artifactPlaywrightConfig(
 ): PlaywrightTestConfig {
 	return {
 		testDir: ".",
-		testIgnore: "workflows/**",
+		testIgnore: SEPARATE_SUITES,
 		grepInvert: /@agent|@dev-seam/,
 		fullyParallel: true,
 		workers: 1,

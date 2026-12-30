@@ -4,7 +4,7 @@ import type {
 	DelegationRunDetails,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { InlineButton } from "@thinkrail/ui/button";
 import { cn } from "@thinkrail/ui/utils";
 import type { MouseEvent, ReactNode } from "react";
 import {
@@ -56,13 +56,20 @@ function stripAnsi(line: string): string {
 	return out;
 }
 
-export function outputTeaser(text: string): string {
-	const lines = text.split("\n");
-	for (let i = lines.length - 1; i >= 0; i--) {
-		const line = stripAnsi(lines[i] ?? "").trim();
-		if (line) return line;
+export function outputTail(text: string, count: number): { lines: string[]; more: boolean } {
+	const raw = text.split("\n");
+	const lines: string[] = [];
+	for (let i = raw.length - 1; i >= 0; i--) {
+		const line = stripAnsi(raw[i] ?? "").trimEnd();
+		if (!line.trim()) continue;
+		if (lines.length === count) return { lines: lines.reverse(), more: true };
+		lines.push(line);
 	}
-	return "";
+	return { lines: lines.reverse(), more: false };
+}
+
+export function outputTeaser(text: string): string {
+	return outputTail(text, 1).lines[0]?.trim() ?? "";
 }
 
 function resultFacts(source: ResultSource): {
@@ -105,7 +112,8 @@ export function ResultRow({
 	const { name, state, durationMs, exitCode } = resultFacts(source);
 	const command = source.kind === "command";
 	const line = teaser ?? (command ? outputTeaser(source.details.output.text) : "");
-	const headerClass = "flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left";
+	const headerClass =
+		"flex min-h-activity-row min-w-0 flex-1 items-center gap-4 rounded-sm px-4 text-left";
 	const header = (
 		<>
 			{onToggle ? (
@@ -178,16 +186,14 @@ export function ResultRow({
 					<div className={headerClass}>{header}</div>
 				)}
 				{onOpen ? (
-					<Button
-						variant="soft-primary"
-						size="s"
+					<InlineButton
 						iconLeft={RiFileList3Line}
 						data-testid="background-result-open"
 						onClick={onOpen}
 						className="shrink-0"
 					>
 						{command ? t("resources.result.openLog") : t("resources.result.transcript")}
-					</Button>
+					</InlineButton>
 				) : null}
 			</div>
 			{expanded && children ? (

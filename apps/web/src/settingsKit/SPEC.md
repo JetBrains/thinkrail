@@ -11,27 +11,31 @@ tags: [ui, keyboard, settings, public-surface-checked]
 
 ## Responsibility
 
-The one home of every Settings building block — page, group, row with Changed/Reset, line, notice,
-choice, slider, number field, disclosure, list row, draft — and of the keyboard engine that walks a
+The one home of every Settings building block — page (with its back row and header action), tabs, group,
+row with Changed/Reset, line, notice, choice, slider, number field, disclosure, list row, draft — and of the keyboard engine that walks a
 section as a tree of rows with the arrows. Every Settings contributor imports it: `panels` (the dialog and its sections), `shell` (Layout
 and Keyboard) and `updates`. It knows nothing about which settings exist or how they are stored: rows take
 their label and id from `panels/settingsCatalog`, and resets from `panels/settingDefaults`.
 
 ## Boundary
 
-- **Public surface (barrel):** `SettingsPage`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
+- **Public surface (barrel):** `SettingsPage`, `SettingsBack`, `SettingsSections`, `SettingsTabs`,
+  `SettingsTab`, `SettingsGroup`, `SettingsGroupAction`, `SettingsScope`,
   `SettingsSubheading`, `SettingsRow`, `SettingsReset`, `SettingsLine`, `SettingsNotice`,
   `SettingsNoticeVariant`, `SettingsChoice`, `SettingsChoiceOption`, `SettingsChoiceLayout`,
-  `SettingsChoiceCost`, `SettingsSlider`, `SettingsRangeTrack`, `SettingsNumberField`,
+  `SettingsChoiceCost`, `SettingsSlider`, `SettingsSliderScale`, `sliderOffsetLabel`, `revealNextFrame`,
+  `SettingsRangeTrack`,
+  `SettingsNumberField`,
   `SettingsDisclosure`, `SettingsList`, `useSettingsListRow`, `SETTINGS_LIST_ROW`, `SETTINGS_LIST_PRIMARY`,
-  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_INPUT`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
+  `SETTINGS_LIST_ROW_PRIMARY`, `SETTINGS_LIST_STACK_ROW`, `SETTINGS_LIST_LINE_ROW`, `SETTINGS_LIST_LINE_PRIMARY`,
+  `useSettingsDraft`, `SettingsDraft`, `SETTINGS_TAG`, `SETTINGS_ROWS`,
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
   `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
   `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,
   `NavAction`, `navIndex`, `escapeStep`, `EscapeStep`.
-- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `local-keys`, `keyboard`, `focus`, `context-menu`),
+- **Allowed deps:** `@thinkrail/ui/*` (`Button`, `input`, `local-keys`, `keyboard`, `focus`, `context-menu`),
   `@thinkrail/locales/react`, `keybindings` (`LOCAL_KEY_DEFAULTS`), `lib`, `contracts` types, React and
   Remix Icon.
 - **Forbidden:** `store`, `transport`, `panels`, `shell`, `chat`. Store-bound helpers (`saveSettings`,
@@ -72,13 +76,15 @@ gated and async sections, renders on the long Keyboard page). Names live once in
   item may carry one too.
 - A row's parts are every focusable inside it that belongs to no nested unit, minus `aria-hidden` pointer
   duplicates and file inputs. A part is a **control** when it edits a value: a `role="listbox"` (the
-  choice), a text field or textarea, a range or a select. The row's **switch** is its first
+  choice) or a `role="tablist"` (the tabs, a cheap choice of view), a text field or textarea, a range or a
+  select. The row's **switch** is its first
   `role="switch"` (or a `data-setting-toggle`, Visible models' tri-state provider toggle) outside a
   control; its **primary** is `data-setting-primary` (a list row's Edit/Details/apply; the KeybindingTree
   shortcut item, which marks itself `data-focus-row-primary`). Every other part is a **button** — Reset,
   Edit, ×, Copy path, Open folder, a popup trigger such as a font or model picker, a description link —
   ordered as they show on screen: top to bottom, then left to right on a line. `data-setting-reset` marks
   the Reset among them. `data-setting-control` marks `SettingsRow`'s control slot; the walk does not read it.
+- `data-setting-back` marks a sub-view's back row (`SettingsPage`'s `back`); Esc on a row presses it.
 - `data-setting-clean` marks a number field whose draft equals the saved value; `data-pending` an
   expensive choice's pending option; `data-setting-flash` a jump's transient flash.
 - Lists reuse focus recovery's `data-focus-list` and `data-focus-row`, and the row itself is focus
@@ -147,8 +153,10 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   ↑/↓ at its edge are consumed, so ↓↓↓ through a theme list never falls out of it.
 - **Delete** (`settings.reset`) clicks the row's (or tree item's) Reset, moving focus to the row first
   when it was inside it. Not while typing: in a text field only a clean number field resets.
-- **Esc** from a control or a button returns to its row. On a row it calls `toResults` when given (the
-  dialog passes it only while a search jump can be returned to: query kept, same section), else `toNav`.
+- **Esc** from a control or a button returns to its row. On a row it presses the view's back row when it
+  has one (a sub-view: Esc steps back to the view it was opened from before it ever leaves the section),
+  else calls `toResults` when given (the dialog passes it only while a search jump can be returned to: query
+  kept, same section), else `toNav`.
   `escapeStep` is the dialog's whole ladder past the content: results after a jump, else nav; results →
   clear; search → clear, then nav; nav → close.
 - **Esc and Radix.** Radix's dialog decides in document capture, before any element sees the press, and
@@ -174,7 +182,25 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 ## Blocks
 
 - **`SettingsPage`** titles a section; its header keeps the documented close-button reserve
-  (`pr-[2rem]`), because the dialog's Close floats over the content's top-right corner.
+  (`pr-[2rem]`), because the dialog's Close floats over the content's top-right corner. An optional
+  `action={{ rowId, control }}` sits beside the title as a container walk row (Extensions' **Add
+  extension**). With `back={{ label, onBack, returnTo? }}` the page is a **sub-view** (a section-local view
+  such as an extension's details): a ‹ back row (`settings-back`, its own stop, marked `data-setting-back`)
+  comes first, Esc on any row presses it (*The walk*), and once `onBack` has rendered the parent view focus
+  returns, a frame later, to the row named `returnTo` — the row the sub-view was opened from — else the
+  first row. A sub-view that mounts while focus is outside the content (its opener unmounted with focus on
+  it) takes focus on its back row, so the keyboard never falls out of the pane. The walk stays DOM-driven:
+  a sub-view is just different rows, and the parent keeps its own view state. Rejected: a router or a view
+  stack in the kit (the views are one section's state) and a `toBack` exit threaded through the dialog
+  (the dialog does not know a section's views).
+- **`SettingsSections`** lays out groups separated by a rule — a page's body and a tab panel share it.
+- **`SettingsTabs`** (user, 2026-12-09: underlined tabs, not the segmented choice, which reads as a value
+  toggle) is one walk row holding an underlined `role="tablist"` of `role="tab"` buttons (`aria-selected`,
+  `aria-controls` the one `role="tabpanel"` it renders, an optional count pill). The walk treats the tablist
+  as a row **control**, so the existing rules apply unchanged: Enter or Space enter it at the selected tab,
+  ←/→ move *and select* (cheap), Esc or Enter return to the row, ↓ leaves for the next row. Its state and
+  keys are `useSettingsChoice`'s (cheap, segmented) with `itemRole: "tab"`, not a second key engine.
+  Rejected: a free-standing tablist outside the walk (a tab stop the arrows would skip).
 - **`SettingsRow`** takes `settingId` (or a `rowId`), `label`, `description`, `control`, `sides`,
   `reset={{ changed, onReset }}` and `layout`: `inline` (default), `stacked` (the control under the label,
   Reset beside it) or `card` (stacked inside a bordered card). It renders a `<fieldset>` labelled by its
@@ -182,11 +208,15 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   rejected by the lint gate's `useSemanticElements`). While changed it shows a visible "Changed" tag after
   the label and a "Reset" button (`settings-reset-<id>`, aria "Reset <label> to default"); unchanged,
   neither. Activating Reset moves focus to the row before `onReset`, so focus survives the button
-  unmounting.
+  unmounting. `reset.reserve` keeps Reset's width while unchanged — an `aria-hidden`, `invisible`, disabled
+  button without the reset marker or test id, so the walk, Delete and hint mode never reach it — for a
+  control that must not move when Reset appears: a slider row, whose track would otherwise jump left under
+  the pointer mid-drag as the value leaves its default.
 - **`SettingsLine`** is a walk row around custom content: a failed load and its Retry, an empty state's
   actions, an MCP preset, Environment's variables and Save. `framed` drops the inset for a bordered box.
 - **`SettingsChoice`** is a single-select `role=listbox` of `role=option` buttons (`aria-selected` on the
-  applied value), `layout` segmented (←/→, `aria-orientation=horizontal`) or list/cards (↑/↓), roving
+  applied value), `layout` segmented (←/→, `aria-orientation=horizontal`; fixed height, so for short
+  labels) or list/cards (↑/↓; an option grows with its label, which wraps anywhere), roving
   `tabIndex` on pending ?? value. Native radios were rejected (they cannot hold focus on an unchecked
   option, WebKit Tab skips them, and arrows check natively before a pending state exists); `role=radio`
   buttons were the plan, but the lint gate's `useSemanticElements` rejects them, and a listbox whose
@@ -198,8 +228,39 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   this state and key handler apart from the markup, so tests drive it headless. A disabled option takes the
   disabled roles for the whole option — its hint, description and selected check inherit
   `control-disabled-text`, a card also takes the disabled border and fill — and never paints a hover fill.
+  A `list` option sits on `--menu-row-height`, so Settings lists follow the user's Density ([[web-spacing]]);
+  `density={false}` puts the option on a fixed 32px floor (`min-h-32`, no vertical padding; a description
+  pads itself with `py-2` and the option grows) for a choice in a dialog (the Extensions install dialog's
+  scope picker, the merge dialog's method list), which density deliberately leaves alone.
 - **`SettingsSlider`** is a native range over `SettingsRangeTrack`; it steps on ←/→ itself so the walk
-  sees only the edges, and commits on key-up, pointer-up and blur.
+  sees only the edges. A drag belongs to whichever pointer pressed the range first — any finger, pen or
+  mouse button, since the native range edits on all of them: the window (capture phase) watches that
+  `pointerId` alone, so another finger's events or a release outside the range neither end nor strand it;
+  its pointer-up commits, its `pointercancel` (a touch that turns into a scroll) or a window blur abandons
+  it through `onCancel`. A mouse chord that began outside the range (a held middle button, then a left press
+  on it) edits it with no `pointerdown`, so a `mousedown` with no drag live starts one owned by the mouse
+  pointer: it commits on the mouse's `pointerup`, which fires only once every button is up. A bare `mouseup`
+  with no buttons would not do — a tap elsewhere emits a compatibility one mid-chord. Key-up and blur commit keyboard edits but are ignored while a drag is live (Tab
+  mid-drag would otherwise commit it early). A native `change` with no drag live commits too: an
+  assistive-tech adjustment (VoiceOver's increment) sends only `input` and `change`, with no pointer or key to
+  release, and once left a draft that switching sections discarded; during a drag it is ignored, since
+  Chromium also fires it when the range blurs. `inputRef` exposes the range. It owns Page Up / Page Down as well — a
+  tenth of the range, never less than a step (the native range's own page step, now through the same path)
+  — because the native key changed the value behind the reveal below. After a keyboard step it scrolls itself
+  to the nearest edge on the next frame (`revealNextFrame`), because a step can reflow the page above it and
+  the next arrow would otherwise change a control the user cannot see; a consumer whose commit reflows the
+  page (Density) reveals the range itself after an applied change. Its row
+  passes `reset.reserve`. **`SettingsSliderScale`** lays the slider out between its low/high captions with
+  the value cell after them; the cell stacks every `reservedTexts` label invisibly in one grid cell, so the
+  track's place and width never depend on the current value — in a narrow row, a value cell sized by its
+  own text once widened the track 20px mid-drag. The track never drops below 96px: where captions and the
+  reserved value would squeeze it (a phone width in Russian or Spanish once left it 0px, so a tap could
+  only reach the minimum), the value cell wraps onto its own line and the track grows into the row. The captions sit in `auto` grid
+  columns around a `minmax(96px, 1fr)` track, so the track gives way first; a caption that still does not
+  fit wraps — at spaces, hyphenated in the UI language, breaking anywhere only as a last resort — instead
+  of overflowing the Settings scroller (Spanish in the code face at 320px once clipped "Más amplio" and
+  scrolled the page sideways; a flex row instead split "Denser" mid-word at full width). `sliderOffsetLabel` reads 0 as the default's name and
+  any other offset signed (`+2`, `−70`).
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes
   `value={null}`, a `placeholder` (the inherited value) and `onClear`: an empty draft is then valid and
@@ -211,11 +272,20 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
   in-flight save replaces, and a rejected save returns the field to the authoritative value. A field nobody
   has typed into since its last sync or save sends nothing on Enter or blur. The draft follows an echo one
   passive effect after the saved value does, and a commit in that gap used to re-send the stale draft and
-  revert the echo: a Reset, or another window's change. Esc reverts
+  revert the echo: a Reset, or another window's change. `discard()` abandons an edit without saving: it
+  clears the edit mark and restores — and returns — the authoritative value (a newer in-flight save before
+  the saved one), so a later blur or key-up re-sends nothing; restoring the *saved* prop as a fresh edit once
+  re-saved the old value over a save still in flight. It also re-marks that in-flight save as the one the
+  draft follows, so its rejection still rolls the field back. Esc reverts
   and prevents only when the draft differs from the value the host holds (or a newer in-flight save); a
   clean field lets Esc through to the walk, which returns to the row. An optional `normalize` (the Projects
   folder's trim) runs on a valid draft before that once-only check, so the value sent, the in-flight entry and
   the host's echo are the same string; a draft that normalizes to what the host holds is only tidied.
+- **List row families** (the map is in [[web-spacing]] § Row families):
+  - `SETTINGS_LIST_ROW` with `SETTINGS_LIST_ROW_PRIMARY` is a description row on the list floor (menu row + 14);
+  - `SETTINGS_LIST_STACK_ROW` is the same floor for a card that stacks lines (MCP servers, extensions, loose files);
+  - `SETTINGS_LIST_LINE_ROW` with `SETTINGS_LIST_LINE_PRIMARY` is a one-line row on the menu row, with no `my-6`/`py-2`, so it fits the densest 22px stop (a template without a description);
+  - the primary's `my-6` used to be repeated at call sites.
 - **`SettingsList` / `useSettingsListRow(id)`** take the row ids; each `li` is a roving walk row, and the
   focused row (else the first) is the only one whose primary and buttons are tab stops. On the row Enter
   runs the primary and Space toggles the row's switch (the walk's rules), Delete (`settings.list.remove`)

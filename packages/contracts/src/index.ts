@@ -19,6 +19,7 @@ export {
 	clampToCodePoints,
 	compareProjectRank,
 	compareResourceHistory,
+	confirmedEditPath,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
 	DEFAULT_PULL_REQUEST_FILTER,
@@ -150,14 +151,17 @@ export type * from "./nativeClient";
 export type * from "./piProtocol";
 export {
 	assistantToolCallsAreExecutable,
+	blocksWorkspaceSettle,
 	canMarkCompletionUnread,
 	isRefImage,
+	isSessionActivelyWorking,
 	isSessionWorking,
 	isTranscriptMessageRole,
 	sameModel,
 } from "./piProtocol";
 export type { QuitConfirmationDependencies } from "./quitConfirmation";
 export { createQuitConfirmation, QUIT_CONFIRMATION } from "./quitConfirmation";
+export * from "./repository";
 export type { SearchFieldSource } from "./searchFields";
 export { searchHitFields } from "./searchFields";
 export type * from "./speech";

@@ -94,6 +94,7 @@ import {
 	REPEAT_HINT_PROTOCOL_VERSION,
 	RESOURCE_HISTORY_PROTOCOL_VERSION,
 	RESOURCE_META_PROTOCOL_VERSION,
+	RESOURCES_TOOL_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
@@ -123,6 +124,7 @@ import {
 	WORKSPACE_CREATION_PROTOCOL_VERSION,
 	WORKSPACE_PATH_RESOLVE_PROTOCOL_VERSION,
 	WORKSPACE_READ_STATE_PROTOCOL_VERSION,
+	WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 	WORKTREE_DIRECTORY_PROTOCOL_VERSION,
 	WS_CHANNELS,
@@ -993,7 +995,17 @@ test("a host error detail is an optional reason keyed by an existing code, not a
 });
 
 test("the context breakdown is pinned to v146", () => {
-	expect(PROTOCOL_VERSION).toBe(146);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(146);
 	expect(CONTEXT_BREAKDOWN_PROTOCOL_VERSION).toBe(146);
 	expect(WS_METHODS.sessionGetContextBreakdown).toBe("session.getContextBreakdown");
+});
+
+test("the Resources layout tool is pinned to v147", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(147);
+	expect(RESOURCES_TOOL_PROTOCOL_VERSION).toBe(147);
+});
+
+test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
+	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
 });

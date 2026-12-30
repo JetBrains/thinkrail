@@ -5,8 +5,8 @@ import {
 	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { cn } from "@thinkrail/ui/utils";
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type BandPick, samePick } from "./bands";
 
 export interface BandMenuItem {
@@ -41,7 +41,7 @@ export function BandMenu({
 					<RiArrowDownSLine aria-hidden className="size-12 shrink-0" />
 				</button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" className="max-w-480">
+			<DropdownMenuContent align="start">
 				<DropdownMenuLabel>{label}</DropdownMenuLabel>
 				{items.map((item) => (
 					<DropdownMenuItem

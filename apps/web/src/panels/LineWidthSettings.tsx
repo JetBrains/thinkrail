@@ -136,7 +136,7 @@ export function LineWidthGroup() {
 			title={t("settings.lineWidth.label")}
 			description={t("settings.lineWidth.groupDescription")}
 		>
-			<div className="@container py-12">
+			<div className="@container py-settings-row-inset">
 				<div className="grid grid-cols-1 gap-12 @md:grid-cols-2">
 					<LineWidthControl kind="chat" />
 					<LineWidthControl kind="file" />

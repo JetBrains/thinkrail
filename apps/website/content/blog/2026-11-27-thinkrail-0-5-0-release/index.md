@@ -63,7 +63,7 @@ Until now, ThinkRail extensions could only live in our repository. Now anyone ca
 
 ![Settings → Extensions & skills: Browse and Install package](./images/06-extensions-browse.png)
 
-An extension can give the agent tools and skills, add settings, ask you things through interactive tools, and draw its own cards in the chat. It can't add panels, shortcuts or overlays yet, and it can't ship its own UI translations yet ([#1423](https://github.com/JetBrains/thinkrail/issues/1423)).
+An extension can give the agent tools and skills, add settings, ask you things through interactive tools, and draw its own cards in the chat. It can't add panels, shortcuts or overlays yet, and it can't ship its own UI translations yet ([#1423](https://github.com/thinkrail/thinkrail/issues/1423)).
 
 Read this before you install anything: the listings are automatic and nobody reviews them, and an extension runs code on your machine and in the app. Same deal as any npm package.
 
@@ -133,9 +133,9 @@ Thanks to everyone who sent PRs, and welcome to first-time contributors [@mayuri
 
 ## Try it
 
-Grab the desktop app below, or see the rest of what ThinkRail does on [**our main webpage**](https://thinkrail.ai/?utm_source=blog&utm_medium=organic-social&utm_campaign=release-0-5-0). The full list of changes is in the [**v0.5.0 release notes**](https://github.com/JetBrains/thinkrail/releases/tag/v0.5.0).
+Grab the desktop app below, or see the rest of what ThinkRail does on [**our main webpage**](https://thinkrail.ai/?utm_source=blog&utm_medium=organic-social&utm_campaign=release-0-5-0). The full list of changes is in the [**v0.5.0 release notes**](https://github.com/thinkrail/thinkrail/releases/tag/v0.5.0).
 
-Find us on social media platforms: [**X/Twitter**](https://x.com/ThinkRailAI), [**YouTube**](https://www.youtube.com/@ThinkRailAI), and [**TikTok**](https://www.tiktok.com/@thinkrail). You can also browse [**our GitHub repository**](https://github.com/JetBrains/thinkrail), take [**our survey**](https://forms.gle/es1ksqAax6hnDWCP8), and join [**our Discord server**](https://thinkrail.ai/discord) to say “hi!” and let us know what you think. Your feedback is greatly appreciated.
+Find us on social media platforms: [**X/Twitter**](https://x.com/ThinkRailAI), [**YouTube**](https://www.youtube.com/@ThinkRailAI), and [**TikTok**](https://www.tiktok.com/@thinkrail). You can also browse [**our GitHub repository**](https://github.com/thinkrail/thinkrail), take [**our survey**](https://forms.gle/es1ksqAax6hnDWCP8), and join [**our Discord server**](https://thinkrail.ai/discord) to say “hi!” and let us know what you think. Your feedback is greatly appreciated.
 
 Happy developing!
 ------

@@ -85,7 +85,7 @@ export default function ImageView({
 			data-testid="image-view"
 			className="flex h-full min-h-0 flex-col bg-container-workspace-bg"
 		>
-			<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8">
+			<div className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-8">
 				<IconButton
 					icon={Fit}
 					label={t("viewer.image.fit")}
@@ -94,7 +94,7 @@ export default function ImageView({
 				/>
 				<Button
 					variant="ghost"
-					size="m"
+					size="s"
 					aria-label={t("viewer.image.actualSize")}
 					data-testid="image-actual-size"
 					onClick={() => updateView("zoom", 1)}

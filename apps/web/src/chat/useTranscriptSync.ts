@@ -60,6 +60,28 @@ export async function synchronizeTranscript(
 	return result.summary.isStreaming ? "crossed-streaming" : "crossed-idle";
 }
 
+type TranscriptSyncOutcome = Awaited<ReturnType<typeof synchronizeTranscript>>;
+
+const inFlightSyncs = new Map<string, Promise<TranscriptSyncOutcome>>();
+
+export function sharedSynchronizeTranscript(
+	input: TranscriptSyncInput,
+	deps: TranscriptSyncDependencies = transcriptSyncDependencies,
+): Promise<TranscriptSyncOutcome> {
+	const key = [
+		input.workspaceId,
+		input.sessionId,
+		input.connectionGeneration,
+		input.expectedEventRevision,
+		input.reason,
+	].join("\u0000");
+	const running = inFlightSyncs.get(key);
+	if (running) return running;
+	const started = synchronizeTranscript(input, deps).finally(() => inFlightSyncs.delete(key));
+	inFlightSyncs.set(key, started);
+	return started;
+}
+
 const TRANSCRIPT_SYNC_RETRY_DELAYS = [500, 1_500] as const;
 
 export function transcriptSyncRetryDelay(failureCount: number): number | null {
@@ -121,7 +143,7 @@ export function useTranscriptSync({
 		let current = true;
 		let retryTimer: ReturnType<typeof setTimeout> | undefined;
 		const expectedEventRevision = runtime.eventRevision;
-		void synchronizeTranscript({
+		void sharedSynchronizeTranscript({
 			workspaceId,
 			sessionId,
 			expectedEventRevision,

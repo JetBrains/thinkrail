@@ -107,6 +107,13 @@ export function useOptionalResourceHost(): ResourceHost | null {
 	return useContext(ResourceHostContext);
 }
 
+export function useExtensionResourceHost() {
+	const host = useOptionalResourceHost();
+	if (!host) return null;
+	const { markdown, openFile, openComparison } = host;
+	return { markdown, openFile, openComparison };
+}
+
 export function useResourceHost(): ResourceHost {
 	const host = useContext(ResourceHostContext);
 	if (!host) throw new Error("Resource renderers need a ResourceHostProvider");

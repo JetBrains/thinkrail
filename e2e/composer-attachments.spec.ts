@@ -9,7 +9,7 @@ import {
 	type HelperProcess,
 	readNativeClipboard,
 } from "../apps/desktop/src/nativeClipboard";
-import { createWorkspaceViaDialog, openFixtureProject } from "./fixtures/app";
+import { createWorkspaceViaDialog, keepComposerFull, openFixtureProject } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 
@@ -235,6 +235,7 @@ async function pasteEmptied(page: Page, announced: string[]) {
 test("the paperclip attaches an image and a PDF; Send copies only the PDF into the worktree and lists its path", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	const workspace = await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
@@ -278,6 +279,7 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 test("the chips are one Tab stop between the field and the model picker; arrows walk them and Delete/Backspace remove them", async ({
 	page,
 }) => {
+	await keepComposerFull(page);
 	await openChatComposer(page);
 	const input = page.getByTestId("chat-input");
 	const picker = page.getByTestId("model-selector");
@@ -761,6 +763,35 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	await expect(chatTabs(page).last()).toHaveAttribute("data-active", "true");
 	await expect(input).toHaveValue("");
 	await expect(image).toHaveCount(0);
+});
+
+test("@ drills into folders and inserts only the picked path, preserving literal @ signs", async ({
+	page,
+}) => {
+	const workspace = await openChatComposer(page);
+	const dir = join(workspace.worktreePath, "@docs");
+	mkdirSync(dir);
+	writeFileSync(join(dir, "@plan.md"), "plan");
+	const input = page.getByTestId("chat-input");
+	const items = page.getByTestId("mention-item");
+	await input.fill("Ask @me about @@do");
+	await items.filter({ hasText: "@docs" }).click();
+	await expect(input).toHaveValue("Ask @me about @@docs/");
+	await expect(items.filter({ hasText: "@docs/@plan.md" })).toBeVisible();
+	await input.press("Tab");
+	await expect(input).toHaveValue("Ask @me about @docs/@plan.md ");
+	await expect(page.getByTestId("mention-menu")).toHaveCount(0);
+});
+
+test("@ preserves a picked filename starting with whitespace through send", async ({ page }) => {
+	const workspace = await openChatComposer(page);
+	writeFileSync(join(workspace.worktreePath, " plan.md"), "plan");
+	const input = page.getByTestId("chat-input");
+	await input.fill("@");
+	await page.getByTestId("mention-item").filter({ hasText: "plan.md" }).click();
+	await expect(input).toHaveValue("./ plan.md ");
+	await input.press("Enter");
+	await expect(lastUserMessage(page)).toContainText(/\.\/ plan\.md/);
 });
 
 test("while a slow copy holds the draft, recall and @-mention keys leave it alone and Esc gives back exactly what was held", async ({

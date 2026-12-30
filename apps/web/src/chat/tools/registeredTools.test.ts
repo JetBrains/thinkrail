@@ -1,9 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
 import { currentTranslator } from "@thinkrail/locales/react";
+import { type ResourceHost, ResourceHostProvider } from "@thinkrail/resource-renderers";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { registerWebExtensions } from "@/extensions";
+import { Markdown } from "../Markdown";
+import { ToolCallPreview } from "../ToolCallPreview";
 import {
 	DefaultToolRenderer,
 	getToolRenderer,
@@ -61,9 +64,30 @@ function props(
 	};
 }
 
+const resourceHost: ResourceHost = {
+	markdown: Markdown,
+	code: {
+		languages: [],
+		languageId: () => null,
+		pierreTheme: { name: "test", appearance: "dark", style: {} },
+		editorTheme: () => ({ rules: [], colors: {} }),
+	},
+	bytesUrl: () => "",
+	openFile: () => {},
+	openComparison: () => {},
+	readFile: async () => ({ content: "" }),
+	subscribeFileChanges: () => () => {},
+	FileReview: () => null,
+	ReviewSend: () => null,
+};
+
 function renderTool(toolName: string, args: Record<string, unknown>, result: unknown): string {
 	return renderToStaticMarkup(
-		createElement(getToolRenderer(toolName), props(toolName, args, result)),
+		createElement(
+			ResourceHostProvider,
+			{ value: resourceHost },
+			createElement(ToolCallPreview, props(toolName, args, result)),
+		),
 	);
 }
 
@@ -278,6 +302,37 @@ describe("intentional bundled tool renderers", () => {
 		expect(local).toContain('data-path="module-a/SPEC.md"');
 		expect(foreign).not.toContain('data-testid="tool-file-link"');
 		expect(foreign).toContain("/tmp/video.mp4");
+	});
+
+	it("folds long web results with the chat threshold, ignoring a trailing newline", () => {
+		const renderLines = (count: number) =>
+			renderTool(
+				"web_search",
+				{ query: "test" },
+				{
+					content: [{ type: "text", text: "answer\n".repeat(count) }],
+				},
+			);
+		expect(renderLines(24)).not.toContain('data-testid="collapsible-toggle"');
+		expect(renderLines(25)).toContain('data-testid="collapsible-toggle"');
+	});
+
+	it("keeps text readable and local paths inert without host renderers", () => {
+		const html = renderToStaticMarkup(
+			createElement(
+				getToolRenderer("fetch_content"),
+				props(
+					"fetch_content",
+					{ url: "video.mp4" },
+					{
+						content: [{ type: "text", text: "# Transcript" }],
+					},
+				),
+			),
+		);
+		expect(html).toContain("# Transcript");
+		expect(html).toContain("video.mp4");
+		expect(html).not.toContain('data-testid="tool-file-link"');
 	});
 
 	it("renders search and stored web content as Markdown with safe external links", () => {

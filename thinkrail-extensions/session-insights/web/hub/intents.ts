@@ -1,5 +1,5 @@
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import type { Translator } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/extension-sdk/i18n";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { ComparedSession, ScopeKind } from "../load";
 import type { SessionJump } from "../session/navigation";
 import { SECTIONS, type Section, type SessionViewState } from "../session/viewState";

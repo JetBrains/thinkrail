@@ -122,7 +122,7 @@ export function SettingsFileIssues({
 }) {
 	if (issues.length === 0) return null;
 	return (
-		<div className="flex flex-col gap-4 py-12">
+		<div className="flex flex-col gap-4 py-settings-row-inset">
 			{issues.map((issue) => (
 				<SettingsFileIssue key={issue.fileName} issue={issue} testIdPrefix={testIdPrefix} />
 			))}

@@ -274,3 +274,23 @@ describe("the badge store", () => {
 		expect(badges.snapshot([target("p1")])).toEqual([{ count: 1 }]);
 	});
 });
+
+test("a replacement under the same panel id gets a fresh query and ignores the old reply", async () => {
+	const { world, asks, badges, answer } = harness();
+	const old = badges.subscribe([target("p1")], () => {});
+	old();
+	const next = {
+		...hub,
+		declaration: declaration({
+			badge: { query: "new.count", label: "sessionInsights.panel.badge" },
+		}),
+	};
+	world.openable = [next];
+	const targets = [target("p1", next)];
+	const stop = badges.subscribe(targets, () => {});
+	expect(asks[1]?.params.method).toBe("new.count");
+	await answer(1, { count: 3 });
+	await answer(0, { count: 99 });
+	expect(badges.snapshot(targets)).toEqual([{ count: 3 }]);
+	stop();
+});

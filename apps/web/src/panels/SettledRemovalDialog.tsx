@@ -103,12 +103,7 @@ function SettledRemovalReview({ projectId }: { projectId: string | null }) {
 
 	return (
 		<Dialog open onOpenChange={(open) => (open ? undefined : close())}>
-			<DialogContent
-				role="alertdialog"
-				className="max-w-[28rem]"
-				hideClose
-				data-testid="settled-removal-dialog"
-			>
+			<DialogContent role="alertdialog" hideClose data-testid="settled-removal-dialog">
 				<DialogHeader>
 					<DialogTitle>{t("panels.settledRemoval.title")}</DialogTitle>
 					<DialogDescription>

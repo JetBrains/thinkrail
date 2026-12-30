@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { TurnSummary } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { SOURCES } from "../fixtures.test";
 import { summary } from "../timeline/fixtures.test";
 import { llm, sampleEvents, T0, tool, turn } from "../trace/events.test";

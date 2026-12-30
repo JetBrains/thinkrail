@@ -60,7 +60,7 @@ test("Central is not installed: the card asks for the host install, and Recheck 
 
 		const guidance = page.getByTestId("jetbrains-needs-install");
 		await expect(guidance).toBeVisible();
-		await expect(guidance).toContainText("central-cli.labs.jb.gg");
+		await expect(guidance).toContainText("download.jetbrains.com/air-cli");
 		await expect(page.getByTestId("jetbrains-connect")).toHaveCount(0);
 		await card.scrollIntoViewIfNeeded();
 		await shot(page.getByTestId("settings-dialog"), GROUP, "00-providers-panel");
@@ -86,7 +86,7 @@ test("Central is installed but signed out: the card offers Sign in, never Connec
 	await reprobeCentralStatus(page);
 
 	await expect(signedOutNotice(page)).toBeVisible({ timeout: 15_000 });
-	await expect(signedOutNotice(page)).toContainText("Central is signed out");
+	await expect(signedOutNotice(page)).toContainText("Air CLI is signed out");
 	await expect(page.getByTestId("jetbrains-ready")).toHaveCount(0);
 	await expect(page.getByTestId("jetbrains-connect")).toHaveCount(0);
 	await expect(page.getByTestId("jetbrains-signin")).toHaveCount(1);
@@ -120,7 +120,7 @@ test("a configured stopped proxy offers Start proxy and returns to Connected", a
 	await reprobeCentralStatus(page);
 
 	await expect(page.getByTestId("jetbrains-proxy-stopped")).toContainText(
-		"Central's proxy is not running",
+		"The Air CLI proxy is not running",
 	);
 	await expect(page.getByTestId("jetbrains-start-proxy")).toHaveCount(1);
 	await expect(page.getByTestId("jetbrains-signin")).toHaveCount(0);
@@ -131,7 +131,7 @@ test("a configured stopped proxy offers Start proxy and returns to Connected", a
 	await page.getByTestId("jetbrains-start-proxy").click();
 	await expect(page.getByTestId("jetbrains-connected")).toBeVisible({ timeout: 15_000 });
 	await expect(page.getByTestId("jetbrains-disconnect")).toBeVisible();
-	expect(centralInvocationCount("proxy start --ensure-updated")).toBe(1);
+	expect(centralInvocationCount("gateway start --ensure-updated")).toBe(1);
 	await shot(card, GROUP, "06-proxy-started");
 
 	await page.getByTestId("jetbrains-disconnect").click();
@@ -152,7 +152,7 @@ test("a sign-in launch that dies falls back to the command to run on the host", 
 	await page.getByTestId("jetbrains-signin").click();
 	const failed = page.getByTestId("jetbrains-login-failed");
 	await expect(failed).toBeVisible({ timeout: 30_000 });
-	await expect(failed).toContainText("couldn't launch Central sign-in");
+	await expect(failed).toContainText("couldn't launch Air CLI sign-in");
 	await expect(failed.getByTestId("jetbrains-copy-cmd")).toHaveCount(1);
 	await expect(page.getByTestId("jetbrains-login-launched")).toHaveCount(0);
 	await shot(card, GROUP, "13-signin-launch-failed");
@@ -209,7 +209,7 @@ test("Central is uninstalled while connected: models are withdrawn, the artifact
 	const card = await openProviders(page);
 	await waitForCentralState(page, "configured");
 	await expect(page.getByTestId("jetbrains-connected")).toBeVisible();
-	expect(centralInvocationCount("add pi")).toBe(1);
+	expect(centralInvocationCount("agents add pi")).toBe(1);
 	await shot(card, GROUP, "08-reinstalled-repairs");
 
 	await closeSettings(page);
@@ -230,17 +230,17 @@ test("PI is disconnected: in-app Disconnect and `central remove pi` on the host 
 	await waitForCentralState(page, "supported");
 	await expect(page.getByTestId("jetbrains-ready")).toBeVisible();
 	expect(existsSync(E2E_CENTRAL_ARTIFACT)).toBe(false);
-	expect(centralInvocationCount("remove pi")).toBe(1);
+	expect(centralInvocationCount("agents remove pi")).toBe(1);
 	await shot(card, GROUP, "09-disconnected-in-app");
 
 	await connectCentral(page);
 	await waitForCentralState(page, "configured");
 
-	runCentralOnHost("remove", "pi");
+	runCentralOnHost("agents", "remove", "pi");
 	await waitForCentralState(page, "supported");
 	await expect(page.getByTestId("jetbrains-connect")).toBeVisible();
 	expect(existsSync(E2E_CENTRAL_ARTIFACT)).toBe(false);
-	expect(centralInvocationCount("remove pi")).toBe(2);
+	expect(centralInvocationCount("agents remove pi")).toBe(2);
 	await shot(card, GROUP, "10-pi-removed-on-host");
 	assertOnlyReviewedArgv();
 });
