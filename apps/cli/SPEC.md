@@ -236,7 +236,9 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   linux-x64 and crashed cross-target bytecode builds at launch (oven-sh/bun#18416). The runtime that reads
   the bytecode is the Bun that wrote it, so a version mismatch cannot silently disable it. Bun 1.4.3
   also optimizes bytecode at build time; if a build aborts there (oven-sh/bun#44926), add
-  `--no-optimize-bytecode`. Minification is not applied: it renames identifiers that stack frames and
+  `--no-optimize-bytecode`. `--trim` (Bun 1.5.0) is not used: it cut the darwin-arm64 binary from 288 MB to
+  220 MB at the same startup time, but Bun marks it experimental, and an API it wrongly removes fails only
+  at runtime, for example in a user's extension. Minification is not applied: it renames identifiers that stack frames and
   `constructor.name` checks read.
 - Cross-compile with `--target=bun-darwin-arm64|bun-linux-x64|bun-windows-x64|…`; each bundles that
   platform's matching `bun-pty` lib. The binary is platform-specific and self-extracts a few MB on first run.

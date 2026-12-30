@@ -10,7 +10,7 @@ import {
 import { basename, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-const repo = "JetBrains/thinkrail";
+const repo = "thinkrail/thinkrail";
 const feed = "desktop-updates";
 const targets = ["macos-arm64", "macos-x64", "win-x64", "linux-x64", "linux-arm64"];
 const part = "(?:0|[1-9][0-9]*)";

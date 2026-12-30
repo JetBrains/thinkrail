@@ -77,7 +77,7 @@ this module never spawns npm or git itself.
   Bun's module registry keeps a path's first evaluation, so a rewritten extension file is seen only at a
   new path; tests give each extension body its own file name. Such a test fails alone but may pass in the
   package run, where an earlier file's dynamic import makes jiti's `moduleCache: false` eviction work
-  (Bun 1.4.4). The binary and desktop bundle are unaffected: pi's embedded-modules loader never imports
+  (seen on Bun 1.4.4). The binary and desktop bundle are unaffected: pi's embedded-modules loader never imports
   natively.
 - `catalog.ts` — `listPiPackageCatalog(options)`: rows are seeded from `listConfiguredPackages()`, one per
   declaration — a declaration with no install on disk is a row without `installedPath` (the UI's **Not

@@ -1,10 +1,11 @@
+import { LATEST_DOWNLOAD_URL } from "./repository";
+
 const installScriptUrls = {
 	sh: "https://install.thinkrail.ai",
 	powershell: "https://install.thinkrail.ai/install.ps1",
 } as const;
 
-const releaseDownloadBase = "https://github.com/JetBrains/thinkrail/releases/latest/download";
-const desktopDownload = (asset: string) => `${releaseDownloadBase}/${asset}`;
+const desktopDownload = (asset: string) => `${LATEST_DOWNLOAD_URL}/${asset}`;
 const unix = `curl -fsSL ${installScriptUrls.sh} | bash`;
 const powershell = `irm ${installScriptUrls.powershell} | iex`;
 
