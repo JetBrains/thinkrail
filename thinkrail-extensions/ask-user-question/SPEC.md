@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Ask user question extension
 parent: module-thinkrail-extensions
-depends-on: [module-ui, module-extension-api, module-resource-renderers, module-locales, module-contracts]
+depends-on: [module-extension-sdk, module-pi-ask-user-question]
 references: [module-pi-ask-user-question, submodule-web-chat, submodule-server-agent]
 ---
 
@@ -56,7 +56,7 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
   (output tokens and a tool call each), not rendering, which is lazy. Markdown previews, mermaid included,
   stay either way (unconfirmed with the user: mermaid is text, so the switch leaves it on). `checkFile` is the host's
   `session.workspaceFiles.check`. The server half has no named exports; it imports only
-  `extension-api/server` and its pi package. The package's deferral ack `{ kind: "ack" }` is the host's pending marker — a test pins it.
+  `extension-sdk/server` and its pi package. The package's deferral ack `{ kind: "ack" }` is the host's pending marker — a test pins it.
 - `@thinkrail/ext-ask-user-question/web` default-exports a `defineWebExtension` descriptor that registers
   `AskUserQuestionCard` for `ask_user_question` with `{ chrome: "bare", interactive: true, dock: true }`, titles
   itself (the Settings → Keyboard section) and declares its keys (`keys.ts`): `commands` local to the scope
@@ -64,14 +64,14 @@ client of that contract ([[module-extension-api]]) and is deletable without a co
   skip `Shift+Escape`, rebindable and matched by physical key through `useLocalKeys` — and `shortcuts` for the
   locked keys (arrows, Enter, Space, Home/End, PgUp/PgDn, Esc, the field and compare keys). Nothing is exported by
   name: the plan page reaches the card through the tool registry, as the chat does.
-- The card imports `extension-api/web`, the package's argument/result **types** (type-only, from
+- The card imports `extension-sdk/web`, the package's argument/result **types** (type-only, from
   `@thinkrail/pi-ask-user-question/core`; a value import of the pi package stays forbidden in browser code,
   so the result guard `readAskUserQuestionResult` and the answer model in `web/state.ts` are the card's own),
-  `@thinkrail/ui` (`attention-line`, `button`, `dialog`, `dropdown-menu`, `focus`, `keyboard`, `keycaps`,
+  `@thinkrail/extension-sdk/ui` (`attention-line`, `button`, `dialog`, `dropdown-menu`, `focus`, `keyboard`, `keycaps`,
   `local-keys`, `textarea`, `toolbar`, `utils`),
-  `@thinkrail/resource-renderers` (`useOptionalResourceHost` for the host's Markdown — mermaid included —,
+  `@thinkrail/extension-sdk/resources` (`useOptionalResourceHost` for the host's Markdown — mermaid included —,
   `FramedResourcePreview` + `useResourceScope` for file previews, and `ResourcePreview` + `HtmlViewportSwitch`
-  for the compare overlay), `@thinkrail/locales` (types) and `/react`, React and Remix Icon. It never imports
+  for the compare overlay), `@thinkrail/extension-sdk/i18n`, React and Remix Icon. It never imports
   the visualize extension: previews keep working with visualize switched off.
 - It never reaches app or host internals. Everything it needs from the chat arrives in
   `ToolRenderProps.interaction` ([[module-extension-api]]):
@@ -186,14 +186,14 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   overlay on it. Each file gets its own frame (keyed by its path), so one
   option's scroll offset or renderer never carries over to the next. Keys from inside a preview region or
   its portaled dialog never page or skip the questionnaire. The frame's compact toolbar is the one
-  `@thinkrail/ui/toolbar` exception here (wrapped in `ToolbarRoving` `false`): Open in tab and Full screen stay two
+  `@thinkrail/extension-sdk/ui/toolbar` exception here (wrapped in `ToolbarRoving` `false`): Open in tab and Full screen stay two
   explicit Tab stops like every control of the card, and ←/→ on them stay as inert as any key in the
   preview region rather than becoming a second arrow model inside the card's; the Full screen dialog
   keeps the full chrome's roving toolbar. Without a resource host a
   file preview degrades to its path and an Open file link; the plan page provides the session's resource
   scope and `onOpenFile` so previews render there as in chat. A picked file preview is echoed as its path.
   The 240 px fold, the 380 px pane and the 8-line field cap are unconfirmed starting values.
-- The compare item strip uses `@thinkrail/ui/toolbar` for one Tab stop and arrow/Home/End focus
+- The compare item strip uses `@thinkrail/extension-sdk/ui/toolbar` for one Tab stop and arrow/Home/End focus
   navigation without changing the displayed item; activation remains Enter/Space or click. A pane's file
   toolbar (its title, Open in browser, Choose) does not rove (`ToolbarRoving` `false`), so ←/→ pressed
   there still reach the body and flip.
@@ -334,7 +334,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   empty checkbox instead of putting the caret in the field.
   **The card reveals the focus it moves.** Every focus it moves itself — ↑/↓, Home/End, ←/→ on Skip and
   the primary button, a field parking on its row, `i` into a frame, the compare overlay closing onto a row,
-  the stub's focus request — goes through `focusAndReveal` (`@thinkrail/ui/focus`, which the chat and shell
+  the stub's focus request — goes through `focusAndReveal` (`@thinkrail/extension-sdk/ui/focus`, which the chat and shell
   use for the same target): focus with `preventScroll`, then
   move only the nearest ancestor that actually scrolls (the dock body; inline, the plan page's scroller) just
   enough (block "nearest", the focus ring included) for the control to be fully visible. Not
@@ -342,7 +342,7 @@ Registered `"bare"`: the card owns its full-width frame and never folds. Behavio
   first focus claim and a page change focus in place: the body is at its top then. **The selected tab
   stays in view:** a page change (←/→, Home/End, a chip click, Next), in the frame that focuses the page,
   and the strip's mount (a remount restoring a cached page) move only the horizontally scrolling tab strip
-  just enough to show the selected chip (`revealActiveTab` over `@thinkrail/ui/focus`'s
+  just enough to show the selected chip (`revealActiveTab` over `@thinkrail/extension-sdk/ui/focus`'s
   `revealHorizontally`), never the transcript or the page; before 2026-11-20 a narrow dock left the open
   question's chip past the strip's edge. Until 2026-11-17 every
   such focus used `preventScroll` alone, so ↓ walked below the edge of a capped dock.

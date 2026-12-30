@@ -123,6 +123,12 @@ test("Settings → Extensions lists the web-only Hint mode after the host's exte
 	const details = await openExtensionDetails(page, WEB_ONLY);
 	await expect(details.locator('[data-testid^="extension-add-"]')).toHaveCount(0);
 	await expect(details.getByTestId("extension-details-builtin")).toBeVisible();
+	await expect(details.getByTestId("extension-details-reads")).toHaveCount(0);
+	await backToExtensions(page);
+	const insights = await openExtensionDetails(page, "session-insights");
+	await expect(insights.getByTestId("extension-details-reads")).toContainText(
+		"Your past chats in every project on this machine",
+	);
 	await backToExtensions(page);
 	const toggle = row.getByTestId(`extension-toggle-${WEB_ONLY}`);
 	await expect(toggle).toHaveAttribute("aria-checked", "true");

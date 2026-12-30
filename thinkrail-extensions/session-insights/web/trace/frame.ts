@@ -54,6 +54,24 @@ export function densityAnchor(
 	return { row: Math.max(0, Math.round(scrollTop / rowHeight)), align: "start" };
 }
 
+/** Where a list's own scrolls left `scroller`; one they have not scrolled yet, a remounted list's, is at 0. */
+export interface ListPosition {
+	scroller: HTMLElement | null;
+	top: number;
+}
+
+/** `scroller` where it stands now: what a scroll owed from here on may move. */
+export function listPosition(scroller: HTMLElement | null): ListPosition {
+	return { scroller, top: scroller?.scrollTop ?? 0 };
+}
+
+/** Whether the reader scrolled `scroller` away from `left`; the browser clamping a shorter list is no move. */
+function readerMoved(scroller: HTMLElement, left: ListPosition): boolean {
+	const most = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+	const top = left.scroller === scroller ? left.top : 0;
+	return Math.abs(scroller.scrollTop - Math.min(top, most)) >= 1;
+}
+
 /** Frames a scroll to a row is retried while the list lays out (about a second). */
 const SCROLL_TRIES = 60;
 
@@ -62,25 +80,41 @@ export interface RowReveal extends RowAnchor {
 	/** The list's row count: the scroll waits until they have laid out and the scroller scrolls. */
 	rows: number;
 	rowHeight: number;
+	/** Where the list stood when the scroll came to be owed; kept current as the reveal scrolls it. */
+	left: ListPosition;
 	scrollTo: (top: number) => void;
 	onSettled: () => void;
 }
 
 /**
  * Scrolls a virtualized list to `row` once its rows have laid out, then retries each frame, centring,
- * until all of the row shows; settles once it shows, when it already showed, or after about a second.
- * Returns the cancel.
+ * until all of the row shows; settles once it shows, when it already showed, once the reader has scrolled
+ * the list, or after about a second. Returns the cancel.
  */
 export function revealRow(reveal: RowReveal): () => void {
-	const { scroller, rows, row, rowHeight, align, scrollTo, onSettled } = reveal;
+	const { scroller, rows, row, rowHeight, align, left, scrollTo, onSettled } = reveal;
 	let frame = 0;
 	let tries = 0;
 	let attempted = false;
+	const cancel = () => {
+		cancelAnimationFrame(frame);
+		scroller?.removeEventListener("scroll", yieldToReader);
+	};
+	const settle = () => {
+		cancel();
+		onSettled();
+	};
+	const yieldToReader = () => {
+		if (!scroller || !readerMoved(scroller, left)) return false;
+		settle();
+		return true;
+	};
 	const run = () => {
+		if (yieldToReader()) return;
 		const height = scroller?.clientHeight ?? 0;
 		if (scroller && height > 0 && (scroller.scrollHeight > height || rows * rowHeight <= height)) {
 			if (attempted && rowInView(row, rowHeight, scroller.scrollTop, height)) {
-				onSettled();
+				settle();
 				return;
 			}
 			const top = scrollTarget(
@@ -91,18 +125,20 @@ export function revealRow(reveal: RowReveal): () => void {
 				attempted ? "center" : align,
 			);
 			if (top === null && !attempted && align !== "start") {
-				onSettled();
+				settle();
 				return;
 			}
 			attempted = true;
 			if (top !== null) scrollTo(top);
+			Object.assign(left, listPosition(scroller));
 		}
 		tries += 1;
 		if (tries < SCROLL_TRIES) frame = requestAnimationFrame(run);
-		else onSettled();
+		else settle();
 	};
+	scroller?.addEventListener("scroll", yieldToReader, { passive: true });
 	run();
-	return () => cancelAnimationFrame(frame);
+	return cancel;
 }
 
 /** Narrower spans than this draw as a 1px tick; group rows merge their children per pixel. */

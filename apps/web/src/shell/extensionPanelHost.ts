@@ -7,7 +7,7 @@ import type {
 	PanelToolCall,
 } from "@thinkrail/extension-api/web";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { extensionPanels, type RegisteredPanel } from "../extensions";
+import { extensionPanels, type RegisteredPanel, useExtensionPanels } from "../extensions";
 import { extensionParamsKey, layoutResourceIdentity, tupleKey } from "../lib";
 import { enterDefaultWorkspace } from "../panels/defaultWorkspace";
 import {
@@ -15,9 +15,15 @@ import {
 	type ExtensionTab,
 	selectContextRepoProject,
 	selectLayoutIdentityPlacement,
+	selectSupportsInstalledExtensions,
 	useAppStore,
 } from "../store";
-import { getTransport, RequestError, supportsExtensionQuery } from "../transport";
+import {
+	getTransport,
+	RequestError,
+	refreshExtensionCatalog,
+	supportsExtensionQuery,
+} from "../transport";
 import { hideAllPanels } from "./chordActions";
 import { paletteNavigator } from "./paletteNavigation";
 import { panelIntentKey, panelIntents } from "./panelIntents";
@@ -155,12 +161,14 @@ export function cachedExtensionCatalog(
 
 export type ExtensionCatalogRead = readonly ExtensionCatalogEntry[] | "loading" | "failed";
 
-/** The host's extension catalog, read once per connection generation while `enabled`. */
+/** Only v130 needs a separate read. Newer hosts push changes through the store catalog. */
 export function useExtensionCatalog(enabled: boolean): {
 	read: ExtensionCatalogRead;
 	retry: () => void;
 } {
 	const status = useAppStore((state) => state.status);
+	const shared = useAppStore(selectSupportsInstalledExtensions);
+	const catalog = useAppStore((state) => state.extensionCatalog);
 	const generation = useAppStore((state) => state.connectionGeneration);
 	const [attempt, setAttempt] = useState(0);
 	const [result, setResult] = useState<{
@@ -169,7 +177,7 @@ export function useExtensionCatalog(enabled: boolean): {
 		value: readonly ExtensionCatalogEntry[] | "failed";
 	} | null>(null);
 	useEffect(() => {
-		if (!enabled || status !== "connected" || generation === 0) return;
+		if (shared || !enabled || status !== "connected" || generation === 0) return;
 		let current = true;
 		readExtensionCatalog(generation).then(
 			(entries) => {
@@ -182,7 +190,8 @@ export function useExtensionCatalog(enabled: boolean): {
 		return () => {
 			current = false;
 		};
-	}, [attempt, enabled, generation, status]);
+	}, [attempt, enabled, generation, status, shared]);
+	if (shared) return { read: catalog, retry: () => void refreshExtensionCatalog() };
 	const read =
 		result && result.generation === generation && result.attempt === attempt
 			? result.value
@@ -213,19 +222,23 @@ export function openableExtensionPanels(input: {
 export function useOpenableExtensionPanels(): readonly RegisteredPanel[] {
 	const protocolVersion = useAppStore((state) => state.protocolVersion);
 	const disabled = useAppStore((state) => state.disabledExtensions);
+	const panels = useExtensionPanels();
 	const { read } = useExtensionCatalog(supportsExtensionQuery(protocolVersion));
 	return useMemo(
-		() => openableExtensionPanels({ disabled, protocolVersion, catalog: read }),
-		[disabled, protocolVersion, read],
+		() => openableExtensionPanels({ disabled, protocolVersion, panels, catalog: read }),
+		[disabled, protocolVersion, panels, read],
 	);
 }
 
 export function currentOpenableExtensionPanels(): readonly RegisteredPanel[] {
-	const { disabledExtensions, protocolVersion, connectionGeneration } = useAppStore.getState();
+	const state = useAppStore.getState();
+	const { disabledExtensions, protocolVersion, connectionGeneration } = state;
 	return openableExtensionPanels({
 		disabled: disabledExtensions,
 		protocolVersion,
-		catalog: cachedExtensionCatalog(connectionGeneration) ?? "loading",
+		catalog: selectSupportsInstalledExtensions(state)
+			? state.extensionCatalog
+			: (cachedExtensionCatalog(connectionGeneration) ?? "loading"),
 	});
 }
 

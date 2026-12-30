@@ -1,6 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { activeWorktreeRow, openWorkspaceChat, pressPlatformShortcut } from "./fixtures/app";
+import {
+	activeWorktreeRow,
+	keysPattern,
+	openWorkspaceChat,
+	pressPlatformShortcut,
+} from "./fixtures/app";
 
 async function ask(page: Page, prompt: string): Promise<void> {
 	await openWorkspaceChat(page);
@@ -10,6 +15,11 @@ async function ask(page: Page, prompt: string): Promise<void> {
 
 function activeCard(page: Page): Locator {
 	return page.locator('[data-testid="ask-user-question"][data-tone="active"]').first();
+}
+
+async function expectSkipShortcut(page: Page, card: Locator) {
+	const skip = await keysPattern(page, ["⇧Esc skip"], ["Shift\\+Esc skip"]);
+	await expect(card.getByTestId("ask-shortcuts")).toContainText(skip);
 }
 
 function answeredRecord(page: Page): Locator {
@@ -236,6 +246,8 @@ test("freeform: a typed answer via 'Type your own answer' resolves the tool", {
 	await expect(custom).toBeVisible();
 	await expect(card.getByTestId("ask-option").first()).toBeFocused();
 	await page.keyboard.press("ArrowUp");
+	await expect(card.getByTestId("ask-skip")).toBeFocused();
+	await page.keyboard.press("ArrowUp");
 	await expect(custom).toBeFocused();
 	await expect(card.getByTestId("ask-custom-row")).toHaveAttribute("data-selected", "false");
 	await page.keyboard.type("my-own-e2e-answer");
@@ -259,7 +271,7 @@ test("skip: declining resolves the tool as a skipped record", { tag: "@agent" },
 	const card = activeCard(page);
 	await expect(card).toBeVisible({ timeout: 90_000 });
 	await expect(card.getByTestId("ask-option").first()).toBeFocused();
-	await expect(card.getByTestId("ask-shortcuts")).toContainText("Shift+Esc skip");
+	await expectSkipShortcut(page, card);
 
 	await page.keyboard.press("Shift+Escape");
 
@@ -327,7 +339,7 @@ test("multi-question: page arrows, Space-to-note, Enter picks and the platform c
 	await page.keyboard.press("Enter");
 	await expect(noteToggle).toBeFocused();
 	await expect(card.getByTestId("ask-shortcuts")).toContainText("Space note");
-	await expect(card.getByTestId("ask-shortcuts")).toContainText("Shift+Esc skip");
+	await expectSkipShortcut(page, card);
 	await expect(card.getByTestId("ask-shortcuts")).toContainText("←→ questions");
 
 	await expect(card.getByTestId("ask-submit")).toHaveCount(0);

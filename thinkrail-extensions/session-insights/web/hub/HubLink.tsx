@@ -1,7 +1,7 @@
 import { RiArrowRightSLine, RiBarChartBoxLine } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { Button } from "@thinkrail/ui/button";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import { HUB_PANEL, type HubIntent } from "./intents";
 
 const TO_PROJECT: HubIntent = { kind: "project", view: "overview" };

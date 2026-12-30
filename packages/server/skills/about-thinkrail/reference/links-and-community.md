@@ -13,9 +13,9 @@
   - Pi philosophy, skills & desktop apps: https://thinkrail.ai/blog/thinkrail-pi-skills-and-desktop-apps/
   - GUI overview: https://thinkrail.ai/blog/gui-overview/
 - **Community extensions catalog:** https://thinkrail.ai/extensions/
-- **GitHub repository:** https://github.com/JetBrains/thinkrail
-- **Releases & changelogs:** https://github.com/JetBrains/thinkrail/releases
-- **Issues & feature requests:** https://github.com/JetBrains/thinkrail/issues
+- **GitHub repository:** https://github.com/thinkrail/thinkrail
+- **Releases & changelogs:** https://github.com/thinkrail/thinkrail/releases
+- **Issues & feature requests:** https://github.com/thinkrail/thinkrail/issues
 - **Discord community:** https://thinkrail.ai/discord
 - **Contact / feedback:** **Settings › Share feedback** inside the app, or `info@thinkrail.ai`
 
@@ -35,9 +35,9 @@ Users who also run plain `pi` in the terminal can install ThinkRail's interactiv
   **stable** and **nightly** channels and install updates in **Settings › Updates**.
 - **CLI:**
   - macOS / Linux / Git Bash:
-    `curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash`
+    `curl -fsSL https://install.thinkrail.ai | bash`
   - Windows PowerShell:
-    `powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"`
+    `powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"`
   - Supports `--channel stable|nightly` and `--version <ver>` (env vars `THINKRAIL_CHANNEL`,
     `THINKRAIL_VERSION` on Windows).
   - Run `thinkrail` (or `thinkrail ~/path/to/repo`), `thinkrail --version`, `thinkrail --help`, or
@@ -46,6 +46,6 @@ Users who also run plain `pi` in the terminal can install ThinkRail's interactiv
 ## Live check reminder
 
 For the latest release version, recent changelog entries, or new blog posts published after this
-install shipped, fetch https://github.com/JetBrains/thinkrail/releases or https://thinkrail.ai/blog/
+install shipped, fetch https://github.com/thinkrail/thinkrail/releases or https://thinkrail.ai/blog/
 when web tools are available, and tell the user that the info came from live web sources (so it may
 refer to a newer release than the one they are currently running).

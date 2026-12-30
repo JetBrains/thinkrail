@@ -1,4 +1,4 @@
-import { cn } from "@thinkrail/ui/utils";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 
 export interface BarPart {
 	key: string;

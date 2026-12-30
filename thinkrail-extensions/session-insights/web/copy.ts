@@ -1,5 +1,4 @@
-import type { MessageKey } from "@thinkrail/locales";
-import type { Translator } from "@thinkrail/locales/react";
+import type { MessageKey, Translator } from "@thinkrail/extension-sdk/i18n";
 import type {
 	FindingSeverity,
 	MetricId,

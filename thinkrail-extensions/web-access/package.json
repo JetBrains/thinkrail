@@ -5,6 +5,7 @@
 	"type": "module",
 	"exports": {
 		"./server": "./server/index.ts",
+		"./web": "./web/index.ts",
 		"./package.json": "./package.json"
 	},
 	"scripts": {
@@ -12,12 +13,15 @@
 		"typecheck": "tsc --noEmit"
 	},
 	"dependencies": {
-		"@thinkrail/extension-api": "workspace:*",
-		"pi-web-access": "0.45.0"
+		"@remixicon/react": "catalog:",
+		"pi-web-access": "0.45.0",
+		"react": "catalog:"
 	},
 	"devDependencies": {
 		"@earendil-works/pi-coding-agent": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*",
 		"@types/bun": "catalog:",
+		"@types/react": "catalog:",
 		"typescript": "catalog:"
 	},
 	"pi": {

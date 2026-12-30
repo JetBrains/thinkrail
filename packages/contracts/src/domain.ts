@@ -1753,6 +1753,8 @@ export type InstalledExtensionState = "loaded" | "failed" | "incompatible";
 
 export interface ExtensionWebHalf {
 	url: string;
+	/** Manifest API, for the web loader's contribution gates. Absent on older hosts. */
+	api?: string;
 	styles?: string;
 	shadowed?: string[];
 }
@@ -1770,6 +1772,10 @@ export interface ExtensionCatalogEntry {
 	settings?: ExtensionSettingDescriptor[];
 	/** The server half's payload version for its `extension.query` methods; absent when undeclared or before `EXTENSION_QUERY_PROTOCOL_VERSION`. */
 	apiVersion?: number;
+	/** The server half asks to read the local session history; absent when it does not, or on an older host. */
+	history?: true;
+	/** A tool of its server half publishes files to Outputs; absent when none does, or on an older host. */
+	publishes?: true;
 	kind?: ExtensionKind;
 	source?: string;
 	version?: string;
@@ -2310,6 +2316,16 @@ export const TODO_NUDGE_PREFIX = "[thinkrail:todo-nudge] ";
 
 export function isControlMessage(text: string): boolean {
 	return text.startsWith(TODO_NUDGE_PREFIX);
+}
+
+export function confirmedEditPath(details: unknown): string | undefined {
+	if (!details || typeof details !== "object" || !("patch" in details)) return undefined;
+	const { patch } = details;
+	if (typeof patch !== "string") return undefined;
+	const path = /^--- ([^\n]+)\n\+\+\+ \1\n@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.exec(patch)?.[1];
+	if (!path || hasControlCharacter(path) || /\n--- [^\n]+\n\+\+\+ [^\n]+\n@@ /.test(patch))
+		return undefined;
+	return path;
 }
 
 export const IMAGE_MAX_BASE64_BYTES = 4.5 * 1024 * 1024;

@@ -97,7 +97,11 @@ list rows. The card and roster take one `preview: ResourcePreview` from the pare
 `detail` and `onOpenChange` — so the parent reads data only for the one open preview (the module stays
 props-only); the preview opens away from the composer in the card and to the left of the roster's pane,
 clearing the list it belongs to. Built on the owned `Tooltip` (open delay, collision handling, a
-non-hoverable pass-through surface), like the island's activity preview.
+non-hoverable pass-through surface), like the island's activity preview. Over the floating card one
+`Escape` closes the preview and the card, which also cancels a pending open. The preview leaves its own
+dismissal to Radix, which restores the hover delay for the next one. The docked card and the roster have
+nothing to dismiss beneath the preview, so there `Escape` stops at it: let through, it would reach the
+shell and move focus off the row.
 
 Elapsed time is coarse (minutes) because the shared clock ticks every 30 s; it is a live row's duration,
 or a settled row's run time — a command's finish minus start, a subagent's host-reported `durationMs`
@@ -153,8 +157,9 @@ its own: the parent's popover or docked slot draws it.
   While not authoritative a staleness word (reconnecting / out of date / updating) leads the tools and
   every Stop is disabled. `highlight` marks the column its opener stands for, neutrally: a
   `border-default` top edge (only beside other columns) and a default-colour title (`data-highlighted`) —
-  no fill, so the band keeps the chat canvas (user, 2026-12: a selected fill turned a one-column band grey). `placement` (`floating` | `docked`) and `pinned` only shape the
-  tools and the test hooks; where the card sits is the parent's.
+  no fill, so the band keeps the chat canvas (user, 2026-12: a selected fill turned a one-column band grey). `placement` (`floating` | `docked`) and `pinned` shape the
+  tools and the test hooks, and `placement` also decides whether `Escape` over a row preview closes the card
+  (*Hover preview*); where the card sits is the parent's.
 - **No Stop all in the card** (decision with this design): the per-row Stop covers a glance, and
   Stop all keeps its confirmation in the Resources tool, one Open all away.
 

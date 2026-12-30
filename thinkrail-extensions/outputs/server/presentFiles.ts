@@ -1,6 +1,6 @@
 import { isAbsolute } from "node:path";
 import type { ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import type { WorkspaceFiles } from "@thinkrail/extension-api/server";
+import type { WorkspaceFiles } from "@thinkrail/extension-sdk/server";
 import { type Static, Type } from "typebox";
 
 export const PRESENT_FILES_TOOL_NAME = "present_files";
@@ -28,7 +28,7 @@ const PROMPT_SNIPPET = "Publish finished files in the artifacts folder to the us
 function promptGuidelines(artifactsDir: string): string[] {
 	return [
 		`When a file you made for the user inside \`${artifactsDir}\` is ready — a report, a document, a mockup, a diagram, data they asked for — publish it with present_files before your final message. Publish only what the user should open: never scratch work, helpers, intermediate renders, scripts or the assets a deliverable loads (for an HTML mockup, publish the page, not its images or partial versions).`,
-		`By default, save deliverables inside \`${artifactsDir}\`. If the user explicitly requested another persistent destination, keep the file there and link its actual path in your final message; do not call present_files for it or copy it just to publish it. present_files accepts only files inside \`${artifactsDir}\`.`,
+		`By default, save deliverables inside \`${artifactsDir}\`. If the user explicitly requested another persistent destination, keep the file there and link its actual path in your final message with a Markdown link like [Report](reports/report.md), not a code span; do not call present_files for it or copy it just to publish it. present_files accepts only files inside \`${artifactsDir}\`.`,
 		"A published file stays in Outputs and shows its latest version, so publish it again only when the user should look at it again.",
 	];
 }

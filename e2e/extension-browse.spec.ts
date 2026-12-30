@@ -20,7 +20,7 @@ const LISTINGS: CatalogListing[] = [
 		author: "ThinkRail",
 		api: "1.0",
 		halves: ["server", "web"],
-		repository: "https://github.com/JetBrains/thinkrail",
+		repository: "https://github.com/thinkrail/thinkrail",
 	},
 	{
 		name: "thinkrail-ext-jira",

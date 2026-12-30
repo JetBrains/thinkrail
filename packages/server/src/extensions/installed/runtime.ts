@@ -43,6 +43,7 @@ export interface InstalledServerExtension {
 	readonly extension: ServerExtension;
 	readonly entry: string;
 	readonly skillRoots: readonly string[];
+	readonly protectedTools?: ReadonlySet<string>;
 }
 
 export interface InstalledExtensionRecord {
@@ -68,6 +69,7 @@ export interface InstalledExtensionsOptions {
 	installer?: ExtensionInstaller;
 	offline?: () => boolean;
 	onChange?: () => void;
+	protectedToolNames?: () => Promise<ReadonlySet<string>>;
 	toolNames?: (
 		extension: ServerExtension,
 	) => Promise<{ tools: readonly string[]; shadowed: readonly string[] }>;
@@ -411,6 +413,8 @@ export class InstalledExtensions {
 		const entry = join(root, manifest.server);
 		try {
 			const extension = await loadServerDescriptor(entry, this.#hostDir, {
+				api: manifest.api,
+				packageJson,
 				...(this.#options.loadTimeoutMs ? { timeoutMs: this.#options.loadTimeoutMs } : {}),
 			});
 			if (extension.name !== manifest.name) {
@@ -419,12 +423,13 @@ export class InstalledExtensions {
 				);
 			}
 			const skillRoots = this.#options.skillRoots(entry, extension);
+			const protectedTools = await this.#options.protectedToolNames?.();
 			return {
 				source,
 				sourceKind: extensionSourceKind(source),
 				...base,
 				state: "loaded",
-				server: { extension, entry, skillRoots },
+				server: { extension, entry, skillRoots, ...(protectedTools ? { protectedTools } : {}) },
 			};
 		} catch (error) {
 			log.warn(`installed extension ${manifest.name} failed to load from ${source}`);

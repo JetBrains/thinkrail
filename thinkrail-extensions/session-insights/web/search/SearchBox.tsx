@@ -1,10 +1,10 @@
 import { RiCloseLine, RiSearchLine } from "@remixicon/react";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/extension-sdk/ui/popover";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { SearchFilterKey, SearchVocabulary } from "@thinkrail/pi-session-insights/core";
-import { IconButton } from "@thinkrail/ui/button";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { Popover, PopoverAnchor, PopoverContent } from "@thinkrail/ui/popover";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 import { formatCount } from "../format";
 import { FILTER_LABEL } from "./copy";
