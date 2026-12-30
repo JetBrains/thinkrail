@@ -1,4 +1,4 @@
-import { defineWebExtension } from "@thinkrail/extension-api/web";
+import { defineWebExtension } from "@thinkrail/extension-sdk/web";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { CARD_COMMANDS, CARD_SHORTCUTS } from "./keys";
 

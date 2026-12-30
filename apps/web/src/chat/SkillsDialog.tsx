@@ -255,7 +255,7 @@ export function SkillsDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent data-testid="skills-dialog" className="max-w-[640px] gap-12 p-12">
+			<DialogContent size="xl" data-testid="skills-dialog" className="gap-12 p-12">
 				<div className="flex items-center justify-between gap-8 pr-[2rem]">
 					<DialogTitle className="tr-text-ui text-text-default">
 						{t("chat.skills.title")}

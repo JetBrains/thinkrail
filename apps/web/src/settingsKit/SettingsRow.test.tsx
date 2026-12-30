@@ -58,6 +58,26 @@ test("a changed row shows a visible Changed tag and a tabbable Reset button", ()
 	expect(markup).toMatch(/data-setting-reset[^>]*>.*Reset<\/button>/);
 });
 
+test("a reserving row keeps Reset's width while unchanged, hidden, disabled and out of the walk", () => {
+	const reserved = (changed: boolean) =>
+		renderToStaticMarkup(
+			<SettingsRow
+				settingId="density"
+				label="Interface density"
+				control={<input aria-label="density" tabIndex={0} />}
+				reset={{ changed, onReset: () => {}, reserve: true }}
+			/>,
+		);
+	const unchanged = reserved(false);
+	expect(unchanged).toMatch(/<span aria-hidden="true" class="invisible"><button[^>]*disabled=""/);
+	expect(unchanged).not.toContain("data-setting-reset");
+	expect(unchanged).not.toContain("settings-reset-density");
+	expect(unchanged).not.toContain("Changed");
+	const changed = reserved(true);
+	expect(changed).not.toContain('class="invisible"');
+	expect(changed).toContain('data-testid="settings-reset-density"');
+});
+
 test("a row id other than the setting id names the walk row", () => {
 	const markup = renderToStaticMarkup(
 		<SettingsRow rowId="status" label="Status" control={<span>ok</span>} />,

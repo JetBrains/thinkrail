@@ -81,6 +81,15 @@ describe("extension panel state", () => {
 		expect(state({ disabled: ["other"] }).kind).toBe("ready");
 	});
 
+	test("an installed panel reads the row that supplied its web half, not a failed one of the same name", () => {
+		const row = { ...entry, kind: "installed" as const, web: { url: "/reports.js" } };
+		const { web: _web, apiVersion: _version, ...failed } = row;
+		const installed = { ...panel, generation: 1 };
+		const catalog = [{ ...failed, state: "failed" as const }, row];
+		expect(state({ panel: installed, catalog })).toMatchObject({ kind: "ready", entry: row });
+		expect(state({ panel: installed, catalog: catalog.slice(0, 1) }).kind).toBe("missing");
+	});
+
 	test("the catalog read decides loading, failure, and an extension the host lacks", () => {
 		expect(state({ catalog: "loading" }).kind).toBe("loading");
 		expect(state({ catalog: "failed" }).kind).toBe("failed");

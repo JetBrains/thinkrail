@@ -2,7 +2,7 @@ import type {
 	ExtensionHostServices,
 	ExtensionQuery,
 	ExtensionSessionView,
-} from "@thinkrail/extension-api/server";
+} from "@thinkrail/extension-sdk/server";
 import {
 	AlignmentCache,
 	type BuiltTrace,
@@ -166,7 +166,8 @@ export function sessionInsightsQueries(
 	let alignments: AlignmentCache | undefined;
 	let searches: SearchJobs | undefined;
 	let overviewCards: Map<string, { revision: string; cards: Promise<OverviewCards> }> | undefined;
-	const { signal } = host;
+	const { signal, history } = host;
+	if (!history) throw new Error("Session Insights requires local history");
 	signal.addEventListener(
 		"abort",
 		() => {
@@ -183,8 +184,8 @@ export function sessionInsightsQueries(
 	);
 	const sessionIndex = () => {
 		index ??= new SessionIndex({
-			sessionFiles: () => listSessionFiles(host.sessionsRoot()),
-			childTranscriptDirs: ({ sessionId, cwd }) => host.childTranscriptDirs(sessionId, cwd),
+			sessionFiles: () => listSessionFiles(history.sessionsRoot()),
+			childTranscriptDirs: ({ sessionId, cwd }) => history.childTranscriptDirs(sessionId, cwd),
 			cache: fileSummaryCache(host.dataDir),
 			onError: (error) => host.log.warn("session index refresh failed", error),
 			signal,
@@ -216,7 +217,7 @@ export function sessionInsightsQueries(
 		projects: listProjects(view),
 		place: (cwd) => view.locate(cwd),
 		status: (sessionId) => {
-			const { live, completion } = host.sessionStatus(sessionId);
+			const { live, completion } = history.sessionStatus(sessionId);
 			return { live, outcome: completion?.outcome ?? null };
 		},
 	});
@@ -231,7 +232,7 @@ export function sessionInsightsQueries(
 		const state = await sessions.ensureFresh(FRESH_BUDGET_MS);
 		const summary = sessions.summaryOf(sessionId);
 		if (!summary) return state.phase === "ready" ? null : "pending";
-		const placement = host.sessionScope({ kind: "all" }).locate(summary.cwd);
+		const placement = history.sessionScope({ kind: "all" }).locate(summary.cwd);
 		return placement
 			? {
 					file: summary.file,
@@ -285,7 +286,7 @@ export function sessionInsightsQueries(
 		const { scope, fresh } = parseSessionsListParams(params);
 		const sessions = sessionIndex();
 		const state = await sessions.ensureFresh(FRESH_BUDGET_MS, { fresh: fresh === true });
-		return buildSessionsList(listInput(sessions, host.sessionScope(scope)), state);
+		return buildSessionsList(listInput(sessions, history.sessionScope(scope)), state);
 	};
 
 	const summary: ExtensionQuery = async (params) => {
@@ -293,7 +294,7 @@ export function sessionInsightsQueries(
 		const sessions = sessionIndex();
 		const state = await sessions.ensureFresh(FRESH_BUDGET_MS);
 		return buildSessionSummary(
-			listInput(sessions, host.sessionScope({ kind: "all" })),
+			listInput(sessions, history.sessionScope({ kind: "all" })),
 			state,
 			sessionId,
 		);
@@ -328,7 +329,7 @@ export function sessionInsightsQueries(
 		const target = file ? await traceStore().locate(file, eventId) : null;
 		if (!file || !target)
 			return { apiVersion: SESSION_INSIGHTS_API_VERSION, found: false, anchor: null };
-		const located = await host.messageAnchor(file, target.anchorEntryId);
+		const located = await history.messageAnchor(file, target.anchorEntryId);
 		let chat: ChatAnchor | null = null;
 		if (located) {
 			chat = { messageIndex: located.messageIndex, anchorText: located.anchorText };
@@ -349,7 +350,7 @@ export function sessionInsightsQueries(
 			found: built !== null,
 			timeline: built
 				? await buildSessionTimeline(built, {
-						contextWindow: (provider, model) => host.contextWindow(provider, model),
+						contextWindow: (provider, model) => history.contextWindow(provider, model),
 						outside: join?.children ?? [],
 					})
 				: null,
@@ -409,10 +410,10 @@ export function sessionInsightsQueries(
 		const trace = shown ? await store.trace(shown.file) : null;
 		return shown && trace ? { ...shown, store, trace } : null;
 	};
-	const contextWindow = (provider: string, model: string) => host.contextWindow(provider, model);
+	const contextWindow = (provider: string, model: string) => history.contextWindow(provider, model);
 	/** The host's run receipts, only for a session in an open workspace (paths are that worktree's). */
 	const receipts = async (sessionId: string, removed: boolean) =>
-		removed ? [] : await host.turnReceipts(sessionId);
+		removed ? [] : await history.turnReceipts(sessionId);
 
 	const context: ExtensionQuery = async (params): Promise<SessionContextResult> => {
 		const { sessionId } = parseSessionParams(params, SESSION_CONTEXT_QUERY);
@@ -480,7 +481,7 @@ export function sessionInsightsQueries(
 
 	/** A project's statistics input over the index as it is: no revalidation is started. */
 	const projectInput = (projectId: string): StatsInput => ({
-		...listInput(sessionIndex(), host.sessionScope({ kind: "project", projectId })),
+		...listInput(sessionIndex(), history.sessionScope({ kind: "project", projectId })),
 		digests: digestStore(),
 		contextWindow,
 	});
@@ -490,7 +491,7 @@ export function sessionInsightsQueries(
 		const sessions = sessionIndex();
 		const state = await sessions.ensureFresh(FRESH_BUDGET_MS);
 		const input: StatsInput = {
-			...listInput(sessions, host.sessionScope(scope)),
+			...listInput(sessions, history.sessionScope(scope)),
 			digests: digestStore(),
 			contextWindow,
 			...(withLabels ? { labelsOf: labelLookup(await readLabels(jsonStore())) } : {}),
@@ -551,7 +552,7 @@ export function sessionInsightsQueries(
 			: { kind: "all" };
 		const findings = await buildFindingsList(
 			{
-				...listInput(sessions, host.sessionScope(scope)),
+				...listInput(sessions, history.sessionScope(scope)),
 				digests: digestStore(),
 				contextWindow,
 				store: jsonStore(),
@@ -567,7 +568,7 @@ export function sessionInsightsQueries(
 			pending: false,
 			overview: composeOverview(cards, {
 				sessionId,
-				outcome: host.sessionStatus(sessionId).completion?.outcome ?? null,
+				outcome: history.sessionStatus(sessionId).completion?.outcome ?? null,
 				findings,
 			}),
 			sources: METRIC_SOURCES,
@@ -690,7 +691,7 @@ export function sessionInsightsQueries(
 		const overview = loaded
 			? (
 					await buildSessionSummary(
-						listInput(sessions, host.sessionScope({ kind: "all" })),
+						listInput(sessions, history.sessionScope({ kind: "all" })),
 						await sessions.ensureFresh(FRESH_BUDGET_MS),
 						params.sessionId,
 					)
@@ -822,7 +823,7 @@ export function sessionInsightsQueries(
 						const receipt = receiptForTurn(await receipts(parsed.sessionId, loaded.removed), span);
 						signal.throwIfAborted();
 						if (!receipt) return null;
-						const tree = await host.turnTree(
+						const tree = await history.turnTree(
 							parsed.sessionId,
 							receipt.startedAt,
 							EXPORT_RULES.snapshot,

@@ -161,6 +161,7 @@ import {
 	selectWorkspaceSettledReason,
 	selectWorkspaceTick,
 	supportsChatResources,
+	supportsWorkspaceSettlePastAttention,
 	supportsWorkspaceSettling,
 } from "./selectors";
 
@@ -252,6 +253,11 @@ export function isFileComparison<T extends { kind: string; before?: string | und
 export type ChangesLayout = "stacked" | "single";
 export type MarkdownOutlineSide = "left" | "right";
 export type ResourcesCardEdge = "header" | "bottom";
+export const DENSITY_STOPS = [-2, -1, 0, 1, 2] as const;
+export type Density = (typeof DENSITY_STOPS)[number];
+export function isDensity(value: unknown): value is Density {
+	return DENSITY_STOPS.some((stop) => stop === value);
+}
 type FilesMode = "all" | "changed";
 export type FilesScrollView = "all" | "changedList" | "changedTree";
 export interface FilesTreeView {
@@ -494,6 +500,7 @@ export type LayoutIntent =
 	| { id: string; kind: "toggle-bottom"; workspaceId: string }
 	| { id: string; kind: "toggle-all-panels"; workspaceId: string }
 	| { id: string; kind: "hide-all-panels"; workspaceId: string };
+export type RevealOptions = { focus: false };
 export type LayoutIntentInput = LayoutIntent extends infer Intent
 	? Intent extends { id: string }
 		? Omit<Intent, "id">
@@ -538,6 +545,7 @@ export const RETIRED_SETTINGS_SECTIONS: Readonly<
 };
 
 export const CLIENT_PREFERENCE_DEFAULTS = {
+	density: 0,
 	doubleShiftSearch: true,
 	markdownOutlineSide: "right",
 	terminalCopyOnSelect: false,
@@ -545,6 +553,7 @@ export const CLIENT_PREFERENCE_DEFAULTS = {
 	resourcesCardPinned: false,
 	resourcesCardEdge: "header",
 } as const satisfies {
+	density: Density;
 	doubleShiftSearch: boolean;
 	markdownOutlineSide: MarkdownOutlineSide;
 	terminalCopyOnSelect: boolean;
@@ -1225,6 +1234,7 @@ interface AppState {
 	expandedProjectIds: Record<string, true>;
 	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
+	workspaceSettleAttentionSupported: boolean;
 	settledShelfExpanded: Record<string, true>;
 	settledShelfShown: Record<string, number>;
 	/** The open settled-removal review: one project's candidates, or every loaded project's (`null`). */
@@ -1359,6 +1369,7 @@ interface AppState {
 	diffWrapLines: boolean;
 	markdownOutlineVisible: boolean | null;
 	markdownOutlineSide: MarkdownOutlineSide;
+	density: Density;
 	defaultModel: WireModel | undefined;
 	defaultEffort: ThinkingLevel | undefined;
 	reviewModel: WireModel | undefined;
@@ -1762,10 +1773,11 @@ interface AppState {
 	setDiffWrapLines: (wrap: boolean) => void;
 	setMarkdownOutlineVisible: (visible: boolean) => void;
 	setMarkdownOutlineSide: (side: MarkdownOutlineSide) => void;
+	setDensity: (density: Density) => void;
 	applyConfig: (config: AppConfig) => void;
-	requestToolView: (workspaceId: string, tool: LayoutToolId) => void;
+	requestToolView: (workspaceId: string, tool: LayoutToolId, options?: RevealOptions) => void;
 	requestChangesView: (workspaceId: string, path: string | null, scope?: GitDiffScope) => void;
-	revealChanges: (workspaceId: string) => void;
+	revealChanges: (workspaceId: string, options?: RevealOptions) => void;
 	clearChangesRequest: () => void;
 	requestChatLocation: (req: ChatLocationRequest) => void;
 	clearChatLocation: () => void;
@@ -1951,6 +1963,7 @@ function workspaceActivationPatch(
 		| "workspaces"
 		| "sessionStateByWorkspace"
 		| "workspaceSettlingSupported"
+		| "workspaceSettleAttentionSupported"
 		| "settleIdleDays"
 		| "activeWorkspaceId"
 		| "activeWorkspaceLiveLatch"
@@ -2052,12 +2065,14 @@ function revealFilesPatch(
 	state: Pick<AppState, "layoutIntents">,
 	workspaceId: string,
 	filesMode: FilesMode,
+	options?: RevealOptions,
 ): Pick<AppState, "layoutIntents" | "filesMode"> {
 	return {
 		layoutIntents: appendLayoutIntent(state.layoutIntents, {
 			kind: "reveal-tool",
 			workspaceId,
 			tool: "files",
+			...options,
 		}),
 		filesMode,
 	};
@@ -2784,6 +2799,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	expandedProjectIds: nullProto<Record<string, true>>(),
 	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
+	workspaceSettleAttentionSupported: false,
 	settledShelfExpanded: nullProto<Record<string, true>>(),
 	settledShelfShown: nullProto<Record<string, number>>(),
 	settledRemovalReview: null,
@@ -2907,6 +2923,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	diffWrapLines: false,
 	markdownOutlineVisible: null,
 	markdownOutlineSide: CLIENT_PREFERENCE_DEFAULTS.markdownOutlineSide,
+	density: CLIENT_PREFERENCE_DEFAULTS.density,
 	customLayoutPresets: DEFAULT_CONFIG.customLayoutPresets,
 	defaultModel: DEFAULT_CONFIG.defaultModel,
 	defaultEffort: DEFAULT_CONFIG.defaultEffort,
@@ -3126,6 +3143,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 				protocolVersion,
 				welcomeProtocolVersion: protocolVersion,
 				workspaceSettlingSupported: supportsWorkspaceSettling(protocolVersion),
+				workspaceSettleAttentionSupported: supportsWorkspaceSettlePastAttention(protocolVersion),
 				resourceSnapshots: supportsChatResources(protocolVersion)
 					? staleChatResources(state.resourceSnapshots)
 					: {},
@@ -5323,6 +5341,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setDiffWrapLines: (diffWrapLines) => set({ diffWrapLines }),
 	setMarkdownOutlineVisible: (markdownOutlineVisible) => set({ markdownOutlineVisible }),
 	setMarkdownOutlineSide: (markdownOutlineSide) => set({ markdownOutlineSide }),
+	setDensity: (density) => set((state) => (state.density === density ? state : { density })),
 	setTerminalCopyOnSelect: (terminalCopyOnSelect) =>
 		set((state) =>
 			state.terminalCopyOnSelect === terminalCopyOnSelect ? state : { terminalCopyOnSelect },
@@ -5336,7 +5355,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	setResourcesCardEdge: (resourcesCardEdge) =>
 		set((state) => (state.resourcesCardEdge === resourcesCardEdge ? state : { resourcesCardEdge })),
 	applyConfig: (config) => set(configPatch(config)),
-	requestToolView: (workspaceId, tool) =>
+	requestToolView: (workspaceId, tool, options) =>
 		set((state) =>
 			state.removedWorkspaceIds[workspaceId]
 				? {}
@@ -5345,6 +5364,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 							kind: "reveal-tool",
 							workspaceId,
 							tool,
+							...options,
 						}),
 					},
 		),
@@ -5366,9 +5386,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				...advanced.patch,
 			};
 		}),
-	revealChanges: (workspaceId) =>
+	revealChanges: (workspaceId, options) =>
 		set((s) =>
-			s.removedWorkspaceIds[workspaceId] ? {} : revealFilesPatch(s, workspaceId, "changed"),
+			s.removedWorkspaceIds[workspaceId]
+				? {}
+				: revealFilesPatch(s, workspaceId, "changed", options),
 		),
 	clearChangesRequest: () => set({ changesRequest: null }),
 	requestChatLocation: (req) =>

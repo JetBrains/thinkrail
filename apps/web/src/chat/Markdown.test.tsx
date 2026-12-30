@@ -92,6 +92,12 @@ describe("BlockMarkdown", () => {
 	});
 });
 
+test("static Mermaid fences keep their source before the diagram mounts", () => {
+	const html = renderToStaticMarkup(<Markdown text={"```mermaid\ngraph TD; A-->B\n```"} />);
+	expect(html).toContain("graph TD; A--&gt;B");
+	expect(html).not.toContain("<svg");
+});
+
 test("static renders never read the highlight cache", { timeout: 20_000 }, async () => {
 	const code = "const cached = 2;";
 	expect(await highlightCode(code, "ts", "static-seed")).toContain("highlights");

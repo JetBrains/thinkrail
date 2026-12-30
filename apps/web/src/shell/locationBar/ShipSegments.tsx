@@ -4,6 +4,7 @@ import {
 	RiArrowUpLine as ArrowUp,
 	RiCheckLine as Check,
 	RiArrowDownSLine as ChevronDown,
+	RiCloudLine as Cloud,
 	RiExternalLinkLine as ExternalLink,
 	RiGitBranchLine as GitBranch,
 	RiGitMergeLine as GitMerge,
@@ -40,9 +41,20 @@ import {
 } from "../../panels/shipActions";
 import { type ShipRunner, useShipRunner } from "../../panels/useShipRunner";
 import { canSettleWorkspace } from "../../panels/workspaceActions";
-import { isDefaultWorkspace, selectWorkspaceChatTab, useAppStore } from "../../store";
+import {
+	isDefaultWorkspace,
+	selectWorkspaceChatTab,
+	selectWorkspaceSettleBlocked,
+	useAppStore,
+} from "../../store";
 import { ReviewChip, ReviewSegment } from "./BranchSegment";
-import { chipClass, Segment, type SplitTone, splitFrameClass, splitPartClass } from "./Segment";
+import {
+	chipClass,
+	type SplitTone,
+	StatusSegment,
+	splitFrameClass,
+	splitPartClass,
+} from "./Segment";
 
 const ACTION_ICON: Record<ShipActionId, RemixiconComponentType> = {
 	publish: UploadCloud,
@@ -92,7 +104,7 @@ function ArmButton({
 					data-testid={`${testid}-primary`}
 					data-action={primary.id}
 					aria-label={primary.label}
-					disabled={disabled}
+					disabled={disabled || primary.disabled === true}
 					onClick={() => onRun(primary.id)}
 					className={cn(splitPartClass(tone), "px-8 tr-text-emphasis")}
 				>
@@ -132,7 +144,7 @@ function ArmButton({
 										)}
 									>
 										<ItemIcon />
-										<span className="flex flex-col">
+										<span className={cn("flex flex-col", action.hint && "py-4")}>
 											<span>{action.label}</span>
 											{action.hint ? (
 												<span className="tr-text-metadata text-text-subtle">{action.hint}</span>
@@ -149,7 +161,7 @@ function ArmButton({
 	);
 }
 
-const valueText = "flex h-20 items-center gap-4 px-8 tr-text-ui";
+const valueText = "flex h-20 items-center gap-4 tr-text-ui";
 
 function RemoteValueView({ value }: { value: RemoteValue }) {
 	const t = useT();
@@ -220,25 +232,28 @@ function ShipSegments({
 }) {
 	const t = useT();
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
+	const settleBlocked = useAppStore((s) => selectWorkspaceSettleBlocked(s, workspace.id));
 	const model = shipActions(t, {
 		status,
 		review,
 		base: workspace.baseBranch.replace(/^origin\//, ""),
 		canSettle: canSettleWorkspace(protocolVersion, workspace),
+		settleBlocked,
 		settled,
 		removable: !isDefaultWorkspace(workspace),
 		reviewActions: protocolVersion !== null && protocolVersion >= REVIEW_ACTIONS_PROTOCOL_VERSION,
 	});
 	const remoteAction = model.remote.primary;
 	const showRemoteValue = !remoteAction || remoteAction.id === "sync";
-	const caption =
+	const reviewCaption =
 		model.noun === "MR"
 			? t("shell.location.review.mergeRequest")
 			: t("shell.location.review.pullRequest");
 	return (
 		<>
-			<Segment
+			<StatusSegment
 				testid="scope-remote-segment"
+				icon={Cloud}
 				caption={t("shell.location.remote.caption")}
 				className={cn("shrink-0", remoteAction ? "flex" : "hidden md:flex")}
 			>
@@ -258,10 +273,11 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
-			<Segment
+			</StatusSegment>
+			<StatusSegment
 				testid="scope-review-segment"
-				caption={caption}
+				icon={PullRequest}
+				caption={reviewCaption}
 				className={cn("shrink-0", review || model.review.primary ? "flex" : "hidden sm:flex")}
 			>
 				{review ? (
@@ -284,7 +300,7 @@ function ShipSegments({
 					disabled={runner.busy}
 					onRun={runner.run}
 				/>
-			</Segment>
+			</StatusSegment>
 		</>
 	);
 }

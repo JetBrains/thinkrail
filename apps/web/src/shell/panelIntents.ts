@@ -1,7 +1,20 @@
+import { reportBoundaryError } from "../components/ErrorBoundary";
+
 type Listener = (intent: unknown) => void;
 
 /** Intents kept for a tab that has not taken them yet; older ones beyond it are dropped. */
 export const PENDING_INTENT_LIMIT = 8;
+
+function deliver(listener: Listener, intent: unknown) {
+	try {
+		listener(intent);
+	} catch (error) {
+		reportBoundaryError(
+			error instanceof Error ? error : new Error("Extension panel intent failed"),
+			"extension-panel-intent",
+		);
+	}
+}
 
 export interface PanelIntents {
 	send(key: string, intent: unknown): void;
@@ -18,7 +31,7 @@ export function createPanelIntents(): PanelIntents {
 		send(key, intent) {
 			const following = listeners.get(key);
 			if (following && following.size > 0) {
-				for (const listener of [...following]) listener(intent);
+				for (const listener of [...following]) deliver(listener, intent);
 				return;
 			}
 			const queued = [...(pending.get(key) ?? []), intent];
@@ -30,7 +43,7 @@ export function createPanelIntents(): PanelIntents {
 			listeners.set(key, following);
 			const queued = pending.get(key) ?? [];
 			pending.delete(key);
-			for (const intent of queued) listener(intent);
+			for (const intent of queued) deliver(listener, intent);
 			return () => {
 				following.delete(listener);
 				if (following.size === 0) listeners.delete(key);

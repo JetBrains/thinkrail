@@ -102,6 +102,7 @@ const CLIENT_DEFAULTS = {
 export type ClientPreferenceKey = keyof typeof CLIENT_DEFAULTS;
 
 const CLIENT_RESETS: Record<ClientPreferenceKey, (state: StoreState) => void> = {
+	density: (state) => state.setDensity(CLIENT_DEFAULTS.density),
 	doubleShiftSearch: (state) => state.setDoubleShiftSearch(CLIENT_DEFAULTS.doubleShiftSearch),
 	terminalCopyOnSelect: (state) =>
 		state.setTerminalCopyOnSelect(CLIENT_DEFAULTS.terminalCopyOnSelect),

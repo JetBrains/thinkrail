@@ -101,6 +101,7 @@ the palette ranks with — kept here so host-side search can rank with the same 
   `NativeClipboardContent` / `NativeClipboardFile` / `NativeClipboardBridge`, and `NativeMenuBridge`
   (translated native menu labels), the optional shell-local desktop capabilities); `attachments` (§ Chat
   attachments);
+  `REPO_SLUG` / `REPO_URL` / `REPO_API_URL` from `repository` (the one home of the product's GitHub address);
   `QUIT_CONFIRMATION` + **`createQuitConfirmation`** + `QuitConfirmationDependencies` from `quitConfirmation`;
   **`matchFields`** + `parseMatchTerms` + `foldMatchText` + `MATCH_TIER` and the `Match*` types from
   `match` (the one search matcher: fixed tiers exact > prefix > word start/camel hump/acronym > substring >
@@ -177,11 +178,22 @@ the palette ranks with — kept here so host-side search can rank with the same 
   sides agree here rather than each re-deriving `startsWith`) + **`isRetriedAttempt(messages, index)`**
   (the one shared reading of pi's persisted-but-superseded auto-retry attempts — the client's hydration
   hides their turns, the host's history indexer skips their text; both consume the index slot so jump
-  anchors stay aligned) from `domain`; **`isTranscriptMessageRole(role)`**
+  anchors stay aligned) from `domain`. **`confirmedEditPath(details)`** reads pi's successful edit
+  result for host attribution and client navigation. Only matching single-file unified patch headers
+  followed by a hunk identify a spelling; preserve spaces, reject ambiguous headers and control
+  characters. This is not permission to open a path: each caller retains its containment checks.
+  **`isTranscriptMessageRole(role)`**
   and **`isSessionWorking(state)`** (running or idle on background work — the one working test every
-  badge and glance uses) from `piProtocol` (`isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
+  badge and glance uses) + **`isSessionActivelyWorking(state)`** (activity stamping)
+  from `piProtocol`. Host and web use **`blocksWorkspaceSettle(state)`**: active work or the optional
+  v148 `settleBusy: true` for compaction or input admission. This temporary veto alone produces neither a
+  running badge nor a durable workspace activity stamp; absent means false. Background work and extension dialogs (even idle command prompts) always block
+  Settle. A running session blocks it unless the host
+  reports `needsInput.kind: "tool-response"` with `blocksTurn: true` (actually waiting and the only
+  executing tool). An announced question, a parallel wait or a `dialog` cannot prove the turn is paused.
+  `isTranscriptMessageRole` is the one definition of which roles a transcript carries: the host filters
   `session.getMessages` by it *and* `history` counts `messageIndex` by it, so two copies differing by a role
-  would silently shift every later jump anchor); `export *` (value) of `wsProtocol`
+  would silently shift every later jump anchor. `export *` (value) of `wsProtocol`
   (`WS_METHODS`, `WS_CHANNELS`, the typed maps, `PROTOCOL_VERSION`, `WS_MAX_FRAME_BYTES`, and
   feature-introduction versions).
 - **Allowed deps:** none at runtime. **Type-only** devDeps on `@earendil-works/pi-ai` +
@@ -363,7 +375,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     command as typed), and **`SkillCatalogEntry`** + **`SkillDecision`** (`load`/`untrusted`/`pending-ack`/
     `disabled`) — the workspace Skills manager's `skills.state` rows; the additive optional `manualOnly`
     marks pi's `disable-model-invocation` skills, which pi never lists in the prompt (an older host omits it).
-  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasParentExtensions?, hasChildExtensions, settings?, apiVersion? }`) — one
+  - **`ExtensionCatalogEntry`** (`{ name, title, description?, enabled, tools, hasParentExtensions?, hasChildExtensions, settings?, apiVersion?, history?, publishes? }`) — one
     host-registry ThinkRail extension as `extension.list` reports it; `name` is the identity the
     `AppConfig.disabledExtensions` list keys on, `tools` the names its parent factories register,
     `hasParentExtensions` (absent below `EXTENSION_QUERY_PROTOCOL_VERSION`) whether its descriptor
@@ -371,6 +383,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     "its factories failed to load" ([[module-artifact-tests]]' smoke relies on it),
     `settings` (`ExtensionSettingDescriptor[]`, `{ key, default: boolean }`, absent below
     `EXTENSION_SETTINGS_PROTOCOL_VERSION` = v105) the boolean settings the extension declares, and
+    `publishes` says one of its tools hands files to Outputs, so the client offers that view;
+    `history` says its server half asked for the local session history, so Settings can say so;
     `apiVersion` (absent when undeclared, and below `EXTENSION_QUERY_PROTOCOL_VERSION` = v130) the version
     of the payloads its server half answers through `extension.query`. Neither query methods nor panels are
     in the catalog: the extension's own halves agree on the methods, and the web registry is the panels' one
@@ -525,7 +539,18 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   fetching it) — the *partition* into live rows and the Settled shelf is a client selector over these facts
   plus session state, never a wire field; **`WORKSPACE_SETTLE_PROTOCOL_VERSION`** (v78) pins the fields
   together with **`workspace.settle`** / **`workspace.unsettle`** (`{ id }` — Default rejected server-side;
-  the response is the updated record and the `workspace.updated` push converges every client). Settling
+  the response is the updated record and the `workspace.updated` push converges every client);
+  **`WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION`** (v148) pins the coordinated settle-past-attention
+  contract: the optional `Workspace.settledQuestions` records only host-confirmed session → run and
+  interaction identities for the current manual override. Missing identities never suppress questions.
+  `workspace.settle { id, observedUnread?, observedQuestions? }` rejects active work
+  (`blocksWorkspaceSettle`). `WorkspaceSettleObservations` snapshots each unread completion id and
+  each question's run and interaction ids by session at click time. Missing maps mean nothing observed.
+  If any current unread result or question is missing or differs, republish the unseen records and
+  return the current workspace without receipting or settling. Otherwise mark all unread results read before
+  settling. `workspace.markUnread` clears a manual `"settled"` override atomically
+  under the workspace change lock, allowing v148+ clients to settle past unread results and paused questions
+  and suppress settled-question project rollups without stranding older hosts. Settling
   never touches disk; `workspace.remove` stays the unguarded teardown. **`SETTLED_REMOVAL_PROTOCOL_VERSION`**
   (v144) adds **`workspace.removalCheck { ids }`** → `WorkspaceRemovalCheck[]` (per row, everything the
   removal refuses on: uncommitted files `dirty` and unpushed commits `unpushed`, `reviewOpen` for an open
@@ -1676,8 +1701,8 @@ what they always did.
   the target of the methods below), `version`, `state` (`InstalledExtensionState`: `loaded` — also a
   web-only extension; `failed` — install or load error, a duplicate name; `incompatible` — the manifest's
   `api` is not this host's major or is a newer minor), `error` (the reason, the host's or pi's text) and
-  `web` (`ExtensionWebHalf`, `{ url, styles?, shadowed? }`: host-relative URLs, only when the extension is
-  loaded, compatible and has a web half, whether switched on or off; `shadowed` names the tools its server
+  `web` (`ExtensionWebHalf`, `{ url, api?, styles?, shadowed? }`: host-relative URLs, only when the extension is
+  loaded, compatible and has a web half, whether switched on or off; `api` repeats the manifest API for the web loader (absent on older hosts; no API 1.1 contributions then); `shadowed` names the tools its server
   half registers that the host keeps, which the client never draws with this web half's renderers). `name` is the npm package name — the key of
   `disabledExtensions` and `extensionSettings` as for a built-in; `title` is the manifest's, else the
   name; `description` the package's. An installed entry's `settings` carry the extension's own `title` /
@@ -1766,8 +1791,10 @@ session's state.
 `session.stateList` is an authoritative all-workspace snapshot of every top-level live or disk session and
 fails rather than returning an incomplete scan. `session.state` pushes a full record after the causative Pi
 event. `session.acknowledgeCompletion` compare-and-sets one exact completion id; needs-input is never
-acknowledgeable. `session.nudge` atomically no-ops for needs-input, queues during running work, and prompts
-an idle session. These coordinated methods start at `SESSION_STATE_PROTOCOL_VERSION`; older hosts simply
+acknowledgeable. `session.nudge` atomically no-ops for needs-input, queues while the agent can drain
+input, and prompts an idle session. During settlement hooks nudges and composer input remain cancellable
+in their original lanes until delivery after the hook. These coordinated methods start at
+`SESSION_STATE_PROTOCOL_VERSION`; older hosts simply
 provide no cross-workspace state.
 
 `workspace.markUnread` / `workspace.markRead` (`{ id }`, v86, **`WORKSPACE_READ_STATE_PROTOCOL_VERSION`**)

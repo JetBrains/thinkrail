@@ -35,7 +35,7 @@ import {
 	selectWorkspaceIsRunning,
 	useAppStore,
 } from "../../store";
-import { PillChevron, pillClass, Segment } from "./Segment";
+import { pillClass, Segment } from "./Segment";
 
 /** The topbar's `Chats › <title>` for a chat without a project: the conversation's title, the sibling chats, and the chat's few actions. */
 export function ChatSegment({ workspace }: { workspace: Workspace }) {
@@ -72,15 +72,11 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 	}, [confirming, continuing, workspace.id]);
 	const canContinue = useAppStore((s) => supportsChatContinuation(s.protocolVersion));
 	return (
-		<Segment
-			caption={t("shell.location.chat.caption")}
-			testid="scope-chat-segment"
-			className="min-w-64 max-w-[460px] pl-0 sm:pl-8"
-		>
+		<Segment separated testid="scope-chat-segment" className="min-w-64 max-w-[460px]">
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					data-testid="scope-workspace"
-					aria-label={t("shell.location.workspace.label", { name: title })}
+					aria-label={t("shell.location.chat.label", { name: title })}
 					className={pillClass}
 				>
 					{running ? <RunningIcon className="size-14 text-text-muted" /> : null}
@@ -92,7 +88,6 @@ export function ChatSegment({ workspace }: { workspace: Workspace }) {
 					>
 						{title}
 					</span>
-					<PillChevron className="hidden sm:block" />
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" data-testid="scope-chat-menu">
 					<DropdownMenuLabel>{t("panels.chats.title")}</DropdownMenuLabel>

@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/pi-session-insights",
-	"version": "0.2.0",
+	"version": "0.3.1",
 	"description": "A pi extension adding an `/insights` command: findings, usage and cost from your local pi sessions — failing commands, skills never loaded, rework, cost outliers, subagent spend pi's total misses — computed on your machine without a model or the network, every figure with its origin. Also the analysis library behind ThinkRail's Session insights.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -18,10 +18,10 @@
 	"homepage": "https://thinkrail.ai/?utm_source=pi-package&utm_medium=referral&utm_campaign=pi-session-insights&utm_content=homepage",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "pi-extensions/session-insights"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"extension.ts",
@@ -44,7 +44,7 @@
 		"extensions": [
 			"./extension.ts"
 		],
-		"video": "https://github.com/JetBrains/thinkrail/raw/refs/heads/main/.github/readme-assets/pi-packages/session-insights.mp4"
+		"video": "https://github.com/thinkrail/thinkrail/raw/refs/heads/main/.github/readme-assets/pi-packages/session-insights.mp4"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",

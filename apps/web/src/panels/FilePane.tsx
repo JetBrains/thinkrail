@@ -83,7 +83,7 @@ export function FilePane({ tab }: { tab: FileTab }) {
 				<Toolbar
 					data-testid="resource-view-toggle"
 					aria-label={t("panels.filePane.resourceView")}
-					className="flex h-32 shrink-0 items-center justify-end gap-4 border-border-default border-b bg-container-header-bg px-12"
+					className="flex h-panel-header-row shrink-0 items-center justify-end gap-4 border-border-default border-b bg-container-header-bg px-12"
 				>
 					<OpenInBrowserButton workspaceId={tab.workspaceId} path={tab.path} />
 					<SendReviewButton workspaceId={tab.workspaceId} path={tab.path} />

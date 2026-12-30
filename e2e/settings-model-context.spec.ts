@@ -495,3 +495,33 @@ test("pre-v76 hosts hide context controls without sending unsupported requests",
 	await expect(page.getByTestId("settings-model-context")).toHaveCount(0);
 	expect(reads).toBe(0);
 });
+
+test("model tree rows sit on the settings list role at every density stop", async ({ page }) => {
+	const provider = page.locator('[data-testid="visible-models-provider"][data-provider="openai"]');
+	await provider.scrollIntoViewIfNeeded();
+	if ((await provider.getAttribute("aria-expanded")) !== "true") await provider.click();
+	await expect(provider).toHaveAttribute("aria-expanded", "true");
+	const rows = [
+		provider,
+		page.locator('[data-testid="visible-models-model"][data-provider="openai"]').first(),
+		page.locator('[data-testid="model-context-provider"][data-provider="openai"]'),
+	];
+	for (const density of [null, "-2", "2"]) {
+		const role = await page.evaluate((stop) => {
+			const root = document.documentElement;
+			if (stop === null) delete root.dataset.density;
+			else root.dataset.density = stop;
+			const probe = document.createElement("div");
+			probe.style.height = "var(--settings-list-row-height)";
+			document.body.append(probe);
+			const height = probe.getBoundingClientRect().height;
+			probe.remove();
+			return height;
+		}, density);
+		for (const row of rows) {
+			const height = await row.evaluate((element) => element.getBoundingClientRect().height);
+			expect(height, `${density ?? 0}: ${await row.getAttribute("data-testid")}`).toBe(role);
+		}
+	}
+	await page.evaluate(() => delete document.documentElement.dataset.density);
+});

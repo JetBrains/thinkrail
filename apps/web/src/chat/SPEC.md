@@ -159,7 +159,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded
+  ```mermaid block renders as a themed diagram via `@thinkrail/resource-renderers`'s `MermaidView` (bounded
   inline pan-zoom, fullscreen, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
@@ -343,8 +343,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   user stopped the parent) is unanswered, so the round closer goes before it.
 - `divider` — the round-end summary (`TurnDivider` + pure `turnDivider` deriver), anchored the instant a
   round ends. It is **one footer line centered between two thin rules**, led by the outcome and time —
-  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips. In a
-  narrow column the items wrap as whole units and the rules shrink away. The store's textless success
+  “Done in 42s”, “Stopped after 5s”, “Error after 12s” — then tool-call count and the round's chips, each an `InlineButton` set in the line's own type
+  ([[module-ui]] § Inline actions). In a narrow column the items wrap as whole units and the rules shrink away. The store's textless success
   marker renders no row; it times the round and marks it done. The
   outcome comes from the round's last reply first (a failed or `aborted` reply), then the closer, so a
   reloaded chat, which has no success markers, reads the same as a live one. Only a closer error (one with a
@@ -362,9 +362,13 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   construction even before the graph snapshot catches up. Why it matters: a spec is often **gitignored**
   scratch (`.thinkrail/context/`), so counting it as a "changed file" deep-linked the user to a Changes view
   that structurally cannot show it. Each chip now routes to the panel that owns the artifact.
-  **One artifact → the chip is a direct deep link; several → it is a disclosure** that expands the round's
-  set as a list right here in the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one
-  path. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
+  For an edit, use the same confirmed filename as the card when classifying specs and deriving the
+  file list without a Git receipt.
+  **Every chip is a disclosure, whatever its count**: it expands the round's set as a list right here in
+  the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one path. A chip with one
+  artifact expands a one-row list too, so a click on a chip always means "show the round's list" and
+  opening a file is always a row click. *Superseded (2026-12, user-settled):* a one-artifact chip used to be
+  a direct deep link, so the same click sometimes expanded the chip and sometimes navigated away. The set is kept in the chat rather than framed over the panels on purpose: it belongs to *this
   round*, while the panels show *now* — a round from days ago would mark rows that have since moved on (or,
   for Changes, are no longer in the diff at all). It also keeps the count honest: clicking "5 files changed"
   can never quietly surface just the first one, and the handlers take exactly ONE path, so nothing
@@ -378,12 +382,13 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   opener-to-next-opener rule as the receipts below; the host stamps a round with the delivered prompt's own
   timestamp, so a follow-up queued into a running agent gets its own round — and a later round that touches
   a file again lists it too without taking it from the earlier one. Rows are named by their path inside the artifacts folder; the chip reveals the
-  Artifacts tool and opens a file through the transcript's `onOpenFile`.
+  Artifacts tool and a row opens its file through the transcript's `onOpenFile`.
 - The chips are a **switch, not independent folds**: at most one list is open, choosing another
   side replaces it, and re-choosing the open one clears the selection. That invariant is *structural* — the
   divider stores the **selected key** (`useSelection`, one entry per divider row), so no state exists in
   which both are expanded. Expanding also **reveals the owning singleton side tool** (`onReveal` → the
-  store's arrangement-agnostic tool-reveal intent) without surfacing any path, which is what makes the pair
+  store's arrangement-agnostic tool-reveal intent, with `focus: false` so keyboard focus stays on the chip
+  and Tab still reaches the list) without surfacing any path, which is what makes the pair
   read as switching between Specs and Changes; closing is “never mind” and leaves the tool where the user
   last sent it.
 - **The host's turn receipt beats tool arguments.** `deriveRows` also takes **this chat's** recorded agent
@@ -437,7 +442,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
 Row/step ids are stable across streaming snapshots (the outer run's first atomic-step id, each thinking
 block's message-anchored index, and each tool's own id — pi appends, never reorders), so fold state survives
 re-derivation and virtualization: **every fold surface (outer activity groups, nested thinking groups, tool
-rows, `ToolCard`, the divider's multi-artifact chips) records manual toggles in the shared `foldState` cache**
+rows, `ToolCard`, the divider's artifact chips) records manual toggles in the shared `foldState` cache**
 (`foldState.ts`, keyed by row/step id. Two hooks over that module: **`useFold`** for independent booleans,
 and **`useSelection`** for a single-choice group — the divider's chips, which store the *selected key* under
 `${rowId}:artifacts` rather than a boolean per side, so "only one list open" cannot be violated;
@@ -597,11 +602,14 @@ side-effect registrations (`tools/register`, loaded with `ChatView` and with `Re
 chunk mounts first).
 Render contracts (`ToolRenderProps`, `ToolStatus`, registration metadata) and pure argument/result
 helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown` imports the named
-`MermaidView` from `@thinkrail/ext-visualize/web` for fenced mermaid; highlighted fences and `CodeBlock`
-remain app-local. A registration is:
+`MermaidView` from `@thinkrail/resource-renderers` for fenced mermaid; highlighted fences and `CodeBlock`
+remain app-local. `ToolRendererBoundary` and `ToolCallPreview` supply `ToolPresentationProvider` so an
+extension's `ToolFileLink` uses the same worktree gate and its `Collapsible` counts output lines and
+participates in the same fold state, reveal and geometry anchoring as local tools. A registration is:
 
 - a **renderer** (the specialized card body; `ToolRenderProps` carries `toolCallId`/`args`/`result`/
-  `status`/`workspaceRoot`/`streaming` plus an optional shell-injected `onOpenFile` callback — enough to
+  `status`/`workspaceRoot`/`streaming`, the current summary translator `t` (including previews, dock and
+  plan cards) and an optional shell-injected `onOpenFile` callback — enough to
   stay props-driven; the common invocation seam decorates its completed canonical image results
   consistently), plus optionally
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,
@@ -825,11 +833,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   generic, and the extension supplies only the strings.
 - **Structured tool-file navigation** — `ChatView` accepts an optional `onOpenFile(path)` from the shell and
   passes it through every `ToolRenderProps` path (routine, primary, card, or bare). The shared tool-file
-  primitive offers that action only for a non-empty relative path or an absolute path contained by
+  primitive offers that action only for a non-blank relative path or an absolute path contained by
   `workspaceRoot`; URLs, escaping relatives, and foreign absolute paths remain selectable text. Renderers
   source candidates only from explicit tool args/details — never regex guesses over Bash output, code, or
-  prose. A standalone renderer has no callback and therefore stays inert. The callback's preview-slot
-  semantics belong to [[submodule-web-panels]].
+  prose. The card and transcript keyboard action share one edit path: on success (live or restored),
+  prefer `confirmedEditPath(result.details)` over `args.path` so pi's apostrophe fallback opens the file
+  actually edited. Apply the same containment checks to that choice, never retrying a rejected target
+  with the original spelling. Never trim a structured tool path: pi 1.11 keeps leading and trailing
+  spaces in file names, so ` don’t.md` and `don’t.md` are different files. A standalone renderer has no callback and therefore stays inert. The
+  callback's preview-slot semantics belong to [[submodule-web-panels]].
 - **Tool file previews** — `ChatTranscript` wraps its row list in [[module-resource-renderers]]'
   `ResourceScopeProvider` with the chat's `{ workspaceId, sessionId }`, memoized on the two ids (one provider
   above the list, like the fold geometry). A tool card can then render
@@ -1034,7 +1046,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   breaks, and physical fenced-code lines without splitting one canonical Markdown block. The estimates mirror the
   rendered row chrome (row and bubble padding, paragraph gaps, the prose line height, the height floor) and move with it: a density
   pass once left them stale, which flipped Virtuoso’s measurement corrections from growth to shrink and stranded
-  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). Bounded pixel and
+  a newest-first return-to-latest detached (`chat-scroll.spec.ts`). The user's Density setting moves only the
+  activity chrome ([[web-spacing]]), so activity rows and card-chrome tools (a ToolCard header, interactive or
+  not; a `bare` tool such as `present_files` has none and keeps its estimate) are estimated from the live
+  `--activity-row-height` (`readActivityRowHeight`, read when `density` changes, which also clears the estimate
+  cache, like a message-order switch); prose, bubbles and row padding stay fixed at every stop. Bounded pixel and
   item overscan lets nearby outliers replace estimates before coarse input exhausts a false range. Native
   wheel physics remain untouched. `chat-history.spec.ts` pins the default latest edge and tall-history
   geometry; `chat-order.spec.ts` pins both projections.
@@ -1313,8 +1329,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
-- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
-  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
+- **Composer file search** — `mentionLookup` splits the typed
+  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator.
+  `@` starts a search: picking a folder keeps `@<path>/` for drilling down; picking a file replaces the
+  query with the workspace-relative path and a space. If that path starts with whitespace, prefix it
+  with `./` so trimming the prompt on send cannot change its name. Pi 1.11 file tools take `@` literally,
+  so only the search trigger goes away on selection. Preserve every `@` in the path and leave manually
+  typed text alone, including on send.
+- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions, `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in
   the browser and downscales anything over a **1568px long edge** (`fitWithin`; Claude's standard-tier
@@ -1365,7 +1387,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   in every connected client), and a
   **zoomed-stage preview pane** + **scope picker** — see the next bullet),
   **`ModelEffortPicker`** (the one **model · effort pill** — or, as `variant="bubble"`, the composer's
-  ring-and-glyph bubble trigger over the same popover —, also mounted by `NewWorkspaceDialog` in
+  glyph-only bubble trigger over the same popover, its effort on a ring or, given `frame`, on the button's
+  own border —, also mounted by `NewWorkspaceDialog` in
   pre-session mode and by Settings › Models for its Chat model and Review model pairs — the Settings
   props are below). Decision: a chat's model and effort
   are **one fact with two parts**, shown by one borderless trigger (`[vendor glyph] name ▂▄▆ level
@@ -1462,7 +1485,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   **live catalog** — `ChatView` resolves the session's model through `store`'s `selectCatalogModel`
   before passing it down, so a `model.refresh` that changes what a model supports changes the offered
   levels with it), `SessionStatsBar` (the pi-style usage formatters), `ChatHeader` (the **Chat header**: a fixed
-  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, currently 28px), the shared
+  **panel-header row** — `h-panel-header-row` (`--panel-header-row-height`, 28px at the default density), the shared
   structural geometry with workbench Group Headers and the Changes toolbar, not a value pinned here; it never
   scrolls. Its right side keeps only the **cost** and a short **context** figure (`▰▰▱ 31%`, a button that
   opens the Context tool) and a `⋯` menu (`chat-header-more`) — user decision 2026-12, made with the idle
@@ -1624,9 +1647,17 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     click never expands the box under the pointer (the frame then focuses the field); a press on the field's
     own text keeps native handling, so it places the caret where clicked (review finding, 2026-12); collapsing resets the field's scroll so a draft previews its start.
   - **Model bubble** (user-settled 2026-12, round 5): the row's first element, left of the island, is a
-    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph inside an **effort
-    ring** whose arc fills by the level's rank among the model's reasoning levels (`effortShare`, the bars'
-    scale; empty for off) in the level's tone. Hover names `model · effort`; a click opens the same picker
+    `ModelEffortPicker` in its `bubble` variant (`model-bubble`) — the provider glyph (16px in the 36px
+    bubble) with the effort drawn **on the button's frame** (`EffortFrame`, user-settled 2026-12,
+    `effort-border` mockup A): a 2px band over the 1px border, clockwise from the top centre, as long as
+    the level's rank among the model's reasoning levels (`effortShare`, the bars' scale) in the level's
+    tone — so the top level, **max** where the model has it, closes the contour, and off shows the plain
+    border. The band is one `pathLength`-normalised SVG rect on the padding box (`rx` = the 6px radius less
+    the border); its start offset is the top edge's half-straight over the perimeter, computed from the
+    island's `modelSize` in `composerGeometry`, so the 24px header bubble starts at its own centre too.
+    *Superseded:* an effort ring inside the button around a 14px glyph — two concentric outlines in 36px.
+    The expanded composer's narrow-footer bubble (`PICKER_BUBBLE`, 28px, borderless) keeps the ring
+    (user decision: the expanded composer does not change). Hover names `model · effort`; a click opens the same picker
     popover. It stops focus propagation like the island bubbles, so choosing a model never opens the field,
     even over an unfocused draft. Expanded, it is gone: the footer has the picker. With no current model it
     is a labelled **Select model** chip (review finding, 2026-12), and under a 320px chat it hides so the
@@ -1688,9 +1719,13 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     before the controls (user-settled 2026-12, round 5: they must not get lost when the box expands). When
     the footer runs short the model picker first folds into its bubble trigger (under 120px left for it),
     and only when even that does not fit do the bubbles take a row of their own above the footer
-    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
-    resources are visible, the Resources tool open or not; while the tool shows, a resource bubble
-    reveals the tool instead of opening the card (*Superseded (2026-12):* hiding them while the inspector was open;
+    (`footerFit`, re-measured on resize), so Send, its options and Stop are never pushed out of the box.
+    `composerGeometry.ts` is the one source of the composer's fixed sizes — the footer line, the compact
+    picker and the widths `footerFit` reserves, the island and header-island heights (model bubble, shell,
+    collapsed editor, island controls, Stop and Send) and the bubble heights per placement — so the fit
+    math and the classes cannot drift. The bubbles keep one element in both rows, so a move never closes the queue card. Resource bubbles show whenever
+    resources are visible, the Resources tool open or not, and always open the card (*Superseded (2026-12):*
+    revealing the tool instead while it showed, and before that hiding them while the inspector was open;
     *Superseded (2026-12, user-settled):* one per-kind card per bubble and ✓N opening the newest finish's tab). An open queue card holds its last non-empty queue for 500 ms:
     the host removes a queued message by draining and re-queueing the lane, and the transient empty
     `queue_update` would otherwise unmount the bubble under the card. Held rows show with Edit and
@@ -1704,8 +1739,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
     `ChatHeader` as its `island`. The header is a 2×2 grid — row 1 the island area and the right cluster,
     row 2 the expanded box — and `Composer` (`placement="header"`) only switches its own grid placement
     between them, so collapsing and expanding keep the one element. The header island is 24px tall to fit
-    the 28px row; an expanded box carries its border below. Attachments and errors keep a header box open,
-    since the 28px row has no room for chips. Everything that opens from the composer opens downward
+    the header's panel-header row (`h-panel-header-row`: 28px at the default density, 26px at the densest
+    stop, which still holds it); an expanded box carries its border below. Attachments and errors keep a
+    header box open, since that one-line row has no room for chips. Everything that opens from the composer opens downward
     there: the floating Resources card (anchored under the header unless the *Background work card* setting
     keeps it at the bottom, *Chat Resources*), the queue card and the send menu (`side="bottom"`), the `/` `@` and PR menus and the slot hint
     (`top-full`), the activity tooltip, and `HistoryOverlay` (`side="below"`). The rest of the bottom chrome
@@ -1751,8 +1787,10 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
 - **Queued messages: the queue card** (`QueueCard.tsx`, props-driven: `queue` + `held` + `onEdit`/`onRemove`)
   — the web mirror of pi's interactive-mode pending-messages area. A **streaming send never renders an
   optimistic transcript bubble** (see the store SPEC's echo contract): `ChatView.onSubmit` skips
-  `appendUserMessage` for `steer`/`followUp`, and the queued texts surface as the composer's queue
-  bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
+  `appendUserMessage` for `steer`/`followUp`. An ordinary Send can also wait behind earlier input after
+  settlement. Check the live runtime at dispatch (including after file upload); if the prompt might
+  queue, use canonical echo and scrolling and restore text and attachments on rejection. Queued texts
+  surface as the composer's queue bubble, whose card lists one truncated `Steering:`/`Follow-up:` line per message (`queue-card` /
   `queue-item` testids, `data-kind` + `data-index`; full text + delivery meaning in the row `title`),
   sourced from the runtime's `queue`. **Each row carries its own edit and remove actions**
   (`queue-item-edit` / `queue-item-remove`) — both call `session.removeQueued { kind, index }` (rows
@@ -1760,7 +1798,7 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   and images to the draft and refocuses. Per-row actions exist because the original all-or-nothing dequeue
   (click strip → `clearQueue` → every message merged into one draft blob) proved undiscoverable and lossy
   in use. **Abort atomically restores the complete queue** (`onAbort` →
-  `session.abort { restoreQueue: true }`): the host drains both Pi lanes and signals abort as one operation,
+  `session.abort { restoreQueue: true }`): the host drains both lanes (including input held during settlement hooks) and signals abort as one operation,
   waits for idle, then returns each queued message's text + image content; the web prepends the texts and
   reattaches every image. Stop therefore cannot let a queued continuation run or silently discard an
   attachment. A **rejected** streaming send likewise restores its text to the draft alongside the
@@ -1789,9 +1827,16 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   streaming) and Shift+Enter (newline) are locked, and a `Mod+Enter` left unbound by a rebind does nothing.
   **Interrupt** (`SubmitBehavior: "interrupt"`, `composer.interrupt` while streaming; plain send when
   idle; Shift+Enter alone stays newline) is the "take my message NOW" gesture pi lacks: `ChatView`
-  awaits `session.abort` (the ack means idle) then performs an ordinary idle send — the partial reply
-  stays in the transcript marked aborted, and messages still queued keep their lanes (they deliver in
-  the run the interrupt starts). Rejection restores the draft like other streaming sends.
+  awaits `session.abort` then sends `session.prompt` without an optimistic turn. The abort ack does not
+  prove the replacement will bypass the editable queue: settlement can finish between the two RPCs.
+  Only Pi's user echo enters the transcript, so removing the replacement leaves no phantom message.
+  Interrupt uses queued scrolling even when the replacement runs immediately: a following reader follows
+  delivery, but a reader who scrolled up stays put. Arming an immediate jump before an editable send
+  lands could instead move that reader on an unrelated turn after removal or a handled command.
+  The partial reply stays marked aborted, and messages still queued keep their lanes (they deliver in
+  the run the interrupt starts). During settlement hooks the replacement prompt takes priority over
+  held sends even if the hook exits between abort and prompt. Rejection restores the draft like other
+  streaming sends; a later preflight rejection of an already queued send leaves it available for recovery.
 - **History overlay: zoomed preview pane + scope picker** (`HistoryOverlay.tsx`) — `Tab` grows the
   compact single-column overlay into a **two-pane** `zoomed` layout: the existing Prompts/Messages
   sections list stays on the left (~55% width, `data-testid="history-results"` — keyboard nav,
@@ -2153,7 +2198,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   recall session (`recallIdxRef`) gated so it can never eat a draft: `↑` only steps in when the field is
   **empty** or a recall is already active (older → higher index), `↓` steps newer (past the newest
   restores `""`), any diverging edit or a submit exits the session, and the recalled text lands with the
-  caret at its end. Mod+↑ is matched first and belongs to the transcript (*Transcript keyboard model*). The session index is a **ref, never state**: nothing renders from it, and stepping
+  caret at its end. In a multi-line recalled prompt `↑` steps only from its first line and `↓` only from
+  its last; elsewhere the keys move the caret between lines. On the oldest prompt `↑` stays put. Mod+↑ is matched first and belongs to the transcript (*Transcript keyboard model*). The session index is a **ref, never state**: nothing renders from it, and stepping
   writes the index *here* while the draft goes through `onChange` to the **parent's** store, so as state
   the two could commit in separate passes. In that window the textarea already showed the recalled text
   while still carrying the previous render's handlers and their stale index — a second `↑` re-recalled the
@@ -2266,8 +2312,9 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   pending question never claims the user owes an answer. The glance's working/waiting lifecycle comes
   from the normalized host `SessionState` — in the TODO rail and, through `sessionGlance`, in the Plan
   and Review panels — so a chat idle on its background commands or subagents reads as working (`isSessionWorking`); the transcript-derived glance is only the older-host
-  fallback. The interaction states remain only to identify and render the exact questionnaire/recap. **Unread results clear when seen** (no per-chat read gesture; the workspace menu's mark read/unread is
-  the explicit exception owned by [[submodule-web-store]]): `ChatTranscript`
+  fallback. The interaction states remain only to identify and render the exact questionnaire/recap. **Unread results clear when seen** (no per-chat read gesture; the workspace menu's mark read/unread and manual
+  Settle's acknowledgement of observed workspace results — which leaves pending questions intact — are the
+  explicit exceptions owned by [[submodule-web-store]]): `ChatTranscript`
   acknowledges the exact unread completion while the window has focus and is visible, the chat is
   attended (`selectChatAttended`: selected in the last-focused center group of the active workspace, no
   history overlay open or requested for it), no open modal dialog covers the transcript
@@ -2370,8 +2417,8 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
   bottom edge (above the island in oldest first) or down from under the header (`FloatingResourcesCard`,
   rendered in the bottom wrapper or the header's). It closes when focus leaves — outside press, Esc, ×,
   Open all; Esc and × hand focus back to the opener — and opening focuses the highlighted column's first row.
-  It also closes whenever it stops floating (it docks, the tool shows, resources become unavailable, or
-  nothing runs and no server needs attention — the card would have no column), so it never reappears on
+  It also closes whenever it stops floating (it docks, resources become unavailable, or nothing runs and
+  no server needs attention — the card would have no column), so it never reappears on
   its own when that ends.
 - **Docked** while **pinned** and the chat has live work or an MCP server needing attention
   (`DockedResourcesCard`): at the bottom edge between the transcript and the message box, or first under
@@ -2380,8 +2427,11 @@ card** setting (`resourcesCardEdge`, Settings › Chat), `header` by default.
 - **Nothing** while no work runs and no MCP server needs attention, pinned or not: every column would be
   empty (*Card* in [[submodule-web-chat-resources]]). *Superseded (2026-12):* a pinned card opened while idle
   floated.
-- **Absent** while the Resources tool shows in the workspace (`selectLayoutToolShowing`): the tool is the
-  fuller view, and the bubbles reveal it instead.
+- **Beside the tool** (user-settled 2026-12, `resources` mockup 3.5): the card and the Resources tool
+  live independently — a bubble always opens the card and a pinned card stays docked while the tool shows;
+  Open all still reveals the tool. *Superseded:* no card while the tool showed, the bubbles revealing the
+  tool instead — the card is the glance next to the chat you type in, the tool the full list, and hiding
+  one for the other made a bubble's behaviour depend on a pane elsewhere.
 **Edge in newest first** (user-settled 2026-12, `resources-composer-card` mockup A/B): under the header
 by default, since the card then opens next to the bubble that called it and mirrors with the rest of the
 chrome; *At the bottom* frees the newest messages at the cost of "pressed here, appeared there". At the
@@ -2601,8 +2651,8 @@ Unknown custom messages retain their existing behavior.
   detached refresh it triggers, so it is never a basis for concluding a model is gone);
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`; a streaming fence
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexer
-  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/ext-visualize/web`
-  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
+  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/resource-renderers`
+  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the renderer);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;
   `components/useNow`; `lib`.
 - **Forbidden:** value-importing any `pi` package; a **presentational** renderer importing

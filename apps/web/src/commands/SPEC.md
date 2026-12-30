@@ -69,7 +69,7 @@ not reproduce.
 | `help.aboutThinkrail` Ask about ThinkRail | `panels/setupPrompt.startAboutThinkrailChat` (starts a projectless chat with `/skill:about-thinkrail`) | a host with chats without a project (`canStartProjectlessChat`), online | yes |
 | Theme, extension and MCP server switches | their Settings sections — the palette opens them, never flips them in place | — | Settings |
 | `workspace.markRead` / `markUnread` | `panels/workspaceActions` | `supportsWorkspaceReadState` + `selectWorkspaceReadAction` | yes |
-| `workspace.settle` / `unsettle` | `panels/workspaceActions` | `canSettleWorkspace`; Settle disabled while an agent works or a chat needs you (`selectWorkspaceSettleBlocked`), as in the tree | yes |
+| `workspace.settle` / `unsettle` | `panels/workspaceActions` | `canSettleWorkspace`; Settle disabled while an agent is actively working (`selectWorkspaceSettleBlocked`), as in the tree | yes |
 | `workspace.reviewSettledRemoval` Review settled workspaces to remove | `store.setSettledRemovalReview` — the shell-mounted `SettledRemovalDialog`, as the shelf's *Review N* and its header menu open it | the active workspace's project has removal candidates (`selectSettledRemovalCandidates`); left out otherwise | yes |
 | `workspace.reveal`, `workspace.copyPath`, `workspace.openIn.<editor>` | `panels/workspaceActions`, `lib.copyText` | active workspace | yes |
 | `terminal.new` New terminal | `store.addTerminal` | active workspace, online (placement reserves on the host) | yes |

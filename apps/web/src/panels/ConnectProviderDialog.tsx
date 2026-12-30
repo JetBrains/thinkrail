@@ -45,7 +45,7 @@ export function ConnectProviderDialog({
 					onClose();
 				}}
 			>
-				<DialogContent data-testid="connect-provider-dialog" className="max-w-[36rem]">
+				<DialogContent size="lg" data-testid="connect-provider-dialog">
 					<DialogHeader>
 						<DialogTitle>{t("panels.connectProvider.title")}</DialogTitle>
 						<DialogDescription>{t("panels.connectProvider.description")}</DialogDescription>

@@ -24,6 +24,11 @@ diff panes, the file-comparison diff tab, and extension tool cards (visualize's 
 
 One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
 
+- `MermaidView` for fenced diagrams and tool cards (below); the `mermaid` runtime loads on first render,
+  never in the eager entry chunk;
+- `ToolFileLink` and `Collapsible` delegate to chat's worktree gate and anchored fold through the host-only
+  `ToolPresentationProvider`. Without a provider a path stays inert and output stays fully readable. The
+  SDK exposes the components, not the provider or chat state;
 - the registry contract — types, `registerResourceRenderer`, `resolveRenderers`, `describeResource`,
   `anchorLabel`, `isPlaceable`, `threadLabel`, `outdatedReason`, `rendererImplementationKey`, and the content
   rules every surface shares: `resourceContent(text, meta, url)` (no metadata yet is provisional text, a
@@ -38,7 +43,8 @@ One barrel, `@thinkrail/resource-renderers` (`src/index.ts`):
   and PDF paths resolve to their layout-less renderers; MIME inference itself stays module-internal. A pane
   uses it to hide scope-wide layout, whitespace and line-wrap controls no file can use;
 - the host seam — `ResourceHostProvider`, `ResourcePreferencesProvider`, `ResourceEnvironmentProvider`,
-  `ResourceScopeProvider`, `useOptionalResourceHost`, `useResourceScope` and the `ResourceHost`,
+  `ResourceScopeProvider`, `useOptionalResourceHost`, `useResourceScope`, `useExtensionResourceHost`
+  (the SDK's optional host view limited to `markdown`, `openFile` and `openComparison`) and the `ResourceHost`,
   `ResourcePreferences`, `ResourceScope`, `ResourceFileReviewProps`, `ResourceReviewSendProps`,
   `ResourceOpenInBrowserProps`,
   `ResourceMarkdown`, `ResourceCodeHost`, `ResourceCodeLanguage`, `ResourceMarkdownProps`,
@@ -250,12 +256,44 @@ composer alone instead of the surface and every annotation slot Pierre re-render
 them is current; a new selection, a close or a stamp refresh retires the text; reopening the same selection
 keeps it.
 
+## Shared diagrams
+
+`MermaidView` keeps the diagram's natural size — `useMaxWidth: false` for every diagram kind in
+mermaid's default config, scaled down to the available width by CSS — so a content-width parent can size to
+it; with mermaid's default (`width="100%"`) a diagram has no intrinsic width and never grows. Its inline
+viewport caps that natural height at `min(60vh, 480px)`: small drawings keep their natural height. The
+shared `PanZoomView` transforms only the outer SVG for inline zoom, leaving its unzoomed layout height
+alone, so zoom never grows the viewport or shifts the prose below it. Only a clipped (or already zoomed)
+drawing gets a compact toolbar below it, owning zoom/reset and the fullscreen action without covering
+diagram labels; a drawing that fits keeps the single corner fullscreen button and stays selectable, with no
+grab cursor. Hidden content below the viewport fades out at its bottom edge until the pan reaches the end,
+so a clipped drawing never reads as finished. Mouse drag pans the clipped viewport within the rendered
+SVG's bounds, clamping the current pan after zoom or a viewport/drawing resize so zooming out cannot leave
+a blank canvas. CSS owns the viewport height; measurement only bounds pan and decides the toolbar and
+fade. SVG links and their descendants keep native activation in both inline and fullscreen views;
+pressing them never starts a pan or captures the pointer. Ordinary wheel and touch scrolling continue
+on the surrounding page, and inline the diagram claims neither modifier-wheel zoom nor WebKit pinch:
+those stay with the page (desktop page zoom, iOS pinch) and belong to the diagram only in fullscreen.
+The fullscreen canvas retains its own scrollable pan/zoom state and available width. All callers
+(Markdown fences, diagram and comparison cards) use this same inline behavior, without an app-level
+setting. It derives
+mermaid's strict-mode theme from the host's CSS variables and re-renders after a
+completed `data-theme` swap, or after a font settings change that moves the code family (resolved from
+`.tr-code-block` through `@thinkrail/ui/fonts`' `watchFont`, re-rendered once that face has loaded) or a
+change to the custom face set, which can change a family's metrics without its name; weight-only changes do
+not re-render, and only the latest render applies. Every render, the first included, waits for the code face
+to load, so a cold custom font never leaves labels sized for the fallback. It pins `look: "classic"` and `layout: "dagre"`: mermaid 12's defaults add node glow
+shadows and orthogonal edges, which clash with the app's flat surfaces, and re-lay out existing diagrams. It supports a caller-supplied loading fallback, a fullscreen Dialog, and
+pan/zoom controls. The fullscreen canvas owns modifier-wheel zoom and WebKit gesture pinch from its
+local gesture-start baseline so desktop page zoom does not claim the gesture. Renderer failure shows
+the error and a plain source block matching the app CodeBlock's unhighlighted branch; it never imports
+the app's chat highlighter. Pan/zoom gestures and math retain focused unit coverage.
+
 ## Decisions
 
-- **Markdown is injected, not imported.** The host's markdown (the app's `chat/Markdown`) draws Mermaid
-  through `@thinkrail/ext-visualize/web`; importing it would create a package → extension → package cycle
-  once extensions render files. The package therefore owns only the props contract; its tests render through
-  a test-only react-markdown + GFM helper.
+- **Markdown is injected, not imported.** The app's `chat/Markdown` draws diagrams through this package's
+  `MermaidView`. Other renderers receive Markdown through the host so neither chat nor a particular extension
+  is a dependency. Tests render through a test-only react-markdown + GFM helper.
 - **Host values are plain and static.** The extraction first resolved markdown and code through lazy loaders
   read with `use`, to keep chat's markdown and the language catalog out of the entry graph. Both were already in
   it — chat imports its markdown statically, and that pulls `lib/codeLanguages` — so the
@@ -282,13 +320,13 @@ keeps it.
 
 - **Allowed deps:** `@thinkrail/contracts` (types), `@thinkrail/locales` (the `MessageKey` type and
   `./react` for its UI strings — `useT`, `<T>`, `localeOf`), `@thinkrail/ui` primitives (`./local-keys` for the review surfaces' rebindable keys), React, and the renderer
-  engines (`monaco-editor`, `@pierre/diffs`, `@pierre/highlights`, `pdfjs-dist`,
+  engines (`mermaid`, `monaco-editor`, `@pierre/diffs`, `@pierre/highlights`, `pdfjs-dist`,
   `react-markdown`, `rehype-raw`, `rehype-sanitize`, `diff`, `jsondiffpatch`, `react-virtuoso`,
   `node-htmldiff`).
 - **Forbidden:** the web app (store, transport, panels, chat, shell, lib, themes), extensions, the server, and
-  pi packages. `scripts/check-module-boundaries.ts` enforces it; only `apps/web` consumes the package today.
+  pi packages. `scripts/check-module-boundaries.ts` enforces it.
 - UI text follows [[architecture]] Decision 23: renderer chrome renders through `useT()`'s translator
-  (`viewer.*` keys) and `check:i18n` scans `packages/resource-renderers/src` like the app. A renderer's
+  (`viewer.*` keys and existing `visualize.*` diagram strings) and `check:i18n` scans `packages/resource-renderers/src` like the app. A renderer's
   `labelKey` is a catalog key, never translated text: registration happens once at module load, so the
   view-toggle, candidate pickers and unplaced strip translate it at render with their own translator.
 - Styling follows the app's token rules: the Tailwind `@source`, the colour/spacing/typography guards and the

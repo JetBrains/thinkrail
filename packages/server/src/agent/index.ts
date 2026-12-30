@@ -81,7 +81,7 @@ export {
 	setMcpLoginPublisher,
 	startMcpProbe,
 } from "./mcpSignIn";
-export { setModelListingPublisher } from "./modelAvailability";
+export { isHiddenProvider, setModelListingPublisher } from "./modelAvailability";
 export {
 	listModelContextSettings,
 	setModelContextWindow,

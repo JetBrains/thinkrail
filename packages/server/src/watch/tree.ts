@@ -6,7 +6,6 @@ export type TreeWatcher = { ready: Promise<void>; close: () => void; recheck: ()
 
 export type TreeWatchOptions = {
 	onEvent: (relPath: string | null) => void;
-	onMissed: (relPath: string) => void;
 	onError: (error: unknown) => void;
 	skipDir: (relPath: string) => boolean;
 	ignoredDirs: (relPaths: string[]) => Promise<ReadonlySet<string>>;
@@ -18,22 +17,10 @@ const ENOSPC_BATCHES = 4;
 const VANISHED_CODES = new Set(["ENOENT", "ENOTDIR", "EACCES", "EPERM"]);
 export const NOTHING_IGNORED: ReadonlySet<string> = new Set();
 
-type Tree = {
-	root: string;
-	prefix: string;
-	dirs: Map<string, FSWatcher>;
-	reopen: (rel: string) => void;
-};
+type Tree = { dirs: Map<string, FSWatcher> };
 
-const live = new Set<Tree>();
 const closing: Tree[] = [];
-const allTrees = [closing, live] as const;
 let closeQueued = false;
-
-function relativeTo(tree: Tree, path: string): string | null {
-	if (path === tree.root) return "";
-	return path.startsWith(tree.prefix) ? path.slice(tree.prefix.length) : null;
-}
 
 function closeSomeWaiting(): void {
 	let left = CLOSE_BATCH;
@@ -72,25 +59,6 @@ function watchWithin(path: string, listener: WatchListener<string>): FSWatcher {
 	}
 }
 
-function openWatch(path: string, listener: WatchListener<string>, owner: Tree): FSWatcher {
-	const reopen: [Tree, string][] = [];
-	for (const trees of allTrees) {
-		for (const tree of trees) {
-			const rel = tree === owner ? null : relativeTo(tree, path);
-			const watcher = rel === null ? undefined : tree.dirs.get(rel);
-			if (rel === null || !watcher) continue;
-			watcher.close();
-			tree.dirs.delete(rel);
-			if (trees === live) reopen.push([tree, rel]);
-		}
-	}
-	try {
-		return watchWithin(path, listener);
-	} finally {
-		for (const [tree, rel] of reopen) tree.reopen(rel);
-	}
-}
-
 function isVanished(error: unknown): boolean {
 	return VANISHED_CODES.has((error as NodeJS.ErrnoException).code ?? "");
 }
@@ -121,7 +89,6 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 	const nestedRepos = new Set<string>();
 	const pruned = new Set<string>();
 	const changed = new Set<string>();
-	const relist = new Set<string>();
 	let recheckQueued = false;
 	let flushing = false;
 	let closed = false;
@@ -129,13 +96,11 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 	const realRoot = realpathSync(root);
 	const abs = (rel: string) => (rel === "" ? realRoot : join(realRoot, rel));
 	const childPath = (dir: string, name: string) => (dir === "" ? name : `${dir}/${name}`);
-	const tree: Tree = { root: realRoot, prefix: join(realRoot, "/"), dirs, reopen };
 
 	function close(): void {
 		if (closed) return;
 		closed = true;
-		live.delete(tree);
-		closing.push(tree);
+		closing.push({ dirs });
 		children.clear();
 		queueClosing();
 	}
@@ -191,21 +156,8 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 		};
 	}
 
-	function reopen(rel: string): void {
-		try {
-			const watcher = watchWithin(abs(rel), listenerFor(rel));
-			watcher.on("error", fail);
-			dirs.set(rel, watcher);
-			options.onMissed(rel);
-			relist.add(rel);
-			schedule();
-		} catch (error) {
-			if (!isVanished(error)) fail(error);
-		}
-	}
-
 	function watchDir(rel: string): void {
-		const watcher = openWatch(abs(rel), listenerFor(rel), tree);
+		const watcher = watchWithin(abs(rel), listenerFor(rel));
 		watcher.on("error", fail);
 		dirs.set(rel, watcher);
 		if (rel !== "") link(rel);
@@ -266,26 +218,7 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 		}
 	}
 
-	async function relistReopened(): Promise<void> {
-		const folders = [...relist];
-		relist.clear();
-		for (let index = 0; index < folders.length; index += LIST_BATCH) {
-			const batch = folders.slice(index, index + LIST_BATCH);
-			const listings = await Promise.all(batch.map(list));
-			if (closed) return;
-			for (const [position, dir] of batch.entries()) {
-				for (const entry of listings[position] ?? []) {
-					const path = childPath(dir, entry.name);
-					if (!entry.isDirectory() || dirs.has(path) || pruned.has(path)) continue;
-					if (!options.skipDir(path)) changed.add(path);
-				}
-			}
-		}
-	}
-
 	async function flush(): Promise<void> {
-		if (relist.size > 0) await relistReopened();
-		if (closed) return;
 		const paths = [...changed];
 		changed.clear();
 		const rechecking = recheckQueued;
@@ -313,7 +246,7 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 
 	function settle(): void {
 		flushing = false;
-		if (changed.size > 0 || recheckQueued || relist.size > 0) schedule();
+		if (changed.size > 0 || recheckQueued) schedule();
 	}
 
 	function schedule(): void {
@@ -323,7 +256,6 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 	}
 
 	watchDir("");
-	live.add(tree);
 	flushing = true;
 	const ready = guard(walk([""], false));
 	void ready.then(settle);

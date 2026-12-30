@@ -379,6 +379,7 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 		const pane = page.getByTestId("resources-pane");
+		await openMcpSection(pane);
 		const chatRow = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
 		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
 			timeout: 30_000,
@@ -465,9 +466,17 @@ function seedMcpCallHistory(name: string) {
 	});
 }
 
+/** The MCP section opens on its own only while a server needs attention; a connected one waits behind the header. */
+async function openMcpSection(pane: Locator) {
+	const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="mcp"]');
+	if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
 async function revealConnectedFixture(page: Page) {
 	await revealWorkbenchTool(page, "resources");
 	const pane = page.getByTestId("resources-pane");
+	await openMcpSection(pane);
 	const serverOption = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
 	await expect(serverOption.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
 		timeout: 30_000,

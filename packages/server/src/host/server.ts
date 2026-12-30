@@ -1047,7 +1047,9 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		hostExtensionNames: HOST_BUILTIN_EXTENSION_NAMES,
 		hostToolFactories: HOST_INLINE_FACTORIES,
 		onChange: () => {
+			releaseDisabledExtensionQueries();
 			refreshInstalledExtensions();
+			publishPiPackagesChanged();
 			publishScoped(WS_CHANNELS.extensionsChanged, {});
 		},
 	});
@@ -1240,7 +1242,10 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		fanOut(
 			WS_CHANNELS.piExtensionUi,
 			({ data: { protocolVersion } }) =>
-				(!audience || protocolVersion < audience.belowProtocol) &&
+				(!audience ||
+					((audience.belowProtocol === undefined || protocolVersion < audience.belowProtocol) &&
+						(audience.atLeastProtocol === undefined ||
+							protocolVersion >= audience.atLeastProtocol))) &&
 				(!aboutChat || seesChats(protocolVersion)),
 			pushTo(
 				WS_CHANNELS.piExtensionUi,
@@ -1312,6 +1317,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		stopAllWatches();
 		stopUserMcpWatch();
 		stopInstalledExtensions();
+		releaseDisabledExtensionQueries();
 		stopLocalesWatch();
 		stopThemesWatch();
 		stopFontsWatch();

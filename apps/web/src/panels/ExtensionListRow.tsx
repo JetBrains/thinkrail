@@ -20,8 +20,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { extensionApiFit, webExtensionTitle } from "@/extensions";
 import {
 	SETTINGS_LIST_PRIMARY,
-	SETTINGS_ROW_FOCUS,
-	SETTINGS_ROW_INSET,
+	SETTINGS_LIST_STACK_ROW,
 	SETTINGS_TAG,
 	SettingsNotice,
 	useSettingsListRow,
@@ -181,11 +180,7 @@ export function ExtensionListRow({
 			data-enabled={item.enabled ? "true" : "false"}
 			data-attention={item.attention?.kind}
 			data-state={item.badge === "community" ? (item.entry.state ?? "loaded") : undefined}
-			className={cn(
-				"flex flex-col gap-4 border-border-muted border-b py-6 last:border-b-0",
-				SETTINGS_ROW_INSET,
-				SETTINGS_ROW_FOCUS,
-			)}
+			className={SETTINGS_LIST_STACK_ROW}
 		>
 			<div className="flex items-center gap-8">
 				<button

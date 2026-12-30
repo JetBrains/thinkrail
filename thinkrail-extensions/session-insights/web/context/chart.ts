@@ -1,4 +1,5 @@
 import type { ContextCall, SessionContext } from "@thinkrail/pi-session-insights/core";
+import { OVERVIEW_HEIGHT } from "../chartBands";
 import type { Palette } from "../trace/palette";
 import { CACHE_RAMP, CATEGORIES, CATEGORY_SERIES } from "./look";
 
@@ -15,7 +16,6 @@ const MISS_ROW = 10;
 const CACHE_ROW = 16;
 const AXIS = 18;
 export const CHART_HEIGHT = TOP + BARS + GAP + MISS_ROW + CACHE_ROW + AXIS;
-export const OVERVIEW_HEIGHT = 28;
 /** Below this many pixels per call, each pixel column draws its largest call (failures never hide). */
 const LOD_PX = 1.5;
 const MIN_SPAN = 6;

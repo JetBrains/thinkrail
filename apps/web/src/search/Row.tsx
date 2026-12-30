@@ -49,8 +49,8 @@ export function Row({
 				}
 			}}
 			className={cn(
-				"group flex cursor-pointer items-center gap-8 rounded-sm px-8 py-4",
-				item.subtitle ? "min-h-40" : "min-h-32",
+				"group flex cursor-pointer items-center gap-8 rounded-sm px-8",
+				item.subtitle ? "min-h-40 py-4" : "min-h-menu-row",
 				row.top ? "min-h-48" : undefined,
 				selected ? "bg-control-bg-selected" : undefined,
 				item.disabledReason ? "cursor-default" : undefined,

@@ -1,8 +1,8 @@
 import { RiArrowLeftRightLine } from "@remixicon/react";
-import { localeOf, useT } from "@thinkrail/locales/react";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { Keycaps } from "@thinkrail/ui/keycaps";
-import { cn } from "@thinkrail/ui/utils";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { Keycaps } from "@thinkrail/extension-sdk/ui/keycaps";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { sessionName } from "./copy";
 import { formatStart } from "./format";
 import { comparedPair, type SessionPick } from "./selection";

@@ -5,10 +5,10 @@ import {
 	RiSparkling2Line,
 	RiUser3Line,
 } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
 import type { CostMoment, CostSpike, SessionCost } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
 import { useEffect, useMemo, useState } from "react";
 import { type ChartLabel, placeLabels, textMeasure } from "../chartLabels";
 import { causeText } from "../context/causes";

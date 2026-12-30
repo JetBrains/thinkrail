@@ -10,18 +10,18 @@ import {
 	type RemixiconComponentType,
 	RiFileTextLine as TextGlyph,
 } from "@remixicon/react";
-import { useT } from "@thinkrail/locales/react";
-import type { AskUserQuestionPreviewFields } from "@thinkrail/pi-ask-user-question/core";
+import { useT } from "@thinkrail/extension-sdk/i18n";
 import {
 	FramedResourcePreview,
 	useOptionalResourceHost,
 	useResourceScope,
-} from "@thinkrail/resource-renderers";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { focusAndReveal, scrollsVertically } from "@thinkrail/ui/focus";
-import { Keycaps } from "@thinkrail/ui/keycaps";
-import { ToolbarRoving } from "@thinkrail/ui/toolbar";
-import { cn } from "@thinkrail/ui/utils";
+} from "@thinkrail/extension-sdk/resources";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { focusAndReveal, scrollsVertically } from "@thinkrail/extension-sdk/ui/focus";
+import { Keycaps } from "@thinkrail/extension-sdk/ui/keycaps";
+import { ToolbarRoving } from "@thinkrail/extension-sdk/ui/toolbar";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { AskUserQuestionPreviewFields } from "@thinkrail/pi-ask-user-question/core";
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
 import { useGhostPage, useTestId } from "./ghost";
 

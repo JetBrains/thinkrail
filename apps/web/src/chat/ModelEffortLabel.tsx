@@ -71,6 +71,48 @@ export function EffortRing({
 	);
 }
 
+const FRAME_RADIUS = 5;
+
+export function effortFrameStart(size: number): number {
+	const side = size - 2;
+	const perimeter = 4 * (side - 2 * FRAME_RADIUS) + 2 * Math.PI * FRAME_RADIUS;
+	return ((side / 2 - FRAME_RADIUS) / perimeter) * 100;
+}
+
+export function EffortFrame({
+	level,
+	levels,
+	size,
+}: {
+	level: ThinkingLevel | undefined;
+	levels: readonly ThinkingLevel[];
+	size: number;
+}) {
+	const share = level ? effortShare(level, levels) : 0;
+	if (!level || share <= 0) return null;
+	const dash = share * 100;
+	return (
+		<svg
+			aria-hidden
+			data-testid="effort-frame"
+			data-level={level}
+			className="pointer-events-none absolute inset-0 size-full overflow-visible"
+		>
+			<rect
+				width="100%"
+				height="100%"
+				rx={FRAME_RADIUS}
+				fill="none"
+				strokeWidth={2}
+				pathLength={100}
+				strokeDasharray={`${dash} ${100 - dash}`}
+				strokeDashoffset={-effortFrameStart(size)}
+				className={TONE_STROKE[levelTone(level)]}
+			/>
+		</svg>
+	);
+}
+
 function EffortBars({
 	level,
 	levels,

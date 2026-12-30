@@ -1,3 +1,4 @@
+import * as resources from "@thinkrail/resource-renderers";
 import type { ComponentType, ReactNode } from "react";
 
 export type ResourcePreviewLayout = "split" | "unified";
@@ -66,10 +67,29 @@ export interface ResourceHost {
 	openComparison(workspaceId: string, before: string, path: string): void;
 }
 
-export declare function ResourcePreview(props: ResourcePreviewProps): ReactNode;
-
-export declare function FramedResourcePreview(props: FramedResourcePreviewProps): ReactNode;
-
-export declare function useResourceScope(): ResourceScope | null;
-
-export declare function useOptionalResourceHost(): ResourceHost | null;
+export const ResourcePreview: (props: ResourcePreviewProps) => ReactNode =
+	resources.ResourcePreview;
+export const FramedResourcePreview: (props: FramedResourcePreviewProps) => ReactNode =
+	resources.FramedResourcePreview;
+export const useResourceScope: () => ResourceScope | null = resources.useResourceScope;
+export const useOptionalResourceHost: () => ResourceHost | null =
+	resources.useExtensionResourceHost;
+export const HtmlViewportSwitch: ComponentType<{
+	viewport: HtmlViewport;
+	onViewport(viewport: HtmlViewport): void;
+}> = resources.HtmlViewportSwitch;
+export const outputFileLabel: (path: string) => { name: string; type: string | null } =
+	resources.outputFileLabel;
+export const outputFileIcon: (path: string) => ComponentType<{ className?: string | undefined }> =
+	resources.outputFileIcon;
+export const MermaidView: ComponentType<{ source: string; title?: string; fallback?: ReactNode }> =
+	resources.MermaidView;
+export const Collapsible: ComponentType<{ id: string; text: string; children: ReactNode }> =
+	resources.Collapsible;
+export const ToolFileLink: ComponentType<{
+	path: string;
+	workspaceRoot?: string | undefined;
+	onOpenFile?: ((path: string) => void) | undefined;
+	disabled?: boolean;
+	className?: string;
+}> = resources.ToolFileLink;

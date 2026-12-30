@@ -30,9 +30,9 @@ export function InstallDialog({ state }: { state: NativeUpdateState }) {
 	return (
 		<Dialog open={open}>
 			<DialogContent
+				size="md"
 				hideClose
 				data-testid="update-install-dialog"
-				className="max-w-[32rem]"
 				onEscapeKeyDown={(event) => event.preventDefault()}
 				onInteractOutside={(event) => event.preventDefault()}
 			>

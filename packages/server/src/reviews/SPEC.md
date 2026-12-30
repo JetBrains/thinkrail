@@ -178,8 +178,10 @@ moment the session exists so the client opens the chat immediately — awaiting 
 out pi's 10s acceptance window on every send. Because `markSent` is awaited inside the lock, before the
 turn is known-accepted — it must be, so the key's pin exists inside the lock and a concurrent send can't
 fork the chat — a pre-turn rejection (bad model, missing/expired key) both surfaces INSIDE the just-opened chat
-as an extension-UI notice AND **rolls the comments back to `draft`** (`rollbackSend`, keyed off
-`ackSend`'s accept-vs-reject window): a review the agent never received stays retryable instead of
+as an extension-UI notice AND **rolls the comments back to `draft`**. Direct rejection, staged preflight failure and withdrawal
+before claim (row removal, Stop, composer drain or disposal) share one `rollbackSend` callback. Pi admission, not an `ackSend` timeout or staging
+acknowledgement, determines acceptance: provider validation can finish after either. Remove the failed package from the queue when returning its comments to drafts, so
+there is only one retry path. A review the agent never received stays retryable instead of
 stranding as `sent` with its send/edit/delete actions gone, and a chat spun up solely for that failed
 send is unpinned unless another comment still backs it. A fault AFTER acceptance is a real turn fault
 (the package *was* delivered) and rides the event stream, leaving the `sent` state correct. The

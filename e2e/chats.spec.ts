@@ -67,6 +67,7 @@ test("with no project open, the Welcome starts a chat without a project: its own
 	await expect(page.getByTestId("scope-context")).toHaveAttribute("data-context", "chat");
 	await expect(page.getByTestId("scope-project-name")).toHaveText("Chats");
 	await expect(page.getByTestId("scope-name")).toHaveText("Chat");
+	await expect(page.getByTestId("scope-workspace")).toHaveAccessibleName("Chat Chat");
 	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 	const row = page.getByTestId("chat-item");
 	await expect(row).toHaveCount(1);

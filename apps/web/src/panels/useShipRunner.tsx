@@ -641,7 +641,7 @@ export function useShipRunner(options: ShipRunnerOptions): ShipRunner {
 				}}
 			/>
 			<Dialog open={syncOpen} onOpenChange={setSyncOpen}>
-				<DialogContent data-testid="ship-sync-dialog" className="max-w-[36rem]">
+				<DialogContent size="lg" data-testid="ship-sync-dialog">
 					<DialogHeader>
 						<DialogTitle>{t("panels.ship.sync.title")}</DialogTitle>
 						<DialogDescription>{t("panels.ship.sync.description", { branch })}</DialogDescription>

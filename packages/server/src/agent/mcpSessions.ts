@@ -373,6 +373,11 @@ function trackedOf(sessionId: string): Tracked {
 		apply(sessionId, parsed, true);
 		queueMicrotask(() => scheduleMcpStatusRefresh(sessionId));
 		notifyExtUi(sessionId, redactMcpText(message), level, { belowProtocol: MCP_PROTOCOL_VERSION });
+		if (parsed.warnings?.length) {
+			notifyExtUi(sessionId, parsed.warnings.join("\n"), "warning", {
+				atLeastProtocol: MCP_PROTOCOL_VERSION,
+			});
+		}
 		return true;
 	});
 	return state;

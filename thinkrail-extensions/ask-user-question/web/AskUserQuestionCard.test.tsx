@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { ASK_DISCUSS_PROTOCOL_VERSION } from "@thinkrail/contracts";
-import type { ToolInteraction } from "@thinkrail/extension-api/web";
+import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
 import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../scripts/extensionTestHost";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { dockState, forgetDockState, requestDockFocus, setDockCollapsed } from "./dockState";
+import { ASK_DISCUSS_PROTOCOL_VERSION } from "./protocol";
 
 const noop = () => undefined;
 const interaction: ToolInteraction = {

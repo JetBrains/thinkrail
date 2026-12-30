@@ -8,7 +8,13 @@ import {
 	SHARED_SPECIFIERS,
 	type SharedModulesManifest,
 } from "../src/shared";
-import { MANIFEST_FILE, THEME_FILE, themeCss, unlistedPublicNames } from "./generate";
+import {
+	MANIFEST_FILE,
+	THEME_FILE,
+	themeCss,
+	unlistedPublicNames,
+	withHostFallbacks,
+} from "./generate";
 import { WHOLE_PUBLIC_API_EXCEPT } from "./sources";
 
 const committed = JSON.parse(readFileSync(MANIFEST_FILE, "utf8")) as SharedModulesManifest;
@@ -39,6 +45,27 @@ describe("generated assets stay in step with the app", () => {
 		expect(theme).not.toContain("@theme static");
 		expect(theme).not.toContain("@import");
 		expect(theme).not.toMatch(/:root\s*\{/);
+	});
+
+	it("gives every layout role its stop-0 value, so a web half still sizes on a host that predates the role", () => {
+		const theme = readFileSync(THEME_FILE, "utf8");
+		const roles = [...theme.matchAll(/--spacing-[a-z0-9-]+\s*:\s*var\(--[a-z0-9-]+([,)])/g)];
+		expect(roles.length).toBeGreaterThan(0);
+		expect(roles.filter(([, next]) => next !== ",").map(([role]) => role)).toEqual([]);
+		expect(theme).toContain("--spacing-menu-row: var(--menu-row-height, 26px);");
+	});
+
+	it("inlines a derived role's fallback from the roles it reads, leaving host scale tokens alone", () => {
+		const tokens = new Map([
+			["row", "22px"],
+			["control", "calc(var(--row) - var(--space-4))"],
+		]);
+		expect(withHostFallbacks("--x: var(--control);", tokens)).toBe(
+			"--x: var(--control, calc(22px - var(--space-4)));",
+		);
+		expect(withHostFallbacks("--y: var(--elsewhere, 0px);", tokens)).toBe(
+			"--y: var(--elsewhere, 0px);",
+		);
 	});
 });
 

@@ -1,6 +1,7 @@
 import { RiPencilLine as Pencil } from "@remixicon/react";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
+import { editFilePath } from "../fileTargets";
 import { Collapsible } from "./Collapsible";
 import { ToolFileLink } from "./ToolFileLink";
 
@@ -12,7 +13,7 @@ export function EditCard({
 	workspaceRoot,
 	onOpenFile,
 }: ToolRenderProps) {
-	const path = strArg(args, "path");
+	const path = editFilePath(args, result, status);
 	const oldText = strArg(args, "oldText") || strArg(args, "old_string") || strArg(args, "old");
 	const newText = strArg(args, "newText") || strArg(args, "new_string") || strArg(args, "new");
 	const message = resultText(result);
@@ -47,7 +48,7 @@ export function EditCard({
 				lines={oldLines.length + newLines.length}
 				fadeClass="bg-[linear-gradient(to_top,var(--container-elevated-bg),transparent)]"
 			>
-				<div className="overflow-auto rounded-sm border border-border-default tr-code-text leading-relaxed">
+				<div className="overflow-auto rounded-sm border border-border-default tr-code-text">
 					{oldLines.map((line, i) => {
 						const key = `old-${i}`;
 						return (

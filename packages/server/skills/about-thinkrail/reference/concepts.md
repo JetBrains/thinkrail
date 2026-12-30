@@ -14,7 +14,7 @@ visual workbench. There is no second agent runtime and no `pi` CLI subprocess:
   `thinkrail` CLI that launches the same host and opens the UI in your browser. Both share state in
   `~/.thinkrail` (or `$THINKRAIL_DATA_DIR`).
 - **Your own tools & accounts:** ThinkRail has no ThinkRail account or login. Git, GitHub, and AI
-  providers go through your own `git`, `gh`, `central` (JetBrains AI), and `pi` provider auth.
+  providers go through your own `git`, `gh`, `air` (JetBrains AI), and `pi` provider auth.
 
 ## Projects & isolated workspaces
 

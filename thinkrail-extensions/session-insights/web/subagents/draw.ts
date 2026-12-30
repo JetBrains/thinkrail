@@ -3,8 +3,6 @@ import { FAMILY_SERIES, LLM_SERIES } from "../trace/model";
 import type { Palette } from "../trace/palette";
 import { roleSeries } from "../trace/roles";
 
-/** Lane geometry shared by the wave canvas and its DOM rows. */
-export const WAVE_ROW = 24;
 export const WAVE_PAD = 8;
 
 function ticksOn(
@@ -56,6 +54,8 @@ export interface WaveGeometry {
 	t1: number;
 	/** Plot's left edge (after the label column). */
 	left: number;
+	/** The DOM rows' height: the parent's line, then one row per run. */
+	rowHeight: number;
 }
 
 /** A wave's rows: one per run, in packing order (lane, then start), so sequential runs sit together. */
@@ -78,12 +78,12 @@ export function drawWave(
 	palette: Palette,
 	hovered: string | null,
 ): void {
-	const { width, left, t0, t1 } = geometry;
+	const { width, left, t0, t1, rowHeight } = geometry;
 	context.clearRect(0, 0, width, height);
 	const right = width - WAVE_PAD;
 	const span = Math.max(1, t1 - t0);
 	const xOf = (t: number) => left + ((t - t0) / span) * (right - left);
-	const parentY = WAVE_ROW / 2;
+	const parentY = rowHeight / 2;
 	context.strokeStyle = palette.rule;
 	context.lineWidth = 2;
 	context.beginPath();
@@ -94,7 +94,7 @@ export function drawWave(
 	const spawns = new Set<number>();
 	const reads = new Set<number>();
 	rows.forEach((run, row) => {
-		const y = WAVE_ROW + row * WAVE_ROW + WAVE_ROW / 2;
+		const y = (row + 1.5) * rowHeight;
 		const color = palette.series[roleSeries(run.role)];
 		const xs = xOf(run.spawnAt);
 		const xa = xOf(run.t0);

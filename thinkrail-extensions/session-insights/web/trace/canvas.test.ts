@@ -65,6 +65,7 @@ export function recordingContext(): { context: CanvasRenderingContext2D; record:
 		fillRect: call,
 		fillText: call,
 		drawImage: call,
+		arc: call,
 		beginPath() {
 			call();
 			path = [];
@@ -125,10 +126,15 @@ export function withBrowser(
 	offscreen: CanvasRenderingContext2D,
 	body: (flush: () => void) => void,
 ): void {
-	const frames: FrameRequestCallback[] = [];
+	const frames = new Map<number, FrameRequestCallback>();
+	let id = 0;
 	const globals = {
-		requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
-		cancelAnimationFrame: () => {},
+		requestAnimationFrame: (callback: FrameRequestCallback) => {
+			id += 1;
+			frames.set(id, callback);
+			return id;
+		},
+		cancelAnimationFrame: (cancelled: number) => frames.delete(cancelled),
 		document: { createElement: () => fakeCanvas(offscreen) },
 	};
 	const names = Object.keys(globals) as (keyof typeof globals)[];
@@ -141,7 +147,7 @@ export function withBrowser(
 		});
 	try {
 		body(() => {
-			for (const frame of frames.splice(0)) frame(0);
+			for (const [due, frame] of [...frames]) if (frames.delete(due)) frame(0);
 		});
 	} finally {
 		names.forEach((name, index) => {

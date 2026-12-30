@@ -3,7 +3,7 @@
 [简体中文入门指南](README.zh-CN.md)
 
 [![JetBrains incubator project](https://jb.gg/badges/incubator-plastic.svg)](https://confluence.jetbrains.com/display/ALL/JetBrains+on+GitHub)
-[![GitHub stars](https://img.shields.io/github/stars/JetBrains/thinkrail?style=social)](https://star-history.com/#JetBrains/thinkrail&Date)
+[![GitHub stars](https://img.shields.io/github/stars/thinkrail/thinkrail?style=social)](https://star-history.com/#thinkrail/thinkrail&Date)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20chat-5865F2?logo=discord&logoColor=white)](https://thinkrail.ai/discord)
 
 ThinkRail is an agentic IDE that gets better every time you use it. With Spec-Driven Development support, it learns your project as you work, becoming more capable and helpful over time.
@@ -16,7 +16,7 @@ We built a rich interface around the `pi` coding agent, isolated work into separ
 ⭐ If you find ThinkRail useful, give it a star. It helps others discover it.
 
 <p align="center">
- <a href="https://www.star-history.com/jetbrains/thinkrail">
+ <a href="https://www.star-history.com/thinkrail/thinkrail">
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank" /><img alt="Star History Rank" src="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=rank" /></picture> <picture><source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending&theme=dark" /><source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending" /><img alt="GitHub Trending Repository of the Day" src="https://api.star-history.com/badge?repo=JetBrains/thinkrail&type=trending" /></picture>
  </a>
 </p>
@@ -33,7 +33,7 @@ We built a rich interface around the `pi` coding agent, isolated work into separ
 
 ThinkRail ships in two forms: a native desktop installer and the self-contained `thinkrail` CLI. You can install them from out [Landing page](https://thinkrail.ai/#install).
 
-For latest version, see the [Releases page](https://github.com/JetBrains/thinkrail/releases).
+For latest version, see the [Releases page](https://github.com/thinkrail/thinkrail/releases).
 
 
 ## What you get
@@ -69,12 +69,12 @@ For latest version, see the [Releases page](https://github.com/JetBrains/thinkra
 - **Agent tools beyond the shell.** Thanks to the ThinkRail GUI, your AI agent can ask you structured multiple-choice questions in the chat instead of guessing, draw Mermaid diagrams, and show comparisons and file previews. Tall diagrams stay in a bounded viewport: zoom and drag to pan in place, or open them full screen. When the agent proposes a UI change, it shows a before/after mockup you can comment on like a diff; in a browser, the agent's mockups are clickable prototypes whose scripts run in a sandbox with no network access. Any HTML file, from a mockup to a generated report, opens in your browser from its tab, its preview or the Files menu. When a question's options come with mockups, open them full screen to flip through them, put two side by side (two HTML mockups scroll together and also compare with a swipe or an overlay), or see them all at once, and pick one right there. When it is done and waiting for you, it can suggest what you might send next as numbered one-click chips above the composer: `⌥1`–`⌥9` sends one from anywhere but the terminal, the code editor and dialogs, and Shift+click or `⇧⌥1`–`⇧⌥9` puts it in the input to edit first (both rebindable in Settings → Keyboard).
 
   - Settings → Extensions lists everything installed in one list — built in, community ThinkRail extensions and `pi` packages, each with a badge and what it adds in plain words — with failures and updates pinned on top under **Needs attention**. Open one to see what it adds, its settings and its version, and to update or remove it. **Add extension** opens the **Discover** tab, which lists community extensions with what each adds; its **Install from a link…** installs any ThinkRail extension or `pi` package by source (npm, git, a local folder or a pi.dev link). A ThinkRail extension always works in all your projects; a `pi` package can also be limited to the current project once you trust it. `pi`'s built-in MCP client and tool search are switched under Settings → MCP servers → Engine features.
-  - **Install ThinkRail extensions** from the same page: pick one in **Discover**, the community catalog (listed automatically from npm, not reviewed) also shown at [thinkrail.ai/extensions](https://thinkrail.ai/extensions/), or paste an npm name, git URL or folder into **Install from a link…**. An extension adds agent tools, skills and on/off settings, and draws its own cards in the chat. To build and publish your own, follow the [guide](https://thinkrail.ai/docs/build-an-extension/), or ask the agent to make one: it writes the extension and installs it for you.
+  - **Install ThinkRail extensions** from the same page: pick one in **Discover**, the community catalog (listed automatically from npm, not reviewed) also shown at [thinkrail.ai/extensions](https://thinkrail.ai/extensions/), or paste an npm name, git URL or folder into **Install from a link…**. Extensions can add agent tools, skills, on/off settings and chat cards, or open panels and overlays through commands and keyboard shortcuts. To build and publish your own, follow the [guide](https://thinkrail.ai/docs/build-an-extension/), or ask the agent to make one: it writes the extension and installs it for you.
   - The tools behind the questions, diagrams, previews, and next-message suggestions are also published as plain `pi` packages: `pi install npm:@thinkrail/pi-ask-user-question` for the questions ([`@thinkrail/pi-ask-user-question`](https://www.npmjs.com/package/@thinkrail/pi-ask-user-question)), `pi install npm:@thinkrail/pi-visualize` for the diagrams and previews ([`@thinkrail/pi-visualize`](https://www.npmjs.com/package/@thinkrail/pi-visualize)), and `pi install npm:@thinkrail/pi-next-steps` for the next-message suggestions ([`@thinkrail/pi-next-steps`](https://www.npmjs.com/package/@thinkrail/pi-next-steps), sent with Alt+1…9 in the terminal), so a vanilla `pi` in the terminal gets the same tools.
 
 - **MCP servers.** Connect the MCP servers in your `pi` `mcp.json`, or configure them in Settings → MCP servers. Your own servers, which apply to every project, can be added, switched on or off and removed there even with no project open. ThinkRail asks in the chat before calls that the server does not mark read-only, or always allows the tools you trust in a project. Servers a repository defines stay off until you approve them. ThinkRail signs you in to OAuth servers from Settings and shows each chat's servers next to its background commands and subagents, with each server's state and the chat's calls to it — how many failed, which tools it used, and a jump to any call in the chat.
 
-- **Your providers, your credentials.** Sign in with [JetBrains AI](https://www.jetbrains.com/ai/) or connect any provider through `pi`'s own auth. ThinkRail has no accounts of its own.
+- **Your providers, your credentials.** Sign in with [JetBrains AI](https://www.jetbrains.com/ai/) or connect any provider through `pi`'s own auth (except `pi`'s Google AI Ultra plan sign-in, which ThinkRail does not offer yet). ThinkRail has no accounts of its own.
   Model pickers open on your current choice; hover a row to read its full name and ID, or copy a model's canonical ID from its row.
 
 - **Your `pi` setup.** ThinkRail reads your existing `pi` configuration (`~/.pi/agent`). To use another one (for example, a personal `~/.pi/agent-personal`), or to pass extra environment variables to the agent, terminals and MCP servers, set them in Settings → Environment. The configuration becomes active on the next start. Settings → Models also holds `pi`'s prompt-cache warming (off, only while a run is active, or also between runs); ThinkRail keeps it to active runs unless you choose otherwise, so idle chats don't spend in the background.
@@ -87,7 +87,7 @@ For latest version, see the [Releases page](https://github.com/JetBrains/thinkra
 
 - **Your language.** ThinkRail uses your system language or a language you pick in Settings → Language: English, Japanese, Korean, Polish, Russian, Simplified Chinese, Spanish, Traditional Chinese (Taiwan), or Ukrainian. You can add a language ThinkRail doesn't ship yet by putting a translated locale file, for example `de.json`, in `~/.thinkrail/locales`. (Tell your AI agent to do it for you!)
 
-- **Your themes.** In Settings → Appearance, you can choose from dark, light, minimal, and high-contrast themes. You can also make your own theme by copying a bundled `*.theme.json`, changing its id and colors, and saving it to `~/.thinkrail/themes`. (Again, tell your AI agent to do it for you!)
+- **Your themes.** In Settings → Appearance, you can choose from dark, light, minimal, and high-contrast themes. You can also make your own theme by copying a bundled `*.theme.json`, changing its id and colors, and saving it to `~/.thinkrail/themes`. (Again, tell your AI agent to do it for you!) A **Density** slider on the same page makes the rows and spacing of panes, menus, lists and settings denser or roomier in five steps without changing the text size; each computer and browser keeps its own.
 
 - **Your fonts.** In Settings → Text & fonts, you can pick the interface and code fonts and set separate line widths for chat and for code. You can choose from the bundled Geist and JetBrains Mono, any font installed on your computer, and font files kept in `~/.thinkrail/fonts`, with fallback fonts for icon glyphs, a code size, a separate terminal size if you want one, ligatures, and a text-weight slider.
 
@@ -119,13 +119,13 @@ The installer downloads the right binary, verifies its SHA-256 checksum, and put
 **macOS / Linux** (also Windows under Git Bash):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash
+curl -fsSL https://install.thinkrail.ai | bash
 ```
 
 **Windows**: the same command works from cmd and PowerShell:
 
 ```powershell
-powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"
+powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"
 ```
 
 Then run `thinkrail`, optionally with a git repo to open as a project:
@@ -145,16 +145,16 @@ The installer takes `--channel stable|nightly` and `--version`; a pinned version
 selected channel:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel nightly
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel stable --version 0.3.1
-curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash -s -- --channel nightly --version 0.4.0-nightly.2
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel nightly
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel stable --version 0.3.1
+curl -fsSL https://install.thinkrail.ai | bash -s -- --channel nightly --version 0.4.0-nightly.2
 ```
 
 On Windows the options are environment variables (`THINKRAIL_CHANNEL`, `THINKRAIL_VERSION`, `THINKRAIL_PREFIX`, `THINKRAIL_NO_MODIFY_PATH`):
 
 ```powershell
-$env:THINKRAIL_CHANNEL='nightly'; irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex   # PowerShell
-set "THINKRAIL_CHANNEL=stable" && set "THINKRAIL_VERSION=0.3.1" && powershell -c "irm https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1 | iex"   # cmd
+$env:THINKRAIL_CHANNEL='nightly'; irm https://install.thinkrail.ai/install.ps1 | iex   # PowerShell
+set "THINKRAIL_CHANNEL=stable" && set "THINKRAIL_VERSION=0.3.1" && powershell -c "irm https://install.thinkrail.ai/install.ps1 | iex"   # cmd
 ```
 
 If you keep ThinkRail running, it periodically checks for updates and, when it finds one, shows an "Update available" button in the GUI.
@@ -173,7 +173,7 @@ If you prefer a manual install, download a binary and the `SHA256SUMS` from the 
 | Windows x64 | signed setup executable and app binaries | signed `.exe` |
 | Linux x64 / ARM64 | setup tarball, unsigned | unsigned |
 
-JetBrains signs the Windows CLI, the desktop setup executable, and every executable and DLL the desktop app installs. The macOS CLI is signed but not yet notarized. Signed and notarized desktop DMGs must come from the coordinated JetBrains service pipeline; older published DMGs and locally built packages may still be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
+The release pipeline signs the Windows CLI, installer and installed executables and DLLs, and signs and notarizes the macOS CLI, desktop app and DMG. The new publisher is JetMinds UK Hub Limited. Earlier releases may show JetBrains as the publisher. Older DMGs and local builds may be unsigned and blocked by Gatekeeper. Linux artifacts are unsigned.
 
 ## Analytics & privacy
 
@@ -199,12 +199,12 @@ ThinkRail is a thin host that runs `pi` in-process and bridges it to a web UI. `
 
 ## Developing ThinkRail
 
-You need **Bun** 1.4.4 (the pinned package manager and runtime), **Node.js** ≥ 22.23.4 (the in-process `pi`
+You need **Bun** 1.5.0 (the pinned package manager and runtime), **Node.js** ≥ 22.23.4 (the in-process `pi`
 engine needs ≥ 22.19; the website build and typecheck need ≥ 22.23.4 for Astro 7.4), and an AI provider for
 agent work.
 
 ```bash
-git clone https://github.com/JetBrains/thinkrail.git
+git clone https://github.com/thinkrail/thinkrail.git
 cd thinkrail
 bun install
 bun run dev                          # host + web client together; Ctrl+C stops both
@@ -225,7 +225,7 @@ Contributions are welcome. See [`CONTRIBUTING.md`](CONTRIBUTING.md). This projec
 
 ## Community
 
-Join us on [Discord](https://thinkrail.ai/discord) to ask questions, share what you're building, and talk to the team. Bugs and feature requests go to [GitHub issues](https://github.com/JetBrains/thinkrail/issues).
+Join us on [Discord](https://thinkrail.ai/discord) to ask questions, share what you're building, and talk to the team. Bugs and feature requests go to [GitHub issues](https://github.com/thinkrail/thinkrail/issues).
 
 ## License
 

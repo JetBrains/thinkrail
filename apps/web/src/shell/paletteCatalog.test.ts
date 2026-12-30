@@ -467,6 +467,17 @@ describe("palette extension panel commands", () => {
 			shift: true,
 		});
 		expect(shortcut({ "insights.open": [] }, "Win32")).toBeUndefined();
+		// The resolver gave the id to another extension, so its chord would open that one's panel.
+		const taken = extensions.map((set) => ({ ...set, extension: "insights.open-owner" }));
+		expect(
+			row(
+				"view.extension.insights.sessions",
+				deps({
+					extensionPanels: [railed],
+					keybindings: resolveKeybindings({ platform: "Win32", extensions: taken }),
+				}),
+			),
+		).not.toHaveProperty("shortcut");
 		expect(
 			row("view.extension.insights.sessions", deps({ extensionPanels: [projectPanel] })),
 		).not.toHaveProperty("shortcut");
@@ -520,10 +531,14 @@ describe("palette Settle availability", () => {
 		expect(row("workspace.unsettle", deps({ settled: true }))?.disabledReason).toBeUndefined();
 	});
 
-	test("Settle is disabled with the tree's reason while an agent works or a chat needs you", () => {
+	test("Settle is disabled with the tree's reason while an agent is actively working (and legacy copy below v148)", () => {
 		expect(row("workspace.settle", deps({ settleBlocked: true }))?.disabledReason).toBe(
-			"Finish or read the result first",
+			"Wait for the agent to finish",
 		);
+		expect(
+			row("workspace.settle", deps({ settleBlocked: true, settleAttentionSupported: false }))
+				?.disabledReason,
+		).toBe("Finish or read the result first");
 	});
 
 	test("the offline reason wins over a blocked Settle, and no Settle row exists where it cannot apply", () => {

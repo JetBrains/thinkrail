@@ -115,6 +115,22 @@ describe("listRootFiles", () => {
 		await expect(listRootFiles(plain, true)).rejects.toThrow("git ls-files failed");
 	});
 
+	test("a name that begins with U+FEFF is listed exactly, beside or without its unprefixed twin", async () => {
+		const repo = mkdtempSync(join(tmpdir(), "thinkrail-search-feff-"));
+		try {
+			Bun.spawnSync(["git", "-C", repo, "init", "-q", "-b", "main"]);
+			writeFileSync(join(repo, "\uFEFFnamed.txt"), "needle\n");
+			expect((await listRootFiles(repo, true)).paths).toEqual(["\uFEFFnamed.txt"]);
+			writeFileSync(join(repo, "named.txt"), "other\n");
+			expect([...(await listRootFiles(repo, true)).paths].sort()).toEqual([
+				"named.txt",
+				"\uFEFFnamed.txt",
+			]);
+		} finally {
+			rmSync(repo, { recursive: true, force: true });
+		}
+	});
+
 	test("a path git lists once per conflict stage is listed once", async () => {
 		const repo = mkdtempSync(join(tmpdir(), "thinkrail-search-conflict-"));
 		const git = (...args: string[]) =>

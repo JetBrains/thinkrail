@@ -4,7 +4,20 @@ import {
 	RiFilter3Line,
 	RiInformationLine,
 } from "@remixicon/react";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { inputClass } from "@thinkrail/extension-sdk/ui/input";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	CompareMetric,
 	CompareMetricId,
@@ -15,18 +28,6 @@ import type {
 	SliceOption,
 	SlicesCompareResult,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import {
-	DropdownMenu,
-	DropdownMenuContent,
-	DropdownMenuRadioGroup,
-	DropdownMenuRadioItem,
-	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { type FormEvent, useState } from "react";
 import { sessionName } from "../copy";
 import {
@@ -319,7 +320,7 @@ function DayField({
 					event.preventDefault();
 					commit();
 				}}
-				className="rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default focus-visible:focus-ring"
+				className={inputClass("m")}
 			/>
 		</label>
 	);
@@ -346,8 +347,7 @@ function FilterForm({
 		setRight(left);
 		onApply(right.trim(), left.trim());
 	};
-	const field =
-		"w-160 rounded-sm border border-control-border-default bg-control-bg px-8 py-2 tr-text-metadata text-text-default placeholder:text-text-subtle focus-visible:focus-ring";
+	const field = inputClass("m", "w-160");
 	return (
 		<form onSubmit={submit} className="flex flex-wrap items-center gap-4">
 			<input

@@ -8,6 +8,7 @@ import type { BranchList } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button, IconButton } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandGroup,
@@ -120,7 +121,12 @@ export function BranchPicker({
 					<ChevronDown className="size-16 shrink-0 text-text-muted" />
 				</PopoverTrigger>
 			)}
-			<PopoverContent align="start" container={container} className="w-[320px] p-0">
+			<PopoverContent
+				align="start"
+				container={container}
+				collisionBoundary={container}
+				className="flex w-320 flex-col p-0"
+			>
 				<div className="flex items-center gap-8 border-border-muted border-b py-4 pr-8 pl-12">
 					<span className="min-w-0 flex-1 text-text-muted tr-text-metadata">
 						{localOnly ? t("panels.branchPicker.noRemote") : null}
@@ -137,7 +143,7 @@ export function BranchPicker({
 						onClick={onRefresh}
 					/>
 				</div>
-				<Command label={t("panels.branchPicker.search")}>
+				<Command label={t("panels.branchPicker.search")} className={COMMAND_PICKER}>
 					<CommandInput placeholder={t("panels.branchPicker.search")} />
 					<CommandList>
 						<CommandEmpty>{t("panels.branchPicker.empty")}</CommandEmpty>

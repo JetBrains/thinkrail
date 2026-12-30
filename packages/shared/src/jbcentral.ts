@@ -5,9 +5,9 @@ import type { JbcentralInstall } from "@thinkrail/contracts";
 
 export type ParseEnv = Record<string, string | undefined>;
 
-export const MINIMUM_CENTRAL_VERSION = "1.4.0" as const;
+export const MINIMUM_AIR_VERSION = "3.0.0" as const;
 
-const CENTRAL_BIN = "central";
+const AIR_BIN = "air";
 const VERSION_TIMEOUT_MS = 5_000;
 const STATUS_TIMEOUT_MS = 15_000;
 const QUOTA_TIMEOUT_MS = 15_000;
@@ -20,7 +20,7 @@ const MAX_VERSION_OUTPUT_BYTES = 4_096;
 const WATCH_RETRY_MS = 250;
 const WATCH_EXISTENCE_POLL_MS = 250;
 
-const JBCENTRAL_INSTALL_BASE = "https://central-cli.labs.jb.gg";
+const AIR_INSTALL_BASE = "https://download.jetbrains.com/air-cli/stable";
 
 export type JbcentralVersionStatus =
 	| { state: "absent" }
@@ -134,31 +134,46 @@ function homeDirectory(deps: JbcentralAdapterDependencies): string {
 	return (platformOf(deps) === "win32" ? env.USERPROFILE : env.HOME) ?? homedir();
 }
 
-function centralExecutableName(deps: JbcentralAdapterDependencies): string {
-	return platformOf(deps) === "win32" ? `${CENTRAL_BIN}.exe` : CENTRAL_BIN;
+function airExecutableName(deps: JbcentralAdapterDependencies): string {
+	return platformOf(deps) === "win32" ? `${AIR_BIN}.exe` : AIR_BIN;
 }
 
 export function jbcentralExtensionPath(deps: JbcentralAdapterDependencies = {}): string {
 	return join(homeDirectory(deps), ".pi", "agent", "extensions", "jetbrains-central.ts");
 }
 
-export function resolveJbcentralBin(deps: JbcentralAdapterDependencies = {}): string | null {
+function installedExecutable(deps: JbcentralAdapterDependencies): string {
+	return join(homeDirectory(deps), ".local", "bin", airExecutableName(deps));
+}
+
+function candidateExecutables(deps: JbcentralAdapterDependencies): string[] {
 	const env = effectiveEnv(deps);
-	const path = env.PATH ?? "";
 	const which = deps.which ?? ((command, searchPath) => Bun.which(command, { PATH: searchPath }));
-	const onPath = which(CENTRAL_BIN, path);
-	if (onPath && isAbsolute(onPath)) return onPath;
+	const candidates: string[] = [];
+	const onPath = which(AIR_BIN, env.PATH ?? "");
+	if (onPath && isAbsolute(onPath)) candidates.push(onPath);
 
-	const local = join(homeDirectory(deps), ".local", "bin", centralExecutableName(deps));
-	return pathExists(local, deps) ? local : null;
+	const installed = installedExecutable(deps);
+	if (!candidates.includes(installed) && pathExists(installed, deps)) candidates.push(installed);
+	return candidates;
 }
 
-export function isJbcentralInstalled(deps: JbcentralAdapterDependencies = {}): boolean {
-	return resolveJbcentralBin(deps) !== null;
+const JETBRAINS_VERSION_LINE = /^air\s+(\S+)\s+\(commit:/u;
+const VERSION_CORE =
+	/^(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z][0-9A-Za-z.-]*)?(?:\+[0-9A-Za-z][0-9A-Za-z.-]*)?$/u;
+
+export type JbcentralVersionReading =
+	| { kind: "unrelated" }
+	| { kind: "jetbrains"; version: SemanticVersion | null };
+
+export function readJbcentralVersion(output: string): JbcentralVersionReading {
+	const signed = JETBRAINS_VERSION_LINE.exec(output.trim());
+	if (!signed?.[1]) return { kind: "unrelated" };
+	return { kind: "jetbrains", version: parseVersionCore(signed[1]) };
 }
 
-export function parseJbcentralVersion(output: string): SemanticVersion | null {
-	const match = /^central\s+(\d+)\.(\d+)\.(\d+)(?:\s|$)/u.exec(output.trim());
+function parseVersionCore(token: string): SemanticVersion | null {
+	const match = VERSION_CORE.exec(token);
 	if (!match) return null;
 	const [, majorText, minorText, patchText] = match;
 	const major = Number(majorText);
@@ -252,16 +267,19 @@ function processRunner(deps: JbcentralAdapterDependencies) {
 	return deps.run ?? runProcess;
 }
 
-export async function inspectJbcentral(
-	deps: JbcentralAdapterDependencies = {},
-): Promise<JbcentralInspection> {
-	const extensionPath = jbcentralExtensionPath(deps);
-	const artifactExists = pathExists(extensionPath, deps);
-	const executablePath = resolveJbcentralBin(deps);
-	if (!executablePath) {
-		return { executablePath: null, extensionPath, artifactExists, status: { state: "absent" } };
-	}
+type ProbeFailureReason = Extract<JbcentralVersionStatus, { state: "probe-failed" }>["reason"];
 
+type CandidateProbe = JbcentralVersionReading | { kind: "failed"; reason: ProbeFailureReason };
+
+type JbcentralLocation =
+	| { kind: "found"; executablePath: string; version: SemanticVersion | null }
+	| { kind: "failed"; executablePath: string; reason: ProbeFailureReason }
+	| { kind: "absent" };
+
+async function probeCandidate(
+	executablePath: string,
+	deps: JbcentralAdapterDependencies,
+): Promise<CandidateProbe> {
 	let result: ProcessResult;
 	try {
 		result = await processRunner(deps)({
@@ -271,60 +289,62 @@ export async function inspectJbcentral(
 			maxStdoutBytes: MAX_VERSION_OUTPUT_BYTES,
 		});
 	} catch {
-		return {
-			executablePath,
-			extensionPath,
-			artifactExists,
-			status: { state: "probe-failed", reason: "launch-failed" },
-		};
+		return { kind: "failed", reason: "launch-failed" };
 	}
-	if (result.outcome !== "exited") {
-		return {
-			executablePath,
-			extensionPath,
-			artifactExists,
-			status: { state: "probe-failed", reason: result.outcome },
-		};
-	}
-	if (result.exitCode !== 0) {
-		return {
-			executablePath,
-			extensionPath,
-			artifactExists,
-			status: { state: "probe-failed", reason: "nonzero-exit" },
-		};
-	}
+	if (result.outcome !== "exited") return { kind: "failed", reason: result.outcome };
+	if (result.exitCode !== 0) return { kind: "failed", reason: "nonzero-exit" };
+	return readJbcentralVersion(result.stdout);
+}
 
-	const version = parseJbcentralVersion(result.stdout);
-	if (!version) {
-		return {
-			executablePath,
-			extensionPath,
-			artifactExists,
-			status: { state: "malformed-version" },
-		};
+async function locateJbcentral(deps: JbcentralAdapterDependencies): Promise<JbcentralLocation> {
+	const installed = installedExecutable(deps);
+	let failure: JbcentralLocation | null = null;
+	for (const executablePath of candidateExecutables(deps)) {
+		const probe = await probeCandidate(executablePath, deps);
+		if (probe.kind === "jetbrains")
+			return { kind: "found", executablePath, version: probe.version };
+		if (probe.kind === "failed" && executablePath === installed)
+			failure = { kind: "failed", executablePath, reason: probe.reason };
 	}
+	return failure ?? { kind: "absent" };
+}
 
-	const minimum = parseJbcentralVersion(`central ${MINIMUM_CENTRAL_VERSION}`);
-	if (!minimum) throw new Error("invalid minimum Central version constant");
-	if (compareVersions(version, minimum) < 0) {
-		return {
-			executablePath,
-			extensionPath,
-			artifactExists,
-			status: { state: "outdated", version: version.text },
-		};
-	}
-	return {
+export async function resolveJbcentralBin(
+	deps: JbcentralAdapterDependencies = {},
+): Promise<string | null> {
+	const location = await locateJbcentral(deps);
+	return location.kind === "found" ? location.executablePath : null;
+}
+
+export async function inspectJbcentral(
+	deps: JbcentralAdapterDependencies = {},
+): Promise<JbcentralInspection> {
+	const extensionPath = jbcentralExtensionPath(deps);
+	const artifactExists = pathExists(extensionPath, deps);
+	const location = await locateJbcentral(deps);
+	const inspection = (executablePath: string | null, status: JbcentralVersionStatus) => ({
 		executablePath,
 		extensionPath,
 		artifactExists,
-		status: {
-			state: "supported",
-			version: version.text,
-			configured: artifactExists,
-		},
-	};
+		status,
+	});
+	if (location.kind === "absent") return inspection(null, { state: "absent" });
+	if (location.kind === "failed") {
+		return inspection(location.executablePath, { state: "probe-failed", reason: location.reason });
+	}
+
+	const { executablePath, version } = location;
+	if (!version) return inspection(executablePath, { state: "malformed-version" });
+	const minimum = parseVersionCore(MINIMUM_AIR_VERSION);
+	if (!minimum) throw new Error("invalid minimum Air version constant");
+	if (compareVersions(version, minimum) < 0) {
+		return inspection(executablePath, { state: "outdated", version: version.text });
+	}
+	return inspection(executablePath, {
+		state: "supported",
+		version: version.text,
+		configured: artifactExists,
+	});
 }
 
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
@@ -384,13 +404,13 @@ function parseJbcentralQuota(output: string): JbcentralQuotaReadResult {
 export async function readJbcentralQuota(
 	deps: JbcentralAdapterDependencies = {},
 ): Promise<JbcentralQuotaReadResult> {
-	const executablePath = resolveJbcentralBin(deps);
+	const executablePath = await resolveJbcentralBin(deps);
 	if (!executablePath) return { outcome: "failed", reason: "not-installed" };
 
 	let result: ProcessResult;
 	try {
 		result = await processRunner(deps)({
-			argv: [executablePath, "quota", "--json"],
+			argv: [executablePath, "limit", "--json"],
 			captureStdout: true,
 			timeoutMs: QUOTA_TIMEOUT_MS,
 			maxStdoutBytes: MAX_QUOTA_OUTPUT_BYTES,
@@ -406,7 +426,7 @@ export async function readJbcentralQuota(
 export async function probeJbcentralStatus(
 	deps: JbcentralAdapterDependencies = {},
 ): Promise<JbcentralStatusObservation> {
-	const executablePath = resolveJbcentralBin(deps);
+	const executablePath = await resolveJbcentralBin(deps);
 	if (!executablePath) return UNKNOWN_STATUS;
 
 	let result: ProcessResult;
@@ -425,17 +445,17 @@ export async function probeJbcentralStatus(
 }
 
 const ACTION_ARGS: Record<JbcentralAction, readonly string[]> = {
-	add: ["add", "pi"],
-	remove: ["remove", "pi"],
+	add: ["agents", "add", "pi"],
+	remove: ["agents", "remove", "pi"],
 	update: ["update", "--install"],
-	"start-proxy": ["proxy", "start", "--ensure-updated"],
+	"start-proxy": ["gateway", "start", "--ensure-updated"],
 };
 
 export async function runJbcentralAction(
 	action: JbcentralAction,
 	deps: JbcentralAdapterDependencies = {},
 ): Promise<JbcentralActionResult> {
-	const executablePath = resolveJbcentralBin(deps);
+	const executablePath = await resolveJbcentralBin(deps);
 	if (!executablePath) return { outcome: "failed", reason: "not-installed" };
 
 	let result: ProcessResult;
@@ -476,7 +496,7 @@ export async function runJbcentralAction(
 export async function launchJbcentralLogin(
 	deps: JbcentralAdapterDependencies = {},
 ): Promise<JbcentralLoginResult> {
-	const executablePath = resolveJbcentralBin(deps);
+	const executablePath = await resolveJbcentralBin(deps);
 	if (!executablePath) return { outcome: "failed", reason: "not-installed" };
 
 	const launch =
@@ -639,12 +659,12 @@ export function jbcentralInstall(platform: NodeJS.Platform): JbcentralInstall {
 		return {
 			platform,
 			shell: "powershell",
-			command: `irm ${JBCENTRAL_INSTALL_BASE}/install.ps1 | iex`,
+			command: `irm ${AIR_INSTALL_BASE}/install.ps1 | iex`,
 		};
 	}
 	return {
 		platform,
 		shell: "bash",
-		command: `curl -fsSL ${JBCENTRAL_INSTALL_BASE}/install.sh | bash`,
+		command: `curl -fsSL ${AIR_INSTALL_BASE}/install.sh | bash`,
 	};
 }

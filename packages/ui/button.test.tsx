@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { RiAddLine, RiArrowRightSLine } from "@remixicon/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button, type ButtonSize, type ButtonVariant, buttonVariants, IconButton } from "./button";
+import {
+	Button,
+	type ButtonSize,
+	type ButtonVariant,
+	buttonVariants,
+	IconButton,
+	InlineButton,
+} from "./button";
 import { DropdownMenu, DropdownMenuTrigger } from "./dropdown-menu";
 import { TooltipProvider } from "./tooltip";
 
@@ -53,6 +60,47 @@ describe("geometry is the size's, identical for every variant", () => {
 				expect(icon).not.toContain(g.px);
 			});
 		}
+});
+
+describe("InlineButton is a ghost action set in the 12px metadata line around it", () => {
+	test("s geometry with the metadata type and a 12px icon", () => {
+		const markup = render(
+			<InlineButton iconLeft={RiAddLine} iconRight={RiArrowRightSLine}>
+				Transcript
+			</InlineButton>,
+		);
+		const c = classOf(markup);
+		expect(c).toEqual(
+			expect.arrayContaining([
+				"h-20",
+				"px-4",
+				"gap-4",
+				"[&_svg]:size-12",
+				"rounded-sm",
+				"tr-text-metadata",
+			]),
+		);
+		expect(c.filter((x) => x.startsWith("tr-text-"))).toEqual(["tr-text-metadata"]);
+		expect(markup).toContain('data-variant="ghost"');
+		expect(markup).toContain('data-size="xs"');
+		expect(markup.indexOf("<svg")).toBeLessThan(markup.indexOf("Transcript"));
+		expect(markup.lastIndexOf("<svg")).toBeGreaterThan(markup.indexOf("Transcript"));
+	});
+
+	test("wears ghost's skin, so it has no fill or accent at rest", () => {
+		const ghost = buttonVariants({ variant: "ghost", size: "s" })
+			.split(" ")
+			.filter((x) => !x.startsWith("tr-text-") && !x.startsWith("[&_svg]:size-"));
+		expect(classOf(render(<InlineButton>x</InlineButton>))).toEqual(expect.arrayContaining(ghost));
+	});
+
+	test("selected and disabled follow the shared state model", () => {
+		const selected = render(<InlineButton selected>x</InlineButton>);
+		expect(selected).toContain('data-selected="true"');
+		const disabled = render(<InlineButton disabled>x</InlineButton>);
+		expect(disabled).toMatch(/<button[^>]* disabled=""/);
+		expect(disabled).toContain('data-disabled="true"');
+	});
 });
 
 test("pressed looks exactly like hover in every variant, never a border or geometry change", () => {

@@ -29,7 +29,7 @@ client the same answer.
   `noteArtifactPathsChanged`, `setArtifactsPublisher`, `removeWorkspaceArtifacts`, `checkArtifactFiles`, `ArtifactFileCheck`.
 - **Allowed deps:** `persistence` (`dataDir`, workspace records), `git` (`gitAsync` for the ignored-root
   listing), `trash` (a discarded kept copy goes to the OS trash), `log`; `contracts`, `shared/paths`,
-  `shared/artifactsDir`, `shared/codedError`; Node `fs`/`path`/`crypto`.
+  `shared/artifactsDir`, `shared/codedError`; the Node-only `src/piPaths.ts` path mirror; Node `fs`/`path`/`crypto`.
 - **Forbidden:** `host`, `agent`, `watch`, pi. `host` feeds it session events and change nudges and
   publishes its nudges; it never watches files itself.
 
@@ -106,8 +106,19 @@ meanwhile.
 ## Attribution
 
 A record's chat is the session that last created or changed it. `write`, `edit` and `spec_create`
-name their target in `tool_execution_start` args (resolved as pi resolves it, a leading `@` dropped), so
-their writer is exact even with concurrent chats. Such a hint lives only for its own tool call: the
+name their target in `tool_execution_start` args. `write` uses the literal pi path (including leading
+`@` and Unicode spaces, expanding `~` and decoding `file://`). An `edit` hint is provisional: pi selects
+the first existing spelling like `read` ([[submodule-server-agent]]) only after earlier mutations finish.
+A successful edit's confirmed path supersedes the hint at completion. Mark the editing round even if
+a watcher or listing already saw the change. Credit that live artifact too, unless its current stat
+was already credited to a named writer: pi releases the file before awaiting `tool_result` hooks, so a
+delayed confirmation must not take a later chat's write. A hook that turns a landed edit into an
+error still loses that round mark (accepted gap). Never probe alternative
+spellings for the confirmation or credit a path outside the artifacts folder. Until completion an edit
+hint cannot claim changes. Only when a successful edit lacks confirmation can the hint name the writer
+of a change first seen in that call's end scan. A failed edit discards the hint.
+`spec_create` uses its root-relative path. These are not reply links or extension presentation signals,
+whose `@` shorthand remains separate. Each hint lives only for its own session and tool call: the
 reconcile at that call's `tool_execution_end` reads it and then drops it, so a call that failed without
 writing never names the writer of a file another chat creates later.
 Any other change (a shell command, a tool writing on its own) is attributed only while exactly one

@@ -10,9 +10,12 @@ import {
 	RiStackLine,
 	RiTimeLine,
 } from "@remixicon/react";
-import type { PanelHost, PanelProps } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost, PanelProps } from "@thinkrail/extension-sdk/web";
 import type {
 	SessionAnalysisResult,
 	SessionContextResult,
@@ -23,9 +26,6 @@ import type {
 	SessionTimelineResult,
 	TraceEvent,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { ContextView } from "../context/ContextView";
 import { sessionName } from "../copy";
@@ -803,7 +803,7 @@ export function SessionView({
 				className="flex h-full min-h-0 flex-col"
 			>
 				{summary.kind === "loading" ? (
-					<div className="flex h-40 shrink-0 items-center gap-8 px-12">
+					<div className="flex h-panel-header-row shrink-0 items-center gap-8 px-12">
 						{lead}
 						<LoadingRegion
 							rows={1}
@@ -838,7 +838,9 @@ export function SessionView({
 					/>
 				) : (
 					<>
-						{lead ? <div className="flex h-40 shrink-0 items-center px-12">{lead}</div> : null}
+						{lead ? (
+							<div className="flex h-panel-header-row shrink-0 items-center px-12">{lead}</div>
+						) : null}
 						{summary.kind === "failed" ? (
 							<Failure
 								testId="session-insights-session-error"

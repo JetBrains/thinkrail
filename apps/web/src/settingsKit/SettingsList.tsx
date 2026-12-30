@@ -7,13 +7,32 @@ import { LOCAL_KEY_DEFAULTS } from "../keybindings";
 import { SETTINGS_ROW_FOCUS, SETTINGS_ROW_INSET, useSettingsRowRoving } from "./settingsRowCursor";
 
 export const SETTINGS_LIST_ROW = cn(
-	"flex min-h-40 items-center gap-8 border-border-muted border-b py-6 last:border-b-0",
+	"flex min-h-settings-list-row items-center gap-8 border-border-muted border-b last:border-b-0",
 	SETTINGS_ROW_INSET,
 	SETTINGS_ROW_FOCUS,
 );
 
 export const SETTINGS_LIST_PRIMARY =
 	"flex min-w-0 flex-1 flex-col items-start gap-2 rounded-sm px-4 py-2 text-left transition-colors hover:bg-control-bg-hovered focus-visible:focus-ring";
+
+export const SETTINGS_LIST_ROW_PRIMARY = cn(SETTINGS_LIST_PRIMARY, "my-6");
+
+export const SETTINGS_LIST_STACK_ROW = cn(
+	"flex min-h-settings-list-row flex-col justify-center gap-4 border-border-muted border-b py-6 last:border-b-0",
+	SETTINGS_ROW_INSET,
+	SETTINGS_ROW_FOCUS,
+);
+
+export const SETTINGS_LIST_LINE_ROW = cn(
+	"flex min-h-menu-row items-center gap-8 border-border-muted border-b last:border-b-0",
+	SETTINGS_ROW_INSET,
+	SETTINGS_ROW_FOCUS,
+);
+
+export const SETTINGS_LIST_LINE_PRIMARY = cn(
+	SETTINGS_LIST_PRIMARY,
+	"justify-center self-stretch py-0",
+);
 
 interface ListScope {
 	readonly list: string;

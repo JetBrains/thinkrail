@@ -795,6 +795,7 @@ export function recordWorkspaceActivity(id: string, at: number = Date.now()): Wo
 	if (observed > previous) ws.lastActiveAt = observed;
 	if (overridden) {
 		delete ws.settledOverride;
+		delete ws.settledQuestions;
 		delete ws.settledAt;
 	}
 	saveWorkspaces(all);
@@ -831,25 +832,43 @@ export function seedWorkspaceHead(id: string): void {
 	recordWorkspaceHead(id);
 }
 
-function setSettledOverride(id: string, override: "settled" | "active"): Workspace {
+function setSettledOverride(
+	id: string,
+	override: "settled" | "active",
+	questions?: Workspace["settledQuestions"],
+): Workspace {
 	const all = loadWorkspaces();
 	const ws = all.find((workspace) => workspace.id === id);
 	if (!ws) throw new Error(`Unknown workspace: ${id}`);
 	if (ws.kind === "default") throw new Error("The Default workspace cannot be settled");
 	assertNotChatWorkspace(ws, "settled");
 	ws.settledOverride = override;
+	if (questions && Object.keys(questions).length) ws.settledQuestions = questions;
+	else delete ws.settledQuestions;
 	ws.settledAt = Date.now();
 	saveWorkspaces(all);
 	emit({ kind: "updated", workspace: ws });
 	return ws;
 }
 
-export function settleWorkspace(id: string): Workspace {
-	return setSettledOverride(id, "settled");
+export function settleWorkspace(id: string, questions?: Workspace["settledQuestions"]): Workspace {
+	return setSettledOverride(id, "settled", questions);
 }
 
 export function unsettleWorkspace(id: string): Workspace {
 	return setSettledOverride(id, "active");
+}
+
+export function clearWorkspaceSettledOverride(id: string): Workspace | null {
+	const all = loadWorkspaces();
+	const ws = all.find((workspace) => workspace.id === id);
+	if (ws?.settledOverride !== "settled") return ws ?? null;
+	delete ws.settledOverride;
+	delete ws.settledQuestions;
+	delete ws.settledAt;
+	saveWorkspaces(all);
+	emit({ kind: "updated", workspace: ws });
+	return ws;
 }
 
 function reviewSnapshot(review: OpenBranchReview): OpenBranchReview {

@@ -466,7 +466,7 @@ function FieldMic({
 						container={container}
 						side="top"
 						align="end"
-						className="w-[320px] p-12"
+						className="w-320 p-12"
 						onOpenAutoFocus={(event) => event.preventDefault()}
 						onCloseAutoFocus={(event) => event.preventDefault()}
 					>

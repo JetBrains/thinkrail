@@ -86,6 +86,7 @@ import {
 	selectWorkspaceNeedsAttention,
 	selectWorkspacePartition,
 	selectWorkspaceReadAction,
+	selectWorkspaceSettleBlocked,
 	settledReasonLabel,
 	settledReasonTitle,
 	supportsWorkspaceReadState,
@@ -186,6 +187,8 @@ export function ProjectTree({
 	const protocolVersion = useAppStore((s) => s.protocolVersion);
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
+	const supportsSettleAttention = useAppStore((s) => s.workspaceSettleAttentionSupported);
+	const sessionStateSnapshotInstalled = useAppStore((s) => s.sessionStateSnapshotInstalled);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
@@ -243,6 +246,7 @@ export function ProjectTree({
 	const partitionState = {
 		workspaces,
 		workspaceSettlingSupported: supportsSettling,
+		workspaceSettleAttentionSupported: supportsSettleAttention,
 		sessionStateByWorkspace,
 		activeWorkspaceId,
 		activeWorkspaceLiveLatch,
@@ -271,7 +275,7 @@ export function ProjectTree({
 	}, [autoSettledKey]);
 
 	const removalCandidates = selectSettledRemovalCandidates(
-		{ ...partitionState, settledRemovalDays, protocolVersion },
+		{ ...partitionState, settledRemovalDays, protocolVersion, sessionStateSnapshotInstalled },
 		now,
 	);
 
@@ -304,7 +308,13 @@ export function ProjectTree({
 	const pendingListLoadsRef = useRef(new Set<string>());
 	useEffect(() => {
 		for (const project of projects) {
-			if (!expandedProjectIds[project.id] || workspaces[project.id]) continue;
+			if (workspaces[project.id]) continue;
+			const needsRollupCheck =
+				supportsSettling &&
+				supportsSettleAttention &&
+				(selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id) ||
+					selectProjectIsRunning({ sessionStateByWorkspace }, project.id));
+			if (!expandedProjectIds[project.id] && !needsRollupCheck) continue;
 			if (listFailures[project.id] !== undefined) continue;
 			if (pendingListLoadsRef.current.has(project.id)) continue;
 			pendingListLoadsRef.current.add(project.id);
@@ -312,7 +322,16 @@ export function ProjectTree({
 				.catch(() => {})
 				.finally(() => pendingListLoadsRef.current.delete(project.id));
 		}
-	}, [projects, expandedProjectIds, workspaces, listFailures, loadWorkspaces]);
+	}, [
+		projects,
+		expandedProjectIds,
+		workspaces,
+		supportsSettling,
+		supportsSettleAttention,
+		sessionStateByWorkspace,
+		listFailures,
+		loadWorkspaces,
+	]);
 
 	const selectProject = async (projectId: string) => {
 		useAppStore.getState().selectProject(projectId, { reveal: true });
@@ -395,18 +414,16 @@ export function ProjectTree({
 	};
 
 	return (
-		<nav data-testid="project-tree" className="flex flex-col gap-4">
+		<nav data-testid="project-tree" className="flex flex-col gap-panel-section">
 			<ChatsSection chatActions={chatActions} />
 			<SectionHeader
 				title={t("panels.projectTree.title")}
 				collapsed={projectsCollapsed}
 				count={projects.length}
 				needsAttention={projects.some((project) =>
-					selectProjectNeedsAttention({ sessionStateByWorkspace }, project.id),
+					selectProjectNeedsAttention(partitionState, project.id),
 				)}
-				isRunning={projects.some((project) =>
-					selectProjectIsRunning({ sessionStateByWorkspace }, project.id),
-				)}
+				isRunning={projects.some((project) => selectProjectIsRunning(partitionState, project.id))}
 				onToggle={() => useAppStore.getState().togglePanelSection("projects")}
 				testId="projects-section"
 			>
@@ -494,9 +511,9 @@ export function ProjectTree({
 											isSelected={selectedProjectId === project.id}
 											isExpanded={isExpanded}
 											needsAttention={
-												!isExpanded && selectProjectNeedsAttention(stateProjection, project.id)
+												!isExpanded && selectProjectNeedsAttention(partitionState, project.id)
 											}
-											isRunning={!isExpanded && selectProjectIsRunning(stateProjection, project.id)}
+											isRunning={!isExpanded && selectProjectIsRunning(partitionState, project.id)}
 											workspaceCount={(list ?? []).filter((w) => !isDefaultWorkspace(w)).length}
 											onToggle={() => toggleExpand(project.id)}
 											onSelect={() => void selectProject(project.id)}
@@ -557,8 +574,15 @@ export function ProjectTree({
 															settled={settled}
 															now={now}
 															isActive={activeWorkspaceId === ws.id}
-															needsAttention={selectWorkspaceNeedsAttention(stateProjection, ws.id)}
-															isRunning={selectWorkspaceIsRunning(stateProjection, ws.id)}
+															needsAttention={
+																settled === null &&
+																selectWorkspaceNeedsAttention(stateProjection, ws.id)
+															}
+															isRunning={
+																settled === null && selectWorkspaceIsRunning(stateProjection, ws.id)
+															}
+															settleBlocked={selectWorkspaceSettleBlocked(partitionState, ws.id)}
+															settleAttentionSupported={supportsSettleAttention}
 															canRename={canRenameWorkspace(protocolVersion, ws)}
 															canSettle={canSettleWorkspace(protocolVersion, ws)}
 															readAction={
@@ -749,15 +773,15 @@ function SettledPartition({
 			<ul
 				role="none"
 				data-focus-list={`workspaces:${projectId}`}
-				className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal"
+				className="flex flex-col motion-safe:animate-reveal"
 			>
 				{liveRows}
 			</ul>
 		);
 	}
 	return (
-		<div className="mt-2 flex flex-col gap-2 motion-safe:animate-reveal">
-			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col gap-2">
+		<div className="flex flex-col motion-safe:animate-reveal">
+			<ul role="none" data-focus-list={`workspaces:${projectId}`} className="flex flex-col">
 				{liveRows}
 			</ul>
 			<ContextMenu>
@@ -778,7 +802,7 @@ function SettledPartition({
 							data-testid="settled-shelf-toggle"
 							data-focus-fallback={`settled:${projectId}`}
 							onClick={() => useAppStore.getState().toggleSettledShelf(projectId)}
-							className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+							className="-mx-4 flex min-w-0 flex-1 items-center gap-4 self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset"
 						>
 							{shelfExpanded ? (
 								<ChevronDown className="size-14 shrink-0" />
@@ -826,12 +850,15 @@ function SettledPartition({
 			{shelfExpanded ? (
 				<ul
 					role="none"
-					className="flex flex-col gap-2"
+					className="flex flex-col"
 					data-testid="settled-shelf-rows"
 					data-focus-list={`settled:${projectId}`}
 				>
 					{settledCount === 0 ? (
-						<li role="none" className="py-4 pr-4 pl-24 text-text-subtle tr-text-metadata">
+						<li
+							role="none"
+							className="flex h-panel-row items-center pr-4 pl-24 text-text-subtle tr-text-metadata"
+						>
 							{t("panels.projectTree.nothingSettled")}
 						</li>
 					) : (
@@ -1017,7 +1044,7 @@ function ProjectRow({
 						(key === "reorderUp" ? onMoveUp : onMoveDown)?.();
 					}}
 					onClick={onSelect}
-					className="-mx-4 -my-2 flex min-w-0 flex-1 items-center gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset"
+					className="-mx-4 flex min-w-0 flex-1 items-center gap-4 self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset"
 				>
 					{folderIcon}
 					<span className={nameClass}>{project.name}</span>
@@ -1154,6 +1181,8 @@ function WorkspaceRow({
 	isActive,
 	needsAttention,
 	isRunning,
+	settleBlocked,
+	settleAttentionSupported,
 	canRename,
 	canSettle,
 	readAction,
@@ -1175,6 +1204,8 @@ function WorkspaceRow({
 	isActive: boolean;
 	needsAttention: boolean;
 	isRunning: boolean;
+	settleBlocked: boolean;
+	settleAttentionSupported: boolean;
 	canRename: boolean;
 	canSettle: boolean;
 	readAction: WorkspaceReadAction | null;
@@ -1194,7 +1225,6 @@ function WorkspaceRow({
 	const isDefault = isDefaultWorkspace(workspace);
 	const isExternal = isExternalWorkspace(workspace);
 	const isSettled = settled !== null;
-	const settleBlocked = isRunning || needsAttention;
 	const Icon = isActive
 		? isDefault
 			? RiHome2Fill
@@ -1228,7 +1258,9 @@ function WorkspaceRow({
 	const rowRef = useRef<HTMLDivElement>(null);
 	const treeItem = useTreeItem(workspace.id, { level, label: displayName, selected: isActive });
 
-	const identityClass = `-mx-4 -my-2 flex min-w-0 flex-1 gap-4 rounded-sm px-4 py-2 text-left focus-visible:focus-ring-inset ${isTwoLine ? "items-start" : "items-center"}`;
+	const identityClass =
+		"-mx-4 flex min-w-0 flex-1 items-center self-stretch rounded-sm px-4 text-left focus-visible:focus-ring-inset";
+	const identityBody = cn("flex min-w-0 flex-1 gap-4", isTwoLine ? "items-start" : "items-center");
 	const identityIcon = isRunning ? (
 		<RunningIcon
 			className={cn("size-14", isTwoLine && "mt-2", isActive ? "text-primary" : "text-text-muted")}
@@ -1239,10 +1271,7 @@ function WorkspaceRow({
 		/>
 	);
 	const branchLabel = isTwoLine ? (
-		<span
-			data-testid="workspace-branch"
-			className="truncate text-text-subtle tr-text-metadata leading-tight"
-		>
+		<span data-testid="workspace-branch" className="truncate text-text-subtle tr-text-metadata">
 			{workspace.branch}
 		</span>
 	) : null;
@@ -1281,7 +1310,13 @@ function WorkspaceRow({
 			icon={Check}
 			label={t("panels.projectTree.settleLabel", { name: displayName })}
 			tooltip={
-				settleBlocked ? t("panels.projectTree.settleBlocked") : t("panels.projectTree.settle")
+				settleBlocked
+					? t(
+							settleAttentionSupported
+								? "panels.projectTree.settleBlocked"
+								: "panels.projectTree.settleBlockedLegacy",
+						)
+					: t("panels.projectTree.settle")
 			}
 			wrapTrigger
 			variant="ghost"
@@ -1309,26 +1344,29 @@ function WorkspaceRow({
 				data-running={isRunning || undefined}
 				onContextMenu={openMenuFromContext}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-24 transition-colors",
+					"group relative flex min-w-0 items-center gap-8 rounded-sm pr-4 pl-24 transition-colors",
+					isTwoLine ? "min-h-panel-two-line-row" : "min-h-panel-row",
 					isActive || menuOpen ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
 				{editing ? (
 					<div className={identityClass}>
-						{identityIcon}
-						<span className="flex min-w-0 flex-1 flex-col">
-							<input
-								ref={nameRef}
-								data-testid="workspace-name"
-								data-editing
-								type="text"
-								spellCheck={false}
-								aria-label={t("panels.projectTree.workspaceName")}
-								defaultValue={workspace.name}
-								{...renameInputProps}
-								className={`w-full min-w-0 truncate border-0 bg-transparent p-0 tr-text-ui leading-tight focus-visible:focus-ring ${isActive ? "text-primary" : "text-text-muted"}`}
-							/>
-							{branchLabel}
+						<span className={identityBody}>
+							{identityIcon}
+							<span className="flex min-w-0 flex-1 flex-col">
+								<input
+									ref={nameRef}
+									data-testid="workspace-name"
+									data-editing
+									type="text"
+									spellCheck={false}
+									aria-label={t("panels.projectTree.workspaceName")}
+									defaultValue={workspace.name}
+									{...renameInputProps}
+									className={`w-full min-w-0 truncate border-0 bg-transparent p-0 tr-text-ui focus-visible:focus-ring ${isActive ? "text-primary" : "text-text-muted"}`}
+								/>
+								{branchLabel}
+							</span>
 						</span>
 					</div>
 				) : (
@@ -1347,15 +1385,17 @@ function WorkspaceRow({
 						}}
 						className={identityClass}
 					>
-						{identityIcon}
-						<span className="flex min-w-0 flex-1 flex-col">
-							<span
-								data-testid="workspace-name"
-								className={`truncate tr-text-ui leading-tight ${isActive ? "text-primary" : "text-text-muted"}`}
-							>
-								{displayName}
+						<span className={identityBody}>
+							{identityIcon}
+							<span className="flex min-w-0 flex-1 flex-col">
+								<span
+									data-testid="workspace-name"
+									className={`truncate tr-text-ui ${isActive ? "text-primary" : "text-text-muted"}`}
+								>
+									{displayName}
+								</span>
+								{branchLabel}
 							</span>
-							{branchLabel}
 						</span>
 					</button>
 				)}

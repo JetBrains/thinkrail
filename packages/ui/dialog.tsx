@@ -112,9 +112,37 @@ function useDialogFocusReturn({
 	};
 }
 
+export type DialogSize =
+	| "xs"
+	| "sm"
+	| "md"
+	| "lg"
+	| "xl"
+	| "viewer"
+	| "fit"
+	| "fullscreen"
+	| "settings"
+	| "palette";
+
+const FRAME = "h-[calc(100dvh-2*var(--space-24))] w-[calc(100%-2*var(--space-24))]";
+
+const DIALOG_SIZE: Record<DialogSize, string> = {
+	xs: "max-w-[24rem]",
+	sm: "max-w-[28rem]",
+	md: "max-w-[32rem]",
+	lg: "max-w-[36rem]",
+	xl: "max-w-[40rem]",
+	viewer: "h-[90vh] w-[95vw] max-w-[95vw]",
+	fit: "w-auto max-w-[95vw]",
+	fullscreen: `${FRAME} max-w-none`,
+	settings: `${FRAME} max-w-1028`,
+	palette: "w-auto max-w-none translate-y-0 overflow-visible",
+};
+
 function DialogContent({
 	className,
 	children,
+	size = "sm",
 	hideClose = false,
 	onEscapeKeyDown,
 	onInteractOutside,
@@ -122,7 +150,10 @@ function DialogContent({
 	onCloseAutoFocus,
 	onFocusCapture,
 	...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & { hideClose?: boolean }) {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+	hideClose?: boolean;
+	size?: DialogSize;
+}) {
 	const t = useT();
 	const focusReturn = useDialogFocusReturn({ onOpenAutoFocus, onCloseAutoFocus, onFocusCapture });
 	return (
@@ -130,9 +161,11 @@ function DialogContent({
 			<DialogOverlay />
 			<DialogPrimitive.Content
 				className={cn(
-					"-translate-x-(--dialog-center) -translate-y-(--dialog-center) fixed top-(--dialog-center) left-(--dialog-center) z-50 flex max-h-[calc(100dvh-var(--space-32))] w-[calc(100%-var(--space-32))] max-w-[28rem] flex-col gap-16 overflow-y-auto wrap-break-word rounded-lg border border-border-default bg-container-elevated-bg p-16 text-text-default shadow-[var(--shadow-lg)]",
+					"-translate-x-(--dialog-center) -translate-y-(--dialog-center) fixed top-(--dialog-center) left-(--dialog-center) z-50 flex max-h-[calc(100dvh-var(--space-32))] w-[calc(100%-var(--space-32))] flex-col gap-16 overflow-y-auto wrap-break-word rounded-lg border border-border-default bg-container-elevated-bg p-16 text-text-default shadow-[var(--shadow-lg)]",
+					DIALOG_SIZE[size],
 					className,
 				)}
+				data-size={size}
 				onEscapeKeyDown={yieldEscapeToIme(onEscapeKeyDown)}
 				onInteractOutside={keepOpenOnToast(onInteractOutside)}
 				{...focusReturn}

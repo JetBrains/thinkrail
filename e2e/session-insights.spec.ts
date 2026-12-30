@@ -1338,6 +1338,221 @@ test("a failed call folded into a repeat shows for a jump to it and for the Erro
 	await expect(failing).toHaveCount(0);
 });
 
+const LONG_TRACE = { id: "e2e-insights-long-trace", title: "Walk the long trace" } as const;
+
+/** One turn of 80 distinct shell calls: 161 trace rows, taller than the tree at any density. */
+function seedLongTrace(workspace: { worktreePath: string }): void {
+	const start = Date.UTC(2024, 10, 20, 12);
+	seedWorkspaceSession(workspace.worktreePath, {
+		id: LONG_TRACE.id,
+		name: LONG_TRACE.title,
+		messages: [
+			{ role: "user", text: "run every step", timestamp: start },
+			...Array.from({ length: 80 }, (_, n) => {
+				const at = start + 1_000 + n * 4_000;
+				return [
+					{
+						role: "assistant" as const,
+						provider: "anthropic",
+						model: "claude-sonnet-4-5",
+						content: [
+							{
+								type: "toolCall" as const,
+								id: `step-${n}`,
+								name: "bash",
+								arguments: { command: `echo step ${n}` },
+							},
+						],
+						stopReason: "toolUse" as const,
+						timestamp: at,
+						durationMs: 1_000,
+					},
+					{
+						role: "toolResult" as const,
+						toolCallId: `step-${n}`,
+						toolName: "bash",
+						content: [{ type: "text" as const, text: `step ${n}` }],
+						isError: false,
+						timestamp: at + 2_000,
+						durationMs: 500,
+					},
+				];
+			}).flat(),
+		],
+	});
+}
+
+/** The trace rows wholly inside the tree's scroller, top to bottom, by event id. */
+function rowsInView(scroller: Locator): Promise<string[]> {
+	return scroller.evaluate((element) => {
+		const box = element.getBoundingClientRect();
+		const bottom = box.top + element.clientHeight;
+		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
+			.map((row) => ({ row, at: row.getBoundingClientRect() }))
+			.filter(({ at }) => at.top >= box.top - 0.5 && at.bottom <= bottom + 0.5)
+			.sort((a, b) => a.at.top - b.at.top)
+			.map(({ row }) => row.dataset.eventId ?? "");
+	});
+}
+
+test("a Density change keeps the trace's selection in view, else puts its top row back on top", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedLongTrace(workspace);
+	await enterDefaultWorkspace(page);
+	const panel = await openInsightsPanel(page, { rows: [LONG_TRACE.id] });
+	await hideAuxiliaryWorkbench(page);
+	const session = await openAnalysis(panel, LONG_TRACE.id);
+	await showSection(panel, "trace");
+	const trace = session.getByTestId("trace-explorer");
+	const scroller = trace.getByTestId("trace-tree").locator("[data-virtuoso-scroller]");
+	await expect(trace.getByTestId("trace-row").first()).toBeVisible();
+	const setDensity = (stop: string) =>
+		page.evaluate((value) => {
+			document.documentElement.dataset.density = value;
+		}, stop);
+
+	await scroller.evaluate((element) => {
+		element.scrollTop = 600;
+	});
+	await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBe(600);
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const bottom = (await rowsInView(scroller)).at(-1) ?? "";
+	const selected = trace.locator(`[data-testid="trace-row"][data-event-id="${bottom}"]`);
+	await selected.click();
+	await expect(selected).toHaveAttribute("data-selected", "true");
+	for (const [stop, height] of [
+		["2", "26px"],
+		["-2", "20px"],
+	] as const) {
+		await setDensity(stop);
+		await expect(selected).toHaveCSS("height", height);
+		await expect.poll(() => rowsInView(scroller)).toContain(bottom);
+	}
+
+	await scroller.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	await expect.poll(() => rowsInView(scroller)).not.toContain(bottom);
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const top = await scroller.evaluate((element) => {
+		const box = element.getBoundingClientRect();
+		return [...element.querySelectorAll<HTMLElement>('[data-testid="trace-row"]')]
+			.map((row) => ({ row, at: row.getBoundingClientRect() }))
+			.filter(({ at }) => at.top + at.height / 2 >= box.top)
+			.sort((a, b) => a.at.top - b.at.top)[0]?.row.dataset.eventId;
+	});
+	expect(top).toBeDefined();
+	await setDensity("2");
+	await expect(trace.getByTestId("trace-row").first()).toHaveCSS("height", "26px");
+	await expect.poll(async () => (await rowsInView(scroller))[0]).toBe(top);
+	await page.evaluate(() => {
+		delete document.documentElement.dataset.density;
+	});
+});
+
+type HeldFramesWindow = Window & { releaseHeldFrames?: () => Promise<void> };
+
+/** Lets animation frames run until trace rows of `height` px are drawn, then holds them all until `releaseFrames`. */
+function holdFramesOnceDrawn(page: Page, height: number): Promise<void> {
+	return page.evaluate((rowHeight) => {
+		const request = window.requestAnimationFrame;
+		const cancel = window.cancelAnimationFrame;
+		const held = new Map<number, FrameRequestCallback>();
+		let next = -1;
+		let released = false;
+		const drawn = () =>
+			document.querySelector<HTMLElement>('[data-testid="trace-row"]')?.offsetHeight === rowHeight;
+		const run = (id: number) => {
+			const callback = held.get(id);
+			if (!callback || (!released && drawn())) return;
+			held.delete(id);
+			callback(performance.now());
+		};
+		window.requestAnimationFrame = (callback) => {
+			const id = next--;
+			held.set(id, callback);
+			request.call(window, () => run(id));
+			return id;
+		};
+		window.cancelAnimationFrame = (id) => {
+			if (!held.delete(id)) cancel.call(window, id);
+		};
+		(window as HeldFramesWindow).releaseHeldFrames = async () => {
+			released = true;
+			window.requestAnimationFrame = request;
+			for (const id of [...held.keys()]) run(id);
+			for (let frame = 0; frame < 3; frame++)
+				await new Promise((resolve) => request.call(window, resolve));
+		};
+	}, height);
+}
+
+/** Runs the held frames, then lets three real ones pass. */
+function releaseFrames(page: Page): Promise<void> {
+	return page.evaluate(() => (window as HeldFramesWindow).releaseHeldFrames?.());
+}
+
+test("a scroll the reader makes before the trace's own reveal has run is kept, on opening and across a Density change", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedLongTrace(workspace);
+	await enterDefaultWorkspace(page);
+	const panel = await openInsightsPanel(page, { rows: [LONG_TRACE.id] });
+	await hideAuxiliaryWorkbench(page);
+	const session = await openAnalysis(panel, LONG_TRACE.id);
+	const trace = session.getByTestId("trace-explorer");
+	const scroller = trace.getByTestId("trace-tree").locator("[data-virtuoso-scroller]");
+	const firstRow = trace.getByTestId("trace-row").first();
+	const scrollTop = () => scroller.evaluate((element) => element.scrollTop);
+	const wheel = async (delta: number) => {
+		const before = await scrollTop();
+		await scroller.hover();
+		await page.mouse.wheel(0, delta);
+		await expect.poll(scrollTop).toBe(before + delta);
+	};
+	const setDensity = (stop: string) =>
+		page.evaluate((value) => {
+			document.documentElement.dataset.density = value;
+		}, stop);
+
+	await holdFramesOnceDrawn(page, 22);
+	await showSection(panel, "trace");
+	await expect(firstRow).toBeVisible();
+	await wheel(1_200);
+	await releaseFrames(page);
+	expect(await scrollTop()).toBe(1_200);
+
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const picked = (await rowsInView(scroller))[3] ?? "";
+	const selected = trace.locator(`[data-testid="trace-row"][data-event-id="${picked}"]`);
+	await selected.click();
+	await expect(selected).toHaveAttribute("data-selected", "true");
+	await holdFramesOnceDrawn(page, 26);
+	await setDensity("2");
+	await expect(firstRow).toHaveCSS("height", "26px");
+	const revealed = await scrollTop();
+	await wheel(2_000);
+	await releaseFrames(page);
+	expect(await scrollTop()).toBe(revealed + 2_000);
+
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const top = (await rowsInView(scroller))[0];
+	expect(await rowsInView(scroller)).not.toContain(picked);
+	await setDensity("-2");
+	await expect(firstRow).toHaveCSS("height", "20px");
+	await expect.poll(async () => (await rowsInView(scroller))[0]).toBe(top);
+	await page.evaluate(() => {
+		delete document.documentElement.dataset.density;
+	});
+});
+
 test("turn cards and the actor timeline read one session's turns", async ({ page }) => {
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	await openFixtureProject(page);

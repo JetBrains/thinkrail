@@ -1,5 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { PiEvent } from "@thinkrail/contracts";
-import { getSessionWorkspaceId } from "../agent";
+import { getSessionWorkspaceId, type StageInput } from "../agent";
 import {
 	type AdditionalAnalyticsCapture,
 	type AdditionalAnalyticsEvent,
@@ -21,6 +22,12 @@ interface SendIntent {
 	capture: AdditionalAnalyticsCapture | null;
 	origin: Origin;
 	state: "pending" | "accepted" | "cleared";
+}
+
+interface SendScope {
+	sessionId: string;
+	extension: boolean;
+	intent?: SendIntent;
 }
 
 interface ObservedRun {
@@ -71,6 +78,7 @@ export class RunObservation {
 	private grant: AdditionalAnalyticsCapture | null = null;
 	private readonly runs = new Map<string, ObservedRun>();
 	private readonly activeSessions = new Set<string>();
+	private readonly stagedSend = new AsyncLocalStorage<SendScope>();
 	private readonly intents = new Map<string, Set<SendIntent>>();
 	private readonly getCapture: typeof additionalCapture;
 	private readonly describe: typeof describeRun;
@@ -118,24 +126,101 @@ export class RunObservation {
 		return capture;
 	}
 
-	send<T>(sessionId: string, origin: "user" | "internal", operation: () => Promise<T>): Promise<T> {
-		const capture = this.currentCapture();
-		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
+	private register(sessionId: string, intent: SendIntent): () => void {
 		let pending = this.intents.get(sessionId);
 		if (!pending) {
 			pending = new Set();
 			this.intents.set(sessionId, pending);
 		}
 		pending.add(intent);
-		const run = this.runs.get(sessionId);
-		const cleanup = () => {
+		return () => {
 			pending.delete(intent);
 			if (pending.size === 0 && this.intents.get(sessionId) === pending)
 				this.intents.delete(sessionId);
 		};
+	}
+
+	private async withSendScope<T>(
+		sessionId: string,
+		intent: SendIntent,
+		send: () => Promise<T>,
+		extension = false,
+	): Promise<T> {
+		const scope: SendScope = { sessionId, intent, extension };
 		try {
-			return operation().then(
+			return await this.stagedSend.run(scope, send);
+		} finally {
+			delete scope.intent;
+		}
+	}
+
+	private bindExtensionSend(sessionId: string, send: () => Promise<void>): () => Promise<void> {
+		const parent = this.stagedSend.getStore();
+		if (parent?.sessionId !== sessionId || !parent.intent) return send;
+		const intent: SendIntent = { ...parent.intent, state: "pending" };
+		return () => this.withSendScope(sessionId, intent, send, true);
+	}
+
+	private queueExtension(sessionId: string): StageInput | undefined {
+		const scope = this.stagedSend.getStore();
+		if (scope?.sessionId !== sessionId || !scope.extension || !scope.intent) return;
+		const stage = this.makeStage(sessionId, scope.intent);
+		const admission = stage();
+		admission.claim(false);
+		admission.finish(true);
+		return stage;
+	}
+
+	private makeStage(sessionId: string, intent: SendIntent, detach?: () => void): StageInput {
+		const { capture, origin } = intent;
+		return (mode) => {
+			if (mode !== "scope") detach?.();
+			let unregister: (() => void) | undefined;
+			return {
+				run: (submit) => this.withSendScope(sessionId, intent, submit),
+				bindExtensionSend: this.bindExtensionSend.bind(this, sessionId),
+				queueExtension: this.queueExtension.bind(this, sessionId),
+				claim: (command) => {
+					const active = this.activeSessions.has(sessionId);
+					const scope = this.stagedSend.getStore();
+					if (!command && scope?.intent === intent) delete scope.intent;
+					if (!active) {
+						if (!command) {
+							unregister = this.register(sessionId, intent);
+							detach = unregister;
+						}
+						return;
+					}
+					const receiving = this.runs.get(sessionId);
+					if (receiving && receiving.capture === capture)
+						receiving.properties.origin = combineOrigin(receiving.properties.origin, origin);
+				},
+				finish: (queued) => {
+					if (queued && intent.state !== "cleared") intent.state = "accepted";
+					else unregister?.();
+				},
+			};
+		};
+	}
+
+	send<T>(
+		sessionId: string,
+		origin: "user" | "internal",
+		operation: (stage: StageInput) => Promise<T>,
+	): Promise<T> {
+		const capture = this.currentCapture();
+		const intent: SendIntent = { capture, origin: capture ? origin : "unknown", state: "pending" };
+		const cleanup = this.register(sessionId, intent);
+		const run = this.runs.get(sessionId);
+		let staged = false;
+		const stage = this.makeStage(sessionId, intent, () => {
+			staged = true;
+			cleanup();
+		});
+		try {
+			return operation(stage).then(
 				(result) => {
+					if (staged) return result;
 					const cleared = intent.state === "cleared";
 					intent.state = "accepted";
 					if (
@@ -165,9 +250,16 @@ export class RunObservation {
 			const capture = this.currentCapture();
 			const starting = event.type === "agent_start" && !this.activeSessions.has(sessionId);
 			const intents = starting ? [...(this.intents.get(sessionId) ?? [])] : [];
+			if (starting || event.type === "agent_settled") {
+				const scope = this.stagedSend.getStore();
+				if (scope?.sessionId === sessionId && scope.intent) {
+					if (starting) intents.push(scope.intent);
+					delete scope.intent;
+				}
+				this.intents.delete(sessionId);
+			}
 			if (event.type === "agent_start") this.activeSessions.add(sessionId);
 			if (event.type === "agent_settled") this.activeSessions.delete(sessionId);
-			if (starting || event.type === "agent_settled") this.intents.delete(sessionId);
 			if (!capture) return;
 			if (starting) {
 				if (intents.some((intent) => intent.capture !== capture)) return;

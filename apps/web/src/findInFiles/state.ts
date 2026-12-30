@@ -64,7 +64,7 @@ export function selectFindInFilesMatch(selected: FindInFilesSelection): void {
 
 export function resetFindInFilesForTests(): void {
 	useFindInFiles.setState(INITIAL);
-	latest = { seq: -1, contextKey: "" };
+	latest = NO_SEARCH;
 }
 
 export function effectiveCaseSensitive(query: string, caseSensitive: boolean): boolean {
@@ -96,7 +96,8 @@ function firstMatch(files: readonly TextSearchFile[]): FindInFilesSelection | nu
 	return file && match ? { path: file.path, line: match.line } : null;
 }
 
-let latest = { seq: -1, contextKey: "" };
+const NO_SEARCH = { seq: -1, contextKey: "" } as const;
+let latest: { seq: number; contextKey: string } = NO_SEARCH;
 
 export function beginTextSearch(seq: number, contextKey: string): void {
 	latest = { seq, contextKey };
@@ -104,13 +105,14 @@ export function beginTextSearch(seq: number, contextKey: string): void {
 }
 
 export function clearTextSearch(): void {
-	latest = { seq: latest.seq, contextKey: "" };
+	latest = NO_SEARCH;
 	useFindInFiles.setState({ searching: false, failed: false, results: null, selected: null });
 }
 
-export function failTextSearch(seq: number): void {
-	if (seq !== latest.seq) return;
+export function failTextSearch(seq: number): boolean {
+	if (seq !== latest.seq) return false;
 	useFindInFiles.setState({ searching: false, failed: true });
+	return true;
 }
 
 export function applyTextSearchBatch(batch: TextSearchBatch): boolean {

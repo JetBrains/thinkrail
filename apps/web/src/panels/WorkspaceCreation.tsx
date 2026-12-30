@@ -204,7 +204,7 @@ export function WorkspaceCreationRow({
 		<span
 			data-testid="workspace-creation-status"
 			className={cn(
-				"truncate tr-text-metadata leading-tight",
+				"truncate tr-text-metadata",
 				creation.state === "failed"
 					? "text-feedback-error"
 					: creation.state === "interrupted"
@@ -223,7 +223,7 @@ export function WorkspaceCreationRow({
 				data-state={creation.state}
 				data-active={isActive}
 				className={cn(
-					"group relative flex min-h-panel-row min-w-0 items-center gap-8 rounded-sm py-2 pr-4 pl-24 transition-colors",
+					"group relative flex min-h-panel-two-line-row min-w-0 items-center gap-8 rounded-sm pr-4 pl-24 transition-colors",
 					isActive ? "bg-control-bg-selected" : "hover:bg-control-bg-hovered",
 				)}
 			>
@@ -232,33 +232,35 @@ export function WorkspaceCreationRow({
 					{...treeItem}
 					data-focus-row-primary
 					onClick={onSelect}
-					className="flex min-w-0 flex-1 items-start gap-4 text-left focus-visible:focus-ring-inset"
+					className="flex min-w-0 flex-1 items-center self-stretch text-left focus-visible:focus-ring-inset"
 				>
-					<StateIcon
-						creation={creation}
-						className={cn("mt-2", isActive ? "text-primary" : "text-text-muted")}
-					/>
-					<span className="flex min-w-0 flex-1 flex-col">
-						<span
-							className={`truncate tr-text-ui leading-tight ${isActive ? "text-primary" : "text-text-muted"}`}
-						>
-							{creation.name}
+					<span className="flex min-w-0 flex-1 items-start gap-4">
+						<StateIcon
+							creation={creation}
+							className={cn("mt-2", isActive ? "text-primary" : "text-text-muted")}
+						/>
+						<span className="flex min-w-0 flex-1 flex-col">
+							<span
+								className={`truncate tr-text-ui ${isActive ? "text-primary" : "text-text-muted"}`}
+							>
+								{creation.name}
+							</span>
+							{reason ? (
+								<IconTooltip label={reason} side="right">
+									{label}
+								</IconTooltip>
+							) : (
+								label
+							)}
+							{creation.state === "running" && percent !== null ? (
+								<progress
+									max={100}
+									value={percent}
+									aria-label={statusLabel(t, creation)}
+									className="mt-2 h-2 w-full accent-primary"
+								/>
+							) : null}
 						</span>
-						{reason ? (
-							<IconTooltip label={reason} side="right">
-								{label}
-							</IconTooltip>
-						) : (
-							label
-						)}
-						{creation.state === "running" && percent !== null ? (
-							<progress
-								max={100}
-								value={percent}
-								aria-label={statusLabel(t, creation)}
-								className="mt-2 h-2 w-full accent-primary"
-							/>
-						) : null}
 					</span>
 				</button>
 				<CreationActions creation={creation} size="row" />

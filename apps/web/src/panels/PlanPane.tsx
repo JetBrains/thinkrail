@@ -76,6 +76,7 @@ import {
 	selectAgentReviewCommentCount,
 	selectChatName,
 	selectChatTitle,
+	selectPromptMayQueue,
 	selectWorkspaceById,
 	useAppStore,
 } from "../store";
@@ -123,7 +124,7 @@ function ChangeSetBlock({
 						data-testid="plan-change-set-toggle"
 						aria-expanded={expanded}
 						onClick={() => setExpanded((v) => !v)}
-						className="flex min-h-32 min-w-0 items-center gap-4 rounded-sm px-4 py-2 text-left hover:bg-control-bg-hovered focus-visible:focus-ring"
+						className="flex min-h-panel-row min-w-0 items-center gap-4 rounded-sm px-4 text-left hover:bg-control-bg-hovered focus-visible:focus-ring"
 					>
 						<Chevron className="size-16 shrink-0 text-text-muted" />
 						<span className="shrink-0 tr-text-metadata text-text-subtle">
@@ -138,7 +139,7 @@ function ChangeSetBlock({
 								type="button"
 								data-testid="plan-commit-chip"
 								onClick={() => onOpenCommit(set.sha)}
-								className="flex min-h-32 shrink-0 items-center gap-4 rounded-sm px-4 py-2 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								className="flex min-h-panel-row shrink-0 items-center gap-4 rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 							>
 								<GitCommitHorizontal className="size-14" />
 								{set.sha.slice(0, 7)}
@@ -227,7 +228,7 @@ function RevisionsBlock({
 							data-testid="plan-revision"
 							data-sha={rev.sha}
 							data-unreviewed={unreviewed.has(rev.sha)}
-							className="flex items-center gap-8 px-4"
+							className="flex min-h-panel-row items-center gap-8 px-4"
 						>
 							<span className="w-20 shrink-0 text-right tr-text-metadata text-text-muted">
 								#{index + 1}
@@ -236,7 +237,7 @@ function RevisionsBlock({
 								type="button"
 								onClick={() => onOpenCommit(rev.sha)}
 								title={t("plan.revisions.openCommit")}
-								className="flex min-h-8 shrink-0 items-center gap-4 rounded-sm px-4 py-2 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
+								className="flex shrink-0 items-center gap-4 self-stretch rounded-sm px-4 tr-code-text text-text-subtle hover:bg-control-bg-hovered hover:text-text-default focus-visible:focus-ring"
 							>
 								<GitCommitHorizontal className="size-14" />
 								{rev.sha.slice(0, 7)}
@@ -616,7 +617,7 @@ function PlanComposer({
 		submitting.current = true;
 		const send = async () => {
 			await onSubmit(text);
-			setDraft("");
+			setDraft((current) => (current === draft ? "" : current));
 		};
 		await send()
 			.catch(() => {})
@@ -686,6 +687,7 @@ function PlanInteractionCard({
 }) {
 	const interaction = useToolInteraction(pending.toolCallId, pending.toolName);
 	const Renderer = useToolRenderer(pending.toolName);
+	const t = useT();
 	const scope = useMemo(() => ({ workspaceId, sessionId }), [workspaceId, sessionId]);
 	const props = {
 		toolCallId: pending.toolCallId,
@@ -706,7 +708,7 @@ function PlanInteractionCard({
 				streaming={pending.streaming}
 				fallback={<DefaultToolRenderer {...props} />}
 			>
-				<Renderer {...props} />
+				<Renderer {...props} t={t} />
 			</ToolRendererBoundary>
 		</ResourceScopeProvider>
 	);
@@ -1480,6 +1482,8 @@ export default function PlanPane({
 							if (!runtime) throw new Error(t("plan.session.chatLoadFailed"));
 							if (runtime.isStreaming) {
 								await getTransport().request("session.steer", { sessionId, text });
+							} else if (selectPromptMayQueue(store, sessionId)) {
+								await getTransport().request("session.prompt", { sessionId, text });
 							} else {
 								store.appendUserMessage(sessionId, text);
 								void getTransport()

@@ -119,7 +119,7 @@ chips, session insights' request list). None of these exports owns feature state
 
 `button` is the one implementation of an action button: `Button` (text, optional `iconLeft` /
 `iconRight`), `IconButton` (icon only — `label` is required and becomes both the `aria-label` and the shared
-`IconTooltip`), and `buttonVariants` for a non-button element that must look like one (a link) — it
+`IconTooltip`), `InlineButton` (see *Inline actions*), and `buttonVariants` for a non-button element that must look like one (a link) — it
 returns the same merged class list the components render, compounds resolved — with
 `buttonDataAttributes` giving such an element the same `data-slot` / `data-variant` / `data-size` /
 `data-icon-only` / `data-selected` contract the components render (the panel tool rails, the Monaco
@@ -143,28 +143,28 @@ When disabled (including loading), a string tooltip that differs from the button
 needs a caller-supplied accessible description. Native disabled behavior and hover tooltips remain intact.
 
 - **Variants** (exactly five): `primary` (accent fill — the main action of a surface), `soft-primary`
-  (accent tint + accent text; also every former transparent "green ghost"), `outline` (neutral bordered),
+  (accent tint + accent text; also the former transparent "green ghost" actions outside metadata lines), `outline` (neutral bordered),
   `ghost` (no surface, muted text, neutral hover fill — the default for `IconButton`), `destructive` (danger
   fill; confirms irreversible actions). A call site picks the variant that matches the action's existing
   look; there is no `soft-default` and no colour override at a call site. `tone` (`warning` | `danger`)
   is the one sanctioned label colour: on `ghost` and `outline` it keeps the feedback colour in every state
   (rest, hover, focus-visible, pressed, selected — disabled still wins), because a colour set at the call
   site loses to ghost's own state text in focus and pressed, exactly when the control is used.
-- **Sizes** (exactly three; border-box, same for every variant and state, radius `rounded-sm`, type
+- **Sizes** (exactly three public sizes; border-box, same for every variant and state, radius `rounded-sm`, type
   `tr-text-button` — the 14px interface face at weight 470, one step above ordinary UI text): `s` 20px
   high, 4px text padding, 14px icon, 4px icon↔text gap, 20px square icon-only; `m` 24 / 8 / 16 / 4 / 24;
   `l` 32 / 12 / 20 / 6 / 32 (the default for `Button`; `IconButton` defaults to `m`). At `s` the gap equals the side padding: a 12px icon read as
   lighter than the 14px label beside it, so the icon was raised to 14px and the gap to 4px to keep the pair
   legible. Icon weight follows the icon size only — Remix Icon ships Line/Fill, not stroke weights, so
   there is no per-size weight to match and none is simulated with CSS. Icons never shrink; text buttons
-  size to content unless the layout asks for `w-full`.
+  size to content unless the layout asks for `w-full`. `InlineButton` also has an internal fourth size, `xs`, described under *Inline actions*.
 - **States** live in the component, not at the call site: hover uses the variant's hover role
   (soft-primary: `control-soft-primary-bg-hovered` plus a `primary-muted` border, so its accent label
   stays AA); pressed (`:active`, pointer down or Space held) looks exactly like hover — the same `active:` classes mirror the `hover:` ones, so a keyboard press without a pointer shows it too — and never moves geometry; focus-visible is the shared `focus-ring` (1px `focus-ring` outline, 1px outside) in every variant, so
   it stays visible over a primary or destructive fill and on every surface (`ghost`, which has no surface
   of its own, also takes its hover fill and default text while focused, so the focused button reads as a
   control and not only as a ring around empty space) — except a `ghost` icon-only button, which takes
-  `focus-ring-inset`, because those sit flush in 28px header strips and rails whose
+  `focus-ring-inset`, because those sit flush in header strips (28px at the default density) and rails whose
   `overflow: hidden` would clip an outer ring; disabled keeps the element in
   place on the `control-disabled-*` / `control-primary-disabled-*` / `control-destructive-disabled-*` roles
   (never opacity, never hidden) through the `button-disabled` variant the app stylesheet defines — a
@@ -176,6 +176,20 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   `soft-primary` shows selected as its hover look (`primary-muted` border on the hover tint), the one
   accent step that keeps its label AA, so an expanded accent chip still reads as expanded. Toggles keep
   `aria-pressed`; disclosures keep `aria-expanded`.
+- **Inline actions**: `InlineButton` is the action that sits *inside* a 12px metadata line — the chat turn
+  divider's chips (`N specs`, `N files changed`, `Review turn`, …) and a result row's `Transcript` / `Open
+  log`. It is always `ghost` and uses an internal size `xs`: the same 20px height, 4px padding and 4px gap as
+  `s`, but the line's own `tr-text-metadata` type and a 12px icon, so the action is set in the line's type
+  and colour and shows a fill only on hover, pressed or selected. It takes no `variant`, `size`, `tone`,
+  `loading` or `spinIcon`. *Superseded (2026-12, user-settled):* those actions were `soft-primary s` after
+  the button migration. Their green tint and border, with the 14px / 470 button type, outshouted the
+  12px / 370 line around them and repeated down every result row. A chip that sits among 14px rows or
+  controls (the Artifacts *N working files* toggle, Session Insights' *Show in trace* / *Open in chat*) is
+  `ghost s`, not inline. `xs` is deliberately not part of `ButtonSize`, because that type belongs to the frozen
+  extension API 1.0 (`packages/extension-sdk/api/1.0.api.md`) and adding a member would require API 1.1.
+  Expose `xs` in the next API minor that adds something else, if extensions need it. The exported helpers
+  `buttonVariants` / `buttonDataAttributes` take the public sizes only too, so a link or plain-DOM control
+  cannot ask for a size that has no icon-only geometry.
 - **Rows**: a list row that paints its own hover or selected fill uses the same roles as ghost's fills
   (`control-bg-hovered` / `control-bg-selected`), so a ghost action on it would show no feedback. Such a
   row carries `data-row`, and a `ghost` button inside it takes `container-elevated-bg` for hover, pressed,
@@ -194,12 +208,59 @@ needs a caller-supplied accessible description. Native disabled behavior and hov
   choice cards keep their own primitives or components.
 - The dialog close button and `ToastClose` are `IconButton ghost m`.
 
+## Input fields
+
+`input` is the one definition of a text field's chrome and height. `fieldChrome` is the shared class
+string for border, background, radius, type, placeholder (`text-text-muted`), focus (active border plus
+the outer `focus-ring`), disabled and `aria-invalid` states. `inputClass(size = "l", className?)` adds a
+fixed height and side padding — `m` 24 / 6 (compact fields), `l` 32 / 8 (settings fields, dialog forms,
+searches; it lines up with an L `Button` beside it), `hero` 48 / 12 — and `textareaClass(className?)` adds
+`px-8 py-6` with no fixed height. There is no 20px field. `Input` renders an `<input>` with
+`data-slot="input"` and `data-size`. Call sites pass layout only (width, `min-w-0`, an icon's padding,
+`tr-code-text`). Not fields: inline borderless renames, the 48px palette search bars that own their
+layout, cmdk's `CommandInput` (borderless, 32px), checkboxes, radios, ranges and the composer editor.
+`Textarea` builds on `fieldChrome` with its own padding. `apps/web/src/styles/controlSizeUsage.test.ts`
+checks class tokens, local constants included. It rejects field chrome spelled on an `<input>`, `<textarea>`
+or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-editing`) and non-text inputs.
+
+## Window sizes
+
+- **Dialogs.** `DialogContent` takes `size`. The form presets are `xs` 384, `sm` 448 (the default), `md` 512,
+  `lg` 576 and `xl` 640, each within the window gutter. The named frames are:
+  - `viewer` (95vw × 90vh, full-screen previews);
+  - `fit` (the image's own size, capped at 95vw);
+  - `fullscreen` (the shortcuts sheet);
+  - `settings` (the same frame capped at 1028);
+  - `palette` (the search palette and Find in files, which size and place themselves).
+
+  Call sites never pass a width class; the same test rejects one. Values that were in between moved to the
+  nearest preset: 480 → 512, 544 → 576, 600 → 576, 768 → 640.
+- **Menus.** Menus and submenus size to their content between 192 and 416, always capped by Radix's available
+  height (`--radix-*-content-available-*`). A menu's width is capped by the available width too. A submenu's
+  minimum stays 192 and its maximum is the viewport less a gutter: capped by the space beside its parent, it
+  squeezed every name to nothing on a phone (Workspace → Settled at 360px). Content-sized was the user's choice over fixed steps:
+  a short menu doesn't waste width.
+- **Popovers.** `PopoverContent` is capped by the available width and height and scrolls as a whole, so in a
+  short space a picker's fixed chrome and at least its first result stay reachable.
+  - Preferred widths come from two steps: 320 for a standard picker or form popover, 416 for a rich one (the
+    model picker, compare, session search, the branch popover, the Resources card).
+  - A dialog-local popover passes its dialog as both `container` and `collisionBoundary`; a portal container
+    alone doesn't bound it.
+  - A search picker pins its search field: `COMMAND_PICKER` gives the cmdk root a minimum of the search, a
+    group heading and one result (the heading once took the only reserved row). Above that minimum the list
+    scrolls; below it the whole popover scrolls. The model picker measures its minimum with a two-line
+    result.
+  - A call site never replaces the cap with a bare `max-w-*`/`max-h-*`, which tailwind-merge would let win;
+    it writes `min(preferred, var(--radix-…-available-…))`. The same test enforces this.
+  - Completions anchor to their field.
+  - List heights inside popovers are 240, 320 (the `CommandList` default) or 420.
+
 ## Primitive invariants
 
 The per-file surface is `button`, `switch`, `dialog`, `dropdown-menu`, `context-menu`, `menu-styles`,
-`popover`, `command` (cmdk combobox body), `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
+`popover`, `command` (cmdk combobox body), `input`, `textarea`, `tooltip`, `resizable`, `toast`, `tree-row`,
 `tree-item`, `diff-stat-badge`, `folder-chains`, `toggle-segment`
-(the slim header toggle: active segment on `control-bg-selected` + `text-default`, `data-active` /
+(the slim header toggle, the S height of 20px: active segment on `control-bg-selected` + `text-default`, `data-active` /
 `aria-pressed`, and an explicit `tabIndex={0}` because the macOS WKWebView skips a `<button>` without one
 on Tab — inside a `Toolbar` the roving stop rewrites it at runtime), `skeleton` (`SkeletonRows` / `LoadingRegion`, the one loading placeholder; its usage rules
 live in the web components spec), and `attention-line` (`AttentionLine`, the "Your input is needed · Agent is

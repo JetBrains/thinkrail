@@ -1,6 +1,7 @@
 import type { AuthInteraction, AuthPrompt, AuthType } from "@earendil-works/pi-ai";
 import type { LoginFrame, LoginPush, LoginReply } from "@thinkrail/contracts";
 import {
+	isHiddenProvider,
 	type PiRuntimeGeneration,
 	piLoginOptions,
 	recheckAnthropicExtraUsage,
@@ -62,6 +63,7 @@ export function startLogin(
 	type: AuthType = "oauth",
 	onSuperseded: (loginId: string) => void = () => {},
 ): { loginId: string } {
+	if (isHiddenProvider(providerId)) throw new Error(`Unknown provider: ${providerId}`);
 	for (const [id, pending] of [...logins]) {
 		if (pending.providerId !== providerId) continue;
 		onSuperseded(id);

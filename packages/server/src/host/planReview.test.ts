@@ -13,16 +13,26 @@ import type { ReviewFailedPayload, Workspace } from "@thinkrail/contracts";
 import { isPlanReviewResult } from "@thinkrail/contracts";
 import { TodoStore } from "pi-todos/core";
 import {
+	abortSession,
+	clearQueueSession,
 	configurePiRuntime,
 	createSession,
 	disposeAllSessions,
+	followUpSession,
+	promptSession,
+	removeQueuedSession,
 	setRequestReviewHandler,
 	setSessionManagerFactory,
 	setSessionPublisher,
 	toWireModel,
 } from "../agent";
 import { createRequestReviewTool } from "../agent/requestReviewTool";
-import { initializeAnalytics, resetAnalyticsForTests, shutdownAnalytics } from "../analytics";
+import {
+	initializeAnalytics,
+	resetAnalyticsForTests,
+	setAdditionalAnalyticsEnabled,
+	shutdownAnalytics,
+} from "../analytics";
 import { saveWorkspaces } from "../persistence";
 import * as reviews from "../reviews";
 import { getReviewSnapshot } from "../reviews";
@@ -30,7 +40,9 @@ import { resetConfigCache, updateConfig } from "../settings";
 import * as todos from "../todos";
 import { AUTO_CYCLES_TERMINAL, todoReviewAutoCycles, todoReviewRecord } from "../todos";
 import { getWorkspace } from "../workspaces";
+import * as acknowledgements from "./ackSend";
 import { handleRequest } from "./handlers";
+import { recordHostSend } from "./hostSendAnalytics.fixture";
 import { itemReviewActive } from "./planReviewQueue";
 import {
 	installRequestReviewSeam,
@@ -42,6 +54,7 @@ import {
 } from "./requestReview";
 import * as reviewLock from "./reviewLock";
 import { withReviewLock } from "./reviewLock";
+import { runObservation } from "./runAnalytics";
 import { claimItemFix, isItemUnderActiveReview, releaseItemFix } from "./todoReview";
 
 const TEST_KEY = "phc_test";
@@ -213,6 +226,211 @@ test("request_changes with auto-fix on files the findings AND delivers the fix t
 	// `sent` is the delivery proof: a rejected send rolls the finding back to `draft`.
 	expect(comments[0]?.status).toBe("sent");
 	expect(comments[0]?.body).toContain("loop bound is wrong");
+});
+
+test.each(["manual", "automatic"])(
+	"a queued %s fix counts each finding once across drain and message_start",
+	async (sender) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const ref = { workspaceId: WS, sessionId, id };
+		if (sender === "manual") {
+			updateConfig({ reviewAutoFix: false });
+			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await settle(sessionId, id);
+			todos.dropTodoReviewVerdict(ref);
+		}
+		const finish = recordHostSend(true);
+		const running = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		faux.setResponses([
+			async () => {
+				running.resolve();
+				await release.promise;
+				return fauxAssistantMessage("first");
+			},
+			fauxAssistantMessage("second"),
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await running.promise;
+			if (sender === "manual")
+				await handleRequest(
+					"todo.requestFix",
+					{ ...ref, feedback: "please fix" },
+					{ clientKey: "test" },
+				);
+			else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await settle(sessionId, id);
+			while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		} finally {
+			release.resolve();
+			await turn;
+			expect((await finish()).sent).toBe(1);
+		}
+	},
+);
+
+test.each(["clear", "clear during grace", "remove", "staged", "approved"])(
+	"idle %s unwinds two queued fixes without resurrecting superseded feedback",
+	async (scenario) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const ref = { workspaceId: WS, sessionId, id };
+		const running = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		faux.setResponses([
+			async () => {
+				running.resolve();
+				await release.promise;
+				return fauxAssistantMessage("first");
+			},
+		]);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await running.promise;
+			for (const feedback of ["first fix", "second fix"]) {
+				await handleRequest("todo.requestFix", { ...ref, feedback }, { clientKey: "test" });
+				while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			}
+			await followUpSession(sessionId, "unrelated");
+			const interrupted = abortSession(sessionId);
+			release.resolve();
+			await Promise.all([turn, interrupted]);
+			expect(todoReviewRecord(ref)?.feedback).toBe("second fix");
+			if (scenario === "approved") todos.approveTodoReview(ref, "agent");
+			const duringGrace = scenario === "staged" || scenario === "clear during grace";
+			if (!duringGrace) await Bun.sleep(2100);
+			if (scenario === "clear" || scenario === "clear during grace" || scenario === "approved")
+				expect(clearQueueSession(sessionId).followUp).toEqual([{ text: "unrelated" }]);
+			else
+				expect((await removeQueuedSession(sessionId, "followUp", 0)).removed?.text).toBe(
+					"unrelated",
+				);
+			if (duringGrace) {
+				expect(todoReviewRecord(ref)?.feedback).toBe("second fix");
+				const deadline = Date.now() + 3500;
+				while (todoReviewRecord(ref)?.feedback === "second fix" && Date.now() < deadline)
+					await Bun.sleep(10);
+			}
+			if (scenario === "approved") expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+			else expect(todoReviewRecord(ref)).toBeUndefined();
+		} finally {
+			release.resolve();
+			await turn;
+			await abortSession(sessionId, true);
+		}
+	},
+	10000,
+);
+
+test.each(["stable", "pre-grant", "regrant"])(
+	"automatic fix retains submission consent through Interrupt: %s",
+	async (scenario) => {
+		const sessionId = await workerSession();
+		const id = committedItem(sessionId);
+		const finish = recordHostSend(scenario !== "pre-grant");
+		setSessionPublisher(({ sessionId, event }) => runObservation.observe(sessionId, event));
+		const parked = Promise.withResolvers<void>();
+		const ack = acknowledgements.ackSend;
+		const spy = spyOn(acknowledgements, "ackSend").mockImplementation((run) => {
+			parked.resolve();
+			return ack(run);
+		});
+		try {
+			await abortSession(sessionId);
+			startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+			await parked.promise;
+			if (scenario === "regrant") setAdditionalAnalyticsEnabled(false);
+			setAdditionalAnalyticsEnabled(true);
+			await settle(sessionId, id);
+			expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		} finally {
+			spy.mockRestore();
+			setSessionPublisher(() => {});
+			const { origins, sent } = await finish();
+			expect(origins).toEqual(scenario === "stable" ? ["internal", "internal"] : []);
+			expect(sent).toBe(scenario === "stable" ? 1 : 0);
+		}
+	},
+	15000,
+);
+
+test.each([
+	["manual", "early"],
+	["manual", "late"],
+	["manual", "two requests"],
+	["manual", "two requests then approval"],
+	["automatic", "early"],
+	["automatic", "late"],
+	["automatic", "approved"],
+	["automatic", "path delta"],
+	["automatic", "new round"],
+] as const)("Stop compensates a parked %s review fix: %s", async (sender, timing) => {
+	const sessionId = await workerSession();
+	const id = committedItem(sessionId);
+	const ref = { workspaceId: WS, sessionId, id };
+	if (sender === "manual") {
+		updateConfig({ reviewAutoFix: false });
+		startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		await settle(sessionId, id);
+		todos.dropTodoReviewVerdict(ref);
+	}
+	await abortSession(sessionId);
+	const finish = recordHostSend(true);
+	const ack = acknowledgements.ackSend;
+	const sending = Promise.withResolvers<void>();
+	const spy = spyOn(acknowledgements, "ackSend").mockImplementation((run) => {
+		sending.resolve();
+		return ack(run, timing === "early" ? 1000 : 1);
+	});
+	try {
+		if (sender === "manual")
+			await handleRequest(
+				"todo.requestFix",
+				{ ...ref, feedback: "please fix" },
+				{ clientKey: "test" },
+			);
+		else startPlanReview(WS, sessionId, id, verdictRunner(requestChanges));
+		await sending.promise;
+		if (timing !== "early") while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+		expect(todoReviewRecord(ref)?.state).toBe("changes_requested");
+		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("sent");
+		if (timing === "two requests" || timing === "two requests then approval") {
+			await handleRequest(
+				"todo.requestFix",
+				{ ...ref, feedback: "second request" },
+				{ clientKey: "test" },
+			);
+			while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+			expect(todoReviewRecord(ref)?.feedback).toBe("second request");
+		}
+		const approved = timing === "approved" || timing === "two requests then approval";
+		if (approved) todos.approveTodoReview(ref, "agent");
+		if (timing === "path delta") todos.dropTodoReviewVerdict(ref);
+		if (timing === "new round")
+			todos.recordAgentChangesRequested({ ...ref, autoCycles: 1, note: "replacement" });
+		await abortSession(sessionId, true);
+		while (isItemUnderActiveReview(sessionId, id)) await Bun.sleep(2);
+		if (approved) {
+			expect(todoReviewRecord(ref)?.state).toBe("reviewed");
+			expect(todoReviewAutoCycles(ref)).toBeUndefined();
+		} else if (sender === "manual") expect(todoReviewRecord(ref)).toBeUndefined();
+		else if (timing === "new round") {
+			expect(todoReviewRecord(ref)?.feedback).toBe("replacement");
+			expect(todoReviewAutoCycles(ref)).toBe(1);
+		} else {
+			if (timing === "path delta") expect(todoReviewRecord(ref)).toBeUndefined();
+			else expect(todoReviewRecord(ref)?.feedback).toBe("off-by-one");
+			expect(todoReviewAutoCycles(ref)).toBe(AUTO_CYCLES_TERMINAL);
+		}
+		expect((await getReviewSnapshot(WS)).comments[0]?.status).toBe("draft");
+	} finally {
+		spy.mockRestore();
+		await abortSession(sessionId, true);
+		expect((await finish()).sent).toBe(0);
+	}
 });
 
 test("a verdict's summary and reading order land on the workspace review as its guide", async () => {

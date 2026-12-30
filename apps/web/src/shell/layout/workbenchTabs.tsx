@@ -4,6 +4,7 @@ import type { MessageKey } from "@thinkrail/locales";
 import { useT } from "@thinkrail/locales/react";
 import { IconButton } from "@thinkrail/ui/button";
 import {
+	COMMAND_PICKER,
 	Command,
 	CommandEmpty,
 	CommandInput,
@@ -358,7 +359,7 @@ export const TabStrip = memo(function TabStrip({
 					</PopoverTrigger>
 					<PopoverContent
 						align="end"
-						className="w-288 p-0"
+						className="flex w-320 flex-col p-0"
 						onCloseAutoFocus={(event) => {
 							const targetId = overflowFocusTarget.current;
 							if (!targetId) return;
@@ -367,7 +368,7 @@ export const TabStrip = memo(function TabStrip({
 							tabRefs.current.get(targetId)?.focus();
 						}}
 					>
-						<Command label={t("workbench.tabs.findPlaceholder")}>
+						<Command label={t("workbench.tabs.findPlaceholder")} className={COMMAND_PICKER}>
 							<CommandInput placeholder={t("workbench.tabs.findPlaceholder")} />
 							<CommandList>
 								<CommandEmpty>{t("workbench.tabs.noMatches")}</CommandEmpty>

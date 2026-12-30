@@ -1,6 +1,12 @@
 import { RiZoomInLine, RiZoomOutLine } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ContextLimit,
 	SessionAnalysis,
@@ -9,13 +15,8 @@ import type {
 	TraceGap,
 	WaitActor,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { Toolbar } from "@thinkrail/ui/toolbar";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { OVERVIEW_HEIGHT } from "../chartBands";
 import { isBadged } from "../copy";
 import { DetailsSplit } from "../DetailsSplit";
 import { DetailsPanel } from "../details/DetailsPanel";
@@ -55,13 +56,7 @@ import {
 	zoomView,
 } from "../trace/scale";
 import { eventTitle, MARK_TITLE, SERIES_SWATCH } from "../trace/TraceTree";
-import {
-	type AxisMode,
-	OVERVIEW_HEIGHT,
-	TimelineEngine,
-	type TimelineState,
-	type TimelineText,
-} from "./engine";
+import { type AxisMode, TimelineEngine, type TimelineState, type TimelineText } from "./engine";
 import {
 	GUTTER,
 	hitTimeline,
@@ -965,7 +960,7 @@ export function TimelineView({
 						</Toolbar>
 						<Summary timeline={timeline} sources={sources} />
 						<div
-							className="relative h-52 shrink-0 border-border-default border-b bg-container-header-bg"
+							className="relative h-50 shrink-0 border-border-default border-b bg-container-header-bg"
 							aria-hidden="true"
 						>
 							<canvas

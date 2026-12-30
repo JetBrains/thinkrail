@@ -1,5 +1,6 @@
 import { useT } from "@thinkrail/locales/react";
 import { isContextMenuKey } from "@thinkrail/ui/context-menu";
+import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing, twinArrow } from "@thinkrail/ui/keyboard";
 import { type LocalKeyEvent, type LocalKeys, useLocalKeys } from "@thinkrail/ui/local-keys";
 import { TreeItemScopeContext, type TreeMatch } from "@thinkrail/ui/tree-item";
@@ -265,7 +266,7 @@ function TreeSearchField({
 				placeholder={t("panels.treeSearch.placeholder")}
 				data-testid="tree-search"
 				aria-keyshortcuts="ArrowDown ArrowUp Enter Escape"
-				className="h-24 min-w-0 flex-1 rounded-sm border border-control-border-default bg-control-bg px-8 tr-text-ui text-text-default transition-colors placeholder:text-text-muted focus:border-control-border-active focus-visible:focus-ring"
+				className={inputClass("m", "min-w-0 flex-1")}
 				onChange={(event) => onQuery(event.target.value)}
 				onBlur={() => onClose(true, false)}
 				onKeyDown={(event) => {

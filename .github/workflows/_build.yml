@@ -1,0 +1,108 @@
+name: Build native release assets
+
+on:
+  workflow_call:
+    secrets:
+      POSTHOG_PROJECT_KEY: { required: true }
+      POSTHOG_CLI_API_KEY: { required: false }
+      APPLE_CERTIFICATE_BASE64: { required: false }
+      APPLE_CERTIFICATE_PASSWORD: { required: false }
+      APPLE_API_KEY_BASE64: { required: false }
+    inputs:
+      os:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+      timeout:
+        required: true
+        type: number
+      version:
+        required: true
+        type: string
+      channel:
+        required: true
+        type: string
+      publish:
+        required: true
+        type: boolean
+
+jobs:
+  native:
+    environment: release-signing
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Install Linux desktop runtime
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          mapfile -t packages < .github/actions/apt-packages/desktop.txt
+          sudo apt-get install -y --no-install-recommends xauth "${packages[@]}"
+      - uses: ./.github/actions/macos-signing
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ vars.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ vars.APPLE_API_ISSUER }}
+      - uses: ./.github/actions/windows-signing
+        if: runner.os == 'Windows'
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ELECTROBUN_AZURE_SIGNING_ACCOUNT: ${{ vars.ELECTROBUN_AZURE_SIGNING_ACCOUNT }}
+          ELECTROBUN_AZURE_SIGNING_PROFILE: ${{ vars.ELECTROBUN_AZURE_SIGNING_PROFILE }}
+          ELECTROBUN_AZURE_SIGNING_ENDPOINT: ${{ vars.ELECTROBUN_AZURE_SIGNING_ENDPOINT }}
+      - id: build
+        uses: ./.github/actions/build-binary
+        env:
+          THINKRAIL_RELEASE_SIGNING: ${{ runner.os != 'Linux' && '1' || '0' }}
+        with:
+          target: ${{ inputs.target }}
+          version: ${{ inputs.version }}
+          channel: ${{ inputs.channel }}
+          posthog-project-key: ${{ secrets.POSTHOG_PROJECT_KEY }}
+          posthog-cli-api-key: ${{ inputs.publish && secrets.POSTHOG_CLI_API_KEY || '' }}
+          posthog-cli-project-id: "233020"
+      - name: Remove Apple credentials
+        if: always() && runner.os == 'macOS'
+        shell: bash
+        run: bash .github/scripts/macos-cleanup.sh
+      - name: Verify and stage only the four expected assets
+        shell: bash
+        env:
+          CLI: ${{ steps.build.outputs.artifact-path }}
+          INSTALLER: ${{ steps.build.outputs.desktop-artifact-path }}
+          MANIFEST: ${{ steps.build.outputs.desktop-update-manifest-path }}
+          ARCHIVE: ${{ steps.build.outputs.desktop-update-archive-path }}
+          CHANNEL: ${{ inputs.channel }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            macOS) bash .github/scripts/macos-verify.sh "$CLI" "$INSTALLER" "$ARCHIVE" "$MANIFEST" "$CHANNEL" ;;
+            Windows) pwsh -NoProfile -File .github/scripts/windows-verify.ps1 -Cli "$CLI" -Installer "$INSTALLER" -Archive "$ARCHIVE" ;;
+            Linux) ;;
+            *) exit 1 ;;
+          esac
+          bun .github/scripts/release.ts stage "$CHANNEL" "$VERSION" release-assets "$CLI" "$INSTALLER" "$MANIFEST" "$ARCHIVE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: inputs.publish
+        with:
+          name: release-${{ inputs.target }}
+          path: release-assets/
+          compression-level: 0
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error

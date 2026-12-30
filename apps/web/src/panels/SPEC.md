@@ -158,7 +158,12 @@ treatment.
   per browser) whose body lists the settled rows **slim** — single line, name only, a small **reason chip**
   (`merged` / `closed` / `idle 2w` / `by you`, long form in its tooltip), a hover **↩ Keep active** beside the kebab (also in the menu) — ten at
   a time with a *Show 25 more* row. Live rows gain a hover **✓ Settle** beside the kebab (also in the menu
-  and on right-click); it is disabled while the row's agent works or a result is unread, absent on Default.
+  and on right-click); on a v148+ host (`workspaceSettleAttentionSupported`) it is disabled only while the
+  row's agent is actively working or has an open dialog (`selectWorkspaceSettleBlocked`, never for unread results or paused
+  unanswered questions), falling back to legacy attention blocking on older hosts, absent on Default. Settled
+  rows render quiet (no attention dot or running badge, leaving any unanswered question intact for when
+  reopened), and collapsed projects whose session state would light a rollup lazily fetch their workspace list
+  on a v148+ host so manually-settled open questions stay quiet across reloads too.
   On a v86+ host the same menu section carries one read toggle from `selectWorkspaceReadAction`: **Mark as
   read** while any chat in the workspace has an unread result, else **Mark as unread** when a finished,
   non-cancelled result can be relit, else nothing (`markWorkspaceRead` / `markWorkspaceUnread` in
@@ -455,7 +460,7 @@ treatment.
   right of the switch row collapses All, or — only in Changed's Tree view with at least one change —
   every changed-tree folder (`changeTreeFolderPaths`)), `FileTree`, `SpecsPanel`, `ReviewPanel`,
   `ChangesPanel` (the changed files under a fixed **panel-header row** — `h-panel-header-row`
-  (`--panel-header-row-height`, currently 28px), shared structural geometry with workbench Group Headers
+  (`--panel-header-row-height`, 28px at the default density), shared structural geometry with workbench Group Headers
   and the chat header, not a value pinned here — that says **what** is being diffed via the
   **`ChangesScopeMenu`** scope pill + the shared **`BranchPicker`** target-branch pill, plus the
   **List | Tree** toggle (`store.changesView`, app-wide) switching a flat list and a folder
@@ -547,8 +552,10 @@ two working modes are a visible choice, not a hidden default. The cards by state
 **"Start a new project"** (primary, `welcome-cta`) + **"Open project"** (or "Open project" alone as the
 primary against a host below `ONBOARDING_PROTOCOL_VERSION`) + **"Chat without a project"** (when `canStartProjectlessChat` is true), with `WelcomeGuideLinks` beneath; **project + `hasSpecs`** → **"Start building"** (primary) + "Work in
 project folder"; **project + no specs** → a spec-first **"Set up project"** (primary) + "Start building"
-+ "Work in project folder". **"Open project" appears only in the no-projects state** — where, with
-"Start a new project", it's the only possible action; once a project is shown, opening another is the projects-rail **"+"** (the same
++ "Work in project folder". The setup badge and icon share the header row; longer translations wrap
+and grow the card rather than covering the icon or crowding the title. **"Open project" appears only
+in the no-projects state** — where, with "Start a new project", it's the only possible action; once a
+project is shown, opening another is the projects-rail **"+"** (the same
 dropdown), so Welcome stays the *work-in-this-project* surface. That card hangs the shared
 **`AddProjectMenu`** dropdown off it (same menu as the projects-rail "+": Start a new project… (when the
 caller passes `onStartNew`, i.e. the host supports `project.create`) / Open project / Enter folder
@@ -607,10 +614,11 @@ searchable list** of every other unconfigured provider in a scroll area 240px ta
 down to a 160px floor so a short window loses list height before the page scrolls (~40 providers never grow
 the overlay, and filtering never resizes it): subscription (OAuth-capable) providers, then key-only ones, each row the Settings `ProviderRow` with the same
 buttons as Settings: Sign in where the provider supports it and API key where it accepts one, so the copy's
-"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `central` CLI that configures several, so it keeps the real
+"or add an API key" holds for every provider. JetBrains AI is not a pi provider but the `air` CLI that configures several, so it keeps the real
 `JetBrainsAiCard` (its Central state machine is never duplicated) — placed like any other option: in **Detected**
-whenever `central` is installed (Connect, sign-in, start-proxy or update, by state), otherwise a plain
-**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance. The unfiltered list skips detected providers; a search covers every provider,
+whenever the host's status is not `absent` (Connect, sign-in, start-proxy or update, by state), otherwise a plain
+**JetBrains AI** row at the end of the list whose **Set up** expands the card's install guidance; a search for
+JetBrains, AI, Air, CLI or Central finds that row. The unfiltered list skips detected providers; a search covers every provider,
 them included. One list rather than separate subscription / API-key buckets, because users look for a provider
 by name, not by auth method. **Detected is earned, never hardcoded.** The surface first asks the host `provider.detect`
 (`detectAccounts`; an older host or a failure counts as nothing found) — the wizard on **Get started**, the
@@ -984,7 +992,10 @@ a project picker, the prompt hero, and the reused
   scroll lock cancels wheel and touch scrolling anywhere outside it (the Models pickers missed this, so
   their lists ignored the wheel: #607). The dialog clips overflow, so these popovers also take it as their
   collision boundary and cap their height at Radix's available height; the model popover caps its width
-  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). A modal
+  too (`fitContainer`; without that cap, arrow keys scrolled a narrow dialog sideways). In a space too
+  short for its search, one result, the effort controls and the footer, the whole popover scrolls. Search
+  and a result stay in view and the footer is a scroll away. Before, the list shrank to nothing under a
+  pinned footer, leaving arrow keys moving an invisible selection. A modal
   `DropdownMenu` holds its own scroll lock and may stay on `body`.
   Free-text and number settings and the font weight slider save through the kit's draft (`useSettingsDraft`):
   no Save/Apply button, Enter or blur saves (Enter also returns to the row), Esc reverts only a dirty draft. Environment alone keeps an
@@ -1278,19 +1289,19 @@ a project picker, the prompt hero, and the reused
   minimum supported Central (guided Update), invalid/unverifiable version (safe guidance, no native action;
   a version *above* the minimum is simply ready, never gated), **signed out** — the card
   **states it and offers only Sign in**: the primary action *replaces* Connect rather than sitting beside it,
-  and on `supported` the signed-out line replaces the "Central is ready" claim instead of annotating it. The
+  and on `supported` the signed-out line replaces the "Air CLI is ready" claim instead of annotating it. The
   rule is that the card never advertises an action that cannot succeed — connecting without credentials
   fails — so the prerequisite becomes the offer, and Connect returns once the host reports credentials.
   **Signed out renders as one state, whatever the configuration underneath:** the body says only that Central
   is signed out — never paired with a "Connected" line that would contradict it — and **Sign in is the only
   action**, Disconnect withheld along with Connect. Once authenticated, a configured status whose proxy is
-  positively observed stopped likewise replaces the success claim with “Central's proxy is not running” and
+  positively observed stopped likewise replaces the success claim with “The Air CLI proxy is not running” and
   offers only **Start proxy**; after it starts, Connected + Disconnect return. The prerequisite order is
   therefore Sign in → Start proxy → ordinary connected controls, never competing actions. Unknown proxy
   health does not manufacture a demand. A broken session asks for the one thing that resolves its current
   prerequisite rather than pairing a fix with an unrelated choice or success message.
   **Signing in is one button, never a menu:** ThinkRail launches Central's flow on the host, and the
-  `central login` command appears *only* where that launch failed — printing it beside a working button makes
+  `air login` command appears *only* where that launch failed — printing it beside a working button makes
   the user choose between two routes to the same place. Because the flow opens on the **host's** browser, the
   launched confirmation says so and names Refresh as the next step, since Connect is not on screen yet. The
   *reactive* guidance survives for the case the probe cannot see: credentials present, action refused
@@ -1338,7 +1349,7 @@ a project picker, the prompt hero, and the reused
   versions, `main` otherwise) as its description, the **Language files folder** row (Copy path / Open
   folder, `locales.reveal`, offered in every client like workspace reveal — a remote browser uses the path)
   and a **How to contribute** link to CONTRIBUTING's Translations section;
-  **`AppearanceSettings`** holds the themes and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
+  **`AppearanceSettings`** holds the themes, the interface density and, on the desktop only, the interface zoom. **Theme mode** is a cheap segmented choice, **System / Light
   / Dark**, System only from `THEME_SYSTEM_PROTOCOL_VERSION` (older hosts keep fixed-only behavior). Light
   or Dark shows **one always-open list of that mode's themes** (`theme-list-light|dark`, options
   `theme-option-<id>`); System shows **the Light theme and Dark theme lists side by side** as two cards, like
@@ -1372,7 +1383,22 @@ a project picker, the prompt hero, and the reused
   as the description of the **Theme files folder** row (`theme-folder`; Copy path / Open folder,
   `themes.reveal`) and one warning notice per unusable file (`themes`' issue list). The page reads the
   catalog and issues through `onThemesChange`, so a dropped file appears in the lists without reopening.
-  Between the theme and Custom themes groups, a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
+  Right after the theme group, a **Density** group (`DensitySettings.tsx`, scope tag *This computer*) holds
+  one row, **Interface density** (`density`): a cheap `SettingsSlider` over the five stops −2…+2 (step 1,
+  marker at Default) in a `SettingsSliderScale` between *Denser* and *Roomier* captions, its value cell
+  reading Default / ±1 / ±2 — the Text weight row's shape, which uses the same scale. A pointer drag moves only the thumb and the value (a
+  draft in `DensityControl`); the store's `setDensity` runs on the slider's commit — the drag's own
+  pointer-up, or key-up / blur for a keyboard edit — so a keyboard step still applies per press while nothing
+  above the track reflows under the pointer. A cancelled touch drag or Reset discards the draft, and an
+  applied change reveals the range (`revealNextFrame`) once the page has reflowed.
+  *Rejected:* reflowing live during a drag and holding the track in place with scroll corrections — the
+  settings rows above the slider follow density, so the track moved up to 200px under the pointer, and each
+  correction (a scroll offset, then a trailing scroll reserve) failed on another edge: a pane with no scroll
+  range, a scrollbar appearing, search reusing the scroller, the shrink direction. Reset is the client-preference reset to 0, its width
+  reserved at Default so the track never moves under a drag (Text weight's row reserves it too). The value is
+  the client-local `density` ([[submodule-web-store]], applied by `shell/densityPreference`); what a stop
+  moves is [[web-spacing]]'s *Density*. `DensityControl` is props-driven and `DensityGroup` wires the store.
+  Then a **Zoom** group (`InterfaceZoomSettings.tsx`, scope tag *This computer*, "Only this desktop
   app. Browsers have their own zoom.") renders only where `lib`'s `readNativePageZoomBridge` finds the desktop
   `NativePageZoomBridge` ([[module-desktop]], *Native page zoom*), so a browser shows neither the group nor
   its catalog entry (`interface-zoom`, gated by the catalog context's `pageZoom`). Its one row,
@@ -1389,7 +1415,9 @@ a project picker, the prompt hero, and the reused
   **`TextFontsSettings`** (**Text & fonts**) composes, from `FONTS_PROTOCOL_VERSION`
   ([[submodule-web-fonts]] applies what they save), an **Interface** group (`InterfaceFontsGroup`: the
   Interface font picker; **Text weight**, a cheap `SettingsSlider` −70…+130 in steps of 10 that shifts code
-  weights too, previewed through the fonts runtime while it moves and saved once on release — when a chosen
+  weights too, previewed through the fonts runtime while it moves and saved once on release (an abandoned
+  drag — window blur, a cancelled touch — `discard`s the draft back to the authoritative weight, a save
+  still in flight included, and previews that, unsaved) — when a chosen
   named family does not change between the range's ends on this device, a static face with only regular
   and bold, an info notice under it says so and points at variable fonts, and one that changes only one way
   says it moves in steps; Interface fallback fonts), a **Code** group (`CodeFontsGroup`: the Code font
@@ -1781,13 +1809,12 @@ a project picker, the prompt hero, and the reused
   (`selectInstalledExtensions`) and `packages.list`'s pi packages into one list of `ExtensionItem`s, in that
   order (host order; packages user scope first, then by name). Each item carries its **kind badge** —
   **Built in** (host built-in or web-only), **Community** (an installed ThinkRail extension), **pi package**
-  — its title (a built-in's web half's translated `title`, `webExtensionTitle`, else the host's) and
-  description (a static `MessageKey` map for the bundled built-ins, else the host's copy), what it **adds**,
+  — its title (the registered web half's translated `title` when available, else the host's) and
+  description (the web half’s key or the same known `MessageKey` map for bundled and API 1.1 names, else the host’s copy), what it **adds**,
   its **attention** state, its switch state and the actions its kind allows. No contract or server change:
   every datum was already on the wire.
-  - **Adds** is derived only from what the host reports: its tools, `/command`s, a package's enabled skills
-    and prompts, **chat cards** (an installed extension with a `web` half, or a built-in whose web half
-    registers tool renderers — read from the web registry, no contract field) and **For you, not the agent**
+  - **Adds** is derived from the host catalog and live web registry: its tools, `/command`s, a package's enabled skills
+    and prompts, **chat cards** (a registration with tool renderers, or any legacy tool-only installed `web` half) and **For you, not the agent**
     for a web-only entry. A row says it in plain words ("Adds 2 agent tools · chat cards"); tool ids are the
     details view's. A package's tools and commands are what a chat's loader last recorded (the host never
     runs extension code to list; a file no chat has loaded since it changed lists none, and the details view
@@ -1860,13 +1887,16 @@ a project picker, the prompt hero, and the reused
   "Replaced by {extension} while it is on." when the host marks it `supersededBy`); **What it does**; **What
   it adds**, each kind with a one-line meaning (agent tools: things the agent can do on its own; commands;
   skills; prompts; chat cards; for you, not the agent) and its ids beside it — the host reports no human tool
-  names; its declared **Settings** as switch rows with Reset to the declared default, valued from
+  names; **What it reads**, shown when the entry declares `history`: installing is the only consent, so the
+  user can always see which extension, bundled or installed, asked for past chats; its declared **Settings** as switch rows with Reset to the declared default, valued from
   **`store.extensionSettings`** else the default, disabled while it is off, written one key at a time
   through `settings.update { extensionSettings: { name: { key: value } } }` (the host merges) and shown only
-  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from a static `MessageKey`
-  map (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
-  extension's with its descriptor's own `title` / `description` (shown as is, never locale keys) and only
-  while it loads; a pi package's **What's inside** — its extensions (with the tool and `/command` names they
+  while `supportsExtensionSettings(protocolVersion)` holds — a built-in's with copy from the catalog under
+  `settings.extensions.<name>.<key>.title` (Rich previews is catalog `rich-previews`; a setting without copy is not shown), an installed
+  extension's with its descriptor's own `title` / `description` (literal text) and only
+  while it loads. Installed API 1.1 counterparts reuse known setting translations and catalog jump ids
+  (Rich previews), without a duplicate search hit. The list, details and search follow late web titles
+  and current language. Other details include a pi package's **What's inside** — its extensions (with the tool and `/command` names they
   registered), skills and prompts **read-only** (a resource pi's settings switch off says "off in pi
   settings"; the package switch is the only control — in-package toggles are deferred until pi exposes an
   API, see [[submodule-server-agent-packages]]; themes are never shown); **About** — made by (ThinkRail for a
@@ -2145,11 +2175,12 @@ a project picker, the prompt hero, and the reused
   hydrates placed Chat tabs, so `PlanPane` itself calls `hydrateSessionRuntime` (background, no tab
   placement) whenever it is connected without one — the live slot, status, and in-plan ask card need it.
   The composer keeps `ChatView.performSend`'s semantics: it first awaits `hydrateSessionRuntime`, so the
-  mode comes from the **hydrated** runtime. A **prompt** is recorded before it is sent (`appendUserMessage`)
-  and not awaited — `session.prompt` resolves only when the run ends — so a rejection surfaces as an
-  `appendErrorTurn` in that chat and nothing is lost. A **steer** is not recorded (it arrives with the
-  delivered message), so it is awaited: a failed hydration or a rejected steer toasts and rethrows, and the
-  draft stays in the plan. **A send from the plan stays on the plan** — it never auto-switches to the
+  mode comes from the **hydrated** runtime. An uncontested idle **prompt** is recorded before it is sent
+  (`appendUserMessage`) and not awaited; a rejection surfaces as an `appendErrorTurn` in that chat.
+  Steers and prompts that may queue wait for canonical delivery instead of appending. The composer
+  awaits their admission: a failed hydration or rejected send toasts and rethrows, and the
+  draft stays in the plan. Successful acknowledgement clears only the unchanged submitted draft, not
+  edits made while waiting. **A send from the plan stays on the plan** — it never auto-switches to the
   chat tab (an earlier version did via `openChatInTab` on the success path; dropped because the plan is
   itself a working surface and the agent's reply streams into the live `plan-agent-message` block right
   below). To jump to the chat you click the Now status chip (`Working on this` / `Question`) or the
@@ -2215,7 +2246,7 @@ a project picker, the prompt hero, and the reused
   host-derived `review.reviewing` — the review runs as a hidden subagent, so there is no chat to open),
   the warning `Needs a fix · N` chip, or the
   primary-filled `Check it` button (`plan-start-review` — the standard **small** action button:
-  `h-6`/`tr-text-action`/`control-primary-bg`, the same size as `SendReviewButton`, not an oversized
+  `h-6`/`tr-text-action`/`control-primary-bg`, size M, not an oversized
   `min-h-8` block) for an unsettled reviewable item. The two **status**
   readouts stay always visible (state, not an action); the **`Check it` action reveals on the
   row's hover / keyboard focus**, exactly like the ProjectTree kebab: `[@media(hover:hover)]:opacity-0`
@@ -2940,7 +2971,8 @@ own section. The kebab menu (`plan-menu`, a
   header's eye toggle. Artifacts shows as **Outputs**, **Smart**, a **List** or a **Tree**, picked from one
   dropdown on the toolbar's right (four views outgrew segments); `selectArtifactsView` resolves the
   per-client `artifactsView`: the user's explicit choice while it is offered, else Outputs while it is
-  offered (host v128 and the `outputs` extension not switched off, `selectArtifactOutputsOffered`), else
+  offered (host v128 and an enabled extension that `publishes`, whatever its name; on a host that does not
+  mark publishers, the `outputs` extension; `selectArtifactOutputsOffered`), else
   Smart (host v124), else List. A stored Outputs choice survives the extension being off and returns
   with it. The toolbar (`ArtifactsToolbar`, which takes the views it offers) stays one row at any sidebar
   width: when its content overflows it folds the secondary actions (Collapse all, the ignored toggle,
@@ -2948,11 +2980,13 @@ own section. The kebab menu (`plan-menu`, a
   back (measured with a `ResizeObserver`, refolded from scratch when the actions or the current view
   change) — a fixed breakpoint cannot, because the actions come and go.
   **Outputs** answers *what did the agent hand me*, the literal shape of Claude's Outputs list: the live
-  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders,
-  counts or marks; a row is a 16px type icon, the display name and the type (`outputFileLabel`: a known
+  artifacts the host flags `published` ([[module-ext-outputs]]), one flat list newest first, no folders
+  or marks; a row is a pane row ([[web-spacing]] § Row families) with a 14px type icon, the display name
+  and the type (`outputFileLabel`: a known
   type drops its extension and reads `_` as a space, anything else keeps its name and reads "File"), the
   folder appearing only when that name and type repeat (`artifactsModel.outputEntries`); the name is muted
-  until hovered or open. The heading "Outputs" is the panel's stronger section title, without a count.
+  until hovered or open. The heading is the shared pane section heading, "OUTPUTS · N" with the published
+  count (2026-12-14, one heading style for every list group; it was a stronger title without a count).
   Rows keep the shared menu, open gestures, inline rename, hover title (path and change time) and focus
   markup; a deleted output leaves the list (List and Tree keep it with Restore). With none published it
   reads "No outputs yet" and offers **Show all N files**, which switches to List; an extension panel's
@@ -2982,8 +3016,7 @@ own section. The kebab menu (`plan-menu`, a
   picked, shown or linked; an unmarked document is a working file — — results grouped by their folder, nested under
   the nearest folder that holds results itself (sibling groups with no common result folder share one
   for their top folder), collapsed and newest first, each group row reading "N results · M groups"; a
-  working file folds under the nearest group as one soft-primary **"N working files"** chip (the chat
-  divider's chip, a tree toggle) that expands a Tree of them relative to the group, and working files of no
+  working file folds under the nearest group as one **"N working files"** chip (a `ghost s` tree toggle) that expands a Tree of them relative to the group, and working files of no
   group sit under one chip at the bottom. A result row is the Tree's file row (`ArtifactFileRow`) whose
   hover title says why it counts (picked, shown in the chat, linked in the reply, a document) and whose
   user's pick carries a ★ picked badge and an accent stripe. Grouping lives on the web because it depends
@@ -3006,13 +3039,13 @@ own section. The kebab menu (`plan-menu`, a
   makes a workspace look emptier than it is; in Tree the filter prunes to the folders holding the chat's
   files. Paste puts the Files clipboard into the artifacts folder. Every row has one context menu
   (`artifactRowParts.ArtifactEntryMenu`, shared by both views): Mention in chat
-  (pastes `@<path> ` into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
+  (pastes the literal path and a space (`<path> `) into the attended chat's composer through `pasteIntoComposer` and focuses it, closing the chat's history overlay as `Mod+L` does — run once the row
 menu has closed, because a closing menu returns focus to its row; disabled
   without one), the OS reveal and Reveal in Files (both from `RevealMenuItems`), Open ‹chat› for an attributed row (the chip's action), the two Copy paths,
   Copy / Cut (the shared Files clipboard; a cut pastes
   through `fs.move`), Rename (inline, `fs.rename`), Restore for a deleted row, and Delete — `fs.delete` for a
   live file, `artifacts.discard` for a kept copy, both behind a confirmation. A Tree folder's menu is
-  Mention in chat (`@<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
+  Mention in chat (`<folder>/ `), the OS reveal, Reveal in Files, the two Copy paths, Copy / Cut, Paste here (with a
   clipboard) and Rename — no Delete or Restore: removing or restoring a folder of kept copies one
   request per file would mean hundreds of reconciles and trash calls, and a host batch was not worth it
   yet. Each section is its own sidebar
@@ -3032,24 +3065,24 @@ menu has closed, because a closing menu returns focus to its row; disabled
   the shell resolves its current side/group, reveals it in place, and selects it locally. `changesRequest`
   and `specRequest` add the one path to focus/open without naming a layout destination. A divider chip that
   only reveals a tool therefore needs no fabricated path or fixed-right-panel assumption.
-  `ChangesPanel` watches `changesRequest` (set by a chat turn-divider's "files changed" chip),
+  `ChangesPanel` watches `changesRequest` (set by a row of a chat turn-divider's "files changed" list),
   **highlights** the requested file's row (resolved with `matchesWorktreePath` against `git.status`) **and
   opens the review tab at that file** in the destination center group's **preview slot** (a request with
   `path: null` opens the tab without a reveal and without waiting for the panel's own `git.status`, so a
   just-mounted panel's fallback off a pruned turn cannot redirect it; a request carrying a scope opens that
   scope's tab) — the
-  chip/list-row click *is* the user's explicit ask to see
-  that change, so stopping at a highlight read as broken, and following a chip is browsing, same as clicking
-  the row it points at, so it reuses the slot rather than accumulating a kept tab per chip. A path no longer
+  list-row click *is* the user's explicit ask to see
+  that change, so stopping at a highlight read as broken, and following a divider row is browsing, same as
+  clicking the Changes row it points at, so it reuses the slot rather than accumulating a kept tab per row. A path no longer
   in the current diff (a round from days ago) degrades to highlight-only: there is no diff to show. **So does
   a deep link the user has already navigated past** — this open is the one that *cannot* mark its own
-  navigation when it happens, because the path is only resolvable once `git.status` lands and the chip is
-  normally what reveals this view (a fresh mount, a full round trip). The destination group id and local
+  navigation when it happens, because the path is only resolvable once `git.status` lands and the divider
+  link may be what mounts this view (a fresh mount, a full round trip). The destination group id and local
   navigation clock stamped at the click are what it compares against, so a tab the user picked while
   the list was loading is the later navigation and keeps focus. The
   intent is **consumed** (`clearChangesRequest`) once handled — it opens a center resource, so a git-status
-  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (the "N specs"
-  chip) and **opens the rendered spec**, likewise in the destination group's preview slot
+  re-read replaying it would yank the user's tab back. `SpecsPanel` watches **`specRequest`** (a row of the
+  "N specs" list) and **opens the rendered spec**, likewise in the destination group's preview slot
   (`openFileInTab`, which canonicalizes the reported path — pi may report it absolute or `./`-prefixed — to
   the worktree-relative **tab identity**, so a deep link can never open a second tab for a file already open
   under its relative path; that lives in the choke point, not in each caller, and it means a spec created
@@ -3061,8 +3094,9 @@ menu has closed, because a closing menu returns focus to its row; disabled
   replaying it on a remount or a graph refetch would yank the user's tab back mid-edit. Two intents, two
   effects: a spec chip must never land in the git-derived Changes view, which structurally cannot show a
   gitignored `.thinkrail/context/` scratch spec — the empty-Changes bug that motivated the split.
-  Both intents carry **exactly one path**: a round that wrote several artifacts resolves the ambiguity in the
-  chat (the chip expands into a list there — see chat/SPEC.md), so no panel ever has to mark a *set*. That is
+  Both intents carry **exactly one path**: a divider chip only expands the round's list in the chat and
+  reveals its tool without focusing it (`focus: false`), even for one artifact, and a row of that list sets
+  the intent (see chat/SPEC.md), so no panel ever has to mark a *set*. That is
   deliberate — a second, round-scoped marking vocabulary over these workspace-scoped trees would reintroduce
   the two-rows-read-as-selected ambiguity the single-selection rule above exists to prevent.
 - **The diff scope is chosen in the Changes header, and enters the tab's identity.** Two header controls say
@@ -3163,8 +3197,11 @@ menu has closed, because a closing menu returns focus to its row; disabled
   no view state — only One-file and bounded renderers own a scroller; `changesView` defaults to **Tree**, and a
   file row is `change-item` in both views because it is the same thing. When the shown file leaves the
   scope (reverted, or the agent removed its change), One-file mode stays at that position rather than
-  jumping back to the first file. The list ends in a measured tail the height of the viewport so the last file can
-  be scrolled to the top and become active, as on GitHub. The scroll-spy never auto-reveals the Review
+  jumping back to the first file. The list ends in a measured tail — the viewport less one section header — so even a
+  collapsed last file can be scrolled to the top and become active, as on GitHub. The header height and the
+  scroll-spy's activation edge (half a header below the top) read the live `--panel-header-row-height`,
+  and the tail is re-measured when the density changes ([[web-spacing]]); a fixed 32px once left a
+  collapsed last file short of the edge at the 28px header, so V marked the file above it. The scroll-spy never auto-reveals the Review
   tool: `selectActiveReviewedPath` deliberately ignores the review tab, because a reveal fired by
   scrolling would replace the Changes navigator in its shared side group mid-read.
   **Hunk triage is an overlay on the same tab, not a second mutation model.** In a mutable scope every

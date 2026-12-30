@@ -4,7 +4,7 @@ type: module-design
 status: draft
 title: Outputs extension — the agent publishes its finished files
 parent: module-thinkrail-extensions
-depends-on: [module-extension-api, module-locales, module-resource-renderers]
+depends-on: [module-extension-sdk]
 references: [submodule-server-artifacts, submodule-web-panels, submodule-web-chat]
 ---
 
@@ -15,15 +15,16 @@ finished files from the workspace's artifacts folder; they make up the Artifacts
 **Outputs** view ([[submodule-web-panels]]) and show in chat as clickable file cards. Modelled on
 Claude's `present_files` and its Outputs list: an HTML mockup run leaves drafts, renders and assets
 behind, and only the page the user should open belongs in front of them. On by default, switchable in
-Settings → Extensions; while it is off, Artifacts opens on Smart instead.
+Settings → Extensions; while it is off, and no other enabled extension publishes files, Artifacts opens on
+Smart instead.
 
 ## Boundary
 
-- `./server` default-exports `defineServerExtension({ name: "outputs", … })` with one **parent-only**
+- `./server` default-exports `{ name: "outputs", … } satisfies ServerExtension` with one **parent-only**
   `sessionExtensions` factory (it needs the session's `workspaceFiles`) and
   `artifactTools: { present_files: { published } }`, which hands the accepted paths to the host's
   artifact index as the stored `published` signal ([[submodule-server-artifacts]]). Imports:
-  `extension-api/server`, `typebox`, pi types.
+  `extension-sdk/server` (type only), `typebox`, pi types.
 - The tool takes worktree-relative, artifacts-relative or absolute paths (`@`, `./`, `file://`
   tolerated). The call's candidate paths (as given, and artifacts-relative) go to
   `workspaceFiles.checkArtifacts` **in one batch** — the artifact index's own rule (normalized containment,
@@ -38,7 +39,7 @@ Settings → Extensions; while it is off, Artifacts opens on Smart instead.
   names the index lists them under, deduplicated.
 - `./web` registers `present_files` with `chrome: "bare"`: one card per published file (type icon,
   display name, type) opening it through `onOpenFile`; running and error states are its own. The name/type
-  rule and icon come from `@thinkrail/resource-renderers` (`outputFileLabel`, `outputFileIcon`) so the
+  rule and icon come from `@thinkrail/extension-sdk/resources` (`outputFileLabel`, `outputFileIcon`) so the
   cards and the Outputs rows never drift. Strings are `outputs.*` keys, plus the shared
   `resources.outputFile.type` ("File").
 

@@ -3,27 +3,27 @@ import {
 	RiArrowDownSLine as ChevronDown,
 	RiArrowLeftRightLine as Swap,
 } from "@remixicon/react";
-import { useT } from "@thinkrail/locales/react";
-import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
+import { useT } from "@thinkrail/extension-sdk/i18n";
 import {
 	type HtmlViewport,
 	HtmlViewportSwitch,
 	ResourcePreview,
 	useOptionalResourceHost,
 	useResourceScope,
-} from "@thinkrail/resource-renderers";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@thinkrail/ui/dialog";
+} from "@thinkrail/extension-sdk/resources";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { Dialog, DialogContent, DialogTitle } from "@thinkrail/extension-sdk/ui/dialog";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
-} from "@thinkrail/ui/dropdown-menu";
-import { isImeComposing } from "@thinkrail/ui/keyboard";
-import { Toolbar, ToolbarRoving } from "@thinkrail/ui/toolbar";
-import { cn } from "@thinkrail/ui/utils";
+} from "@thinkrail/extension-sdk/ui/dropdown-menu";
+import { isImeComposing } from "@thinkrail/extension-sdk/ui/keyboard";
+import { Toolbar, ToolbarRoving } from "@thinkrail/extension-sdk/ui/toolbar";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
 import { type KeyboardEvent, type ReactNode, type RefObject, useRef, useState } from "react";
 import {
 	COMPARE_VIEWS,
@@ -75,9 +75,10 @@ export function CompareOverlay({ open, onOpenChange, onClosed, ...props }: Compa
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
+				size="viewer"
 				data-testid="ask-compare"
 				aria-describedby={undefined}
-				className="h-[90vh] w-[95vw] max-w-[95vw] gap-0 overflow-hidden p-12"
+				className="gap-0 overflow-hidden p-12"
 				onOpenAutoFocus={(event) => {
 					event.preventDefault();
 					rootRef.current?.focus({ preventScroll: true });
@@ -555,7 +556,7 @@ function ComparePane({
 				</ToolbarRoving>
 			) : (
 				<>
-					<div className="flex h-32 shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
+					<div className="flex h-panel-header-row shrink-0 items-center gap-4 border-border-default border-b bg-container-header-bg px-12">
 						<div className="mr-auto flex min-w-0 items-center">{title}</div>
 						{choose}
 					</div>

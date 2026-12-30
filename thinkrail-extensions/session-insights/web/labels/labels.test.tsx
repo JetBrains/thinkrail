@@ -1,10 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { currentTranslator } from "@thinkrail/locales/react";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { LabelsGetResult, TraceEvent } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { currentTranslator, TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { runExport } from "../export/api";
 import { cutOptions, ExportOptions, ExportOutcome, ExportTrigger } from "../export/ExportMenu";
 import { listResult, START, sessionRow } from "../fixtures.test";

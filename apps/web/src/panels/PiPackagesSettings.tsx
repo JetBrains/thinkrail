@@ -12,8 +12,7 @@ import { Button } from "@thinkrail/ui/button";
 import { Switch } from "@thinkrail/ui/switch";
 import { cn } from "@thinkrail/ui/utils";
 import {
-	SETTINGS_ROW_FOCUS,
-	SETTINGS_ROW_INSET,
+	SETTINGS_LIST_STACK_ROW,
 	SETTINGS_TAG,
 	SettingsNotice,
 	useSettingsListRow,
@@ -101,11 +100,7 @@ export function LooseRow({
 			data-enabled={off ? "false" : "true"}
 			data-path={entry.path}
 			data-scope={entry.scope}
-			className={cn(
-				"flex flex-col gap-4 border-border-muted border-b py-6 last:border-b-0",
-				SETTINGS_ROW_INSET,
-				SETTINGS_ROW_FOCUS,
-			)}
+			className={SETTINGS_LIST_STACK_ROW}
 		>
 			<div className="flex items-center gap-12">
 				<span

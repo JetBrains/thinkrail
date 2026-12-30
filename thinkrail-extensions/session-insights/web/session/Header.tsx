@@ -7,18 +7,18 @@ import {
 	RiRobot2Line,
 	RiStickyNoteLine,
 } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/extension-sdk/ui/popover";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	ExportKind,
 	LabelCount,
 	SessionLabels,
 	SessionOverview,
 } from "@thinkrail/pi-session-insights/core";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@thinkrail/ui/popover";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { isBadged, OUTCOME_LABEL, sessionName } from "../copy";
 import { chatTargetOf } from "../details/DetailsPanel";
@@ -406,7 +406,7 @@ function Overflow({
 					aria-haspopup="dialog"
 				/>
 			</PopoverTrigger>
-			<PopoverContent align="end" className="p-0">
+			<PopoverContent align="end" className="flex flex-col p-0">
 				{view === "compare" ? (
 					<CompareChooser host={host} links={links} from={from} onPicked={close} />
 				) : view === "labels" && labels ? (
@@ -621,7 +621,7 @@ export function Header({
 			ref={setRoot}
 			data-testid="session-insights-header"
 			data-layout={layout.actions ? "wide" : "narrow"}
-			className="flex h-40 shrink-0 items-center gap-8 border-border-default border-b px-12"
+			className="flex h-panel-header-row shrink-0 items-center gap-8 border-border-default border-b px-12"
 		>
 			{lead}
 			<h1

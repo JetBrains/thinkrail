@@ -1,4 +1,5 @@
-const REPO_API_URL = "https://api.github.com/repos/JetBrains/thinkrail";
+import { REPO_API_URL } from "@thinkrail/contracts";
+
 const STARS_TIMEOUT_MS = 2_000;
 
 let fetchOverride: typeof fetch | null = null;

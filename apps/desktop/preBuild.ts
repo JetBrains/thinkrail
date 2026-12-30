@@ -175,8 +175,7 @@ export async function startDesktopHost(options) {
 		"--define",
 		"PI_BUNDLED_NODE=true",
 		...(release ? ["--sourcemap=external"] : []),
-		`--outdir=${runtimeDir}`,
-		`--entry-naming=${basename(runtimeFile)}`,
+		`--outfile=${runtimeFile}`,
 	]);
 	if (release) uploadRuntimeSourceMap(runtimeFile, release);
 } finally {

@@ -321,7 +321,7 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 						sides={rest.length > 0 ? rest : undefined}
 					/>
 					{installFailure ? (
-						<div className="py-12">
+						<div className="py-settings-row-inset">
 							<SettingsNotice variant="error" testId="update-last-install">
 								<p className="tr-title-compact">
 									{t("updates.result.settingsCallout", { cause: installFailure.cause })}
@@ -331,7 +331,7 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 						</div>
 					) : null}
 					{showHostManualGuidance ? (
-						<div className="py-12">
+						<div className="py-settings-row-inset">
 							<SettingsNotice variant="neutral" testId="update-command-guidance">
 								<T
 									i18nKey="updates.manualGuidance"
@@ -341,7 +341,7 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 						</div>
 					) : null}
 					{hostSucceeded ? (
-						<div className="py-12">
+						<div className="py-settings-row-inset">
 							<SettingsNotice variant="info" testId="update-host-restart-guidance">
 								{t("updates.restartGuidance", { version: availableVersion })}
 							</SettingsNotice>

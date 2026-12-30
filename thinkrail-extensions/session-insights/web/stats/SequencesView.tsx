@@ -1,8 +1,8 @@
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { StatsSequencesResult } from "@thinkrail/pi-session-insights/core";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { lazy, Suspense, useState } from "react";
 import { formatCount, formatPercent } from "../format";
 import { ACTIVITY_LOOK } from "./activityLook";

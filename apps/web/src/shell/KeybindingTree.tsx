@@ -20,10 +20,7 @@ import { entryTitle, scopeText } from "./keybindingState";
 
 const RESET_SLOT = "flex min-w-64 shrink-0 justify-end";
 
-const TREE_ROW = cn(
-	"flex w-full rounded-sm px-8 py-4 text-left transition-colors",
-	SETTINGS_ROW_FOCUS,
-);
+const TREE_ROW = cn("flex w-full rounded-sm px-8 text-left transition-colors", SETTINGS_ROW_FOCUS);
 
 function fromControl(event: MouseEvent<HTMLElement>): boolean {
 	return event.target instanceof Element && event.target.closest("button, [role='alert']") !== null;
@@ -82,7 +79,7 @@ export function KeybindingAreaRow({
 			tabIndex={treeItem.tabIndex ?? -1}
 			data-testid="keybinding-group"
 			data-area={area.id}
-			className={cn(TREE_ROW, "min-h-40 items-center gap-8 hover:bg-control-bg-hovered")}
+			className={cn(TREE_ROW, "min-h-menu-row items-center gap-8 hover:bg-control-bg-hovered")}
 			onClick={(event) => {
 				if (!fromControl(event)) onToggle();
 			}}
@@ -248,6 +245,7 @@ export function KeybindingShortcutRow({
 	const sideTab = treeItem.tabIndex ?? -1;
 	const lost = entry.chords.filter((chord) => chord.lostTo !== null);
 	const defaults = entry.defaults.map((chord) => chordName(chord, platform));
+	const detailed = entry.custom || lost.length > 0 || entry.yields.length > 0 || Boolean(message);
 	return (
 		<li role="none" data-focus-row={entry.id}>
 			<div
@@ -266,7 +264,8 @@ export function KeybindingShortcutRow({
 				aria-disabled={changeable ? undefined : true}
 				className={cn(
 					TREE_ROW,
-					"flex-col gap-4",
+					"min-h-menu-row flex-col justify-center gap-4",
+					detailed && "py-4",
 					changeable && "cursor-pointer hover:bg-control-bg-hovered",
 					recording && "bg-primary-subtle",
 				)}
@@ -330,7 +329,7 @@ export function KeybindingShortcutRow({
 					<span
 						data-testid="keybinding-chord"
 						className={cn(
-							"flex min-h-24 shrink-0 flex-wrap items-center justify-end gap-x-8 gap-y-4",
+							"flex min-h-20 shrink-0 flex-wrap items-center justify-end gap-x-8 gap-y-4",
 							recording && "rounded-sm focus-ring-editing",
 						)}
 					>
