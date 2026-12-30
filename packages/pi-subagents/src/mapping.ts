@@ -223,14 +223,18 @@ export function toSpawnMapping(
 		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
-			const offered = matchModelRef(lookupRef, options.registryModels ?? options.availableModels);
+			const registry = options.registryModels ?? options.availableModels;
+			const offered = (ref: string) => {
+				const known = matchModelRef(ref, registry);
+				return "model" in known || known.reason === "ambiguous";
+			};
 			// Only a reference the registry never offers inherits the parent; projected-away, ambiguous, malformed or pinned fail loud.
 			if (
 				selection === "requests" &&
 				match.reason === "missing" &&
 				(colon < 0 || suffixIsThinking) &&
-				"reason" in offered &&
-				offered.reason === "missing"
+				!offered(modelRef) &&
+				!offered(lookupRef)
 			) {
 				modelFallback = { requested: modelRef };
 			} else {

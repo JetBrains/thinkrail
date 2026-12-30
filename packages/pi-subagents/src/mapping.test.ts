@@ -539,6 +539,13 @@ test("a model the registry offers but the session list projects away still throw
 	const unknown = toSpawnMapping(definition(), { ...base, model: "elsewhere/never" });
 	expect(unknown.session.model).toBeUndefined();
 	expect(unknown.modelFallback).toEqual({ requested: "elsewhere/never" });
+	const literal = {
+		...base,
+		registryModels: [...AVAILABLE, { provider: "openai", id: "anthropic/hidden:low" }],
+	};
+	expect(() => toSpawnMapping(definition(), { ...literal, model: "anthropic/hidden:low" })).toThrow(
+		'Agent "scout" requests model "anthropic/hidden:low" (base "anthropic/hidden"), which is not available in this session',
+	);
 });
 
 test("an ambiguous per-call model still throws loud", () => {
