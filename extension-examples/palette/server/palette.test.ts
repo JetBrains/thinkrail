@@ -12,6 +12,7 @@ function registeredTool(contrastSetting: boolean): ToolDefinition {
 		setting: (key) => (key === "contrast" ? contrastSetting : false),
 		workspaceFiles: {
 			check: async () => {},
+			checkArtifacts: async () => [],
 			ensureArtifactsDir: async () => {},
 			scratchDir: "/tmp",
 			artifactsDir: "/tmp",

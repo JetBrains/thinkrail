@@ -57,8 +57,8 @@ deliberately **not** parsed here — the host's analytics module is its single r
 A compiled `stable`/`nightly` binary in the supported `<prefix>/bin/thinkrail[.exe]` layout supplies `bootHost`
 with one optional periodic update-notice producer; source and `dev` identities and manually placed binaries do
 not expose the capability. After the host is ready it performs a bounded lookup
-immediately and every six hours on the baked channel with the same GitHub rules as the installers: stable reads
-`releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
+immediately and every six hours on the baked channel with the same GitHub rules as the installers, reading the
+release list through `https://install.thinkrail.ai/releases`: stable reads `releases/latest`, while nightly selects the first `vX.Y.Z-nightly.N` tag from `releases?per_page=20`. Only a
 strictly newer version produces `{ currentVersion, availableVersion, channel }` state; discovery failure and
 no-update are silent. A different newer release may replace available or failed state, but successful execution
 latches until host restart so the still-running old process can neither rediscover nor install another release.
@@ -102,8 +102,9 @@ layout—including a directly run release asset such as `thinkrail-linux-x64`—
 rather than installing under `.local`; that preflight also withholds the host update capability. Version/channel
 combinations are validated after resolution. The planning functions remain pure and unit-tested; only installer
 fetch and execution touch IO.
-`THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL` override the installer URLs (testing /
-forks). See `module-ci-release` for the installers themselves.
+Every update address in the binary is on `install.thinkrail.ai`, so a repository move cannot strand an installed
+CLI ([[module-ci-release]] § CLI installation). `THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL`
+override the installer URLs (testing / forks). See `module-ci-release` for the installers themselves.
 
 ## Uninstall (`thinkrail uninstall`)
 
@@ -235,7 +236,9 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   linux-x64 and crashed cross-target bytecode builds at launch (oven-sh/bun#18416). The runtime that reads
   the bytecode is the Bun that wrote it, so a version mismatch cannot silently disable it. Bun 1.4.3
   also optimizes bytecode at build time; if a build aborts there (oven-sh/bun#44926), add
-  `--no-optimize-bytecode`. Minification is not applied: it renames identifiers that stack frames and
+  `--no-optimize-bytecode`. `--trim` (Bun 1.5.0) is not used: it cut the darwin-arm64 binary from 288 MB to
+  220 MB at the same startup time, but Bun marks it experimental, and an API it wrongly removes fails only
+  at runtime, for example in a user's extension. Minification is not applied: it renames identifiers that stack frames and
   `constructor.name` checks read.
 - Cross-compile with `--target=bun-darwin-arm64|bun-linux-x64|bun-windows-x64|…`; each bundles that
   platform's matching `bun-pty` lib. The binary is platform-specific and self-extracts a few MB on first run.

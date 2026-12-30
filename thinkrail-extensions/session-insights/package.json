@@ -14,12 +14,10 @@
 	"dependencies": {
 		"@dagrejs/dagre": "catalog:",
 		"@remixicon/react": "catalog:",
-		"@thinkrail/extension-api": "workspace:*",
-		"@thinkrail/locales": "workspace:*",
 		"@thinkrail/pi-session-insights": "workspace:*",
-		"@thinkrail/ui": "workspace:*",
 		"@xyflow/react": "catalog:",
 		"react": "catalog:",
+		"react-resizable-panels": "catalog:",
 		"react-virtuoso": "catalog:"
 	},
 	"devDependencies": {
@@ -28,6 +26,7 @@
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
 		"react-dom": "catalog:",
-		"typescript": "catalog:"
+		"typescript": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*"
 	}
 }

@@ -68,6 +68,7 @@ describe("listExtensionCatalog", () => {
 				description: expect.any(String),
 				enabled: true,
 				tools: ["present_files"],
+				publishes: true,
 				hasParentExtensions: true,
 				hasChildExtensions: false,
 				kind: "builtin",
@@ -81,6 +82,7 @@ describe("listExtensionCatalog", () => {
 				hasParentExtensions: false,
 				hasChildExtensions: false,
 				...shippedApiVersion("session-insights"),
+				history: true,
 				kind: "builtin",
 			},
 		]);
@@ -173,12 +175,12 @@ describe("listExtensionCatalog", () => {
 		expect(entry?.tools).toEqual(["static"]);
 	});
 
-	it("lists a declared apiVersion without building the extension's queries", async () => {
+	it("lists a declared apiVersion and history access without building the extension's queries", async () => {
 		const queries = mock(() => ({ "sessions.list": () => [] }));
 		const entries: ServerExtensionEntry[] = [
 			{
 				specifier: "@acme/insights/server",
-				extension: { name: "insights", extensions: [], apiVersion: 3, queries },
+				extension: { name: "insights", extensions: [], apiVersion: 3, history: true, queries },
 			},
 			{
 				specifier: "@acme/unversioned/server",
@@ -194,6 +196,7 @@ describe("listExtensionCatalog", () => {
 				hasParentExtensions: false,
 				hasChildExtensions: false,
 				apiVersion: 3,
+				history: true,
 				kind: "builtin",
 			},
 			{

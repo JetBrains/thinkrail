@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	PlanStep,
 	RecoveryChain,
@@ -7,9 +7,9 @@ import type {
 	SessionSubagents,
 	SubagentRun,
 } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../scripts/extensionTestHost";
 import { ErrorsView } from "./errors/ErrorsView";
 import { SOURCES } from "./fixtures.test";
 import { drawWave, waveRows } from "./subagents/draw";

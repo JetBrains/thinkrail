@@ -6,9 +6,9 @@ import type {
 	SessionRef,
 	SessionsSearchResult,
 } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { VersionSkew } from "../session/api";
 import {
 	ALL_FILTER_KEYS,

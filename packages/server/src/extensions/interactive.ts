@@ -9,10 +9,10 @@ export function interactiveTools(
 	entries: readonly ServerExtensionEntry[] = serverExtensions(),
 ): InteractiveTools {
 	const tools = new Map<string, InteractiveTool>();
-	for (const { extension } of entries) {
+	for (const { extension, installed } of entries) {
 		if (isDisabled(extension.name)) continue;
 		for (const [name, tool] of Object.entries(extension.interactiveTools ?? {})) {
-			if (!tools.has(name)) tools.set(name, tool);
+			if (!installed?.protectedTools?.has(name) && !tools.has(name)) tools.set(name, tool);
 		}
 	}
 	return tools;

@@ -1,7 +1,7 @@
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { StatsUsageResult, UsageSeries } from "@thinkrail/pi-session-insights/core";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
 import { useId, useState } from "react";
 import { FigureBadge } from "../FigureCell";
 import { formatCost, formatCostExact, formatCount, formatTokens } from "../format";

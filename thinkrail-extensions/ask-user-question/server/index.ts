@@ -1,7 +1,4 @@
-import {
-	defineServerExtension,
-	type ExtensionSessionServices,
-} from "@thinkrail/extension-api/server";
+import type { ExtensionSessionServices, ServerExtension } from "@thinkrail/extension-sdk/server";
 import {
 	type AskUserQuestionAsker,
 	createAskUserQuestionExtension,
@@ -58,7 +55,7 @@ function pickedPaths(args: unknown, details: unknown): string[] {
 	return details.answers.flatMap((answer: unknown) => answerPicks(answer, questions));
 }
 
-export default defineServerExtension({
+export default {
 	name: "ask-user-question",
 	title: "Ask user question",
 	description:
@@ -81,4 +78,4 @@ export default defineServerExtension({
 	artifactTools: {
 		[ASK_USER_QUESTION_TOOL_NAME]: { presented: previewedPaths, picked: pickedPaths },
 	},
-});
+} satisfies ServerExtension;

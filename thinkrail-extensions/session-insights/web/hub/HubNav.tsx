@@ -18,11 +18,11 @@ import {
 	RiTableFill,
 	RiTableLine,
 } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
-import { type Translator, useT } from "@thinkrail/locales/react";
-import { Button, IconButton } from "@thinkrail/ui/button";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { cn } from "@thinkrail/ui/utils";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button, IconButton } from "@thinkrail/extension-sdk/ui/button";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import { type ReactNode, useId } from "react";
 import type { ScopeKind } from "../load";
 import { SESSION_SECTIONS } from "../session/SessionPanel";

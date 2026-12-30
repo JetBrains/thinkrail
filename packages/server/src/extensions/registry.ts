@@ -10,7 +10,7 @@ import { type InstalledServerExtension, installedExtensions } from "./installed"
 export interface ServerExtensionEntry {
 	readonly specifier: string;
 	readonly extension: ServerExtension;
-	readonly installed?: { readonly skillRoots: readonly string[] };
+	readonly installed?: Pick<InstalledServerExtension, "skillRoots" | "protectedTools">;
 }
 
 export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
@@ -22,7 +22,7 @@ export const builtinServerExtensions: readonly ServerExtensionEntry[] = [
 	{ specifier: "@thinkrail/ext-session-insights/server", extension: sessionInsights },
 ];
 
-const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];
+export const WEB_ONLY_BUILTIN_EXTENSION_NAMES: readonly string[] = ["hint-mode"];
 
 export function builtinExtensionNames(): string[] {
 	return [
@@ -43,7 +43,7 @@ function entryOf(server: InstalledServerExtension): ServerExtensionEntry {
 		entry = {
 			specifier: server.entry,
 			extension: server.extension,
-			installed: { skillRoots: server.skillRoots },
+			installed: server,
 		};
 		installedEntries.set(server, entry);
 	}

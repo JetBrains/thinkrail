@@ -12,6 +12,7 @@ import {
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { packageInstallError } from "@thinkrail/shared/packageInstallError";
+import { normalizePiPath } from "../../piPaths";
 import { invalidatePiPackageCatalog } from "./catalog";
 import {
 	BUILTIN_PREFIX,
@@ -342,7 +343,7 @@ function isExactOverrideOf(entry: string, target: string, baseDir: string | unde
 function normalizeExactPattern(pattern: string): string {
 	const trimmed =
 		pattern.startsWith("./") || pattern.startsWith(".\\") ? pattern.slice(2) : pattern;
-	return trimmed.split(sep).join("/");
+	return normalizePiPath(trimmed).split(sep).join("/");
 }
 
 function toggleTopLevelResource(

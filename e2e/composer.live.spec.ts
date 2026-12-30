@@ -110,7 +110,7 @@ test("model picker plus file and portable-skill completion use the live session 
 	const mention = page.getByTestId("mention-item").filter({ hasText: "README.md" });
 	await expect(mention).toBeVisible();
 	await mention.click();
-	await expect(input).toHaveValue(/@README\.md/);
+	await expect(input).toHaveValue("README.md ");
 });
 
 test("stats refresh after a turn completes (cheap win #3)", { tag: "@agent" }, async ({ page }) => {

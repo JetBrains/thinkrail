@@ -1,6 +1,6 @@
-import { strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
-import { useT } from "@thinkrail/locales/react";
-import { FramedResourcePreview } from "@thinkrail/resource-renderers";
+import { useT } from "@thinkrail/extension-sdk/i18n";
+import { FramedResourcePreview } from "@thinkrail/extension-sdk/resources";
+import { strArg, type ToolRenderProps } from "@thinkrail/extension-sdk/web";
 
 function FileLink({
 	path,

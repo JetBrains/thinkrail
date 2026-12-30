@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	AlignRow,
 	AlignStep,
 	SessionAlignment,
 	SessionsAlignResult,
 } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { SOURCES } from "../fixtures.test";
 import { PENDING, type Pending, VersionSkew } from "../session/api";
 import { type LoadedAlignment, loadAlignment } from "./api";

@@ -4,7 +4,7 @@ type: module-design
 status: active
 title: Next-step suggestions extension
 parent: module-thinkrail-extensions
-depends-on: [module-extension-api, module-locales, module-pi-next-steps]
+depends-on: [module-pi-next-steps, module-extension-sdk]
 references: [submodule-web-chat, submodule-server-assist]
 ---
 
@@ -18,20 +18,22 @@ order. A click (or Alt+N) sends one as the user's next message
 
 ## Boundary
 
-- `./server` default-exports `defineServerExtension({ name: "next-steps", title, description, extensions })`,
+- `./server` default-exports `{ name: "next-steps", title, description, extensions } satisfies ServerExtension`,
   composing the portable package ([[module-pi-next-steps]]) as one **parent-only** factory with
   ThinkRail's question rule appended to the package's guidelines:
   `extensions: [createNextStepsExtension({ guidance: { promptGuidelines: [...DEFAULT_PROMPT_GUIDELINES,
   QUESTIONS_GO_TO_ASK] } })]`. It uses no session services, children, skills or settings.
   The package's terminal row never appears here, because ThinkRail binds pi as `"rpc"`. Imports:
-  `extension-api/server` and `@thinkrail/pi-next-steps`.
+  `extension-sdk/server` (types only) and `@thinkrail/pi-next-steps`.
 - `./web` default-exports a descriptor that registers the tool as a **routine** row (summary "Suggested N
   next steps", the list as its body), plus the `composerSuggestions` reader ([[module-extension-api]]).
   The reader prefers the result's normalized `details.suggestions` and falls back to the call's
   arguments only when there is no result list; an empty `details.suggestions` still wins, so a legacy
   refused call ([[module-pi-next-steps]], *Public surface*) offers no chips. Its row still reads as a
   request for the answer instead of "Suggested 0 next steps". It type-imports the details shape from the package's
-  `./core`; the boundary rules allow only type imports of an extension's own pi package. Strings are `nextSteps.*` keys.
+  `./core`; the boundary rules allow only type imports of an extension's own pi package. The descriptor
+  uses `extension-sdk/web` types only. The card and summary receive the same host translator for existing
+  `nextSteps.*` keys, including user overrides; no private locale dependency or duplicate catalog.
 
 ## Decisions
 
@@ -85,6 +87,11 @@ order. A click (or Alt+N) sends one as the user's next message
   switched off, so the rule names it conditionally).
 
 ## Verification
+
+`bun run check:extension-packages` builds both halves outside the repository against the packed SDK
+and portable package. In a fresh process it loads the installed version first, then replaces it with the
+bundled registration and compares tool output, translated summaries, card markup and chip suggestions.
+The two registrations cannot coexist in this check: built-in precedence would mask a broken install.
 
 Package tests cover the descriptor shape and that it composes the published factory with ThinkRail's
 appended guideline, plus the web reader. The tool's own behavior is tested in [[module-pi-next-steps]].

@@ -1,4 +1,4 @@
-import { MermaidView } from "@thinkrail/ext-visualize/web";
+import { MermaidView } from "@thinkrail/resource-renderers";
 import { cn } from "@thinkrail/ui/utils";
 import { type ComponentProps, memo, type ReactNode, useEffect, useMemo, useState } from "react";
 import ReactMarkdown from "react-markdown";

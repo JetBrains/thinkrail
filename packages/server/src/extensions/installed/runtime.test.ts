@@ -61,6 +61,64 @@ function age(installs: string, ms: number): void {
 const stateOf = (runtime: InstalledExtensions, source: string) =>
 	runtime.records().find((record) => record.source === source);
 
+describe("installed server API gates", () => {
+	it("refuses 1.1 hooks for a 1.0 manifest", async () => {
+		const api = "1.0";
+		const { root, declare, runtime } = setup();
+		const fields = [
+			"queries: () => ({})",
+			"history: true",
+			"apiVersion: 1",
+			"supersedesPackages: []",
+			"artifactTools: { x: { published: () => [] } }",
+		];
+		declare(
+			...fields.map((field, i) =>
+				writeExtension(join(root, String(i)), {
+					name: `fixture-${i}`,
+					api,
+					files: {
+						"server/index.ts": `export default {name: "fixture-${i}", extensions: [], ${field}}`,
+					},
+				}),
+			),
+		);
+		await runtime.reconcile();
+		expect(runtime.records()).toHaveLength(fields.length);
+		for (const record of runtime.records()) {
+			expect(record.state).toBe("failed");
+			expect(record.error).toContain(`not part of extension API ${api}`);
+		}
+	});
+
+	it("refuses malformed 1.1 contributions and supersession outside direct dependencies", async () => {
+		const { root, declare, runtime } = setup();
+		const fields = [
+			"queries: {}",
+			"history: 'true'",
+			"apiVersion: 1.5",
+			"supersedesPackages: ['dev-only']",
+			"supersedesPackages: ['../invalid']",
+			"artifactTools: { x: { published: 3 } }",
+		];
+		declare(
+			...fields.map((field, i) =>
+				writeExtension(join(root, String(i)), {
+					name: `fixture-${i}`,
+					api: "1.1",
+					extra: { devDependencies: { "dev-only": "*" }, dependencies: { "../invalid": "*" } },
+					files: {
+						"server/index.ts": `export default {name: "fixture-${i}", extensions: [], ${field}}`,
+					},
+				}),
+			),
+		);
+		await runtime.reconcile();
+		expect(runtime.records().map((record) => record.state)).toEqual(fields.map(() => "failed"));
+		expect(runtime.records()[3]?.error).toContain("direct npm dependencies");
+	});
+});
+
 describe("reconcile", () => {
 	it("is empty without a declarations file", async () => {
 		const { runtime, changes } = setup();
@@ -837,7 +895,7 @@ describe("status file", () => {
 		const before = Date.now();
 		await runtime.reconcile();
 		const status = statusOf(dataDir);
-		expect(status.api).toBe("1.0");
+		expect(status.api).toBe("1.1");
 		expect(status.declarations).toBe(join(dataDir, "extensions.json"));
 		expect(Date.parse(status.updatedAt)).toBeGreaterThanOrEqual(before - 1_000);
 		expect(status.fileError).toBeUndefined();

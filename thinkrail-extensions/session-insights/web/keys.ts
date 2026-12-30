@@ -1,5 +1,5 @@
-import type { ExtensionCommand, ExtensionShortcut } from "@thinkrail/extension-api/web";
-import type { LocalKeys } from "@thinkrail/ui/local-keys";
+import type { LocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import type { ExtensionCommand, ExtensionShortcut } from "@thinkrail/extension-sdk/web";
 
 export const PANEL_SCOPE = "session-insights.panel";
 

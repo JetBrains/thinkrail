@@ -121,17 +121,17 @@ describe("normalizeManifestPath", () => {
 
 describe("the extension API version rule", () => {
 	it("is one constant, kept out of the web contract extensions receive", () => {
-		expect(EXTENSION_API_VERSION).toBe("1.0");
+		expect(EXTENSION_API_VERSION).toBe("1.1");
 		expect(web).not.toHaveProperty("EXTENSION_API_VERSION");
 		expect(web).not.toHaveProperty("parseExtensionManifest");
 	});
 
 	it("loads the same major with a minor that is not newer", () => {
-		expect(isExtensionApiCompatible("1.0", "1.2")).toBe(true);
-		expect(isExtensionApiCompatible("1.2", "1.2")).toBe(true);
-		expect(isExtensionApiCompatible("1.3", "1.2")).toBe(false);
-		expect(isExtensionApiCompatible("2.0", "1.2")).toBe(false);
-		expect(isExtensionApiCompatible("0.9", "1.2")).toBe(false);
+		expect(isExtensionApiCompatible("1.0", "1.1")).toBe(true);
+		expect(isExtensionApiCompatible("1.1", "1.1")).toBe(true);
+		expect(isExtensionApiCompatible("1.2", "1.1")).toBe(false);
+		expect(isExtensionApiCompatible("2.0", "1.1")).toBe(false);
+		expect(isExtensionApiCompatible("0.9", "1.1")).toBe(false);
 	});
 
 	it("says why in both directions", () => {

@@ -159,7 +159,7 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   anchor activation cannot escape into the SPA fallback. That override keeps a stable component identity
   while its workspace inputs are unchanged: workbench focus can rerender a chat row between pointer-down and
   click, and replacing the control in that interval cancels activation. A fenced
-  ```mermaid block renders as a themed diagram via `@thinkrail/ext-visualize/web`'s `MermaidView` (bounded
+  ```mermaid block renders as a themed diagram via `@thinkrail/resource-renderers`'s `MermaidView` (bounded
   inline pan-zoom, fullscreen, error → source fallback) — uniform across every `Markdown` surface (chat, file/specs
   preview); until mounted it renders as highlighted source, so static contexts (`RenderedDiff`'s
   `renderToStaticMarkup`) degrade to code exactly like highlighted blocks do.
@@ -362,6 +362,8 @@ blocks in order into rows; `ChatTurnView` dispatches on row kind:
   construction even before the graph snapshot catches up. Why it matters: a spec is often **gitignored**
   scratch (`.thinkrail/context/`), so counting it as a "changed file" deep-linked the user to a Changes view
   that structurally cannot show it. Each chip now routes to the panel that owns the artifact.
+  For an edit, use the same confirmed filename as the card when classifying specs and deriving the
+  file list without a Git receipt.
   **Every chip is a disclosure, whatever its count**: it expands the round's set as a list right here in
   the transcript (`ArtifactChip` + `ArtifactList`), each row deep-linking one path. A chip with one
   artifact expands a one-row list too, so a click on a chip always means "show the round's list" and
@@ -600,11 +602,14 @@ side-effect registrations (`tools/register`, loaded with `ChatView` and with `Re
 chunk mounts first).
 Render contracts (`ToolRenderProps`, `ToolStatus`, registration metadata) and pure argument/result
 helpers come from `@thinkrail/extension-api/web`, not chat internals. `Markdown` imports the named
-`MermaidView` from `@thinkrail/ext-visualize/web` for fenced mermaid; highlighted fences and `CodeBlock`
-remain app-local. A registration is:
+`MermaidView` from `@thinkrail/resource-renderers` for fenced mermaid; highlighted fences and `CodeBlock`
+remain app-local. `ToolRendererBoundary` and `ToolCallPreview` supply `ToolPresentationProvider` so an
+extension's `ToolFileLink` uses the same worktree gate and its `Collapsible` counts output lines and
+participates in the same fold state, reveal and geometry anchoring as local tools. A registration is:
 
 - a **renderer** (the specialized card body; `ToolRenderProps` carries `toolCallId`/`args`/`result`/
-  `status`/`workspaceRoot`/`streaming` plus an optional shell-injected `onOpenFile` callback — enough to
+  `status`/`workspaceRoot`/`streaming`, the current summary translator `t` (including previews, dock and
+  plan cards) and an optional shell-injected `onOpenFile` callback — enough to
   stay props-driven; the common invocation seam decorates its completed canonical image results
   consistently), plus optionally
 - a **`summary`** — a pure one-liner for collapsed headers and activity-step rows,
@@ -828,11 +833,15 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   generic, and the extension supplies only the strings.
 - **Structured tool-file navigation** — `ChatView` accepts an optional `onOpenFile(path)` from the shell and
   passes it through every `ToolRenderProps` path (routine, primary, card, or bare). The shared tool-file
-  primitive offers that action only for a non-empty relative path or an absolute path contained by
+  primitive offers that action only for a non-blank relative path or an absolute path contained by
   `workspaceRoot`; URLs, escaping relatives, and foreign absolute paths remain selectable text. Renderers
   source candidates only from explicit tool args/details — never regex guesses over Bash output, code, or
-  prose. A standalone renderer has no callback and therefore stays inert. The callback's preview-slot
-  semantics belong to [[submodule-web-panels]].
+  prose. The card and transcript keyboard action share one edit path: on success (live or restored),
+  prefer `confirmedEditPath(result.details)` over `args.path` so pi's apostrophe fallback opens the file
+  actually edited. Apply the same containment checks to that choice, never retrying a rejected target
+  with the original spelling. Never trim a structured tool path: pi 1.11 keeps leading and trailing
+  spaces in file names, so ` don’t.md` and `don’t.md` are different files. A standalone renderer has no callback and therefore stays inert. The
+  callback's preview-slot semantics belong to [[submodule-web-panels]].
 - **Tool file previews** — `ChatTranscript` wraps its row list in [[module-resource-renderers]]'
   `ResourceScopeProvider` with the chat's `{ workspaceId, sessionId }`, memoized on the two ids (one provider
   above the list, like the fold geometry). A tool card can then render
@@ -1320,8 +1329,14 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   one-line notice that a workspace with work of its own reviews elsewhere (the skill hands off). Shift+Enter
   or an empty list let Enter send the draft as typed. The command and a recognised link are tinted in
   the composer's backdrop.
-- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions (`mentionLookup` splits the typed
-  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator), `/`
+- **Composer file search** — `mentionLookup` splits the typed
+  query into the folder `fs.readDir` lists and the name prefix, reading a typed `\` as a separator.
+  `@` starts a search: picking a folder keeps `@<path>/` for drilling down; picking a file replaces the
+  query with the workspace-relative path and a space. If that path starts with whitespace, prefix it
+  with `./` so trimming the prompt on send cannot change its name. Pi 1.11 file tools take `@` literally,
+  so only the search trigger goes away on selection. Preserve every `@` in the path and leave manually
+  typed text alone, including on send.
+- **Composer & chrome** — `Composer` (prompt field + send/steer/followUp/abort, `@`-mentions, `/`
   commands + template **slot sessions** (Tab-through placeholders — see the Template slots bullet
   below), image paste/drop — routed through **`imageAttachment.ts`**: `fileToAttachedImage` decodes in
   the browser and downscales anything over a **1568px long edge** (`fitWithin`; Claude's standard-tier
@@ -2183,7 +2198,8 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   recall session (`recallIdxRef`) gated so it can never eat a draft: `↑` only steps in when the field is
   **empty** or a recall is already active (older → higher index), `↓` steps newer (past the newest
   restores `""`), any diverging edit or a submit exits the session, and the recalled text lands with the
-  caret at its end. Mod+↑ is matched first and belongs to the transcript (*Transcript keyboard model*). The session index is a **ref, never state**: nothing renders from it, and stepping
+  caret at its end. In a multi-line recalled prompt `↑` steps only from its first line and `↓` only from
+  its last; elsewhere the keys move the caret between lines. On the oldest prompt `↑` stays put. Mod+↑ is matched first and belongs to the transcript (*Transcript keyboard model*). The session index is a **ref, never state**: nothing renders from it, and stepping
   writes the index *here* while the draft goes through `onChange` to the **parent's** store, so as state
   the two could commit in separate passes. In that window the textarea already showed the recalled text
   while still carrying the previous render's handlers and their stale index — a second `↑` re-recalled the
@@ -2635,8 +2651,8 @@ Unknown custom messages retain their existing behavior.
   detached refresh it triggers, so it is never a basis for concluding a model is gone);
   `react-markdown` / `remark-gfm` / code highlighting (via `lib/highlightCode`; a streaming fence
   shows its last highlight plus the newer text as plain until the worker catches up); `marked` (block lexer
-  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/ext-visualize/web`
-  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the extension);
+  for `markdownBlocks` splitting only, never for rendering); `@thinkrail/resource-renderers`
+  (`Markdown` consumes `MermaidView`; `mermaid` stays lazy inside the renderer);
   `@thinkrail/extension-api/web`; `react-virtuoso`; `@remixicon/react`; `@thinkrail/ui/*`;
   `components/useNow`; `lib`.
 - **Forbidden:** value-importing any `pi` package; a **presentational** renderer importing

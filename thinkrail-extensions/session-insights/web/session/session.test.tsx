@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import type { MessageKey } from "@thinkrail/locales";
-import { currentTranslator } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { SessionOverview } from "@thinkrail/pi-session-insights/core";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { currentTranslator, TooltipProvider } from "../../../../scripts/extensionTestHost";
 import { DetailsSplit, stacksDetails } from "../DetailsSplit";
 import { DetailsContext, type DetailsHost } from "../details/context";
 import { DetailsPanel } from "../details/DetailsPanel";

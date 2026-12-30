@@ -332,8 +332,12 @@ export async function probeCustomEndpoint(
 	return { ok: true, baseUrl, models: await enrich(baseUrl, key, models) };
 }
 
+function isChatModel(raw: unknown): raw is Json {
+	return isObject(raw) && (raw.type === undefined || raw.type === "chat");
+}
+
 function readModel(raw: unknown, overrides: Json): CustomEndpointModel | undefined {
-	if (!isObject(raw) || typeof raw.id !== "string" || raw.id === "") return undefined;
+	if (!isChatModel(raw) || typeof raw.id !== "string" || raw.id === "") return undefined;
 	const override = overrides[raw.id];
 	const model = isObject(override) ? { ...raw, ...override } : raw;
 	const compat = isObject(override) && isObject(override.compat) ? override.compat : raw.compat;
@@ -515,11 +519,25 @@ function routesElsewhere(provider: Json | undefined, baseUrl: string): boolean {
 	if (!provider) return false;
 	const origin = originOf(baseUrl);
 	const models = Array.isArray(provider.models) ? provider.models : [];
-	const overrides = isObject(provider.modelOverrides) ? Object.values(provider.modelOverrides) : [];
+	const overrides = [
+		provider.modelOverrides,
+		provider.classifierModelOverrides,
+		provider.imageModelOverrides,
+	].flatMap((map) => (isObject(map) ? Object.values(map) : []));
 	return [...models, ...overrides].some(
 		(entry) =>
 			isObject(entry) && typeof entry.baseUrl === "string" && originOf(entry.baseUrl) !== origin,
 	);
+}
+
+function replaceChatModels(previous: unknown[], chats: Json[]): unknown[] {
+	const models: unknown[] = [];
+	let index = 0;
+	for (const entry of previous) {
+		if (!isChatModel(entry)) models.push(entry);
+		else if (index < chats.length) models.push(chats[index++]);
+	}
+	return models.concat(chats.slice(index));
 }
 
 function providerConfig(draft: CustomEndpointDraft, previous: Json | undefined): Json {
@@ -535,15 +553,16 @@ function providerConfig(draft: CustomEndpointDraft, previous: Json | undefined):
 		throw new Error(
 			"Some of this server's models are routed to another address in models.json. Edit it there.",
 		);
-	const previousModels = new Map<string, Json>();
-	for (const model of Array.isArray(previous?.models) ? previous.models : [])
-		if (isObject(model) && typeof model.id === "string") previousModels.set(model.id, model);
+	const previousModels: unknown[] = Array.isArray(previous?.models) ? previous.models : [];
+	const previousChats = new Map<string, Json>();
+	for (const model of previousModels)
+		if (isChatModel(model) && typeof model.id === "string") previousChats.set(model.id, model);
 	const api = draft.api ?? (isApi(previous?.api) ? previous.api : DEFAULT_API);
 	if (
 		previous !== undefined &&
 		api !== previous.api &&
 		draft.models.some((model) => {
-			const pinned = previousModels.get(model.id)?.api;
+			const pinned = previousChats.get(model.id)?.api;
 			return typeof pinned === "string" && pinned !== api;
 		})
 	)
@@ -554,6 +573,13 @@ function providerConfig(draft: CustomEndpointDraft, previous: Json | undefined):
 		api === DEFAULT_API && previous?.api !== api
 			? { ...COMPAT, ...(isObject(previous?.compat) ? previous.compat : {}) }
 			: previous?.compat;
+	const chats = draft.models.map((model) =>
+		modelConfig(
+			model,
+			previousChats.get(model.id),
+			userContextWindow(previous?.modelOverrides, model.id),
+		),
+	);
 	const next: Json = {
 		...(previous ?? {}),
 		name: draft.name.trim(),
@@ -561,13 +587,7 @@ function providerConfig(draft: CustomEndpointDraft, previous: Json | undefined):
 		api,
 		apiKey: draft.apiKey === undefined ? (previousKey ?? NO_KEY) : draft.apiKey.trim() || NO_KEY,
 		compat,
-		models: draft.models.map((model) =>
-			modelConfig(
-				model,
-				previousModels.get(model.id),
-				userContextWindow(previous?.modelOverrides, model.id),
-			),
-		),
+		models: replaceChatModels(previousModels, chats),
 	};
 	if (next.compat === undefined) delete next.compat;
 	const overrides = withoutManagedOverrides(

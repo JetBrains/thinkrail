@@ -24,16 +24,16 @@ import {
 	RiTerminalLine,
 	RiUser3Line,
 } from "@remixicon/react";
-import type { MessageKey } from "@thinkrail/locales";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import type { MessageKey } from "@thinkrail/extension-sdk/i18n";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { useLocalKeys } from "@thinkrail/extension-sdk/ui/local-keys";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type {
 	MarkKind,
 	RepeatGroup,
 	TraceEvent,
 	TurnTrigger,
 } from "@thinkrail/pi-session-insights/core";
-import { useLocalKeys } from "@thinkrail/ui/local-keys";
-import { cn } from "@thinkrail/ui/utils";
 import type { KeyboardEvent, MouseEvent, RefObject } from "react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { formatCount, formatSpan, formatTokens } from "../format";

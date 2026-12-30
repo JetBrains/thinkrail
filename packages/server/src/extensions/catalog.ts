@@ -8,7 +8,12 @@ import {
 	isFactoryList,
 	settlesWithinLoadTimeout,
 } from "./inline";
-import { type InstalledExtensionRecord, installedExtensions, webHalfOf } from "./installed";
+import {
+	hasArtifactChecks,
+	type InstalledExtensionRecord,
+	installedExtensions,
+	webHalfOf,
+} from "./installed";
 import { builtinServerExtensions, type ServerExtensionEntry } from "./registry";
 
 const inert: unknown = new Proxy(() => inert, {
@@ -60,6 +65,12 @@ function inertSessionFactories(extension: ServerExtension): ExtensionFactory[] {
 	}
 }
 
+function publishes(extension: ServerExtension, protectedTools?: ReadonlySet<string>): boolean {
+	return Object.entries(extension.artifactTools ?? {}).some(
+		([name, tool]) => tool.published !== undefined && !protectedTools?.has(name),
+	);
+}
+
 async function describe(extension: ServerExtension): Promise<ExtensionDescription> {
 	const factories = [...extension.extensions, ...inertSessionFactories(extension)];
 	const tools = (await Promise.all(factories.map(recordToolNames))).flat();
@@ -81,18 +92,24 @@ async function describe(extension: ServerExtension): Promise<ExtensionDescriptio
 		hasChildExtensions: (extension.childExtensions?.length ?? 0) > 0,
 		...(settings.length > 0 ? { settings } : {}),
 		...(extension.apiVersion === undefined ? {} : { apiVersion: extension.apiVersion }),
+		...(extension.history ? { history: true as const } : {}),
+		...(publishes(extension) ? { publishes: true as const } : {}),
 	};
 }
 
-const described = new WeakMap<ServerExtension, Promise<ExtensionDescription>>();
+const described = new WeakMap<
+	ServerExtension,
+	{ artifactChecks: boolean; description: Promise<ExtensionDescription> }
+>();
 
 function describeOnce(extension: ServerExtension): Promise<ExtensionDescription> {
-	let description = described.get(extension);
-	if (!description) {
-		description = describe(extension);
-		described.set(extension, description);
+	const artifactChecks = hasArtifactChecks(extension);
+	let known = described.get(extension);
+	if (known?.artifactChecks !== artifactChecks) {
+		known = { artifactChecks, description: describe(extension) };
+		described.set(extension, known);
 	}
-	return description;
+	return known.description;
 }
 
 let hostFactories: readonly ExtensionFactory[] = [];
@@ -103,7 +120,9 @@ export function setHostToolFactories(factories: readonly ExtensionFactory[]): vo
 	hostFactoryTools = undefined;
 }
 
-async function hostToolNames(builtins: readonly ServerExtensionEntry[]): Promise<Set<string>> {
+export async function hostToolNames(
+	builtins: readonly ServerExtensionEntry[] = builtinServerExtensions,
+): Promise<Set<string>> {
 	hostFactoryTools ??= Promise.all(hostFactories.map(recordToolNames)).then((names) =>
 		names.flat(),
 	);
@@ -127,12 +146,16 @@ async function installedEntry(
 	disabled: ReadonlySet<string>,
 	builtins: readonly ServerExtensionEntry[],
 ): Promise<ExtensionCatalogEntry> {
-	const server = record.server ? await describeOnce(record.server.extension) : undefined;
+	const { publishes: _any, ...server } = record.server
+		? await describeOnce(record.server.extension)
+		: ({} as Partial<ExtensionDescription>);
+	const publisher =
+		record.server && publishes(record.server.extension, record.server.protectedTools);
 	const owned = record.server
 		? await extensionToolNames(record.server.extension, builtins)
 		: undefined;
-	const title = record.manifest?.title ?? server?.title ?? record.title;
-	const description = record.description ?? server?.description;
+	const title = record.manifest?.title ?? server.title ?? record.title;
+	const description = record.description ?? server.description;
 	const half = webHalfOf(record);
 	const web = half && owned?.shadowed.length ? { ...half, shadowed: owned.shadowed } : half;
 	return {
@@ -141,6 +164,7 @@ async function installedEntry(
 		hasChildExtensions: false,
 		...server,
 		...(owned ? { tools: owned.tools } : {}),
+		...(publisher ? { publishes: true as const } : {}),
 		name: record.name,
 		title,
 		...(description ? { description } : {}),
