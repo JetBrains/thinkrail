@@ -12,13 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type {
+	ExtensionHistory,
 	ExtensionHostProject,
 	ExtensionHostServices,
 	ExtensionQuery,
 	ExtensionSessionPlacement,
 	ExtensionSessionStatus,
 	ServerExtension,
-} from "@thinkrail/extension-api/server";
+} from "@thinkrail/extension-sdk/server";
 import type {
 	ErrorDetailResult,
 	EventAnchorResult,
@@ -223,12 +224,12 @@ interface FakeHost {
 function fakeHost(
 	name: string,
 	overrides: {
-		childTranscriptDirs?: ExtensionHostServices["childTranscriptDirs"];
+		childTranscriptDirs?: ExtensionHistory["childTranscriptDirs"];
 		status?: Readonly<Record<string, ExtensionSessionStatus>>;
-		messageAnchor?: ExtensionHostServices["messageAnchor"];
-		contextWindow?: ExtensionHostServices["contextWindow"];
-		turnReceipts?: ExtensionHostServices["turnReceipts"];
-		turnTree?: ExtensionHostServices["turnTree"];
+		messageAnchor?: ExtensionHistory["messageAnchor"];
+		contextWindow?: ExtensionHistory["contextWindow"];
+		turnReceipts?: ExtensionHistory["turnReceipts"];
+		turnTree?: ExtensionHistory["turnTree"];
 		ensureArtifactsDir?: ExtensionHostServices["ensureArtifactsDir"];
 		signal?: AbortSignal;
 	} = {},
@@ -245,28 +246,30 @@ function fakeHost(
 				warn: (message, error) => fake.warnings.push({ message, error }),
 			},
 			signal: overrides.signal ?? new AbortController().signal,
-			sessionsRoot: () => {
-				fake.sessionsRootReads += 1;
-				return sessions;
-			},
-			sessionScope: (scope) => ({
-				projects: PROJECTS,
-				locate: (cwd) => {
-					const placement = Object.hasOwn(PLACEMENTS, cwd) ? PLACEMENTS[cwd] : undefined;
-					if (!placement) return null;
-					if (scope.kind === "all") return placement;
-					return scope.kind === "project" && placement.projectId === scope.projectId
-						? placement
-						: null;
+			history: {
+				sessionsRoot: () => {
+					fake.sessionsRootReads += 1;
+					return sessions;
 				},
-			}),
-			childTranscriptDirs: overrides.childTranscriptDirs ?? (async () => []),
-			sessionStatus: (sessionId) =>
-				overrides.status?.[sessionId] ?? { live: false, completion: null },
-			messageAnchor: overrides.messageAnchor ?? (async () => null),
-			contextWindow: overrides.contextWindow ?? (async () => null),
-			turnReceipts: overrides.turnReceipts ?? (async () => []),
-			turnTree: overrides.turnTree ?? (async () => null),
+				sessionScope: (scope) => ({
+					projects: PROJECTS,
+					locate: (cwd) => {
+						const placement = Object.hasOwn(PLACEMENTS, cwd) ? PLACEMENTS[cwd] : undefined;
+						if (!placement) return null;
+						if (scope.kind === "all") return placement;
+						return scope.kind === "project" && placement.projectId === scope.projectId
+							? placement
+							: null;
+					},
+				}),
+				childTranscriptDirs: overrides.childTranscriptDirs ?? (async () => []),
+				sessionStatus: (sessionId) =>
+					overrides.status?.[sessionId] ?? { live: false, completion: null },
+				messageAnchor: overrides.messageAnchor ?? (async () => null),
+				contextWindow: overrides.contextWindow ?? (async () => null),
+				turnReceipts: overrides.turnReceipts ?? (async () => []),
+				turnTree: overrides.turnTree ?? (async () => null),
+			},
 			ensureArtifactsDir:
 				overrides.ensureArtifactsDir ?? (async (workspaceId) => artifactsDir(name, workspaceId)),
 		},
@@ -284,7 +287,8 @@ function artifactsDir(name: string, workspaceId: string) {
 }
 
 function sessionsRootOf(fake: FakeHost): string {
-	const path = fake.host.sessionsRoot();
+	const path = fake.host.history?.sessionsRoot();
+	if (!path) throw new Error("missing fake history");
 	fake.sessionsRootReads -= 1;
 	return path;
 }
@@ -383,6 +387,7 @@ describe("session-insights server descriptor", () => {
 		// The panel replaces the package's vanilla /insights: a user's install of it stays out of sessions.
 		expect(descriptor.supersedesPackages).toEqual([corePackage.name]);
 		expect(descriptor.apiVersion).toBe(12);
+		expect(descriptor.history).toBe(true);
 		const fake = fakeHost("descriptor");
 		expect(Object.keys(sessionInsights.queries?.(fake.host) ?? {})).toEqual([
 			"sessions.list",
@@ -428,14 +433,16 @@ describe("session-insights server descriptor", () => {
 			dataDir: join(root, "inert", "never-created"),
 			log: { info: refuse, warn: refuse },
 			signal: new AbortController().signal,
-			sessionsRoot: refuse,
-			sessionScope: refuse,
-			childTranscriptDirs: () => Promise.reject(new Error("inert")),
-			sessionStatus: refuse,
-			messageAnchor: refuse,
-			contextWindow: refuse,
-			turnReceipts: refuse,
-			turnTree: refuse,
+			history: {
+				sessionsRoot: refuse,
+				sessionScope: refuse,
+				childTranscriptDirs: () => Promise.reject(new Error("inert")),
+				sessionStatus: refuse,
+				messageAnchor: refuse,
+				contextWindow: refuse,
+				turnReceipts: refuse,
+				turnTree: refuse,
+			},
 			ensureArtifactsDir: refuse,
 		};
 		expect(() => sessionInsights.queries?.(inert)).not.toThrow();

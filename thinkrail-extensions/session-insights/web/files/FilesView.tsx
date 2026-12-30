@@ -1,6 +1,12 @@
 import { RiFileEditLine, RiFlowChart, RiRepeatLine } from "@remixicon/react";
-import type { PanelHost } from "@thinkrail/extension-api/web";
-import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/extension-sdk/i18n";
+import { Button } from "@thinkrail/extension-sdk/ui/button";
+import { LoadingRegion } from "@thinkrail/extension-sdk/ui/skeleton";
+import { ToggleSegment } from "@thinkrail/extension-sdk/ui/toggle-segment";
+import { Toolbar } from "@thinkrail/extension-sdk/ui/toolbar";
+import { IconTooltip } from "@thinkrail/extension-sdk/ui/tooltip";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type {
 	FileCell,
 	FileDetail,
@@ -10,12 +16,6 @@ import type {
 	SessionFiles,
 	SessionOverview,
 } from "@thinkrail/pi-session-insights/core";
-import { Button } from "@thinkrail/ui/button";
-import { LoadingRegion } from "@thinkrail/ui/skeleton";
-import { ToggleSegment } from "@thinkrail/ui/toggle-segment";
-import { Toolbar } from "@thinkrail/ui/toolbar";
-import { IconTooltip } from "@thinkrail/ui/tooltip";
-import { cn } from "@thinkrail/ui/utils";
 import { type KeyboardEvent, useRef, useState } from "react";
 import { FigureBadge, FigureDetails, type Sources } from "../FigureCell";
 import { formatClock, formatCount, formatDateTime } from "../format";

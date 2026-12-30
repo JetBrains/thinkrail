@@ -31,6 +31,7 @@ import {
 } from "@thinkrail/shared/paths";
 import { logger } from "../log";
 import { dataDir, isChatWorkspace, loadWorkspaces } from "../persistence";
+import { resolvePiPath, resolvePiReadPath } from "../piPaths";
 import { trashFile } from "../trash";
 import {
 	countOutputFiles,
@@ -119,14 +120,30 @@ export type ArtifactSessionEvent =
 			type: "tool_execution_end";
 			toolCallId: string;
 			toolName: string;
+			confirmedEditPath?: string;
+			editFailed?: true;
 			presented?: readonly string[];
 			picked?: readonly string[];
 			published?: readonly string[];
 	  };
 
+interface WriterHint {
+	sessionId: string;
+	toolCallId: string;
+	path: string;
+	provisional: boolean;
+}
+
+interface CompletedEdit {
+	sessionId: string;
+	path: string;
+	confirmed: boolean;
+}
+
 const states = new Map<string, WorkspaceArtifacts>();
 const running = new Map<string, Set<string>>();
-const writers = new Map<string, Map<string, { sessionId: string; toolCallId: string }>>();
+const writers = new Map<string, WriterHint[]>();
+const credited = new Map<string, Map<string, string>>();
 const windows = new Map<string, RunWindow>();
 const roundStarts = new Map<string, Map<string, number>>();
 const replies = new Map<string, Map<string, string>>();
@@ -474,8 +491,11 @@ function covered(marks: Map<string, number> | undefined, path: string): boolean 
 	return false;
 }
 
-function writerOf(workspaceId: string, path: string): string | undefined {
-	const explicit = writers.get(workspaceId)?.get(path);
+function writerOf(workspaceId: string, path: string, edit?: CompletedEdit): string | undefined {
+	if (edit?.path === path) return edit.sessionId;
+	const explicit = writers
+		.get(workspaceId)
+		?.find((hint) => !hint.provisional && hint.path === path);
 	if (explicit) return explicit.sessionId;
 	const active = running.get(workspaceId);
 	return active?.size === 1 ? [...active][0] : undefined;
@@ -498,21 +518,37 @@ function applyStat(record: ArtifactRecord, file: ScannedFile): void {
 	record.changedAt = Math.round(file.mtimeMs);
 }
 
-function noteRound(
+function statStamp(record: ArtifactRecord): string {
+	return `${record.dev}:${record.ino}:${record.size}:${record.mtimeMs}`;
+}
+
+function credit(workspaceId: string, record: ArtifactRecord, writer: string | undefined): void {
+	const paths = credited.get(workspaceId) ?? new Map<string, string>();
+	if (writer) paths.set(record.path, statStamp(record));
+	else paths.delete(record.path);
+	if (paths.size) credited.set(workspaceId, paths);
+	else credited.delete(workspaceId);
+}
+
+function attribute(
 	workspaceId: string,
 	record: ArtifactRecord,
 	sessionId: string | undefined,
-): void {
-	if (!sessionId) return;
+	claim = true,
+): boolean {
+	if (!sessionId) return false;
+	const changed = claim && record.sessionId !== sessionId;
+	if (claim) record.sessionId = sessionId;
 	const startedAt = roundStarts.get(workspaceId)?.get(sessionId);
-	if (startedAt === undefined) return;
+	if (startedAt === undefined) return changed;
 	const rounds = record.rounds ?? [];
 	if (rounds.some((round) => round.sessionId === sessionId && round.startedAt === startedAt))
-		return;
+		return changed;
 	record.rounds = [...rounds, { sessionId, startedAt }].slice(-MAX_ROUNDS);
+	return true;
 }
 
-function reconcile(workspace: Workspace): boolean {
+function reconcile(workspace: Workspace, edit?: CompletedEdit): boolean {
 	const workspaceId = workspace.id;
 	const root = workspace.worktreePath;
 	const state = load(workspaceId);
@@ -530,11 +566,19 @@ function reconcile(workspace: Workspace): boolean {
 		}
 		unseen.delete(record.path);
 		const relinked = file.dev !== record.dev || file.ino !== record.ino;
-		if (!relinked && file.size === record.size && file.mtimeMs === record.mtimeMs) continue;
+		if (!relinked && file.size === record.size && file.mtimeMs === record.mtimeMs) {
+			// A watcher or listing may already have consumed this edit's stat change.
+			if (edit?.confirmed && edit.path === record.path) {
+				const claim = credited.get(workspaceId)?.get(record.path) !== statStamp(record);
+				changed = attribute(workspaceId, record, edit.sessionId, claim) || changed;
+				credit(workspaceId, record, edit.sessionId);
+			}
+			continue;
+		}
 		applyStat(record, file);
-		const writer = writerOf(workspaceId, record.path);
-		if (writer) record.sessionId = writer;
-		noteRound(workspaceId, record, writer);
+		const writer = writerOf(workspaceId, record.path, edit);
+		attribute(workspaceId, record, writer);
+		credit(workspaceId, record, writer);
 		if (relinked || record.keptCopy || !record.kept) keep(workspaceId, root, record);
 		changed = true;
 	}
@@ -550,6 +594,9 @@ function reconcile(workspace: Workspace): boolean {
 		state.records.delete(record.path);
 		record.path = moved.path;
 		applyStat(record, moved);
+		const mover = edit?.confirmed && edit.path === moved.path ? edit.sessionId : undefined;
+		attribute(workspaceId, record, mover);
+		credit(workspaceId, record, mover);
 		if (record.keptCopy || !record.kept) keep(workspaceId, root, record);
 		state.records.set(record.path, record);
 		unseen.delete(moved.path);
@@ -587,11 +634,11 @@ function reconcile(workspace: Workspace): boolean {
 			...(prior?.picked ? { picked: prior.picked } : {}),
 			...(prior?.published ? { published: prior.published } : {}),
 			...(prior?.rounds ? { rounds: prior.rounds } : {}),
+			...(prior?.sessionId ? { sessionId: prior.sessionId } : {}),
 		};
-		const runWriter = writerOf(workspaceId, file.path);
-		const writer = runWriter ?? prior?.sessionId;
-		if (writer) record.sessionId = writer;
-		noteRound(workspaceId, record, runWriter);
+		const writer = writerOf(workspaceId, file.path, edit);
+		attribute(workspaceId, record, writer);
+		credit(workspaceId, record, writer);
 		keep(workspaceId, root, record);
 		state.records.set(file.path, record);
 		changed = true;
@@ -875,8 +922,7 @@ function toolPath(args: unknown): string | null {
 	return typeof path === "string" && path ? path : null;
 }
 
-function artifactPathOf(workspace: Workspace, raw: string | null): string | null {
-	const path = raw?.startsWith("@") ? raw.slice(1) : raw;
+function artifactPathOf(workspace: Workspace, path: string): string | null {
 	if (!path) return null;
 	const root = resolve(workspace.worktreePath);
 	const abs = resolve(root, path);
@@ -889,30 +935,59 @@ function rememberWriter(
 	workspace: Workspace,
 	sessionId: string,
 	toolCallId: string,
+	toolName: string,
 	args: unknown,
 ): void {
-	const rel = artifactPathOf(workspace, toolPath(args));
-	if (!rel) return;
-	let map = writers.get(workspace.id);
-	if (!map) {
-		map = new Map();
-		writers.set(workspace.id, map);
+	let path = toolPath(args);
+	if (!path) return;
+	try {
+		if (toolName === "write") path = resolvePiPath(path, workspace.worktreePath);
+		if (toolName === "edit") path = resolvePiReadPath(path, workspace.worktreePath);
+	} catch {
+		return;
 	}
-	map.set(rel, { sessionId, toolCallId });
+	const rel = artifactPathOf(workspace, path);
+	if (!rel) return;
+	const hints = writers.get(workspace.id) ?? [];
+	hints.unshift({ sessionId, toolCallId, path: rel, provisional: toolName === "edit" });
+	writers.set(workspace.id, hints);
 }
 
-function forgetToolWriter(workspaceId: string, toolCallId: string): void {
-	const map = writers.get(workspaceId);
-	if (!map) return;
-	for (const [path, writer] of map) if (writer.toolCallId === toolCallId) map.delete(path);
-	if (map.size === 0) writers.delete(workspaceId);
+function completedEdit(
+	workspace: Workspace,
+	sessionId: string,
+	event: Extract<ArtifactSessionEvent, { type: "tool_execution_end" }>,
+): CompletedEdit | undefined {
+	if (event.toolName !== "edit" || event.editFailed) return;
+	if (event.confirmedEditPath !== undefined) {
+		try {
+			const exact = resolvePiPath(event.confirmedEditPath, workspace.worktreePath);
+			const path = artifactPathOf(workspace, exact);
+			return path ? { sessionId, path, confirmed: true } : undefined;
+		} catch {
+			return;
+		}
+	}
+	const hint = writers
+		.get(workspace.id)
+		?.find(
+			(writer) =>
+				writer.provisional &&
+				writer.sessionId === sessionId &&
+				writer.toolCallId === event.toolCallId,
+		);
+	return hint && { sessionId, path: hint.path, confirmed: false };
 }
 
-function forgetWriters(workspaceId: string, sessionId: string): void {
-	const map = writers.get(workspaceId);
-	if (!map) return;
-	for (const [path, writer] of map) if (writer.sessionId === sessionId) map.delete(path);
-	if (map.size === 0) writers.delete(workspaceId);
+function forgetWriters(workspaceId: string, sessionId: string, toolCallId?: string): void {
+	const hints = writers.get(workspaceId);
+	if (!hints) return;
+	const remaining = hints.filter(
+		(hint) =>
+			hint.sessionId !== sessionId || (toolCallId !== undefined && hint.toolCallId !== toolCallId),
+	);
+	if (remaining.length) writers.set(workspaceId, remaining);
+	else writers.delete(workspaceId);
 }
 
 function openWindow(workspace: Workspace, sessionId: string): void {
@@ -948,14 +1023,19 @@ function markRecords(
 	return changed;
 }
 
+// Presentation signals and reply links accept @ shorthand; file tool arguments do not.
+function presentedArtifactPath(workspace: Workspace, path: string): string | null {
+	return artifactPathOf(workspace, path.startsWith("@") ? path.slice(1) : path);
+}
+
 function toolArtifactPaths(workspace: Workspace, raw: readonly string[] | undefined): string[] {
-	return (raw ?? []).flatMap((path) => artifactPathOf(workspace, path) ?? []);
+	return (raw ?? []).flatMap((path) => presentedArtifactPath(workspace, path) ?? []);
 }
 
 function replyArtifactPaths(workspace: Workspace, text: string): string[] {
 	const paths = new Set<string>();
 	for (const candidate of replyPathCandidates(text)) {
-		const direct = artifactPathOf(workspace, candidate);
+		const direct = presentedArtifactPath(workspace, candidate);
 		if (direct) paths.add(direct);
 		if (!isAbsolute(candidate) && !candidate.startsWith(CONTEXT_PREFIX))
 			paths.add(`${CONTEXT_PREFIX}${candidate}`);
@@ -1053,11 +1133,12 @@ export async function observeArtifactSessionEvent(
 		}
 		case "tool_execution_start":
 			if (WRITER_TOOLS.has(event.toolName))
-				rememberWriter(workspace, sessionId, event.toolCallId, event.args);
+				rememberWriter(workspace, sessionId, event.toolCallId, event.toolName, event.args);
 			return;
 		case "tool_execution_end": {
-			let changed = reconcile(workspace);
-			forgetToolWriter(workspaceId, event.toolCallId);
+			const edit = completedEdit(workspace, sessionId, event);
+			let changed = reconcile(workspace, edit);
+			forgetWriters(workspaceId, sessionId, event.toolCallId);
 			const shown = markRecords(
 				workspace,
 				toolArtifactPaths(workspace, event.presented),
@@ -1101,6 +1182,7 @@ export function removeWorkspaceArtifacts(workspaceId: string): void {
 	states.delete(workspaceId);
 	running.delete(workspaceId);
 	writers.delete(workspaceId);
+	credited.delete(workspaceId);
 	windows.delete(workspaceId);
 	roundStarts.delete(workspaceId);
 	replies.delete(workspaceId);
@@ -1117,6 +1199,7 @@ export function resetArtifactsForTests(): void {
 	states.clear();
 	running.clear();
 	writers.clear();
+	credited.clear();
 	windows.clear();
 	roundStarts.clear();
 	replies.clear();

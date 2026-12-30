@@ -1454,6 +1454,105 @@ test("a Density change keeps the trace's selection in view, else puts its top ro
 	});
 });
 
+type HeldFramesWindow = Window & { releaseHeldFrames?: () => Promise<void> };
+
+/** Lets animation frames run until trace rows of `height` px are drawn, then holds them all until `releaseFrames`. */
+function holdFramesOnceDrawn(page: Page, height: number): Promise<void> {
+	return page.evaluate((rowHeight) => {
+		const request = window.requestAnimationFrame;
+		const cancel = window.cancelAnimationFrame;
+		const held = new Map<number, FrameRequestCallback>();
+		let next = -1;
+		let released = false;
+		const drawn = () =>
+			document.querySelector<HTMLElement>('[data-testid="trace-row"]')?.offsetHeight === rowHeight;
+		const run = (id: number) => {
+			const callback = held.get(id);
+			if (!callback || (!released && drawn())) return;
+			held.delete(id);
+			callback(performance.now());
+		};
+		window.requestAnimationFrame = (callback) => {
+			const id = next--;
+			held.set(id, callback);
+			request.call(window, () => run(id));
+			return id;
+		};
+		window.cancelAnimationFrame = (id) => {
+			if (!held.delete(id)) cancel.call(window, id);
+		};
+		(window as HeldFramesWindow).releaseHeldFrames = async () => {
+			released = true;
+			window.requestAnimationFrame = request;
+			for (const id of [...held.keys()]) run(id);
+			for (let frame = 0; frame < 3; frame++)
+				await new Promise((resolve) => request.call(window, resolve));
+		};
+	}, height);
+}
+
+/** Runs the held frames, then lets three real ones pass. */
+function releaseFrames(page: Page): Promise<void> {
+	return page.evaluate(() => (window as HeldFramesWindow).releaseHeldFrames?.());
+}
+
+test("a scroll the reader makes before the trace's own reveal has run is kept, on opening and across a Density change", async ({
+	page,
+}) => {
+	await page.setViewportSize({ width: 1600, height: 900 });
+	await openFixtureProject(page);
+	const workspace = await defaultWorkspace();
+	seedLongTrace(workspace);
+	await enterDefaultWorkspace(page);
+	const panel = await openInsightsPanel(page, { rows: [LONG_TRACE.id] });
+	await hideAuxiliaryWorkbench(page);
+	const session = await openAnalysis(panel, LONG_TRACE.id);
+	const trace = session.getByTestId("trace-explorer");
+	const scroller = trace.getByTestId("trace-tree").locator("[data-virtuoso-scroller]");
+	const firstRow = trace.getByTestId("trace-row").first();
+	const scrollTop = () => scroller.evaluate((element) => element.scrollTop);
+	const wheel = async (delta: number) => {
+		const before = await scrollTop();
+		await scroller.hover();
+		await page.mouse.wheel(0, delta);
+		await expect.poll(scrollTop).toBe(before + delta);
+	};
+	const setDensity = (stop: string) =>
+		page.evaluate((value) => {
+			document.documentElement.dataset.density = value;
+		}, stop);
+
+	await holdFramesOnceDrawn(page, 22);
+	await showSection(panel, "trace");
+	await expect(firstRow).toBeVisible();
+	await wheel(1_200);
+	await releaseFrames(page);
+	expect(await scrollTop()).toBe(1_200);
+
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const picked = (await rowsInView(scroller))[3] ?? "";
+	const selected = trace.locator(`[data-testid="trace-row"][data-event-id="${picked}"]`);
+	await selected.click();
+	await expect(selected).toHaveAttribute("data-selected", "true");
+	await holdFramesOnceDrawn(page, 26);
+	await setDensity("2");
+	await expect(firstRow).toHaveCSS("height", "26px");
+	const revealed = await scrollTop();
+	await wheel(2_000);
+	await releaseFrames(page);
+	expect(await scrollTop()).toBe(revealed + 2_000);
+
+	await expect.poll(async () => (await rowsInView(scroller)).length).toBeGreaterThan(5);
+	const top = (await rowsInView(scroller))[0];
+	expect(await rowsInView(scroller)).not.toContain(picked);
+	await setDensity("-2");
+	await expect(firstRow).toHaveCSS("height", "20px");
+	await expect.poll(async () => (await rowsInView(scroller))[0]).toBe(top);
+	await page.evaluate(() => {
+		delete document.documentElement.dataset.density;
+	});
+});
+
 test("turn cards and the actor timeline read one session's turns", async ({ page }) => {
 	await page.setViewportSize({ width: 1920, height: 1080 });
 	await openFixtureProject(page);

@@ -42,7 +42,7 @@ test("the host's star ask raises one toast with its star count, and the action o
 		context.waitForEvent("page"),
 		ask.getByTestId("toast-action").click(),
 	]);
-	expect(popup.url()).toBe("https://github.com/JetBrains/thinkrail");
+	expect(popup.url()).toBe("https://github.com/thinkrail/thinkrail");
 	await popup.close();
 	await expect(ask).toHaveCount(0);
 });

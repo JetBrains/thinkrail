@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { isBuiltin } from "node:module";
 import { isAbsolute, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -22,7 +23,7 @@ const HOST = "\0thinkrail-host:";
 const RUNTIME = `${HOST}runtime`;
 const JSX_DEV = `${HOST}react/jsx-dev-runtime`;
 
-const PRIVATE = /^@thinkrail\/(?:ui|extension-api|resource-renderers)(?:\/|$)/;
+const PRIVATE = /^@thinkrail\/(?:ui|extension-api|locales|contracts|resource-renderers)(?:\/|$)/;
 
 function sdkCounterpart(specifier: string): string | undefined {
 	const ui = /^@thinkrail\/ui\/(.+)$/.exec(specifier);
@@ -196,6 +197,13 @@ function hostModulesPlugin(
 			if (specifier === "react/jsx-dev-runtime") return JSX_DEV;
 			const reason = rejection(specifier, manifest.api);
 			if (reason) throw new ExtensionBuildError(`${reason}${from(importer)}`);
+			if (specifier.endsWith(".css?inline")) {
+				const css = await this.resolve(specifier.slice(0, -7), importer, { skipSelf: true });
+				if (!css || !isAbsolute(css.id))
+					throw new ExtensionBuildError(`Cannot resolve ${specifier}${from(importer)}`);
+				loaded.push(css.id);
+				return `${css.id}?inline`;
+			}
 			if (!isBare(specifier)) return null;
 			if (await this.resolve(specifier, importer, { skipSelf: true })) return null;
 			if (isBuiltin(specifier)) {
@@ -207,6 +215,8 @@ function hostModulesPlugin(
 			);
 		},
 		load(id) {
+			if (id.endsWith(".css?inline"))
+				return `export default ${JSON.stringify(readFileSync(id.slice(0, -7), "utf8"))};`;
 			if (id === RUNTIME) return hostRuntimeSource(manifest.api);
 			if (id === JSX_DEV) return jsxDevRuntimeSource(RUNTIME);
 			if (!id.startsWith(HOST)) return null;

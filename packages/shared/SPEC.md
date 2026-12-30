@@ -138,7 +138,8 @@ paste into the folder, and extensions
 - **/windowsIdentity** — `windowsFileIdentity({ version, channel })`: what Windows shows for a ThinkRail
   executable. The product name, which also serves as the file description Task Manager displays, is
   `ThinkRail` on stable, `ThinkRail Nightly` on nightly and `ThinkRail Dev` on unstamped builds. The
-  publisher and copyright are JetBrains s.r.o., as in `LICENSE` and the signing certificate. The version
+  publisher is `JetMinds UK Hub Limited`, matching the Windows signing certificate, and the copyright
+  is `Copyright © 2026 JetMinds UK Hub Limited`. The version
   takes the four numeric parts Windows requires: `X.Y.Z` plus the prerelease's trailing number
   (`0.3.0-nightly.6` → `0.3.0.6`), else `.0`. An unknown channel or a part above 65535 throws, so a
   release build fails rather than ship wrong properties. The CLI compile, the desktop `postBuild` and

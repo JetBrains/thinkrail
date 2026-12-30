@@ -17,7 +17,6 @@ async function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
 
 let root: string;
 let events: (string | null)[];
-let missed: string[];
 let queried: string[];
 let ignored: Set<string>;
 let errors: number;
@@ -29,7 +28,6 @@ let watcher: TreeWatcher | null;
 beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "trpi-tree-test-"));
 	events = [];
-	missed = [];
 	queried = [];
 	ignored = new Set();
 	errors = 0;
@@ -55,7 +53,6 @@ async function start(
 ): Promise<void> {
 	watcher = watchTree(at, {
 		onEvent: (path) => events.push(path),
-		onMissed: (path) => missed.push(path),
 		onError: () => {
 			errors += 1;
 		},
@@ -117,7 +114,6 @@ test("an ignore recheck during the first walk wins over that walk's older answer
 	let calls = 0;
 	watcher = watchTree(root, {
 		onEvent: (path) => events.push(path),
-		onMissed: () => {},
 		onError: () => {
 			errors += 1;
 		},
@@ -242,7 +238,6 @@ async function twoLiveTrees(innerRoot: string, move = false): Promise<void> {
 	const tree = (at: string, seenBy: (string | null)[], gated: boolean) =>
 		watchTree(at, {
 			onEvent: (path) => seenBy.push(path),
-			onMissed: () => {},
 			onError: () => {
 				errors += 1;
 			},
@@ -299,13 +294,28 @@ test.if(process.platform === "linux")(
 	},
 );
 
+test("closing one of two trees on the same folder leaves the other one watching", async () => {
+	mkdirSync(join(root, "in"));
+	await start();
+	const other = watchTree(root, {
+		onEvent: () => {},
+		onError: () => {},
+		skipDir: () => false,
+		ignoredDirs: async () => new Set(),
+	});
+	await other.ready;
+	other.close();
+	await sleep(100);
+	put("in/after.ts");
+	await waitFor(() => seen("in/after.ts"));
+});
+
 test("a closed tree leaves nothing that keeps the process alive", async () => {
 	for (let index = 0; index < 300; index++) mkdirSync(join(root, `d${index}`));
 	const script = `
 		const { watchTree } = await import(${JSON.stringify(join(import.meta.dir, "tree.ts"))});
 		const tree = watchTree(${JSON.stringify(root)}, {
 			onEvent: () => {},
-			onMissed: () => {},
 			onError: () => {},
 			skipDir: () => false,
 			ignoredDirs: async () => new Set(),
@@ -357,7 +367,6 @@ test("a watch refused with ENOSPC closes watchers still waiting to close and ret
 		expect(() =>
 			watchTree(join(root, "last"), {
 				onEvent: () => {},
-				onMissed: () => {},
 				onError: () => {},
 				skipDir: () => false,
 				ignoredDirs: async () => new Set(),
@@ -388,7 +397,6 @@ test.if(process.platform === "linux")(
 			expect(() =>
 				watchTree(join(root, "new"), {
 					onEvent: () => {},
-					onMissed: () => {},
 					onError: () => {},
 					skipDir: () => false,
 					ignoredDirs: async () => new Set(),
@@ -412,13 +420,12 @@ test.if(process.platform === "linux")(
 		put("p/in/before.ts");
 		const other = watchTree(join(root, "p", "in"), {
 			onEvent: () => {},
-			onMissed: () => {},
 			onError: () => {},
 			skipDir: () => false,
 			ignoredDirs: async () => new Set(),
 		});
 		try {
-			await waitFor(() => seen("p/in/before.ts") || missed.includes("p/in"));
+			await waitFor(() => seen("p/in/before.ts"));
 		} finally {
 			other.close();
 		}
@@ -433,14 +440,12 @@ test.if(process.platform === "linux")(
 		mkdirSync(join(root, "p", "in", "new"));
 		const other = watchTree(join(root, "p", "in"), {
 			onEvent: () => {},
-			onMissed: () => {},
 			onError: () => {},
 			skipDir: () => false,
 			ignoredDirs: async () => new Set(),
 		});
 		try {
 			await other.ready;
-			await waitFor(() => missed.includes("p/in"));
 			await sleep(200);
 			put("p/in/new/f.ts");
 			await waitFor(() => seen("p/in/new/f.ts"));
@@ -457,7 +462,6 @@ test.if(process.platform === "linux")(
 		await start();
 		const other = watchTree(join(root, "p", "in"), {
 			onEvent: () => {},
-			onMissed: () => {},
 			onError: () => {},
 			skipDir: () => false,
 			ignoredDirs: async () => new Set(),
@@ -560,7 +564,6 @@ test("an unwatchable root throws", () => {
 	expect(() =>
 		watchTree(join(root, "missing"), {
 			onEvent: () => {},
-			onMissed: () => {},
 			onError: () => {},
 			skipDir: () => false,
 			ignoredDirs: async () => new Set(),

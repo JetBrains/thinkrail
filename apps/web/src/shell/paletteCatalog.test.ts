@@ -467,6 +467,17 @@ describe("palette extension panel commands", () => {
 			shift: true,
 		});
 		expect(shortcut({ "insights.open": [] }, "Win32")).toBeUndefined();
+		// The resolver gave the id to another extension, so its chord would open that one's panel.
+		const taken = extensions.map((set) => ({ ...set, extension: "insights.open-owner" }));
+		expect(
+			row(
+				"view.extension.insights.sessions",
+				deps({
+					extensionPanels: [railed],
+					keybindings: resolveKeybindings({ platform: "Win32", extensions: taken }),
+				}),
+			),
+		).not.toHaveProperty("shortcut");
 		expect(
 			row("view.extension.insights.sessions", deps({ extensionPanels: [projectPanel] })),
 		).not.toHaveProperty("shortcut");

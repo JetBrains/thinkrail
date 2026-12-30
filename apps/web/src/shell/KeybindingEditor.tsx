@@ -12,7 +12,7 @@ import {
 import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { webExtensions } from "../extensions";
+import { useWebExtensions, webExtensionTitle } from "../extensions";
 import {
 	actsIn,
 	assignChord,
@@ -66,12 +66,10 @@ const FILE_NAME = "thinkrail-keybindings.json";
 const PRIMARY = "[data-focus-row-primary]";
 const NO_AREAS: ReadonlySet<string> = new Set();
 
-export const EXTENSION_AREAS = webExtensions.map(({ name }) => name);
-
 export function areaTitle(t: Translator, area: KeybindingArea): string {
 	if (area.surface !== null) return t(SHORTCUT_SURFACE_TITLES[area.surface]);
-	const extension = webExtensions.find(({ name }) => name === area.id);
-	return extension?.title ? t(extension.title) : area.id;
+	const title = webExtensionTitle(area.id);
+	return title ? t(title) : area.id;
 }
 
 type Pending =
@@ -499,7 +497,10 @@ export function KeybindingEditor() {
 	const overrides = useAppStore((state) => state.keybindingOverrides);
 	const disabled = useAppStore((state) => state.disabledExtensions);
 	const editable = supportsKeybindings(useAppStore((state) => state.protocolVersion));
-	const areas = keybindingAreas(list, EXTENSION_AREAS);
+	const areas = keybindingAreas(
+		list,
+		useWebExtensions().map(({ name }) => name),
+	);
 	const jump = useSettingsJump();
 	const jumpArea = areaOfSetting(areas, jump?.id ?? null);
 	const jumpSeq = jumpArea === null ? null : (jump?.seq ?? null);
@@ -518,7 +519,10 @@ export function KeybindingEditor() {
 	const root = useRef<HTMLDivElement>(null);
 	const fileInput = useRef<HTMLInputElement>(null);
 	const filterInput = useRef<HTMLInputElement>(null);
-	useKeyboardClaim(recording !== null || (keysMode && filterFocused));
+	useKeyboardClaim(
+		(recording !== null && list.entries.some((entry) => entry.id === recording)) ||
+			(keysMode && filterFocused),
+	);
 
 	useEffect(() => {
 		if (jumpSeq === null || jumpArea === null) return;

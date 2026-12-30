@@ -28,6 +28,9 @@ function TooltipContent({
 	);
 }
 
+type TooltipSide = "top" | "right" | "bottom" | "left";
+type TooltipAlign = "start" | "center" | "end";
+
 function IconTooltip({
 	label,
 	shortcut,
@@ -39,8 +42,8 @@ function IconTooltip({
 }: {
 	label: React.ReactNode;
 	shortcut?: readonly string[] | undefined;
-	side?: React.ComponentProps<typeof TooltipPrimitive.Content>["side"];
-	align?: React.ComponentProps<typeof TooltipPrimitive.Content>["align"];
+	side?: TooltipSide | undefined;
+	align?: TooltipAlign | undefined;
 	wrapTrigger?: boolean;
 	/** The tooltip never takes the pointer: it closes as the pointer leaves the trigger and a click lands on what it covers. */
 	passThrough?: boolean;
@@ -99,4 +102,12 @@ function IconTooltip({
 	);
 }
 
-export { IconTooltip, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger };
+export {
+	IconTooltip,
+	Tooltip,
+	type TooltipAlign,
+	TooltipContent,
+	TooltipProvider,
+	type TooltipSide,
+	TooltipTrigger,
+};

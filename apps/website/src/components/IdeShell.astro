@@ -1,4 +1,5 @@
 ---
+import { REPO_URL } from "../repository";
 import Copyright from "./Copyright.astro";
 import DownloadThanks from "./DownloadThanks.astro";
 import InstallLauncher from "./InstallLauncher.astro";
@@ -235,7 +236,7 @@ const { workspace, nav, skipHref } = Astro.props;
 		<div class="titlebar-right">
 			<a
 				class="chrome-btn gh-btn"
-				href="https://github.com/JetBrains/thinkrail"
+				href={REPO_URL}
 				aria-label="ThinkRail on GitHub"
 			>
 				<svg class="i i-fill" aria-hidden="true"><use href="#i-github" /></svg>
@@ -262,7 +263,7 @@ const { workspace, nav, skipHref } = Astro.props;
 			<p class="install-popover-title"><span id="install-popover-title">Install ThinkRail</span> <small>free · open source</small></p>
 			<InstallPicker idPrefix="header" />
 			<div class="install-popover-foot">
-				<a href="https://github.com/JetBrains/thinkrail" target="_blank" rel="noopener noreferrer">
+				<a href={REPO_URL} target="_blank" rel="noopener noreferrer">
 					<svg class="i i-fill" aria-hidden="true"><use href="#i-github" /></svg>
 					Star on GitHub
 				</a>
@@ -361,7 +362,7 @@ const { workspace, nav, skipHref } = Astro.props;
 					<span class="terminal-label">Terminal</span>
 					<button type="button" class="term-replay" data-term-replay hidden>Replay logo</button>
 				</div>
-				<pre class="term-screen" id="term-screen"><span class="term-line"><span class="term-prompt">❯</span> curl -fsSL https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh | bash</span><span class="term-out">⬇ thinkrail latest (macos-arm64) · sha256 verified ✓
+				<pre class="term-screen" id="term-screen"><span class="term-line"><span class="term-prompt">❯</span> curl -fsSL https://install.thinkrail.ai | bash</span><span class="term-out">⬇ thinkrail latest (macos-arm64) · sha256 verified ✓
 ✓ installed — starting ThinkRail …</span></pre>
 			</div>
 		</aside>

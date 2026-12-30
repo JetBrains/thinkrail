@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PanelHost } from "@thinkrail/extension-api/web";
+import type { PanelHost } from "@thinkrail/extension-sdk/web";
 import type { SessionTraceResult, TraceEvent } from "@thinkrail/pi-session-insights/core";
 import { SOURCES, sessionRow } from "../fixtures.test";
 import { llm, T0, turn } from "../trace/events.test";

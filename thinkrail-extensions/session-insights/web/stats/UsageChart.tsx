@@ -1,6 +1,6 @@
-import { localeOf, useT } from "@thinkrail/locales/react";
+import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
+import { cn } from "@thinkrail/extension-sdk/ui/utils";
 import type { StatsUsage, UsageSeries } from "@thinkrail/pi-session-insights/core";
-import { cn } from "@thinkrail/ui/utils";
 import { type PointerEvent, useState } from "react";
 import { formatCost, formatTokens } from "../format";
 import { MARKER_LABEL } from "./copy";

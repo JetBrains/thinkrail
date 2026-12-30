@@ -4,7 +4,7 @@ import { Button } from "@thinkrail/ui/button";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { cn } from "@thinkrail/ui/utils";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { useWebExtensionLoads, webExtensions, webOnlyExtensions } from "@/extensions";
+import { useWebExtensionLoads, useWebExtensions, webOnlyExtensions } from "@/extensions";
 import {
 	focusSettingRow,
 	SETTINGS_ROW_FOCUS,
@@ -50,20 +50,13 @@ import {
 	jumpView,
 	piPackageKey,
 	splitExtensions,
-	type WebHalfInfo,
+	webHalfInfo,
 } from "./extensionsModel";
 import { InstallPackageDialog, type InstallPreset } from "./InstallPackageDialog";
 import { SETTING } from "./settingsCatalog";
 import { useExtensionBrowse } from "./useExtensionBrowse";
 import { useInstalledExtensions } from "./useInstalledExtensions";
 import { UPDATE_CHECK_KEY, usePiPackages } from "./usePiPackages";
-
-const WEB_HALVES: ReadonlyMap<string, WebHalfInfo> = new Map(
-	webExtensions.map((extension) => [
-		extension.name,
-		{ title: extension.title, cards: extension.toolRenderers !== undefined },
-	]),
-);
 
 const LIST = "extensions";
 const ADVANCED_LINK = "extensions-advanced-link";
@@ -169,7 +162,7 @@ export function ExtensionsSettings() {
 		webOnly: Array.isArray(builtinRead)
 			? webOnlyExtensions(new Set(builtins.map((entry) => entry.name)))
 			: [],
-		web: WEB_HALVES,
+		web: webHalfInfo(useWebExtensions()),
 		installed,
 		packages: loaded?.packages ?? [],
 		disabledExtensions: disabled,

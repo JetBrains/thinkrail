@@ -20,6 +20,7 @@ import type { ArtifactsRoundFilter } from "../store";
 import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
 import { endingSuggestionsCall } from "./composerSuggestions";
+import { editFilePath } from "./fileTargets";
 import { pulledResult, resultKey } from "./pulledResults";
 import { currentToolRegistry, resolveProminence, type ToolRegistry } from "./toolRegistry";
 import type { ChatTurn, CompactionState, FailureRecovery, ToolResultState } from "./types";
@@ -497,7 +498,11 @@ export function turnDivider(
 				toolCount++;
 				const specWrite = block.name === SPEC_WRITER_TOOL;
 				if (!specWrite && !FILE_WRITER_TOOLS.has(block.name)) continue;
-				const reportedPath = strArg(block.arguments, "path");
+				const result = toolResults[block.id];
+				const reportedPath =
+					block.name === "edit"
+						? editFilePath(block.arguments, result?.raw, result?.status)
+						: strArg(block.arguments, "path");
 				if (!reportedPath) continue;
 				const path = projectRelativePath(reportedPath, workspaceRoot);
 				if (specWrite || isSpec(path)) written.set(path, true);

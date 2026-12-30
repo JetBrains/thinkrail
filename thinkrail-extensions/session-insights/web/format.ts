@@ -1,4 +1,4 @@
-import type { Translator } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/extension-sdk/i18n";
 
 const numberFormats = new Map<string, Intl.NumberFormat>();
 const dateFormats = new Map<string, Intl.DateTimeFormat>();

@@ -9,9 +9,11 @@ import {
 } from "./paths";
 import { psQuote, runPowerShellScript } from "./powershell";
 
-const DEFAULT_INSTALL_SCRIPT_URL =
-	"https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.sh";
-const GITHUB_RELEASES_URL = "https://api.github.com/repos/JetBrains/thinkrail/releases";
+const GITHUB_RELEASES_URL = "https://github.com/thinkrail/thinkrail/releases";
+const INSTALL_ORIGIN = "https://install.thinkrail.ai";
+const DEFAULT_INSTALL_SCRIPT_URL = `${INSTALL_ORIGIN}/install.sh`;
+const DEFAULT_INSTALL_PS1_URL = `${INSTALL_ORIGIN}/install.ps1`;
+const RELEASES_URL = `${INSTALL_ORIGIN}/releases`;
 const RELEASE_CHECK_TIMEOUT_MS = 5_000;
 const RELEASE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const RELEASE_CHECK_ERROR = "Unable to check for ThinkRail updates.";
@@ -38,8 +40,7 @@ function hasForbiddenUnixInstallPrefixCharacter(value: string): boolean {
 	return false;
 }
 
-export const MANUAL_LAYOUT_UPDATE_ERROR =
-	"This ThinkRail executable is outside the supported <prefix>/bin layout and cannot self-update safely. Reinstall it with the published installer, or replace it manually from https://github.com/JetBrains/thinkrail/releases";
+export const MANUAL_LAYOUT_UPDATE_ERROR = `This ThinkRail executable is outside the supported <prefix>/bin layout and cannot self-update safely. Reinstall it with the published installer, or replace it manually from ${GITHUB_RELEASES_URL}`;
 
 export type ReleaseChannel = "stable" | "nightly";
 
@@ -90,8 +91,7 @@ export async function discoverReleaseVersion(
 	const controller = new AbortController();
 	const deadline = setTimeout(() => controller.abort(), timeoutMs);
 	try {
-		const url =
-			channel === "stable" ? `${GITHUB_RELEASES_URL}/latest` : `${GITHUB_RELEASES_URL}?per_page=20`;
+		const url = channel === "stable" ? `${RELEASES_URL}/latest` : `${RELEASES_URL}?per_page=20`;
 		const response = await fetchImpl(url, {
 			headers: { Accept: "application/vnd.github+json" },
 			signal: controller.signal,
@@ -297,9 +297,6 @@ export function resolveUpdatePlan(input: ResolveUpdateInput): UpdatePlan {
 	return { channel, prefix, bashArgs };
 }
 
-const DEFAULT_INSTALL_PS1_URL =
-	"https://raw.githubusercontent.com/JetBrains/thinkrail/main/install.ps1";
-
 export function resolveWindowsInstallPrefix(metaPrefix: unknown, home: string): string {
 	const rawPrefix =
 		typeof metaPrefix === "string" && metaPrefix ? metaPrefix : win32.join(home, ".local");
@@ -375,7 +372,7 @@ export function windowsManualUpdateMessage(
 		`Re-run the installer by hand to get ${what}. Pick the line for your shell:`,
 		`  PowerShell:  ${psPrefix}irm ${DEFAULT_INSTALL_PS1_URL} | iex`,
 		`  cmd:         ${cmdPrefix}powershell -c "irm ${DEFAULT_INSTALL_PS1_URL} | iex"`,
-		"Or download manually: https://github.com/JetBrains/thinkrail/releases",
+		`Or download manually: ${GITHUB_RELEASES_URL}`,
 	].join("\n");
 }
 

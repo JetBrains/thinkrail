@@ -89,20 +89,18 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   and a folder that becomes ignored after it is watched, stay watched until the watcher restarts; a
   worktree with more non-ignored folders than `max_user_watches` still fails. Repeated starts for that
   worktree use the ENOSPC cooldown below instead of walking up to the limit on every read.
-- **On Linux watchers close in the background and never share a path.** One queue closes 256 watchers per
-  event-loop turn for all stopped trees, because closing a large tree in one loop blocked the host for
-  seconds; a new watch that hits `ENOSPC` first closes up to 4 of those batches and retries. Bun shares
-  one inotify watch per path ([[submodule-server-locales]]), and a path deleted or moved away and made
-  again while an old watcher holds it gets a dead watch. So every open first closes the other watchers on
-  its path, queued or live in an overlapping tree (a nested repo opened as its own workspace; roots are
-  compared by real path), and re-opens the live ones after its own — on every open, since a folder below a
-  moved-away parent gets no event of its own. A re-opened watcher has lost undelivered events, so its tree
-  re-lists the folder and reports a truncated batch with the folder's own `skillChange` (`unknown` would
-  read as a skill change; a skill folder still gives `detected`). Cost for 22.8k folders: about 50 MB RSS
-  against 2-4 MB for one recursive watch and a 0.3-0.5 s walk in slices under 50 ms, about 1.5× that on
-  top of an overlapping tree. Known limit: old and new watches coexist until the queue drains (about 10 s
-  after switching eight such trees), so near the limit new trees grow only as fast as old ones close, and
-  another program of the same user can hit `ENOSPC` meanwhile.
+- **On Linux watchers close in the background.** One queue closes 256 watchers per event-loop turn for all
+  stopped trees, because closing a large tree in one loop blocked the host for seconds; a new watch that
+  hits `ENOSPC` first closes up to 4 of those batches and retries. Overlapping trees (a nested repo opened
+  as its own workspace) each open their own watcher on a shared folder. Through Bun 1.4 a second `fs.watch`
+  joined an open one by path, so a folder deleted or moved away and made again got a dead watch, and every
+  open had to close and re-open the other trees' watchers on that path. Bun 1.5.0 joins only on the same
+  inode ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)), so that machinery is gone; the
+  Linux-only overlap tests in `tree.test.ts` guard it. Cost for 22.8k folders: about 50 MB RSS against
+  2-4 MB for one recursive watch and a 0.3-0.5 s walk in slices under 50 ms. Known limit: old and new
+  watches coexist until the queue drains (about 10 s after switching eight such trees), so near the limit
+  new trees grow only as fast as old ones close, and another program of the same user can hit `ENOSPC`
+  meanwhile.
 - **Repo-metadata nudge (second seam):** a git-metadata write is *metadata, not content*, so it never
   becomes an `fsChanged` path (the `.git` blackout stands — plumbing storms must not turn into frames). It
   instead arms a separately debounced (300ms), **pathless** `setRepoMetaPublisher(workspaceId)` nudge. This

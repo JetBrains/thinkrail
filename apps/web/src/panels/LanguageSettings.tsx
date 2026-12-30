@@ -3,11 +3,11 @@ import {
 	DEFAULT_CONFIG,
 	type LocalLocaleFileErrorCode,
 	type LocalLocalesSnapshot,
+	REPO_URL,
 } from "@thinkrail/contracts";
 import { languageName, SYSTEM_LOCALE } from "@thinkrail/locales";
 import { T, useT } from "@thinkrail/locales/react";
 import { type ReactNode, useMemo } from "react";
-import { REPO_URL } from "@/constants/branding";
 import {
 	effectiveLocale,
 	type LanguageOption,

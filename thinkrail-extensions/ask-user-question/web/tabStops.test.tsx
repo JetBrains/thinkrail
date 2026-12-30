@@ -1,13 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { ASK_DISCUSS_PROTOCOL_VERSION } from "@thinkrail/contracts";
-import type { ToolInteraction } from "@thinkrail/extension-api/web";
+import type { ToolInteraction } from "@thinkrail/extension-sdk/web";
 import type { AskUserQuestionItem } from "@thinkrail/pi-ask-user-question/core";
-import { localKeys } from "@thinkrail/ui/local-keys";
-import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
+import { localKeys, TooltipProvider } from "../../../scripts/extensionTestHost";
 import { AskUserQuestionCard } from "./AskUserQuestionCard";
 import { CARD_COMMANDS, CARD_SCOPE } from "./keys";
 import { FrameReturn } from "./previews";
+import { ASK_DISCUSS_PROTOCOL_VERSION } from "./protocol";
 import { QuestionBody } from "./QuestionBody";
 import { emptyQState, type QState } from "./state";
 
