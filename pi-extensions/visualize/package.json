@@ -1,6 +1,6 @@
 {
 	"name": "@thinkrail/pi-visualize",
-	"version": "0.3.0",
+	"version": "0.3.1",
 	"description": "A pi extension adding a `visualize` tool: mermaid diagrams and option comparisons, drawn with box characters in the terminal and as rich cards in hosts such as ThinkRail, the agentic IDE built on pi.",
 	"license": "Apache-2.0",
 	"type": "module",
@@ -16,10 +16,10 @@
 	"homepage": "https://thinkrail.ai/?utm_source=pi-package&utm_medium=referral&utm_campaign=pi-visualize&utm_content=homepage",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/JetBrains/thinkrail.git",
+		"url": "git+https://github.com/thinkrail/thinkrail.git",
 		"directory": "pi-extensions/visualize"
 	},
-	"bugs": "https://github.com/JetBrains/thinkrail/issues",
+	"bugs": "https://github.com/thinkrail/thinkrail/issues",
 	"author": "ThinkRail",
 	"files": [
 		"index.ts",
@@ -41,7 +41,7 @@
 		"extensions": [
 			"./index.ts"
 		],
-		"video": "https://github.com/JetBrains/thinkrail/raw/refs/heads/main/.github/readme-assets/pi-packages/visualize.mp4"
+		"video": "https://github.com/thinkrail/thinkrail/raw/refs/heads/main/.github/readme-assets/pi-packages/visualize.mp4"
 	},
 	"scripts": {
 		"typecheck": "tsc --noEmit",

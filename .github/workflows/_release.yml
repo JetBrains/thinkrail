@@ -32,7 +32,7 @@ env:
 
 jobs:
   prepare:
-    if: github.repository == 'JetBrains/thinkrail' && github.ref == 'refs/heads/main'
+    if: github.repository == 'thinkrail/thinkrail' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

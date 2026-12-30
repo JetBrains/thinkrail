@@ -440,7 +440,7 @@ describe("the docs' reference tables", () => {
 describe("the guide's facts about the sample and the SDK", () => {
 	test("links the sample's source folder, which exists", () => {
 		expect(guide.text).toContain(
-			"https://github.com/JetBrains/thinkrail/tree/main/extension-examples/palette",
+			"https://github.com/thinkrail/thinkrail/tree/main/extension-examples/palette",
 		);
 		expect(guide.text).toContain(`npm:${sample.name}`);
 	});

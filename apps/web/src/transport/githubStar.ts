@@ -1,6 +1,6 @@
 import type { GithubStarAsk } from "@thinkrail/contracts";
+import { REPO_URL } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
-import { REPO_URL } from "../constants/branding";
 import type { Toast } from "../store";
 
 const GITHUB_STAR_ASK_MS = 60_000;

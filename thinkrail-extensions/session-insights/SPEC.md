@@ -850,7 +850,14 @@ The first half of *Cost & context*.
   event id, the request diff by call — judged on the scroll
   position and height `useViewport` recorded while the old scroller was attached (an unmounted one reads 0,
   and the browser clamps a kept scroll position once the list shrinks), and scrolled once the new list's
-  rows have laid out (`revealRow`, which retries each frame for about a second). Chart bands are
+  rows have laid out (`revealRow`, which retries each frame for about a second). A reveal still owed gives
+  way to the reader: any scroll the list did not make itself — wheel, scrollbar, a drag on the Gantt —
+  drops it, also one made while the selected event's page was still loading. It used to win, throwing
+  the reader back to the selection on opening the trace, and a reveal left owed that way made the next
+  Density change bring back a selection long scrolled past. The list tells the two apart by position
+  (`ListPosition`, kept with the owed reveal so an effect restart cannot lose it), not by input events,
+  since the Gantt scrolls the tree from script; the browser clamping a list that got shorter is not the
+  reader. Chart bands are
   chart geometry, not density roles: one overview (28 px) and axis (22 px) for the trace, the timeline
   and the context chart (`chartBands.ts`; the timeline's overview was 30).
 - **Simplified again** (user decisions 2026-12-04, after #1557 added coloured counts on every entry point).

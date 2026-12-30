@@ -248,7 +248,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     rejects any range, any catalog drift, and a lockfile graph that resolves `react` or `react-dom` outside
     its one catalog pin (the React pin rationale belongs to [[module-web]]). Every pi
     upgrade also follows [[pi-compatibility]], the architecture-owned registry of host adaptations and
-    their removal gates, and every Electrobun upgrade follows [[electrobun-compatibility]]; detailed rationale stays in the owning module specs. Any other root `overrides`
+    their removal gates; every Electrobun upgrade follows [[electrobun-compatibility]] and every Bun upgrade [[bun-compatibility]]; detailed rationale stays in the owning module specs. Any other root `overrides`
     entry is an exact security pin whose rationale and removal gate live with its owner. Exempt:
     `peerDependencies` (extension packages declare `"*"` on purpose — the host provides the dep) and local
     protocols (`workspace:` / `link:` / `file:`). An exact SemVer prerelease/build suffix is still an exact
@@ -256,7 +256,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     hyphens, without admitting a range.
 
     The root `packageManager` field also pins Bun for development, CI, and CLI compilation; Bun types
-    live in the catalog. Bun `1.4.4` aligns these paths with the desktop runtime, which the desktop
+    live in the catalog. Bun `1.5.0` aligns these paths with the desktop runtime, which the desktop
     config selects through Electrobun's `build.bun.version` (see [[module-desktop]]); a desktop test keeps
     the two pins equal. CI reads the root pin rather than maintaining a second version in workflow YAML.
 
@@ -305,7 +305,7 @@ dependency. This keeps test process drivers outside both launchers and the serve
     proxy to a second site.
 
 15. **Desktop packaging preserves the host/runtime boundary.** Electrobun `2.0.8` explicitly selects
-    the pinned Bun `1.4.4` runtime and embeds the host in that process, not the experimental Cottontail
+    the pinned Bun `1.5.0` runtime and embeds the host in that process, not the experimental Cottontail
     runtime; it never wraps or spawns the CLI. Its exact npm bootstrap pin selects the Hutch build
     toolchain and generated SDK; Bun remains the workspace package manager. The local-host profile's
     window loads the packaged web build from the host's actual loopback port so UI, wire, files, and SPA

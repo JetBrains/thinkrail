@@ -649,7 +649,7 @@ test.if(process.platform === "linux")(
 );
 
 test.if(process.platform === "linux")(
-	"on Linux an outer workspace's start makes a nested one refetch its skill folders as a skill change",
+	"on Linux an outer workspace's start leaves a nested one undisturbed and still hearing skill edits",
 	async () => {
 		const inner = join(worktree, "p", "in");
 		mkdirSync(join(inner, ".claude", "skills", "s"), { recursive: true });
@@ -671,9 +671,11 @@ test.if(process.platform === "linux")(
 		);
 		await ensureWatch("ws2");
 		payloads.length = 0;
-		void ensureWatch("ws1");
+		await ensureWatch("ws1");
+		expect(payloads.filter((p) => p.workspaceId === "ws2")).toEqual([]);
+		writeFileSync(join(inner, ".claude", "skills", "s", "SKILL.md"), "x");
 		await waitFor(() =>
-			payloads.some((p) => p.workspaceId === "ws2" && p.truncated && p.skillChange === "detected"),
+			payloads.some((p) => p.workspaceId === "ws2" && !p.truncated && p.skillChange === "detected"),
 		);
 	},
 );

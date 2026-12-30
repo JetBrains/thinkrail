@@ -1,6 +1,6 @@
 # ThinkRail 中文入门指南
 
-[English README](README.md) · [官网](https://thinkrail.ai/) · [下载发行版](https://github.com/JetBrains/thinkrail/releases) · [贡献指南](CONTRIBUTING.md)
+[English README](README.md) · [官网](https://thinkrail.ai/) · [下载发行版](https://github.com/thinkrail/thinkrail/releases) · [贡献指南](CONTRIBUTING.md)
 
 ThinkRail 是围绕 [pi 编程 agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 构建的开发工具。你可以在同一个界面中与 agent 对话、编辑代码、运行终端命令并检查改动，也可以为不同任务创建独立的 Git 工作树工作区。
 
@@ -12,7 +12,7 @@ ThinkRail 提供桌面应用和命令行启动器，两者使用同一套引擎�
 
 ### 桌面应用
 
-从 [Releases](https://github.com/JetBrains/thinkrail/releases) 下载适合自己系统的 `thinkrail-desktop-*` 文件。
+从 [Releases](https://github.com/thinkrail/thinkrail/releases) 下载适合自己系统的 `thinkrail-desktop-*` 文件。
 
 - **macOS 14 及以上**：Apple Silicon 选择 `thinkrail-desktop-darwin-arm64.dmg`，Intel 选择 `thinkrail-desktop-darwin-x64.dmg`。
 - **Windows x64**：完整解压安装 ZIP，然后在解压目录中运行安装程序。安装程序需要与附带的数据文件放在一起。
@@ -80,10 +80,10 @@ ThinkRail 会读取已有的 pi 配置（`~/.pi/agent`）。如需切换配置�
 
 ## 从源码开发
 
-需要 Bun 1.4.4、Node.js 22.23.4 及以上（进程内的 pi 引擎需要 22.19 及以上，网站构建和类型检查需要 22.23.4 及以上）；使用 agent 还需要已认证的 pi 模型服务。
+需要 Bun 1.5.0、Node.js 22.23.4 及以上（进程内的 pi 引擎需要 22.19 及以上，网站构建和类型检查需要 22.23.4 及以上）；使用 agent 还需要已认证的 pi 模型服务。
 
 ```bash
-git clone https://github.com/JetBrains/thinkrail.git
+git clone https://github.com/thinkrail/thinkrail.git
 cd thinkrail
 bun install
 bun run dev
@@ -97,6 +97,6 @@ bun run dev
 
 ThinkRail 会收集与随机安装 ID 关联的基础使用事件，并始终发送经过限制的错误分类信息。**Settings → Privacy** 中的 **Share additional usage data** 控制额外数据分享；它不关闭基础事件和错误报告。详细收集范围请阅读 [Analytics & privacy](README.md#analytics--privacy)。
 
-使用问题和交流可前往 [Discord](https://thinkrail.ai/discord)，缺陷和功能建议请提交到 [GitHub Issues](https://github.com/JetBrains/thinkrail/issues)。参与贡献前请阅读 [贡献指南](CONTRIBUTING.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+使用问题和交流可前往 [Discord](https://thinkrail.ai/discord)，缺陷和功能建议请提交到 [GitHub Issues](https://github.com/thinkrail/thinkrail/issues)。参与贡献前请阅读 [贡献指南](CONTRIBUTING.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
 
 项目采用 [Apache License 2.0](LICENSE)。

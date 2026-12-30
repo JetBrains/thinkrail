@@ -322,6 +322,9 @@ extensions' own specs unchanged. `resetState` restores that set between tests.
   each extension's classes must have the ordinary build's rules in its order.
 - `unbundled/` holds the specs that make sense only in this mode; the source, binary and desktop runs ignore it
   (`SEPARATE_SUITES`).
+- WebKit tests get 60 s here instead of 30. On a CI runner the longest Insights journeys take about three
+  times as long as in Chromium: 19–33 s of steady progress, so a slow machine ran out of budget on both
+  attempts and dropped a PR from the merge queue twice. Each assertion keeps its own 5 s limit.
 - `THINKRAIL_E2E_STANDALONE_EXTENSIONS=<folder>` reuses a staged set while iterating. Keep it outside the
   repository: inside, a missing dependency would resolve to the workspace's.
 
@@ -1019,7 +1022,8 @@ plain) — none before the hub has read the project (every `findings.count` answ
 to do's count with " · N findings to look at" in their names after, one less right after *Hide*, kept across a reload without
 the hub and, after Insights is switched off and on, from the remembered tally (`remembered: true` on the
 wire), never for a chat without a project; a session's trace, call details (with the trace's `z` zoom leaving plain `F` to hint mode) and
-*Open in chat* landing on the row that holds the call; a failed call folded into a repeat (the command
+*Open in chat* landing on the row that holds the call; a wheel made while the trace's own reveal waits on a
+held frame kept, on opening and across a Density change; a failed call folded into a repeat (the command
 passed, then failed) shown for a search jump to it and for the Errors filter; turn cards and the actor
 timeline; subagent waves, the plan and skill bands and errors as recovery chains (with a
 retry key rebound through `settings.update` acting in the trace and shown in its legend, reset in

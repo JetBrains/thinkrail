@@ -27,7 +27,13 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "../resizab
 import { usePanelRowHeight, useViewport } from "../rowHeight";
 import { ShareBar } from "../ShareBar";
 import { loadRequestDiff } from "../session/api";
-import { densityAnchor, type RowAnchor, revealRow } from "../trace/frame";
+import {
+	densityAnchor,
+	type ListPosition,
+	listPosition,
+	type RowAnchor,
+	revealRow,
+} from "../trace/frame";
 import { useKeyedQuery } from "../useKeyedQuery";
 import { causeText } from "./causes";
 import { CACHE_FILL, CAUSE_LABEL, ROLE_LABEL } from "./look";
@@ -543,28 +549,32 @@ export function RequestDiffView({
 	const rowHeight = usePanelRowHeight();
 	const viewport = useViewport(scroller);
 	const laidOut = useRef(rowHeight);
-	const restore = useRef<{ selected: number; anchor: RowAnchor } | null>(null);
+	const aim = useRef<{ selected: number; anchor: RowAnchor; left: ListPosition } | null>(null);
 	const calls = data.calls.length;
 	useEffect(() => {
 		const before = laidOut.current;
 		laidOut.current = rowHeight;
-		if (before !== rowHeight && restore.current?.selected !== selected) {
+		if (aim.current?.selected !== selected) {
 			const { scrollTop, height } = viewport.current;
-			restore.current = { selected, anchor: densityAnchor(selected, before, scrollTop, height) };
+			aim.current =
+				before === rowHeight
+					? { selected, anchor: { row: selected, align: "center" }, left: listPosition(scroller) }
+					: {
+							selected,
+							anchor: densityAnchor(selected, before, scrollTop, height),
+							left: listPosition(null),
+						};
 		}
 		if (!scroller?.isConnected) return;
-		const owed: RowAnchor =
-			restore.current?.selected === selected
-				? restore.current.anchor
-				: { row: selected, align: "center" };
 		return revealRow({
 			scroller,
 			rows: calls,
-			...owed,
+			...aim.current.anchor,
 			rowHeight,
+			left: aim.current.left,
 			scrollTo: (top) => listRef.current?.scrollTo({ top }),
 			onSettled: () => {
-				restore.current = null;
+				aim.current = null;
 			},
 		});
 	}, [calls, rowHeight, scroller, selected, viewport]);
