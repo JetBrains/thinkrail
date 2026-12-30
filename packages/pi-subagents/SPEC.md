@@ -36,7 +36,9 @@ choice was settled: the decision log below.
 - `createSubagentsExtension(options?)` — the compatible runner-scoped extension factory. Options include
   `service?`, `delegationRoot?`, `scope?`, `isEnabled?`, `isAgentEnabled?(name)`, `canDeliverCompletion?`,
   and `availableModels?(ctx)` (optional host model-list projection for `Agent` model resolution; absent
-  reads `ctx.modelRegistry.getAvailable()`).
+  reads `ctx.modelRegistry.getAvailable()`). The mapping also reads the unfiltered
+  `ctx.modelRegistry.getAvailable()` so it can tell a model the projection removed from one the registry
+  never offered.
 - `createSubagents(options: SubagentsExtensionOptions & { service: DelegationService })` — an explicitly
   retained, portable parent owner exposing only `extension`, `flushCompletions({ atTurnEnd? })` and
   synchronous `dispose()`. Its injected service remains embedder-owned. One immutable parent identity is established
@@ -149,8 +151,9 @@ review and thread semantics stay outside this portable role.
 The effective reference follows definition pin → invocation model → parent inheritance. A pin discards
 the invocation reference, including its thinking suffix, without resolving it. Both sources share one
 resolver over the session's available models; no provider substitution or custom model synthesis is
-permitted. An unavailable invocation selection inherits the parent model (keeping a valid thinking
-suffix) and records the substitution in `SpawnMapping.modelFallback`; a malformed suffix, an ambiguous
+permitted. An invocation selection the registry never offered inherits the parent model (keeping a
+valid thinking suffix) and records the substitution in `SpawnMapping.modelFallback`; a model the
+registry does offer while the session's model list omits it, a malformed suffix, an ambiguous
 selection and any unavailable pin still fail loud.
 
 Resolution tiers, the first with any candidate deciding (never falling through to a looser one):
@@ -187,10 +190,11 @@ resolve under the same rules, with no recursive stripping. Unknown suffixes rema
 references, with a syntax hint rather than silent default thinking. Missing and ambiguous selections
 have distinct diagnostics. An ambiguous selection lists its first 20 survivors (newest per family)
 as `provider/id` and asks for a retry with one of them, so a caller can recover or ask the user
-without guessing. An unavailable invocation selection with no suffix or a valid thinking suffix never
-reaches a diagnostic: the child inherits the parent's model and the Agent result names the
-substitution, so the caller learns its reference was stale. A missing pin lists the first 20 available
-`provider/id` refs. The exported
+without guessing. An invocation selection the registry cannot offer, with no suffix or a valid
+thinking suffix, never reaches a diagnostic: the child inherits the parent's model and the Agent
+result names the substitution, so the caller learns its reference was stale; one the session's model
+list omits while the registry offers it keeps the missing-selection diagnostic. A missing pin lists
+the first 20 available `provider/id` refs. The exported
 `resolveModelRef` remains identity-only and does not interpret suffixes.
 
 Thinking precedence is explicit definition `thinking` → suffix on the winning (or parent-fallback)
@@ -293,10 +297,10 @@ commit/CI gate.
    by full ref or informal name (The mapping above).
    A definition pin silently wins over a supplied call value (user-settled) rather than failing or
    becoming overrideable; the tool's available-agent list exposes that pin so precedence is visible.
-   An unavailable invocation reference inherits the parent's model and the result names the
-   substitution, because stale ids come from the parent's recollection while a failed delegation burns
-   a whole round trip. Pins and ambiguous names stay loud: both are deliberate choices a silent
-   substitution would hide.
+   An invocation reference the registry never offered inherits the parent's model and the result
+   names the substitution, because stale ids come from the parent's recollection while a failed
+   delegation burns a whole round trip. Pins, ambiguous names and a model the host's model-list
+   projection hides stay loud: each is a deliberate choice a silent substitution would hide.
    Definition discovery is snapshotted per parent model turn, preventing a live edit from splitting
    the advertised pin from the execution closure. With neither source set, the core preserves
    parent-model inheritance.

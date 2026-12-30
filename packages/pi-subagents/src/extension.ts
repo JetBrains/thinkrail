@@ -356,6 +356,7 @@ ${known}`,
 						availableModels: options.availableModels
 							? options.availableModels(ctx)
 							: ctx.modelRegistry.getAvailable(),
+						registryModels: ctx.modelRegistry.getAvailable(),
 						...(params.model !== undefined ? { model: params.model } : {}),
 					});
 					const fallback = mapping.modelFallback;

@@ -525,6 +525,22 @@ test("an unavailable per-call model inherits the parent and records the fallback
 	).toBeUndefined();
 });
 
+test("a model the registry offers but the session list projects away still throws loud", () => {
+	const registryModels = [...AVAILABLE, { provider: "excluded", id: "only-there" }];
+	const base = { cwd: "/tmp/x", availableModels: AVAILABLE, registryModels };
+	expect(() => toSpawnMapping(definition(), { ...base, model: "excluded/only-there" })).toThrow(
+		'Agent "scout" requests model "excluded/only-there", which is not available in this session. Available models: anthropic/claude-opus-4-5, anthropic/claude-haiku-4-5, openai/gpt-5. Leave model out to use the parent\'s model.',
+	);
+	expect(() =>
+		toSpawnMapping(definition(), { ...base, model: "excluded/only-there:high" }),
+	).toThrow(
+		'Agent "scout" requests model "excluded/only-there:high" (base "excluded/only-there"), which is not available in this session',
+	);
+	const unknown = toSpawnMapping(definition(), { ...base, model: "elsewhere/never" });
+	expect(unknown.session.model).toBeUndefined();
+	expect(unknown.modelFallback).toEqual({ requested: "elsewhere/never" });
+});
+
 test("an ambiguous per-call model still throws loud", () => {
 	expect(() =>
 		toSpawnMapping(definition(), {

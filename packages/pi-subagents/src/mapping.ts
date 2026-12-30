@@ -196,6 +196,7 @@ export function toSpawnMapping(
 	options: {
 		cwd: string;
 		availableModels: readonly Pick<Model<string>, "provider" | "id">[];
+		registryModels?: readonly Pick<Model<string>, "provider" | "id">[];
 		model?: string;
 	},
 ): SpawnMapping {
@@ -222,11 +223,14 @@ export function toSpawnMapping(
 		}
 		if ("reason" in match) {
 			const selection = definition.model !== undefined ? "pins" : "requests";
-			// An unavailable invocation model inherits the parent; ambiguity, a malformed suffix or any pin fails loud.
+			const offered = matchModelRef(lookupRef, options.registryModels ?? options.availableModels);
+			// Only a reference the registry never offers inherits the parent; projected-away, ambiguous, malformed or pinned fail loud.
 			if (
 				selection === "requests" &&
 				match.reason === "missing" &&
-				(colon < 0 || suffixIsThinking)
+				(colon < 0 || suffixIsThinking) &&
+				"reason" in offered &&
+				offered.reason === "missing"
 			) {
 				modelFallback = { requested: modelRef };
 			} else {
