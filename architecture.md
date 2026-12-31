@@ -148,8 +148,12 @@ dependency. This keeps test process drivers outside both launchers and the serve
 7. **Auth is external.** Tailscale ACLs / device identity are the auth; the app carries an `owner` field,
    not a login UI. The host sends no CORS headers, and each of its two HTTP write routes requires a
    non-simple request header — `PUT /fonts/<file>` `X-ThinkRail-Request: font-upload`, `PUT /attachments/<name>`
-   `X-ThinkRail-Request: attachment-upload` — so a website the user visits cannot write through them
-   ([[submodule-server-host]]).
+   `X-ThinkRail-Request: attachment-upload` — so a website the user visits cannot write through them.
+   Browsers reach the host only by a name it trusts and only from its own origin: every route answers
+   403 to a `Host` that is not loopback, an IP literal, the bind host, a Tailscale `*.ts.net` name or a
+   `THINKRAIL_ALLOWED_HOSTS` entry (DNS rebinding), and a WebSocket upgrade whose `Origin` is present but
+   not that `Host` — `null` included — is refused too (cross-site hijacking). Non-browser clients send no
+   `Origin` and stay unaffected; the wire still carries no token or account ([[submodule-server-host]]).
 8. **Hydrate-then-stream (every client reconstructs domain state from the host).** A client never relies on
    having *witnessed* events to know domain state—on connect it **reads** current state, then **subscribes**
    to live deltas. The host exposes `project.list` / `workspace.list` / **`session.list`** /
