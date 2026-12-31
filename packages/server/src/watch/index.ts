@@ -3,6 +3,7 @@ export {
 	notifyWorkspacePathsChanged,
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
+	setSkillBaselineResolver,
 	setSkillPathClassifier,
 	setWatchPublisher,
 	setWatchStartedPublisher,

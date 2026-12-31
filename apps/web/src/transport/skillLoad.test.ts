@@ -116,13 +116,14 @@ test("a prewarm-started preparation never becomes a real load's baseline: the fi
 		resolveReal = resolve;
 	});
 	const watchCalls: boolean[] = [];
+	const fallbacks: WorkspaceFsChangedPayload[] = [];
 	const requests = createSkillLoadRequests({
 		watchReady: (_workspaceId, prewarm) => {
 			watchCalls.push(prewarm);
 			if (watchCalls.length > 2) return Promise.resolve({ startupNudge: false });
 			return prewarm ? prewarmReady : realReady;
 		},
-		noteFsChanged: () => {},
+		noteFsChanged: (payload) => fallbacks.push(payload),
 		workspaceTick: () => 3,
 		createSession: async () => ({ sessionId: "created", model: null, thinkingLevel: "medium" }),
 		getSessionMessages: async ({ sessionId, workspaceId }) => ({
@@ -152,7 +153,7 @@ test("a prewarm-started preparation never becomes a real load's baseline: the fi
 	const prewarmingDuringReal = requests.prewarmWorkspaceSkillLoad("ws1");
 	expect(watchCalls).toEqual([true, false]);
 
-	resolvePrewarm({ startupNudge: true });
+	resolvePrewarm({ startupNudge: true, skillChange: "none" });
 	resolveReal({ startupNudge: false });
 	const [created] = await Promise.all([
 		creating,
@@ -161,6 +162,7 @@ test("a prewarm-started preparation never becomes a real load's baseline: the fi
 		prewarmingDuringReal,
 	]);
 	expect(created.syncedTick).toBe(3);
+	expect(fallbacks.map(({ skillChange }) => skillChange)).toEqual(["none"]);
 
 	await requests.prewarmWorkspaceSkillLoad("ws1");
 	expect(watchCalls).toEqual([true, false, true]);

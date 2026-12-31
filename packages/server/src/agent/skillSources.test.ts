@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, it } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { WorkspaceSkillChange } from "@thinkrail/contracts";
 import {
 	discoverCompatibilitySkillSources,
 	isProjectSkillPath,
 	mayHoldProjectSkills,
+	projectSkillBaseline,
 } from "./skillSources";
 
 const temporaryRoots: string[] = [];
@@ -177,4 +187,72 @@ describe("discoverCompatibilitySkillSources", () => {
 			deduplicated.find((source) => source.path === join(sharedConfig, "skills"))?.provider,
 		).toBe("claude");
 	});
+});
+
+describe("projectSkillBaseline", () => {
+	const skill = (root: string) => join(root, ".claude/skills/review/SKILL.md");
+	const file = (path: string) => {
+		directory(join(path, ".."));
+		writeFileSync(path, "x");
+		return path;
+	};
+	const rm = { recursive: true };
+	const moveAndBack = (path: string) => {
+		renameSync(path, `${path}.bak`);
+		renameSync(`${path}.bak`, path);
+	};
+	const point = (root: string, target: string) => {
+		rmSync(join(root, "current"), { force: true });
+		symlinkSync(target, join(root, "current"));
+	};
+	const settled = async (root: string) => {
+		await Bun.sleep(2_100);
+		return projectSkillBaseline(root);
+	};
+
+	it("tells an untouched project from one whose skills changed in any way a chat could have read", async () => {
+		const cases: [string, (root: string) => void, WorkspaceSkillChange][] = [
+			["nothing", () => {}, "none"],
+			["an ignore file", (root) => file(join(root, "gone/.gitignore")), "detected"],
+			["a file swapped out and put back", (root) => moveAndBack(skill(root)), "detected"],
+			["a removed skills folder", (root) => rmSync(join(root, ".claude"), rm), "detected"],
+			["a removed link target", (root) => rmSync(join(root, "v1/guide.md")), "unknown"],
+			["a link on the way repointed", (root) => point(root, "v2/docs"), "unknown"],
+			["a lock beside the settings", (root) => rmSync(file(join(root, ".pi/lock"))), "none"],
+			["a loaded folder gone", (root) => rmSync(join(root, "gone"), rm), "detected"],
+			["a parent moved out and back", (root) => moveAndBack(join(root, ".claude")), "unknown"],
+		];
+		const results = await Promise.all(
+			cases.map(async ([name, change]) => {
+				const root = temporaryRoot();
+				const future = new Date(Date.now() + 86_400_000);
+				utimesSync(file(skill(root)), future, future);
+				for (const version of ["v1", "v2"]) file(join(root, version, "docs/x"));
+				for (const path of ["v1/guide.md", "gone/SKILL.md", "gone/.gitignore"])
+					file(join(root, path));
+				point(root, "v1/docs");
+				symlinkSync("../../current/../guide.md", join(root, ".claude/skills/linked.md"));
+				symlinkSync("nowhere", join(root, ".claude/skills/dangling"));
+				const check = await settled(root);
+				change(root);
+				return [name, await check([join(root, "gone")])];
+			}),
+		);
+		expect(results).toEqual(cases.map(([name, , expected]) => [name, expected]));
+	}, 20_000);
+
+	it("throws when a skill folder can't be read", async () => {
+		const root = temporaryRoot();
+		symlinkSync("skills", join(directory(join(root, ".pi")), "skills"));
+		await expect(projectSkillBaseline(root)([])).rejects.toThrow("ELOOP");
+	});
+
+	it("answers unknown instead of reading a very large skill folder", async () => {
+		const root = temporaryRoot();
+		const skills = directory(join(root, ".pi/skills"));
+		for (let index = 0; index <= 5_000; index++) writeFileSync(join(skills, `${index}.md`), "");
+		expect(await (await settled(root))([])).toBe("unknown");
+		const loaded = Array.from({ length: 5_001 }, (_, index) => join(root, `${index}`));
+		expect(await projectSkillBaseline(temporaryRoot())(loaded)).toBe("unknown");
+	}, 20_000);
 });

@@ -1675,7 +1675,12 @@ re-opened transcripts provider-valid.
   `isProjectSkillPath(relativePath)` (watch-classification predicate) / `PROJECT_SKILL_ROOTS` (the
   repo-relative `.<alias>/skills` roots that predicate matches, the list the host's base-ref preview extracts) /
   `mayHoldProjectSkills(relativePath)` (the folders a project skill can sit in: an alias folder like
-  `.claude` and its `skills/` tree without dot-folders, which pi never scans);
+  `.claude` and its `skills/` tree without dot-folders, which pi never scans) /
+  `projectSkillBaseline(worktreePath)` (marks the present moment and returns an async check, bounded in entries
+  and time, whether those roots or the given loaded skills changed since; it goes by file and folder times
+  on them and on the way to them, compared with the host's clock) / `loadedProjectSkills(workspaceId)`
+  (waits a second for chats still reading theirs, else null) /
+  `hasLoadedSession(workspaceId)` (true while a chat of the workspace is loaded or loading);
   `reloadSessionResources(sessionId)` (active-chat reload; throws while the reload gate is blocked) +
   `requestSessionReload(sessionId)` (the deferring variant: `"reloaded"` now or `"deferred"` until the gate
   opens — settlement, the release of an admitted prompt, or a compaction's end; requests coalesce); the **`setSkillAdmissionResolver`** seam (host

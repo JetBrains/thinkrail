@@ -50,15 +50,18 @@ import {
 	HOST_INLINE_FACTORIES,
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
+	hasLoadedSession,
 	initializeSessionStates,
 	isProjectSkillPath,
 	liveSessionIdsOf,
+	loadedProjectSkills,
 	mayHoldProjectSkills,
 	mcpPolicyOf,
 	piNpmCommand,
 	piTrustsProjectPath,
 	primeProjectPiSettings,
 	primeUserPiSettings,
+	projectSkillBaseline,
 	publishPiPackagesChanged,
 	reconcileMcpSessions,
 	refreshAgentReviewTool,
@@ -183,6 +186,7 @@ import {
 	ensureWatch,
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
+	setSkillBaselineResolver,
 	setSkillPathClassifier,
 	setWatchPublisher,
 	setWatchStartedPublisher,
@@ -1061,6 +1065,15 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	void initSpeech().catch((err) => log.warn("voice input state could not be read", err));
 	setWatchPublisher(publishFsChanged);
 	setSkillPathClassifier(isProjectSkillPath);
+	setSkillBaselineResolver((workspaceId, worktreePath) => {
+		if (hasLoadedSession(workspaceId)) return null;
+		const skillChange = projectSkillBaseline(worktreePath);
+		return async () => {
+			if (!hasLoadedSession(workspaceId)) return "none";
+			const loaded = await loadedProjectSkills(workspaceId);
+			return loaded ? skillChange(loaded) : "unknown";
+		};
+	});
 	setIgnoredPathsResolver((worktreePath, paths) =>
 		ignoredPaths(
 			worktreePath,
@@ -1403,6 +1416,7 @@ function restoreSeamDefaults(): void {
 	setSpeechPublisher(null);
 	setWatchPublisher(null);
 	setSkillPathClassifier(null);
+	setSkillBaselineResolver(null);
 	setIgnoredPathsResolver(null);
 	setFsNudgePublisher(null);
 	setWatchStartedPublisher(null);

@@ -1187,9 +1187,10 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   updated `Workspace`, v79) / **`workspace.setDiffBase`** (re-point the diff target,
   `null` clears it back to the creation base — echoes the updated `Workspace` **and** broadcasts
   `workspace.updated`, so every client converges on the push) / **`workspace.watchReady`** (await the
-  fresh watcher's conservative startup nudge before a skill-loading client captures its freshness baseline;
+  fresh watcher's startup nudge before a skill-loading client captures its freshness baseline;
   `{ startupNudge }` is true unless the watcher was already known ready, so a replayed response can supply
   the client's conservative fallback when the event push was lost or startup failed; an optional
+  `skillChange` beside it repeats the nudge's skill evidence (absent = `unknown`); an optional
   `prewarm: true` marks the started watcher as prewarm-only — the host keeps those in a globally bounded,
   evictable pool and any real preflight/read promotes them out of it, see the server `watch` SPEC) / **`git.status`** +
   **`git.diffFile`** (whose two sides ride with `ResourceMeta` and whose `originalOid` freezes the range's
@@ -1367,7 +1368,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   worktree-relative deduped paths, capped — `truncated` means the generic path list is incomplete and must
   be treated as a wildcard; `skillChange: "none" | "detected" | "unknown"` is an **independent semantic
   fact**, accumulated before that cap, so a concrete non-skill overflow stays `none`, a skill path omitted
-  after the cap stays `detected`, and only a pathless platform/startup uncertainty is `unknown`; a pathless
+  after the cap stays `detected`, and only a pathless platform/startup uncertainty is `unknown` (a startup
+  before any chat loaded its skills is `none`, unless they changed meanwhile or that can't be told); a pathless
   non-truncated/`none` frame is a whole-workspace invalidation such as repo-metadata drift); an
   **invalidation nudge, not data**: clients re-read via the existing read methods, so a duplicate/replayed
   frame is harmless.

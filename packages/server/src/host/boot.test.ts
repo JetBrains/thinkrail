@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
@@ -24,6 +25,7 @@ import {
 	resetAnalyticsForTests,
 } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
+import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { logger } from "../log";
 import { resetConfigCache, updateConfig } from "../settings";
 import { type BootedHost, bootHost } from "./boot";
@@ -49,6 +51,7 @@ interface SocketFrame {
 	data?: unknown;
 	id?: string;
 	ok?: boolean;
+	result?: unknown;
 }
 
 interface SocketCollector {
@@ -576,6 +579,62 @@ test("welcome omits closed projects whose folders are gone", async () => {
 	]);
 	expect(welcome.projects.filter((project) => project.kind === "chats")).toHaveLength(1);
 	expect(welcome.recentProjects?.map((project) => project.id)).toEqual(["open", "kept"]);
+});
+
+test("a watcher's startup checks the skills only for chats that loaded them after it started", async () => {
+	const dir = process.env.THINKRAIL_DATA_DIR;
+	if (!dir) throw new Error("missing fixture data directory");
+	const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+	try {
+		const home = await realpath(dir);
+		const workspaces = ["no-chat", "watched-first", "loaded-first"].map((id) => {
+			const worktreePath = join(home, id);
+			for (const name of [".git", ".pi"]) mkdirSync(join(worktreePath, name), { recursive: true });
+			writeFileSync(join(worktreePath, ".pi/settings.json"), '{ "skills": ["../tools"] }');
+			return { id, projectId: "p", name: id, branch: "main", worktreePath, baseBranch: "main" };
+		});
+		const project = { id: "p", name: "p", path: join(dir, "no-chat"), piResourceTrust: "granted" };
+		writeFileSync(join(dir, "projects.json"), JSON.stringify([project]));
+		writeFileSync(join(dir, "workspaces.json"), JSON.stringify(workspaces));
+		const b = await boot({ port: grabFreePort(), host: "localhost", portMode: "exact" });
+		const collector = await collectSocket(b.port, "startup");
+		const request = (id: string, method: string, params: object) => {
+			collector.socket.send(JSON.stringify({ id, method, params }));
+			return collector.waitForFrame((frame) => frame.id === id);
+		};
+		const results = await Promise.all(
+			workspaces.map(async ({ id: workspaceId, worktreePath }) => {
+				const { id: sessionId } = writeFixtureSession(
+					defaultSessionDirFor(join(dir, "agent"), worktreePath),
+					{ cwd: worktreePath, messages: [{ role: "user", text: "hello", timestamp: 1 }] },
+				);
+				const load = () =>
+					request(`l-${workspaceId}`, "session.getMessages", { workspaceId, sessionId });
+				const watch = () => request(`w-${workspaceId}`, "workspace.watchReady", { workspaceId });
+				if (workspaceId === "loaded-first") {
+					expect((await load()).ok).toBe(true);
+					return (await watch()).result;
+				}
+				// Fresh enough to count as changed. Only the chat itself knows of the one in tools.
+				const noChat = workspaceId === "no-chat";
+				const skill = join(worktreePath, noChat ? ".claude/skills/demo" : "tools/demo");
+				mkdirSync(skill, { recursive: true });
+				writeFileSync(join(skill, "SKILL.md"), "---\nname: demo\ndescription: demo\n---\n");
+				if (noChat) return (await watch()).result;
+				return (await Promise.all([watch(), load()]))[0].result;
+			}),
+		);
+		expect(results).toEqual([
+			{ startupNudge: true, skillChange: "none" },
+			{ startupNudge: true, skillChange: "detected" },
+			{ startupNudge: true },
+		]);
+		collector.socket.close();
+	} finally {
+		if (savedAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+	}
 });
 
 test.if(process.platform === "linux")(

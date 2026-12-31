@@ -802,9 +802,10 @@ components. The **Skills-reload badge** rides the same tick without a separate s
   a concrete project-skill path, `unknown` for a genuinely pathless uncertainty, `none` for concrete
   non-skill churn). It is independent of the capped generic `paths`/`truncated` pair, so a large build cannot
   masquerade as a skill change and a skill event after the path cap is not lost; it stays *accumulated* so a
-  later non-skill batch never clears it. A fresh watcher's synthetic startup nudge remains conservative
-  `unknown`. Transport's centralized skill-load preparation awaits `workspace.watchReady`, folds a duplicate
-  unknown fallback unless the watcher was already known ready (the event push may have died during
+  later non-skill batch never clears it. A fresh watcher's synthetic startup nudge is `none` unless a
+  chat had loaded its skills before the watcher started (then `unknown`) or a skill changed while it
+  started (then `detected`; `unknown` when that can't be told), so a chat restored after an app start is not flagged by the start alone. Transport's centralized skill-load preparation awaits `workspace.watchReady`, folds a
+  duplicate of that nudge unless the watcher was already known ready (the event push may have died during
   reconnect), then captures the load's baseline tick. The newly loaded session stays clean; a real skill
   frame after readiness remains newer than the baseline. Each chat records
   **`skillsSyncedTickBySession: Record<sessionId, tick>`** = the tick it loaded skills at.

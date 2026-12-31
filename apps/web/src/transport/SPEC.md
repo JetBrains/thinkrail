@@ -130,7 +130,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `FRAME_TOO_LARGE` that this side names itself, and an unnamed host error with a plain `Error`, so *having*
   a code is exactly how a caller tells "this specific failure" from "the read failed"); `skillLoad.ts` (the one app-integration coordinator for session
   resource loads: single-flight `workspace.watchReady` per workspace; unless the watcher was already known
-  ready, fold the conservative `skillChange: "unknown"` wildcard locally as a replay-safe fallback; capture
+  ready, fold its wildcard locally as a replay-safe fallback, with the `skillChange` the result carries
+  (absent = `unknown`); capture
   the store tick only afterward. Its narrow `prewarmWorkspaceSkillLoad` entry lets a workspace navigator start
   that same preparation before selection without duplicating readiness/fallback policy; failures remain
   retryable by the eventual load. A prewarm preparation is flagged on the wire (`prewarm: true` — the host

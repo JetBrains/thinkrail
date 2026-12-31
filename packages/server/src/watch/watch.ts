@@ -30,6 +30,8 @@ const SKIPPED_SUBMODULE_DIRS = new Set(["objects", "logs", "lfs", "hooks"]);
 
 type WatchPublisher = (payload: WorkspaceFsChangedPayload) => void;
 type SkillPathClassifier = (relativePath: string) => boolean;
+type SkillCheck = () => Promise<WorkspaceSkillChange>;
+type SkillBaselineResolver = (workspaceId: string, worktreePath: string) => SkillCheck | null;
 type RepoMetaPublisher = (workspaceId: string) => void;
 type WatchStartedPublisher = (workspaceId: string) => void;
 type IgnoredPathsResolver = (
@@ -46,6 +48,7 @@ let publish: WatchPublisher | null = null;
 let publishRepoMeta: RepoMetaPublisher | null = null;
 let publishWatchStarted: WatchStartedPublisher | null = null;
 let isSkillPath: SkillPathClassifier | null = null;
+let resolveSkillBaseline: SkillBaselineResolver | null = null;
 let resolveIgnoredPaths: IgnoredPathsResolver | null = null;
 
 export function setWatchPublisher(publisher: WatchPublisher | null): void {
@@ -54,6 +57,10 @@ export function setWatchPublisher(publisher: WatchPublisher | null): void {
 
 export function setSkillPathClassifier(classifier: SkillPathClassifier | null): void {
 	isSkillPath = classifier;
+}
+
+export function setSkillBaselineResolver(resolver: SkillBaselineResolver | null): void {
+	resolveSkillBaseline = resolver;
 }
 
 export function setRepoMetaPublisher(publisher: RepoMetaPublisher | null): void {
@@ -369,16 +376,25 @@ function failWatch(workspaceId: string, rootPath: string, rootIno: number, error
 	retries.set(workspaceId, { rootPath, rootIno, delayMs, retryAt: Date.now() + delayMs });
 }
 
-function settleReady(entry: WatchEntry): void {
+function settleReady(entry: WatchEntry, result = STARTUP_NUDGE): void {
 	if (entry.readySettled) return;
 	entry.readySettled = true;
-	entry.resolveReady(STARTUP_NUDGE);
+	entry.resolveReady(result);
 }
 
 function evictExcessPrewarmOnlyWatches(): void {
 	const prewarmOnlyIds = [...entries].filter(([, e]) => e.prewarmOnly).map(([id]) => id);
 	const excess = prewarmOnlyIds.length - MAX_PREWARM_ONLY_WATCHES;
 	for (const id of prewarmOnlyIds.slice(0, Math.max(0, excess))) stopWatch(id);
+}
+
+async function checkedSkillChange(checkSkills: SkillCheck): Promise<WorkspaceSkillChange> {
+	try {
+		return await checkSkills();
+	} catch (error) {
+		log.warn("could not check the skills of a starting workspace", error);
+		return "unknown";
+	}
 }
 
 export function ensureWatch(
@@ -418,6 +434,8 @@ export function ensureWatch(
 		else if (Date.now() < retry.retryAt) return startupFallback;
 	}
 
+	const checkSkills = resolveSkillBaseline?.(workspaceId, ws.worktreePath);
+	let seenAtStartup: WorkspaceSkillChange = "none";
 	const coalescer = createCoalescer({
 		quietMs: QUIET_MS,
 		maxWaitMs: MAX_WAIT_MS,
@@ -436,7 +454,9 @@ export function ensureWatch(
 			if (rel === null || (isRepoMetaPath(rel) && isGitMetaChange(ws.worktreePath, rel)))
 				scheduleRepoMeta(workspaceId, watcher);
 			if (rel !== null && isIgnoredPath(rel)) return;
-			coalescer.add(rel, rel === null ? "unknown" : skillChangeOf(rel));
+			const skillChange = rel === null ? "unknown" : skillChangeOf(rel);
+			if (skillChange === "detected" || seenAtStartup === "none") seenAtStartup = skillChange;
+			coalescer.add(rel, skillChange);
 		};
 		const onError = (error: unknown) => {
 			if (entries.get(workspaceId)?.watcher !== watcher) return;
@@ -475,13 +495,20 @@ export function ensureWatch(
 		void watcher.ready.then(() => {
 			if (entries.get(workspaceId) !== entry) return;
 			retries.delete(workspaceId);
-			entry.nudgeTimer = setTimeout(() => {
+			entry.nudgeTimer = setTimeout(async () => {
 				if (entries.get(workspaceId) !== entry) return;
 				entry.nudgeTimer = null;
+				let skillChange: WorkspaceSkillChange = "unknown";
+				if (checkSkills && seenAtStartup === "none") {
+					skillChange = await checkedSkillChange(checkSkills);
+					if (entries.get(workspaceId) !== entry) return;
+				}
+				if (seenAtStartup !== "none") skillChange = seenAtStartup;
 				deliver("fsChanged", workspaceId, () =>
-					publish?.({ workspaceId, paths: [], truncated: true, skillChange: "unknown" }),
+					publish?.({ workspaceId, paths: [], truncated: true, skillChange }),
 				);
-				settleReady(entry);
+				const nudge = { startupNudge: true, skillChange };
+				settleReady(entry, skillChange === "unknown" ? STARTUP_NUDGE : nudge);
 			}, STARTUP_NUDGE_MS);
 		});
 		const gitDir = resolveExternalGitDir(ws.worktreePath);

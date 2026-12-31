@@ -18,6 +18,7 @@ import {
 	notifyWorkspacePathsChanged,
 	setIgnoredPathsResolver,
 	setRepoMetaPublisher,
+	setSkillBaselineResolver,
 	setSkillPathClassifier,
 	setWatchPublisher,
 	setWatchStartedPublisher,
@@ -190,6 +191,7 @@ beforeEach(() => {
 afterEach(() => {
 	stopAllWatches();
 	setWatchPublisher(null);
+	setSkillBaselineResolver(null);
 	setRepoMetaPublisher(null);
 	setWatchStartedPublisher(null);
 	setSkillPathClassifier(null);
@@ -736,6 +738,37 @@ test("a fresh watcher shares readiness, publishes its wildcard first, then repor
 	expect(await ensureWatch("ws1")).toEqual({ startupNudge: false });
 	await sleep(300);
 	expect(payloads).toHaveLength(1);
+});
+
+test("the startup nudge and its replay say what happened to the skills while the watcher started", async () => {
+	const skillChanges = () => payloads.map((payload) => payload.skillChange);
+	let onDisk: WorkspaceSkillChange = "none";
+	setSkillBaselineResolver(() => async () => onDisk);
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true, skillChange: "none" });
+	expect(skillChanges()).toEqual(["none"]);
+
+	stopWatch("ws1");
+	const lostEvent = ensureWatch("ws1");
+	onDisk = "detected";
+	expect(await lostEvent).toEqual({ startupNudge: true, skillChange: "detected" });
+	expect(skillChanges()).toEqual(["none", "detected"]);
+
+	stopWatch("ws1");
+	setSkillBaselineResolver(() => null);
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
+
+	stopWatch("ws1");
+	setSkillBaselineResolver(() => () => Promise.reject(new Error("unreadable")));
+	expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
+});
+
+test("a skill event seen before readiness stays in the answer a reconnecting client replays", async () => {
+	setSkillBaselineResolver(() => async () => "none");
+	const ready = ensureWatch("ws1");
+	await Bun.sleep(100);
+	mkdirSync(join(worktree, ".claude", "skills", "demo"), { recursive: true });
+	writeFileSync(join(worktree, ".claude", "skills", "demo", "SKILL.md"), "demo\n");
+	expect(await ready).toEqual({ startupNudge: true, skillChange: "detected" });
 });
 
 test("stopping before readiness settles callers conservatively without a late publish", async () => {
