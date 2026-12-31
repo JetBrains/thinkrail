@@ -474,10 +474,6 @@ export function setProjectGroupEnabled(id: string, group: string, enabled: boole
 	return project;
 }
 
-export function isProjectTrusted(id: string): boolean {
-	return getProjects().find((p) => p.id === id)?.trusted === true;
-}
-
 function inspectResolvedProjectPath(path: string): ProjectPathStatus {
 	let stat: ReturnType<typeof statSync>;
 	try {

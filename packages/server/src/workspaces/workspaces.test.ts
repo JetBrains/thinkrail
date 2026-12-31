@@ -33,7 +33,6 @@ import {
 	reclaimWorktree,
 	recordWorkspaceActivity,
 	recordWorkspaceHead,
-	removeWorkspace,
 	renameWorkspace,
 	seedWorkspaceHead,
 	settleWorkspace,
@@ -152,7 +151,8 @@ test("changing the worktree directory never moves or deletes existing worktrees"
 	expect((await worktrees()).map((ws) => ws.worktreePath).sort()).toEqual(
 		[a, b, c].map((ws) => ws.worktreePath).sort(),
 	);
-	await removeWorkspace(b.id);
+	forgetWorkspace(b.id);
+	await reclaimWorktree(b);
 	expect(existsSync(b.worktreePath)).toBe(false);
 	expect(readFileSync(join(a.worktreePath, "work.txt"), "utf8")).toBe("uncommitted\n");
 	expect(existsSync(join(c.worktreePath, "README.md"))).toBe(true);
@@ -442,7 +442,8 @@ test("openExistingWorktree adopts idempotently and removal never reclaims the ch
 		"An existing worktree cannot be renamed by ThinkRail",
 	);
 
-	await removeWorkspace(workspace.id);
+	forgetWorkspace(workspace.id);
+	await reclaimWorktree(workspace);
 	expect(listWorkspaceRecords("p1").some((candidate) => candidate.id === workspace.id)).toBe(false);
 	expect(readFileSync(join(external, "uncommitted.txt"), "utf8")).toBe("keep untracked\n");
 	expectCheckoutUnchanged();
@@ -1433,17 +1434,19 @@ test("membership mutations emit lifecycle events through the injected publisher"
 test("a null publisher makes lifecycle emits silent no-ops", async () => {
 	setWorkspacePublisher(null);
 	const ws = await createWorkspace("p1");
-	await expect(removeWorkspace(ws.id)).resolves.toBeUndefined();
+	forgetWorkspace(ws.id);
+	await reclaimWorktree(ws);
 	expect(await worktrees()).toHaveLength(0);
 });
 
-test("removeWorkspace cleans up even when the worktree dir is already gone", async () => {
+test("reclaimWorktree cleans up even when the worktree dir is already gone", async () => {
 	const ws = await createWorkspace("p1");
 	expect(await worktrees()).toHaveLength(1);
 
 	rmSync(ws.worktreePath, { recursive: true, force: true });
 
-	await expect(removeWorkspace(ws.id)).resolves.toBeUndefined();
+	forgetWorkspace(ws.id);
+	await reclaimWorktree(ws);
 	expect(await worktrees()).toHaveLength(0);
 
 	const list = Bun.spawnSync(["git", "-C", repo, "worktree", "list"], { stdout: "pipe" });
@@ -1720,7 +1723,6 @@ test("the Default workspace is non-removable and non-renamable — loud server-s
 	if (!def) throw new Error("expected the ensured Default workspace");
 
 	expect(() => forgetWorkspace(def.id)).toThrow("The Default workspace cannot be removed");
-	await expect(removeWorkspace(def.id)).rejects.toThrow("The Default workspace cannot be removed");
 	expect(() => renameWorkspace(def.id, "anything")).toThrow(
 		"The Default workspace cannot be renamed",
 	);

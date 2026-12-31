@@ -48,7 +48,6 @@ import {
 	listSkillCommands,
 	providerExtensionPaths,
 	setDisabledExtensionsResolver,
-	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setInstalledPackagesListener,
 	setSpecsEnabledResolver,
@@ -59,7 +58,7 @@ import {
 import { headlessSearchPolicy } from "./headlessSearch";
 import { oversizedImageGuard } from "./imageGuard";
 import { createMcpEngine, HOST_BUILTIN_EXTENSION_NAMES } from "./mcp";
-import { createPiSettings } from "./packages";
+import { createPiSettings, setDisabledPackagesResolver } from "./packages";
 import { writeFixturePiPackage } from "./packages/testFixtures";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { skillCarryover } from "./skillCarryover";

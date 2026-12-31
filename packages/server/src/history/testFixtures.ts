@@ -34,7 +34,6 @@ export type FixtureMessage =
 			role: "system";
 			sections?: Record<string, string | null>;
 			toolsAdded?: { name: string; description: string; parameters: unknown }[];
-			toolsRemoved?: { name: string }[];
 			timestamp: number;
 	  }
 	/** A `compaction` entry keeping the history from the message at index `firstKept` of `messages`. */
@@ -101,7 +100,6 @@ export function writeFixtureSession(
 						content: "",
 						...(m.sections ? { sections: m.sections } : {}),
 						...(m.toolsAdded ? { toolsAdded: m.toolsAdded } : {}),
-						...(m.toolsRemoved ? { toolsRemoved: m.toolsRemoved } : {}),
 						timestamp: m.timestamp,
 					},
 				}),

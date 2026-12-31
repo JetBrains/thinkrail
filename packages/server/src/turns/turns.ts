@@ -1,4 +1,4 @@
-import type { GitDiffScope, PiEvent, TurnChangeSet } from "@thinkrail/contracts";
+import type { PiEvent, TurnChangeSet } from "@thinkrail/contracts";
 import { gitStatus, snapshotWorktree } from "../git";
 import { logger } from "../log";
 import { loadTurns, loadWorkspaces, saveTurns } from "../persistence";
@@ -19,16 +19,6 @@ let publishTurn: TurnPublisher = () => {};
 
 export function setTurnPublisher(fn: TurnPublisher): void {
 	publishTurn = fn;
-}
-
-export function turnScope(turn: TurnChangeSet): Extract<GitDiffScope, { kind: "turn" }> {
-	return {
-		kind: "turn",
-		id: turn.id,
-		baseTree: turn.baseTree,
-		headTree: turn.headTree,
-		startedAt: turn.startedAt,
-	};
 }
 
 export function listTurns(workspaceId: string): TurnChangeSet[] {

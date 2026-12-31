@@ -22,7 +22,6 @@ import {
 	grantProjectMcpTool,
 	initProject,
 	inspectProjectPath,
-	isProjectTrusted,
 	listProjects,
 	listRecentProjects,
 	moveProject,
@@ -780,16 +779,13 @@ test("setProjectTrust: persists a revocable, fail-closed trust decision", async 
 	const project = await initProject(repo);
 
 	expect(project.trusted).toBeUndefined();
-	expect(isProjectTrusted(project.id)).toBe(false);
 
 	const trusted = setProjectTrust(project.id, true);
 	expect(trusted.trusted).toBe(true);
-	expect(isProjectTrusted(project.id)).toBe(true);
 	expect(listProjects().find((p) => p.id === project.id)?.trusted).toBe(true);
 
 	const revoked = setProjectTrust(project.id, false);
 	expect(revoked.piResourceTrust).toBe("untrusted");
-	expect(isProjectTrusted(project.id)).toBe(false);
 	expect(() => setProjectTrust("nope", true)).toThrow();
 });
 

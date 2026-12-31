@@ -21,9 +21,9 @@ host's.
 - **Owns:** the source URL (`https://thinkrail.ai/extensions/catalog.json`, overridden by
   `THINKRAIL_EXTENSION_CATALOG_URL`), the read (`ExtensionCatalogSource`: fetch or file read, timeout, size
   cap, cache), the strict validator `parseExtensionCatalog`, and `browseExtensions(installedNames, { force })`.
-- **Public surface (barrel):** `browseExtensions`, `ExtensionCatalogSource`, `extensionCatalogSource`,
+- **Public surface (barrel):** `browseExtensions`, `ExtensionCatalogSource`,
   `parseExtensionCatalog`, `catalogUrl`, `EXTENSION_CATALOG_URL`, `EXTENSION_CATALOG_URL_ENV`,
-  `CATALOG_CACHE_MS`, `CATALOG_TIMEOUT_MS`, `ExtensionCatalog`, `CatalogSourceOptions`, and the test reset.
+  `CATALOG_CACHE_MS`, `CATALOG_TIMEOUT_MS`, `ExtensionCatalog`, `CatalogSourceOptions`.
 - **Allowed deps:** `contracts` types, `@thinkrail/shared/codedError`, Node `fs`/`url`, and `fetch` for the
   catalog URL only — the one outbound request this module makes. It carries no user data, only the host's IP.
 - **Forbidden:** importing `host`, `extensions` or `agent`. The host passes in the installed names (from the

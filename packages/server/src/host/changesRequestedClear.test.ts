@@ -133,13 +133,11 @@ test("keeps the verdict while a finding remains, drops it once the last one is d
 	});
 	expect((await getReviewSnapshot(WS)).comments).toHaveLength(1);
 
-	// A finding is still open → the verdict stays.
 	await clearChangesRequestedIfResolved({ workspaceId: WS, sessionId: SESSION, id });
 	expect(todoReviewRecord({ workspaceId: WS, sessionId: SESSION, id })?.state).toBe(
 		"changes_requested",
 	);
 
-	// Delete the last finding → the verdict clears.
 	await deleteComment(WS, comment.id);
 	await clearChangesRequestedIfResolved({ workspaceId: WS, sessionId: SESSION, id });
 	expect(todoReviewRecord({ workspaceId: WS, sessionId: SESSION, id })).toBeUndefined();

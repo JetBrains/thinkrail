@@ -454,7 +454,6 @@ describe("watched native Central runtime", () => {
 	});
 
 	test("watches external add, replacement, and remove", async () => {
-		mkdirSync(join(home, ".pi", "agent", "extensions"), { recursive: true });
 		writeFileSync(artifactPath, syntheticExtension("external-one"));
 		await pollStatus("configured");
 		expect((await listAvailableModels()).map((model) => model.id)).toContain("external-one");
@@ -492,7 +491,6 @@ describe("watched native Central runtime", () => {
 			return newest;
 		});
 
-		mkdirSync(join(home, ".pi", "agent", "extensions"), { recursive: true });
 		writeFileSync(artifactPath, syntheticExtension("stale"));
 		await firstStarted;
 		expect((await getJbcentralStatus()).state).toBe("configuring");
@@ -657,7 +655,6 @@ describe("watched native Central runtime", () => {
 		configurePiRuntimeFactory(async () => {
 			throw new Error("synthetic-private-loader-diagnostic");
 		});
-		mkdirSync(join(home, ".pi", "agent", "extensions"), { recursive: true });
 		writeFileSync(artifactPath, syntheticExtension("broken-candidate"));
 		await pollStatus("load-failed");
 		expect(await usePiRuntime((runtime) => runtime === current)).toBe(true);
@@ -696,7 +693,6 @@ describe("watched native Central runtime", () => {
 	test("falls back to a plain runtime when the configured extension fails at boot", async () => {
 		await resetJbcentralStateForTests();
 		configurePiRuntime(null);
-		mkdirSync(join(home, ".pi", "agent", "extensions"), { recursive: true });
 		writeFileSync(artifactPath, "this is not valid TypeScript {{{");
 
 		await initializeJbcentralRuntime();

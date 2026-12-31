@@ -42,7 +42,6 @@ export {
 	listSkillCommands,
 	registerBundledRuntime,
 	setDisabledExtensionsResolver,
-	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setSpecsEnabledResolver,
 } from "./extensions";
@@ -89,6 +88,7 @@ export {
 export { piDefaultModelRef, preferredDefaultModel } from "./modelDefaults";
 export { setModelsFilePublisher } from "./modelsFile";
 export * from "./oneshot";
+export { setDisabledPackagesResolver } from "./packages";
 export {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
@@ -152,7 +152,6 @@ export * from "./sessionState";
 export {
 	admissionContextFor,
 	type SkillAdmissionContext,
-	type SkillDecision,
 	type SkillFacts,
 } from "./skillAdmission";
 export { isProjectSkillPath, mayHoldProjectSkills, PROJECT_SKILL_ROOTS } from "./skillSources";

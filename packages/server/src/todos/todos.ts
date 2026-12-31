@@ -235,15 +235,6 @@ function planSummaryFingerprint(items: StoredItem[]): string {
 	);
 }
 
-/**
- * Auto-draft the plan-level summary when the plan is fully done but the agent left none. Best-effort:
- * returns the existing note untouched, `{ summary: null }` when the plan isn't complete / generation
- * fails, or the freshly generated + persisted note. The slow model call runs OUTSIDE the write lock; the
- * final re-check + `setSummary` runs inside `enqueueTodoMutation` and never clobbers an agent-authored
- * note, a plan that re-opened, or a plan whose step set changed mid-call (a fingerprint of the exact
- * steps the draft was built from must still match). One in-flight generation per session; a concurrent
- * caller shares its result.
- */
 export async function generateTodoSummary(params: {
 	workspaceId: string;
 	sessionId: string;
@@ -278,7 +269,6 @@ async function draftTodoSummary(
 		const store = storeFor(workspaceId, sessionId);
 		const fresh = store.read();
 		if (fresh.summary?.trim()) return { summary: fresh.summary };
-		// Discard the draft unless the plan is still the exact all-done step set it was built from.
 		if (planSummaryFingerprint(flatItems(fresh)) !== fingerprint) return { summary: null };
 		store.setSummary(text);
 		return { summary: text };

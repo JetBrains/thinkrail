@@ -1,1 +1,1 @@
-export { forgetWorkspaceTurns, listTurns, setTurnPublisher, TurnTracker, turnScope } from "./turns";
+export { forgetWorkspaceTurns, listTurns, setTurnPublisher, TurnTracker } from "./turns";

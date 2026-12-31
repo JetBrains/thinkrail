@@ -1,6 +1,5 @@
 export type { ErrorSource } from "./errors";
 export type {
-	AcquisitionCampaignProperties,
 	AdditionalAnalyticsCapture,
 	AdditionalAnalyticsEvent,
 	AnalyticsAuthMethod,
@@ -25,7 +24,6 @@ export type {
 	SetupAction,
 } from "./events";
 export {
-	acquisitionCampaignProperties,
 	bucketCount,
 	bucketDuration,
 	bucketProvider,

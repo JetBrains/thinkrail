@@ -8,7 +8,5 @@ export {
 	EXTENSION_CATALOG_URL_ENV,
 	type ExtensionCatalog,
 	ExtensionCatalogSource,
-	extensionCatalogSource,
 	parseExtensionCatalog,
-	resetExtensionCatalogSourceForTests,
 } from "./catalog";

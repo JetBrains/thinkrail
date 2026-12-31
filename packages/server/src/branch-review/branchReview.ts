@@ -77,13 +77,6 @@ async function detectReviewProviderResult(cwd: string, branch: string): Promise<
 	return { provider: null, cacheable: !failedListedRemote };
 }
 
-export async function detectReviewProvider(
-	cwd: string,
-	branch: string,
-): Promise<ReviewProvider | null> {
-	return (await detectReviewProviderResult(cwd, branch)).provider;
-}
-
 function remotePath(url: string): string {
 	try {
 		const parsed = new URL(url);
@@ -147,17 +140,6 @@ function pruneCached(now: number): void {
 	for (const [key, entry] of cached) {
 		if (now - entry.at >= OPEN_BRANCH_REVIEW_CACHE_TTL_MS) cached.delete(key);
 	}
-}
-
-export function findOpenBranchReviewWithRunner(
-	cwd: string,
-	branch: string,
-	run: CommandRunner,
-	options: LookupOptions = {},
-): Promise<OpenBranchReview | null> {
-	return findBranchReviewOutcomeWithRunner(cwd, branch, run, options).then(
-		(outcome) => outcome.value,
-	);
 }
 
 export function findBranchReviewOutcomeWithRunner(

@@ -1854,19 +1854,16 @@ test("an idle chat adopts an agent-review policy change live — request_review 
 		});
 		sessionId = session.sessionId;
 
-		// On by default: the tool is active and its guidance is in the (rebuilt) system prompt.
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
 		await promptSession(sessionId, "Check enabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_ON");
 
-		// Toggle off live: the tool leaves the active set AND its guidance leaves the rebuilt prompt.
 		enabled = false;
 		refreshAgentReviewTool(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
 		await promptSession(sessionId, "Check disabled review tool.");
 		expect(seen(sessionId)).toContain("REVIEW_OFF");
 
-		// And back on.
 		enabled = true;
 		refreshAgentReviewTool(workspaceId);
 		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);

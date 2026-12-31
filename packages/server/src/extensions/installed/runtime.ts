@@ -212,10 +212,6 @@ export class InstalledExtensions {
 		return this.#servers;
 	}
 
-	fileError(): string | undefined {
-		return this.#fileError;
-	}
-
 	#enqueue<T>(task: () => Promise<T>): Promise<T> {
 		const run = this.#chain.then(task, task);
 		this.#chain = run.catch(() => undefined);

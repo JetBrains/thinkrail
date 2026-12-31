@@ -217,10 +217,7 @@ async function fileFinding(
 	});
 }
 
-/** File a whole finding set as one all-or-nothing operation: if any `fileFinding()` write throws
- * partway, the drafts already persisted in this call are deleted before the error propagates, so a
- * partial failure never strands open findings whose canonical ids the caller never received. All filed
- * comments are still drafts here, so `deleteComment` always applies. See planReview.SPEC.md. */
+/** All-or-nothing filing; see planReview.SPEC.md. */
 async function fileFindings(
 	params: ReviewParams,
 	reviewedSha: string,
@@ -243,9 +240,7 @@ async function fileFindings(
 	return { filed, comments };
 }
 
-/** Undo just-filed findings while the review lock is held: roll back any `sent` assignment first, then
- * delete the drafts. Compensates a review-record write that throws AFTER filing so a cancelled review
- * never leaves open findings whose canonical ids the worker never received. Best-effort per comment. */
+/** Undoes just-filed findings while the review lock is held; see planReview.SPEC.md. */
 async function unfileFindings(
 	params: ReviewParams,
 	filed: ReviewFixComment[],
@@ -261,15 +256,7 @@ async function unfileFindings(
 	for (const f of filed) await deleteComment(params.workspaceId, f.id).catch(() => {});
 }
 
-/** Own the whole button-path critical section: file the reviewer's findings, record the round, select
- * them, and mark them `sent` — all in ONE `withReviewLock` hold — then deliver the structured
- * `todo-review-fix` message to the worker chat. Filing and reservation share the lock so no interleaved
- * Review send can mark the just-filed drafts `sent` in a gap and leave the worker a generic request with
- * no canonical ids (which would strand a later approve). Failure semantics split on whether filing
- * completed: a *filing* failure throws (nothing recorded yet, so the caller cancels the review — and
- * `fileFindings` already compensated its partial persist); any *post-filing* failure records
- * AUTO_CYCLES_TERMINAL to end the automatic rounds, rolls any marked findings to draft, and returns the terminal outcome.
- * The caller must not have recorded the round before calling this. See host/SPEC.md and planReview.SPEC.md. */
+/** The caller must not have recorded the round before calling this; see planReview.SPEC.md. */
 async function deliverFixToWorker(
 	params: ReviewParams,
 	note: string,
@@ -406,9 +393,7 @@ async function recordVerdict(
 			autoCycles,
 		});
 	if (!canAutoFix) {
-		// Auto-fix off / rounds spent: file + record under the lock so a concurrent send can't mark one
-		// draft `sent` between two writes (defeating fileFindings' compensation), and a record-write failure
-		// deletes the just-filed drafts rather than stranding them past the cancel. See planReview.SPEC.md.
+		// One lock hold: a concurrent send must not mark a draft `sent` between filing and recording.
 		const findings = await withReviewLock(params.workspaceId, async () => {
 			const { filed } = await fileFindings(params, reviewedSha, result.findings, capture);
 			try {
@@ -423,11 +408,7 @@ async function recordVerdict(
 		return { kind: "changes", canAutoFix: false, findings };
 	}
 	if (!deliverFix) {
-		// Tool path: file the findings, mark them sent to the worker, and record the round as one locked
-		// transaction, so a concurrent clear or a non-draft collision can't strand open findings whose
-		// canonical ids the worker never received. `fileFindings` compensates a mid-loop persist failure;
-		// a mark failure deletes the just-filed drafts; a record failure rolls the sent findings back and
-		// deletes them so the cancel leaves nothing open. See planReview.SPEC.md.
+		// One lock hold: a concurrent clear must not strand findings whose ids the worker never received.
 		const { filed: findings, comments } = await withReviewLock(params.workspaceId, async () => {
 			const filing = await fileFindings(params, reviewedSha, result.findings, capture);
 			const { filed } = filing;

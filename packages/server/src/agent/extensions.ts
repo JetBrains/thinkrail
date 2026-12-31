@@ -49,10 +49,7 @@ import {
 	disabledPackages,
 	piResourcePathKey,
 	recordLoadedExtensions,
-	setDisabledPackagesResolver,
 } from "./packages";
-
-export { disabledPackages, setDisabledPackagesResolver };
 
 import { projectToolsExtension } from "./projectTools";
 import { requestReviewExtension } from "./requestReviewTool";

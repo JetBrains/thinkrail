@@ -189,7 +189,6 @@ describe("pi package mutations", () => {
 		const project = join(root, "project");
 		mkdirSync(project, { recursive: true });
 		const declared = relative(agentDir, pkg);
-		writeFileSync(settingsPath, JSON.stringify({ packages: [declared] }));
 		const elsewhere: PiPackageHostContext = { ...ctx, cwd: project };
 		const other = join(root, "pkgs", "other");
 		mkdirSync(other, { recursive: true });
@@ -438,7 +437,6 @@ describe("pi package mutations", () => {
 	});
 
 	it("replaces an absolute-path override of the same file when toggling a loose extension", async () => {
-		mkdirSync(join(agentDir, "extensions"), { recursive: true });
 		const guard = join(agentDir, "extensions", "guard.ts");
 		writeFileSync(guard, extensionSource("guard_tool"));
 		writeFileSync(settingsPath, JSON.stringify({ extensions: [`-${guard}`] }));

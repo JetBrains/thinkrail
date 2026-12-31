@@ -36,7 +36,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   an absolute folder (or `~/…`). Anything else, including a relative path, is a failed row: the file has
   no base directory a relative path could mean. `extensions.json` is read tolerantly — a missing file is
   no extensions, entries are trimmed and deduplicated, other top-level keys survive a host write — and a
-  file that does not parse is reported (`fileError()`, logged) while the last good state stays in force.
+  file that does not parse is reported (`fileError` in the status, logged) while the last good state stays in force.
   The host refuses to rewrite such a file (`EXTENSIONS_FILE_INVALID`) rather than lose the user's text.
 - **Install is pi's `DefaultPackageManager.install()`** with `agentDir` and `cwd` set to a fresh
   `installs/<id>` folder and `SettingsManager.inMemory({ npmCommand })` — never the pi agent dir, never
@@ -245,7 +245,7 @@ A folder source is never copied: it loads from where it is, and nothing under it
   `ExtensionSourceKind`, `loadServerDescriptor`, `withForcedJitiTransform`, `workspaceFilesFor`, `hasArtifactChecks`, `EXTENSION_LOAD_TIMEOUT_MS`,
   `webHalfOf`, `webToken`,
   `resolveExtensionAsset`, `ExtensionAsset`.
-- `InstalledExtensions` is the runtime (`records`, `servers`, `fileError`, `reconcile`, `watch`, `isExtensionAt`, `stage`,
+- `InstalledExtensions` is the runtime (`records`, `servers`, `reconcile`, `watch`, `isExtensionAt`, `stage`,
   `adopt`, `discard`, `remove`, `update`, `checkUpdates`, `declarationsPath`, `root`, and `codeRoots` —
   `root` plus every package root it evaluated in this process, as given and resolved, recorded **before**
   any of the package's code runs and kept after a failed or timed-out load, since a module that started
