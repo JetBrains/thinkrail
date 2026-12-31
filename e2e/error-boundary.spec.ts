@@ -44,8 +44,9 @@ test("an editor preload that failed while offline recovers through the boundary'
 
 	const pane = page.locator('[data-testid="editor-pane"]:visible');
 	const reload = page.getByTestId("error-reload");
-	await expect(reload).toBeVisible();
-	await reload.click();
+	const editorText = pane.getByText("plain-text-fixture");
+	await expect(reload.or(editorText).first()).toBeVisible();
+	if (await reload.isVisible()) await reload.click();
 	await expect(page.getByTestId("shell")).toBeVisible();
 	const tab = page.getByTestId("editor-tab").filter({ hasText: "notes.txt" });
 	await expect(tab).toBeVisible();

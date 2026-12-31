@@ -73,6 +73,7 @@ export default defineConfig({
 	use: {
 		baseURL: `http://localhost:${PORT}`,
 		trace: "on-first-retry",
+		waitForAnimations: true,
 	},
 	projects: [
 		{ name: "chromium", use: { ...devices["Desktop Chrome"] } },

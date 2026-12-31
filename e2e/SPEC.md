@@ -51,6 +51,12 @@ reports into one normal result. It also merges shard failure ids into Playwright
 so `--last-failed` remains a valid serial repair loop. No-agent coverage is identical whether the count
 is one or many.
 
+The suites run on Flashwright, a Playwright fork with the same API and command, aliased as `@playwright/test`. It reuses
+one browser context per worker and resets it between tests, so a leak between tests is possible where stock
+Playwright rules it out. The configs set `waitForAnimations`: without it a click can land before an animating control
+has its handler. Its browsers are those of a newer Playwright (Chromium 159), which retries a failed dynamic import
+where Chromium 149 remembered the failure; `error-boundary.spec.ts` accepts both.
+
 On CI, Playwright retries a failed test once, and a test that passes on that retry counts as flaky. The
 HTML report is uploaded when a job fails and also when any test was flaky. `flakyReporter.ts` runs after
 the HTML reporter, from the merged lane report and from the source, binary and desktop configs, and writes
