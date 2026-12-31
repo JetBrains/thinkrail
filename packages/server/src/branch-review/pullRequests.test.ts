@@ -247,6 +247,22 @@ test("a malformed answer fails and is not kept", async () => {
 	}
 });
 
+test("a refused optional field reads as not reported, a refused required one fails the page", async () => {
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const list = (row: unknown, query?: string) =>
+		listPullRequests(
+			cwd,
+			{ filter: ALL, ...(query ? { query } : {}) },
+			{ run: runner(() => ({ ok: true, out: searchAnswer([row]) })).run },
+		);
+	const row = node(3, { title: null, author: null, isDraft: "no", reviewRequests: { nodes: 1 } });
+	expect((await list(row)).pullRequests).toMatchObject([
+		{ number: 3, title: "", author: "", draft: false, reviewRequested: false },
+	]);
+	expect((await list(node(3, { number: "3" }), "a")).unavailable).toBe("failed");
+	expect((await list(node(3, { url: null }), "b")).unavailable).toBe("failed");
+});
+
 test("sizes come from one aliased query for the numbers not already known", async () => {
 	const cwd = repo({ origin: "git@github.com:acme/app.git" });
 	const { calls, run } = runner((command) => {

@@ -1,8 +1,15 @@
+import { compile, obj, opt, str } from "@earendil-works/pi-schema";
+import type { PullRequestState } from "@octokit/graphql-schema";
 import type { MergeMethod, MergePrResult } from "@thinkrail/contracts";
+import { keepValidFields, parseJson } from "@thinkrail/shared/checkedJson";
 import {
 	findBranchReviewOutcome,
 	forgetOpenBranchReview,
 	githubSlug,
+	headRepositorySlug,
+	jsonFields,
+	prHeadFields,
+	pullRequestFields,
 	runProviderCommand,
 } from "../branch-review";
 import { git, gitAsync, originUrls, remoteRefOidAsync } from "../git";
@@ -25,15 +32,15 @@ export interface MergePrParams extends ReviewActionParams {
 	deleteBranch: boolean;
 }
 
-type PrState = "OPEN" | "CLOSED" | "MERGED";
+const prHeadRow = compile(obj(prHeadFields, { open: true }));
+const prViewFields = pullRequestFields({ headRefName: opt(str()), state: str() });
+const prView = compile(obj({ ...prViewFields, ...prHeadFields }, { open: true }));
 
 const MERGE_FLAGS: Record<MergeMethod, string> = {
 	squash: "--squash",
 	merge: "--merge",
 	rebase: "--rebase",
 };
-
-const HEAD_FIELDS = "headRepositoryOwner,headRepository";
 
 function branchWorkspace(workspaceId: string, branch: string) {
 	const ws = refreshedWorkspace(workspaceId, undefined);
@@ -59,14 +66,6 @@ function ghFailure(what: string, result: { out: string; err?: string }): Error {
 	);
 }
 
-function headSlug(pr: Record<string, unknown>): string {
-	const owner = pr.headRepositoryOwner as { login?: unknown } | null | undefined;
-	const repo = pr.headRepository as { name?: unknown } | null | undefined;
-	const login = typeof owner?.login === "string" ? owner.login : "";
-	const name = typeof repo?.name === "string" ? repo.name : "";
-	return `${login}/${name}`.toLowerCase();
-}
-
 async function pushRepository(cwd: string): Promise<string | null> {
 	const origin = (await originUrls(cwd)).push;
 	return origin ? githubSlug(origin) : null;
@@ -81,15 +80,12 @@ async function viewPr(cwd: string, slug: string, number: number, run: PrCommandR
 		"--repo",
 		slug,
 		"--json",
-		`headRefName,state,${HEAD_FIELDS}`,
+		jsonFields(prViewFields, prHeadFields),
 	]);
 	if (!viewed.ok) throw ghFailure(`Couldn't read PR #${number}`, viewed);
-	try {
-		const pr = JSON.parse(viewed.out) as Record<string, unknown>;
-		return { headRefName: pr.headRefName, state: String(pr.state) as PrState, head: headSlug(pr) };
-	} catch {
-		throw new Error(`Couldn't read PR #${number}: gh answered something unexpected.`);
-	}
+	const pr = keepValidFields(parseJson(viewed.out), prView);
+	if (!pr) throw new Error(`Couldn't read PR #${number}: gh answered something unexpected.`);
+	return { headRefName: pr.headRefName, state: pr.state, head: headRepositorySlug(pr) };
 }
 
 /** `null` when gh could not answer — never read as "no open PR". */
@@ -110,28 +106,22 @@ async function headsOpenPr(
 		"--state",
 		"open",
 		"--json",
-		`number,${HEAD_FIELDS}`,
+		jsonFields(prHeadFields),
 		"--limit",
 		"20",
 	]);
 	if (!listed.ok) return null;
-	try {
-		const rows: unknown = JSON.parse(listed.out);
-		if (!Array.isArray(rows)) return null;
-		return rows.some(
-			(row) =>
-				typeof row === "object" &&
-				row !== null &&
-				headSlug(row as Record<string, unknown>) === slug.toLowerCase(),
-		);
-	} catch {
-		return null;
-	}
+	const rows = parseJson(listed.out);
+	if (!Array.isArray(rows)) return null;
+	return rows.some((value) => {
+		const row = keepValidFields(value, prHeadRow);
+		return row !== null && headRepositorySlug(row) === slug.toLowerCase();
+	});
 }
 
 async function mutate(
 	params: ReviewActionParams,
-	states: PrState[],
+	states: PullRequestState[],
 	command: (cwd: string, slug: string) => string[],
 	what: string,
 	run: PrCommandRunner,
@@ -149,7 +139,7 @@ async function mutate(
 				`PR #${params.number} is not the pull request of ${slug}:${params.branch} — nothing was changed.`,
 			);
 		}
-		if (!states.includes(pr.state)) {
+		if (!states.some((state) => state === pr.state)) {
 			throw new Error(
 				`PR #${params.number} is ${pr.state.toLowerCase()} on GitHub now — refresh and try again.`,
 			);

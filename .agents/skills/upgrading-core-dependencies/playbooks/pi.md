@@ -1,6 +1,6 @@
 ---
 dependency: pi
-packages: ["@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"]
+packages: ["@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-schema", "@earendil-works/pi-tui"]
 registry: pi-compatibility.md
 current: root package.json → workspaces.catalog["@earendil-works/pi-coding-agent"]
 latest: npm view @earendil-works/pi-coding-agent version
@@ -8,13 +8,13 @@ latest: npm view @earendil-works/pi-coding-agent version
 
 # Playbook: upgrading pi
 
-Covers `@earendil-works/pi-agent-core`, `pi-ai`, `pi-coding-agent` and `pi-tui`, which always move
+Covers `@earendil-works/pi-agent-core`, `pi-ai`, `pi-coding-agent`, `pi-schema` and `pi-tui`, which always move
 together. The registry is `pi-compatibility.md`, and `AGENTS.md` names it as required reading for a pi
 upgrade.
 
 ## Where pi is pinned
 
-- **Root `package.json` → `workspaces.catalog`**: the four packages at one exact version. This is the
+- **Root `package.json` → `workspaces.catalog`**: the five packages at one exact version. This is the
   only pin. `check:deps` rejects ranges and drift.
 - **Root `package.json` → `patchedDependencies`**: check all three `@earendil-works` keys and
   versioned files under `patches/`: `pi-ai` (see *The SSE framing patch*), `pi-agent-core` and
@@ -44,7 +44,7 @@ upgrade.
 
 ## Bump
 
-1. Set all four catalog entries to the target version.
+1. Set all five catalog entries to the target version.
 2. Install with the Bun from the root `packageManager` field. If `bun --version` differs, use
    `bunx bun@<pin> install`. Then confirm `bun install --frozen-lockfile` is a no-op.
 3. Read the `bun.lock` diff. Expect the pi packages plus any new or moved transitive dependencies

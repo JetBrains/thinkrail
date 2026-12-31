@@ -37,6 +37,12 @@ bundled into `apps/web`. Exposed through explicit subpath exports, not a barrel.
 paste into the folder, and extensions
   through `WorkspaceFiles.ensureArtifactsDir` before saving — so recreating a folder someone cleaned never
   leaves files git would stage;
+  `@thinkrail/shared/checkedJson` → `parseJson(text)` (`undefined` for text that is not JSON) and
+  `keepValidFields(value, validator)`, the one tolerant reader of outside objects: a refused top-level field is
+  dropped, a refused or missing required one gives `null`, and unknown fields stay (for an open schema);
+  `fieldsOf<Owner>()(fields)` makes `typecheck` refuse a schema field that the owning package's type does not
+  declare or types differently (`null` and optional are not compared: the reader drops them; a field the package types as `any`, such as
+  GitHub's dates and URLs, is checked by name only);
   `@thinkrail/shared/codedError` → `CodedError` + `errorCodeOf()` + `errorDetailOf()`;
   `@thinkrail/shared/packageInstallError` → `packageInstallError()`;
   `@thinkrail/shared/stripAnsi` → `stripAnsi()`, `plainText()`;
@@ -79,9 +85,10 @@ paste into the folder, and extensions
   `spawnDetached()` also accepts `windowsVerbatimArguments` for callers that quote their own Windows
   arguments, such as the `explorer` launches in `server/editors`.
 - **Allowed deps:** Bun/Node runtime (`@types/bun`); `contracts` **types** (`JbcentralInstall`, the wire shape `jbcentralInstall`
-  returns — kept in the wire so the server can carry it to the card verbatim); the icon generator's
+  returns — kept in the wire so the server can carry it to the card verbatim);
+  `@earendil-works/pi-schema`, which has no dependencies and no agent code; the icon generator's
   build-only `@resvg/resvg-js` and `resedit`.
-- **Forbidden:** importing `server` / `web` / any `pi` package; being imported by `web` (it carries
+- **Forbidden:** importing `server` / `web` / any other `pi` package; being imported by `web` (it carries
   Bun/Node code that must not reach the browser bundle).
 
 ## Contents

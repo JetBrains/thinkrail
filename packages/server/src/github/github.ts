@@ -1,4 +1,6 @@
+import { compile, lit, map, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import type { GhSetupProblem, GithubAuthStatus } from "@thinkrail/contracts";
+import { keepValidFields, parseJson } from "@thinkrail/shared/checkedJson";
 import { runBounded } from "../subprocess";
 
 const GH_PROBE_TIMEOUT_MS = 8_000;
@@ -6,7 +8,19 @@ const GH_STATUS = ["gh", "auth", "status", "--hostname", "github.com"];
 const SIGNED_OUT: GithubAuthStatus = { connected: false };
 const UNVERIFIED: GithubAuthStatus = { connected: false, unverified: true };
 
-type GhAuthEntry = { state?: unknown; error?: unknown; login?: unknown; scopes?: unknown };
+const authReply = compile(obj({ hosts: map(unknown()) }, { open: true }));
+const activeAccount = compile(
+	obj(
+		{
+			active: lit(true),
+			state: opt(str()),
+			error: opt(str()),
+			login: opt(str()),
+			scopes: opt(str()),
+		},
+		{ open: true },
+	),
+);
 
 function runGh(argv: string[]) {
 	return runBounded(argv, {
@@ -24,26 +38,23 @@ async function probeGhAuth(): Promise<GithubAuthStatus | "missing"> {
 }
 
 export function ghAuthFromJson(out: string): GithubAuthStatus {
-	let entries: unknown;
-	try {
-		entries = JSON.parse(out).hosts["github.com"];
-	} catch {
-		return UNVERIFIED;
-	}
-	if (entries === undefined) return SIGNED_OUT;
-	const active: GhAuthEntry | undefined = Array.isArray(entries)
-		? entries.find((entry) => entry?.active === true)
+	const reply = parseJson(out);
+	if (!authReply.check(reply)) return UNVERIFIED;
+	const accounts = reply.hosts["github.com"];
+	if (accounts === undefined) return SIGNED_OUT;
+	const active = Array.isArray(accounts)
+		? accounts.map((account) => keepValidFields(account, activeAccount)).find(Boolean)
 		: undefined;
 	if (active?.state === "success") return signedIn(active.login, active.scopes);
 	if (active?.state === "refresh_expired") return SIGNED_OUT;
-	if (active?.state === "error" && String(active.error).startsWith("HTTP 401:")) return SIGNED_OUT;
+	if (active?.state === "error" && active.error?.startsWith("HTTP 401:")) return SIGNED_OUT;
 	return UNVERIFIED;
 }
 
 export function ghAuthFromText(run: { ok: boolean; out: string; err: string }): GithubAuthStatus {
 	const text = `${run.out}\n${run.err}`;
-	const activeAccount = /Logged in to|Failed to log in to|Timeout trying to log in to/.exec(text);
-	if (run.ok && activeAccount?.[0] === "Logged in to") return parseGhAuthStatus(text);
+	const accountLine = /Logged in to|Failed to log in to|Timeout trying to log in to/.exec(text);
+	if (run.ok && accountLine?.[0] === "Logged in to") return parseGhAuthStatus(text);
 	return /not logged into any|not found among authenticated GitHub hosts/.test(text)
 		? SIGNED_OUT
 		: UNVERIFIED;
@@ -56,17 +67,16 @@ export function parseGhAuthStatus(text: string): GithubAuthStatus {
 	);
 }
 
-function signedIn(login: unknown, scopes: unknown): GithubAuthStatus {
-	const status: GithubAuthStatus = { connected: true };
-	if (typeof login === "string" && login) status.login = login;
-	if (typeof scopes === "string") {
-		const parsed = scopes
-			.split(",")
-			.map((s) => s.trim().replace(/^['"]|['"]$/g, ""))
-			.filter(Boolean);
-		if (parsed.length > 0) status.scopes = parsed;
-	}
-	return status;
+function signedIn(login: string | undefined, scopes: string | undefined): GithubAuthStatus {
+	const parsed = (scopes ?? "")
+		.split(",")
+		.map((scope) => scope.trim().replace(/^['"]|['"]$/g, ""))
+		.filter(Boolean);
+	return {
+		connected: true,
+		...(login ? { login } : {}),
+		...(parsed.length > 0 ? { scopes: parsed } : {}),
+	};
 }
 
 export async function githubAuthStatus(): Promise<GithubAuthStatus> {
