@@ -174,6 +174,7 @@ export async function startDesktopHost(options) {
 		"--target=bun",
 		"--define",
 		"PI_BUNDLED_NODE=true",
+		"--minify-whitespace",
 		...(release ? ["--sourcemap=external"] : []),
 		`--outfile=${runtimeFile}`,
 	]);

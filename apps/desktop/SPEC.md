@@ -96,7 +96,9 @@ another.
    built with pi's `PI_BUNDLED_NODE=true` define, which makes PI use its embedded-modules extension loader
    (static jiti with Babel bundled, plus virtual modules) for external extensions such as Central. Without the
    define a single-file bundle is treated as a plain Node runtime and PI's lazy Babel `require` cannot resolve
-   inside it ([[submodule-server-agent]] owns the seam). Flattening PI into Electrobun's normal entry is still
+   inside it ([[submodule-server-agent]] owns the seam). It is also built with `--minify-whitespace`,
+   which cuts about 10 MB of the text Bun reads and keeps in memory. Identifiers stay as written, because stack
+   frames and `constructor.name` checks read them, so full `--minify` stays off. Flattening PI into Electrobun's normal entry is still
    forbidden: it would load `bun-pty` before `BUN_PTY_LIB` is set.
 4. The runtime value-imports the three bundled pi-package factories (`pi-spec-graph`,
    `pi-thinkrail-workflow`, `pi-todos`) and calls `registerBundledRuntime()` with those factories, the
