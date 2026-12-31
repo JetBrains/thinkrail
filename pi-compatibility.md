@@ -328,6 +328,16 @@ restart and toggle-reload regressions on upgrades.
   `agentSessionManager.test.ts` (same-name questionnaire before and after reload, and a chat created with
   ours off that re-enables it over the package) and `agent/extensions.test.ts` (an installed extension
   registering every class of host name) on every upgrade.
+- **Sub-agent tool owner** — [[submodule-server-agent]], `subagentOwner.ts`. pi gives each shared tool
+  name to its first registration and has no unregister, so one group of names cannot follow one owner. The
+  host replaces `set` on every loaded `Extension.tools` map before `session_start`. It relies on
+  `registerTool` writing through that property and then calling `refreshTools()`, on that refresh dropping
+  an unregistered name from the active tools (so a new owner's tool starts from its own default), on the runner using the
+  loader's own `Extension` objects, and on `reload({ beforeSessionStart })` running after the new load. It
+  hides withheld tools with `prepareLoadout`'s `hiddenDeclarations`, a public pi API: it relies on pi
+  calling the hook again for each request and on hidden tools staying active.
+  Remove it when pi offers unregistering or a tool-registration hook. Run `subagentOwner.test.ts` on every
+  upgrade.
 - **Superseded vanilla packages** — [[submodule-server-extensions]], left out of the resolved paths before pi
   runs them (`resolvesSupersedable`, [[submodule-server-agent]]), with `omitSupersededPackages` in the
   same `extensionsOverride` for a package that very load installed. It relies on pi letting the override drop entries of a

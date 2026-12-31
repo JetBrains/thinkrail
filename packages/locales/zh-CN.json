@@ -2418,6 +2418,7 @@
 	"settings.subagents.perChat": "每个会话同时运行",
 	"settings.subagents.perChatDescription": "还有更多在排队。",
 	"settings.subagents.source.useGlobal": "使用全局设置",
+	"settings.subagents.toolOwner": "此工作区中打开的会话由 {{name}} 提供子 agent。ThinkRail 的“资源”和“停止”可能不涵盖它们。要使用 ThinkRail 自带的子 agent，请关闭 {{name}} 并新建会话。",
 	"settings.subagents.workspaceDescription": "在你更改某个值之前，{{name}} 遵循全局设置。",
 	"settings.subagents.workspaceLimitLabel": "{{name}} 中每个会话的子 agent 数",
 	"settings.templates.addStarters": "添加起始模板",

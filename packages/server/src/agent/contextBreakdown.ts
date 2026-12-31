@@ -15,6 +15,7 @@ import type {
 } from "@thinkrail/contracts";
 import { SKILL_CARRYOVER_CUSTOM_TYPE } from "./skillCarryover";
 import { budgetedSkillsSection, catalogBudgetChars, SKILL_SEARCH_TOOL } from "./skillCatalog";
+import { isWithheldSubagentTool } from "./subagentOwner";
 
 const CHARS_PER_TOKEN = 4;
 const TOOL_RESULT_ITEMS = 10;
@@ -389,7 +390,10 @@ export function contextBreakdownOf(
 				systemPrompt: session.systemPrompt,
 				tools: session
 					.getAllTools()
-					.filter((tool) => active.has(tool.name))
+					.filter(
+						({ name, sourceInfo }) =>
+							active.has(name) && !isWithheldSubagentTool(session, name, sourceInfo),
+					)
 					.map(({ name, description, parameters }) => ({ name, description, parameters })),
 				skillsListing,
 				skillsSection: budgeted?.text ?? skillsListing,

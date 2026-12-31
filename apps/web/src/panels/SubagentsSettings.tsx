@@ -1,6 +1,6 @@
 import type { SubagentOverride } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
-import { selectActiveWorkspace, toast, useAppStore } from "@/store";
+import { selectActiveSubagentOwner, selectActiveWorkspace, toast, useAppStore } from "@/store";
 import { errorText, getTransport } from "@/transport";
 import { AvailableAgents } from "./AvailableAgents";
 import { SubagentSettings } from "./SubagentSettings";
@@ -13,6 +13,7 @@ export function SubagentsSettings() {
 	const subagentsEnabled = useAppStore((state) => state.subagentsEnabled);
 	const subagentMaxConcurrent = useAppStore((state) => state.subagentMaxConcurrent);
 	const activeWorkspace = useAppStore(selectActiveWorkspace);
+	const toolOwner = useAppStore(selectActiveSubagentOwner);
 	const enabledReset = useConfigReset("subagentsEnabled", "settings.chat.globalSubagentsFailed");
 	const limitReset = useConfigReset("subagentMaxConcurrent", "settings.chat.subagentLimitFailed");
 
@@ -40,6 +41,7 @@ export function SubagentsSettings() {
 			globalEnabled={subagentsEnabled}
 			globalLimit={subagentMaxConcurrent}
 			workspace={activeWorkspace}
+			toolOwner={toolOwner}
 			globalEnabledReset={enabledReset}
 			globalLimitReset={limitReset}
 			onGlobalEnabledChange={(enabled) =>

@@ -71,7 +71,8 @@ lookup, skill roots — defaults to it, so an installed extension is composed ex
   user-installed same-name package never takes over a tool whose host UI and lifecycle key on the name —
   `ask_user_question` is the reason. Every built-in between the two moves with it, in its order: built-ins
   never reorder among themselves, because their order is the precedence. An installed extension is never
-  promoted — **host-owned tools always win**: the agent composes it after every host inline factory
+  promoted — **host-owned tools always win** (only the sub-agent tools go to the user's source,
+  [[submodule-server-agent]] § Sub-agent tool owner): the agent composes it after every host inline factory
   ([[submodule-server-agent]] § composition), so a built-in's, a host factory's or an MCP tool beats it,
   and a user's pi package, which pi loads before any inline factory, beats it on a shared name. The other package's other tools, commands and hooks stay
   loaded. pi's own conflict diagnostic stays in the loader result, unreported, as before. The pi facts it

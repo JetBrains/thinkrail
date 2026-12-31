@@ -187,7 +187,9 @@ the palette ranks with — kept here so host-side search can rank with the same 
   badge and glance uses) + **`isSessionActivelyWorking(state)`** (activity stamping)
   from `piProtocol`. Host and web use **`blocksWorkspaceSettle(state)`**: active work or the optional
   v148 `settleBusy: true` for compaction or input admission. This temporary veto alone produces neither a
-  running badge nor a durable workspace activity stamp; absent means false. Background work and extension dialogs (even idle command prompts) always block
+  running badge nor a durable workspace activity stamp; absent means false. The optional `subagentOwner`
+  (additive, no version gate; live chats only) names the user's package or extension that provides the
+  chat's sub-agent tools instead of ThinkRail. Background work and extension dialogs (even idle command prompts) always block
   Settle. A running session blocks it unless the host
   reports `needsInput.kind: "tool-response"` with `blocksTurn: true` (actually waiting and the only
   executing tool). An announced question, a parallel wait or a `dialog` cannot prove the turn is paused.
