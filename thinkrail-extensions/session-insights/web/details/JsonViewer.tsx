@@ -11,7 +11,7 @@ import { localeOf, useT } from "@thinkrail/extension-sdk/i18n";
 import { IconButton } from "@thinkrail/extension-sdk/ui/button";
 import { inputClass } from "@thinkrail/extension-sdk/ui/input";
 import { cn } from "@thinkrail/extension-sdk/ui/utils";
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import { formatCount } from "../format";
 import {
 	childPath,
@@ -350,14 +350,12 @@ export function JsonViewer({
 	label,
 	query: initialQuery = "",
 	testId = "json-viewer",
-	actions,
 }: {
 	value: unknown;
 	cuts?: readonly (readonly [string, number])[];
 	label: string;
 	query?: string;
 	testId?: string;
-	actions?: ReactNode;
 }) {
 	const t = useT();
 	const locale = localeOf(t);
@@ -432,7 +430,6 @@ export function JsonViewer({
 						label={t("sessionInsights.json.copyAll")}
 						onClick={() => onCopy(JSON.stringify(value, null, 2), "value")}
 					/>
-					{actions}
 				</span>
 			</div>
 			<div className="overflow-auto p-4 tr-code-text-small">

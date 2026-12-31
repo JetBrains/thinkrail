@@ -182,30 +182,6 @@ function DialogContent({
 	);
 }
 
-function DialogPanel({
-	className,
-	onEscapeKeyDown,
-	onInteractOutside,
-	onOpenAutoFocus,
-	onCloseAutoFocus,
-	onFocusCapture,
-	...props
-}: React.ComponentProps<typeof DialogPrimitive.Content>) {
-	const focusReturn = useDialogFocusReturn({ onOpenAutoFocus, onCloseAutoFocus, onFocusCapture });
-	return (
-		<DialogPrimitive.Content
-			className={cn(
-				"flex flex-col border-border-default bg-container-elevated-bg text-text-default outline-none",
-				className,
-			)}
-			onEscapeKeyDown={yieldEscapeToIme(onEscapeKeyDown)}
-			onInteractOutside={keepOpenOnToast(onInteractOutside)}
-			{...focusReturn}
-			{...props}
-		/>
-	);
-}
-
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
 	return <div className={cn("flex flex-col gap-4", className)} {...props} />;
 }
@@ -250,7 +226,6 @@ export {
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
-	DialogPanel,
 	DialogTitle,
 	DialogTrigger,
 	useModalLayerOpen,

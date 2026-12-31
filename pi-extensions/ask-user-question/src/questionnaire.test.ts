@@ -149,18 +149,17 @@ describe("discussion, previews and the travelling note", () => {
 		],
 	};
 
-	test("a discussion wins over everything else and carries its reason and text", () => {
+	test("a discussion wins over everything else and carries its text", () => {
 		const state = {
 			...emptyQuestionState(),
 			option: "Split",
-			discuss: { reason: "unclear" as const, text: " why? " },
+			discuss: { text: " why? " },
 		};
 		expect(deriveAnswer(layout, 0, state)).toEqual({
 			questionIndex: 0,
 			question: "Which layout?",
 			kind: "discuss",
 			answer: null,
-			reason: "unclear",
 			notes: "why?",
 		});
 	});

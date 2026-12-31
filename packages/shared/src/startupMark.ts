@@ -179,16 +179,12 @@ export function renderStartupMark(options: RenderStartupMarkOptions): string {
 	return `${lines.map((line) => renderLine(line, options.color ?? false)).join("\n")}\n\n`;
 }
 
-export function shouldPrintStartupMark(output: Pick<StartupMarkOutput, "isTTY">): boolean {
-	return output.isTTY === true;
-}
-
 export function printStartupMark(
 	options: Omit<RenderStartupMarkOptions, "columns" | "color">,
 	output: StartupMarkOutput = process.stdout,
 	environment: StartupMarkEnvironment = process.env,
 ): boolean {
-	if (!shouldPrintStartupMark(output)) return false;
+	if (output.isTTY !== true) return false;
 	const color = environment.NO_COLOR === undefined && environment.TERM?.toLowerCase() !== "dumb";
 	output.write(
 		renderStartupMark({

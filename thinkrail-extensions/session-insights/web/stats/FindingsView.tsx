@@ -186,16 +186,13 @@ function findingParams(
 		countText: formatCount(locale, finding.count),
 		total: formatCount(locale, finding.total ?? 0),
 		subject: finding.subject ?? "",
-		sessions: finding.sessions.length,
 		exits: exits || t("sessionInsights.findings.noExit"),
 		causes,
 		...rateParams(locale, finding.rate),
 		perRequest: tokens(locale, finding.figures.perRequest?.value),
 		peak: tokens(locale, finding.figures.peak?.value),
-		window: finding.figures.window ? tokens(locale, finding.figures.window.value) : "",
 		rewritten: tokens(locale, finding.figures.rewritten?.value),
 		median: amount(finding.figures.median?.value ?? undefined),
-		largest: amount(finding.figures.largest?.value ?? undefined),
 		ratio: ratio(locale, finding.ratio),
 		list,
 		outside: money(locale, finding.figures.outside?.value),
@@ -213,11 +210,8 @@ function findingParams(
 		longest: ratio(locale, finding.ratio),
 		threshold: rule.loopCalls,
 		names,
-		project: finding.names[0] ?? "",
-		reads: formatCount(locale, finding.total ?? 0),
 		meaning: meaning && isMeaning(meaning) ? t(EXIT_MEANING[meaning]) : "",
 		code: finding.shares[0]?.key ?? "",
-		share: rateParams(locale, finding.rate).share,
 	};
 }
 

@@ -8,7 +8,6 @@ export {
 	type SpecNode,
 } from "./graph.ts";
 export {
-	FIELD_ORDER,
 	FIELDS,
 	type Frontmatter,
 	type FrontmatterEdit,
@@ -22,11 +21,9 @@ export {
 	list,
 	type ParsedFile,
 	parseFile,
-	REQUIRED_FIELDS,
 	SINGLE_LINK_FIELDS,
 	SPEC_STATUSES,
 	SPEC_TYPES,
-	type SpecStatus,
 	type SpecType,
 	scalar,
 	serializeFrontmatter,

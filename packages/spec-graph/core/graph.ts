@@ -31,7 +31,6 @@ export interface SpecFileEntry {
 
 export interface SpecGraph {
 	nodes: Map<string, SpecNode>;
-	edges: SpecEdge[];
 	forward: Record<LinkKind, Map<string, string[]>>;
 	reverse: Record<LinkKind, Map<string, string[]>>;
 	duplicateIds: Map<string, string[]>;
@@ -79,12 +78,10 @@ export function buildGraph(entries: SpecFileEntry[]): SpecGraph {
 
 	const forward = emptyAdjacency();
 	const reverse = emptyAdjacency();
-	const edges: SpecEdge[] = [];
 
 	for (const node of nodes.values()) {
 		for (const kind of LINK_KINDS) {
 			for (const to of linkTargets(node.frontmatter, kind)) {
-				edges.push({ from: node.id, to, kind });
 				push(forward[kind], node.id, to);
 				push(reverse[kind], to, node.id);
 			}
@@ -96,5 +93,5 @@ export function buildGraph(entries: SpecFileEntry[]): SpecGraph {
 		if (paths.length > 1) duplicateIds.set(id, paths);
 	}
 
-	return { nodes, edges, forward, reverse, duplicateIds };
+	return { nodes, forward, reverse, duplicateIds };
 }

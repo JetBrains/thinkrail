@@ -1008,7 +1008,7 @@ class Engine implements D.DagService {
 					if (jobs.length >= slots) break;
 					const node = this.node(state, spec.id);
 					if (owned.jobs.has(node.id) || node.held || node.cancelled || node.skipped) continue;
-					let current = D.latest(node);
+					const current = D.latest(node);
 					const continuing = node.continuation;
 					if (!continuing && current && node.retryOutputs === undefined) continue;
 					if (
@@ -1040,10 +1040,6 @@ class Engine implements D.DagService {
 							payload: node.taskFile,
 							createdAt: state.updatedAt,
 						});
-						current = {
-							attempt,
-							activation: attempt.activations[0] ?? D.fail("corrupt-state", "Missing preparation"),
-						};
 					} else if (current) {
 						current.attempt.activations.push({
 							number: current.attempt.activations.length + 1,

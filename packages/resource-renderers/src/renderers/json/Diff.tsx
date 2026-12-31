@@ -88,7 +88,6 @@ export default function JsonDiff({
 			entries.push({
 				thread: placement.thread,
 				number: placement.number,
-				side: placement.side,
 			});
 			target.set(placement.pointer, entries);
 		}

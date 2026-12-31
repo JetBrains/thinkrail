@@ -74,8 +74,6 @@ export interface AgentSettlement {
 	errorMessage?: string;
 }
 
-export type SessionInputKind = "tool-response" | "dialog";
-
 export type SessionInputState =
 	| { interactionId: string; kind: "tool-response"; toolCallId: string; blocksTurn?: true }
 	| {

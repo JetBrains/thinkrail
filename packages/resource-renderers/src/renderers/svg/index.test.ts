@@ -61,7 +61,6 @@ test("SVG documents keep hostile markup inside an inert data image", () => {
 	for (const svg of attacks) {
 		const document = buildSvgDocument(svg, {
 			background: "canvas-token",
-			foreground: "text-token",
 		});
 		const dataUrl = svgDataUrl(svg);
 		expect(document).toContain(
@@ -83,7 +82,6 @@ test("SVG frames carry exactly an empty sandbox capability set", () => {
 			title: "Vector preview",
 			document: buildSvgDocument("<svg></svg>", {
 				background: "canvas-token",
-				foreground: "text-token",
 			}),
 		}),
 	);
@@ -96,7 +94,6 @@ test("SVG documents carry token values and intrinsic geometry", () => {
 	const svg = '<svg viewBox="0 0 320 180"><rect width="10" height="10" /></svg>';
 	const document = buildSvgDocument(svg, {
 		background: "canvas-token",
-		foreground: "text-token",
 	});
 	expect(document).toContain("--svg-surface:canvas-token");
 	expect(svgIntrinsicSize(svg)).toEqual({ width: 320, height: 180 });

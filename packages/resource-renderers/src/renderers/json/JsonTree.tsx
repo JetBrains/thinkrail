@@ -19,7 +19,6 @@ import { type JsonNode, jsonPrimitiveLabel } from "./jsonScanner";
 export interface JsonTreeThread {
 	thread: ReviewThread;
 	number: number;
-	side: "base" | "worktree";
 }
 
 function tint(mark: JsonDiffMark | undefined): string {

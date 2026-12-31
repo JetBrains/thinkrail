@@ -300,7 +300,9 @@ describe("stats.usage", () => {
 		for (const summary of index.summaries()) {
 			const trace = await traces.trace(summary.file);
 			if (!trace) throw new Error("no trace");
-			expect(await digestInStages(trace, summary)).toEqual(digestOf(trace, summary));
+			const digest = digestOf(trace, summary);
+			expect(await digestInStages(trace, summary)).toEqual(digest);
+			expect(digest.search.revision).toBe(trace.meta.revision);
 		}
 		expect(input.digests).toBeDefined();
 	});

@@ -35,7 +35,6 @@ const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
  * character folds to ASCII) and by Unicode simple case folding otherwise.
  */
 export interface CompiledTerm {
-	text: string;
 	ascii: boolean;
 	/** The term in a parsed string. */
 	pattern: RegExp;
@@ -60,7 +59,6 @@ export function compileTerms(terms: readonly SearchTerm[]): CompiledTerm[] {
 		const ascii = isAscii(term.text);
 		const flags = ascii ? "gi" : "giu";
 		return {
-			text: term.text,
 			ascii,
 			pattern: new RegExp(escapeRegExp(term.text), flags),
 			raw: new RegExp(escapeRegExp(JSON.stringify(term.text).slice(1, -1)), flags),

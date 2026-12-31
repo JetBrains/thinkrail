@@ -268,7 +268,7 @@ The browser never scrubs or holds a vendor client: the host is the only sanitize
   must not issue `workspace.turns` to a host that has no such method — without it the Changes scope menu
   simply shows no agent turns. The transport also subscribes to `turn.changed` and folds each recorded run
   into `store.turnsByWorkspace` through `applyTurnChanged`. The byte-only
-  resource shape needs no gate: a host older than `RESOURCE_META_PROTOCOL_VERSION` answers `fs.readFile`
+  resource shape needs no gate: a host older than v75 answers `fs.readFile`
   and `git.diffFile` without `meta`, which the panes read as "text" — exactly the surface that host's own
   client showed — and `/blob` is only ever addressed for a side the host itself reported as byte-only.
 - **Allowed deps:** `contracts` (method maps, `WS_CHANNELS`, `WS_MAX_FRAME_BYTES`, `Project` for welcome + `project.updated`, `SessionEventPayload`

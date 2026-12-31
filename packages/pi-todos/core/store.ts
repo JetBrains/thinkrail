@@ -222,11 +222,6 @@ export class TodoStore {
 		return plan;
 	}
 
-	/**
-	 * Set (or clear, with an empty string) the plan-level completion summary — the agent's overall
-	 * handoff note, written when the whole plan is done (`todo_plan_summary`). Stored verbatim across
-	 * later edits; display gating ("only while everything is done") is the reader's job.
-	 */
 	setSummary(summary: string): void {
 		const plan = this.read();
 		const text = decodeMarkdown(summary.trim());
@@ -237,11 +232,6 @@ export class TodoStore {
 
 	flat(): Todo[] {
 		return flatItems(this.read());
-	}
-
-	list(status?: TodoStatus): Todo[] {
-		const all = this.flat();
-		return status ? all.filter((t) => t.status === status) : all;
 	}
 
 	get(id: string): Todo | undefined {

@@ -40,22 +40,13 @@ export function liftWhenCaretStays(
 	});
 }
 
-export function Indicator({
-	selected,
-	multi,
-	className,
-}: {
-	selected: boolean;
-	multi: boolean;
-	className?: string;
-}) {
+export function Indicator({ selected, multi }: { selected: boolean; multi: boolean }) {
 	if (multi) {
 		return (
 			<span
 				className={cn(
 					"mt-2 flex size-[18px] shrink-0 items-center justify-center rounded-sm border",
 					selected ? "border-primary bg-primary text-text-on-primary" : "border-border-default",
-					className,
 				)}
 			>
 				{selected ? <Check className="size-12" /> : null}
@@ -67,7 +58,6 @@ export function Indicator({
 			className={cn(
 				"mt-2 flex size-[18px] shrink-0 items-center justify-center rounded-full border",
 				selected ? "border-primary" : "border-border-default",
-				className,
 			)}
 		>
 			{selected ? <span className="size-8 rounded-full bg-primary" /> : null}

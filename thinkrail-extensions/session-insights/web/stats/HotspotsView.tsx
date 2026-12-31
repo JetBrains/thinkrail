@@ -36,7 +36,6 @@ const ACTIONS: readonly HotspotAction[] = [
 	"hub",
 	"upfront",
 	"review",
-	"none",
 ];
 const PAGE = 40;
 
@@ -454,7 +453,7 @@ export function HotspotsView({
 							active={action === null}
 							onClick={() => setAction(null)}
 						/>
-						{ACTIONS.filter((item) => item !== "none" && hotspots.actions[item] > 0).map((item) => (
+						{ACTIONS.filter((item) => hotspots.actions[item] > 0).map((item) => (
 							<ToggleSegment
 								key={item}
 								testid={`hotspots-filter-${item}`}

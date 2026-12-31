@@ -87,7 +87,6 @@ interface ChildEntry {
 	readonly session: AgentSession;
 	readonly listeners: Set<(e: LifecycleEvent) => void>;
 	handle?: ChildHandle;
-	workspaceDispose?: (outcome: { status: RunStatus }) => { resultAddendum?: string } | undefined;
 	snapshot?: RunSnapshot;
 	activeRun?: ActiveRun;
 	teardown?: Promise<void>;
@@ -712,16 +711,6 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			await activeRun.settled;
 		}
 		if (entry.session.isStreaming) await entry.session.abort().catch(() => {});
-		const lastStatus = entry.snapshot?.status;
-		const terminal: RunStatus =
-			lastStatus === "completed" || lastStatus === "error" ? lastStatus : "aborted";
-		const teardown = entry.workspaceDispose?.({ status: terminal });
-		if (teardown?.resultAddendum && entry.snapshot) {
-			const finalText = [entry.snapshot.finalText, teardown.resultAddendum]
-				.filter((part): part is string => part !== undefined)
-				.join("\n\n");
-			entry.snapshot = { ...entry.snapshot, finalText };
-		}
 		try {
 			if (entry.resource)
 				await entry.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });

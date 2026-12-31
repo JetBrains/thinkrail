@@ -1,11 +1,3 @@
-// todo_plan_summary — set the plan-level completion summary: the agent's short overall handoff note,
-// written when every item in the plan is done (todo_update's done-flip nudges it at exactly that
-// moment). It is CUMULATIVE across the whole plan — every task and every completion, not a recap of the
-// last step. When a summary from an earlier completion survives (the plan gained new work and finished
-// again), extend that text rather than rewriting it from scratch (the done-flip nudge surfaces it to
-// build on). Stored on the plan file (`TodoFile.summary`); the UI shows it only while the plan stays
-// fully done, and keeps the prior note visible (marked stale) while it is being redone.
-
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { flatItems } from "../core/index.ts";

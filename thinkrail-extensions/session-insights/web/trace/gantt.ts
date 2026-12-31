@@ -23,7 +23,6 @@ export interface HeaderBand {
 const OVERVIEW_BAND: HeaderBand = { key: "overview", height: OVERVIEW_HEIGHT };
 const AXIS_BAND: HeaderBand = { key: "axis", height: AXIS_HEIGHT };
 export const BAND_HEIGHT = 18;
-export const HEADER_BANDS: readonly HeaderBand[] = [OVERVIEW_BAND, AXIS_BAND];
 
 export function headerBands(plan: boolean, skills: boolean): HeaderBand[] {
 	return [

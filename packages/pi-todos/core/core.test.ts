@@ -31,7 +31,7 @@ test("add persists to the session file and assigns id + timestamps + pending sta
 		expect(todo.status).toBe("pending");
 		expect(todo.createdAt).toBeTruthy();
 		expect(existsSync(join(root, storeRel(SESSION)))).toBe(true);
-		expect(store(root).list()).toHaveLength(1);
+		expect(store(root).flat()).toHaveLength(1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -73,8 +73,8 @@ test("lists are isolated per session", () => {
 	const root = tempRoot();
 	try {
 		new TodoStore(root, "sess-a").add({ title: "a-item" });
-		expect(new TodoStore(root, "sess-b").list()).toHaveLength(0);
-		expect(new TodoStore(root, "sess-a").list()).toHaveLength(1);
+		expect(new TodoStore(root, "sess-b").flat()).toHaveLength(0);
+		expect(new TodoStore(root, "sess-a").flat()).toHaveLength(1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -92,21 +92,6 @@ test("update flips status and returns undefined for an unknown id", () => {
 	}
 });
 
-test("list filters by status", () => {
-	const root = tempRoot();
-	try {
-		const s = store(root);
-		const a = s.add({ title: "a" });
-		s.add({ title: "b" });
-		s.update(a.id, { status: "done" });
-		expect(s.list("done")).toHaveLength(1);
-		expect(s.list("pending")).toHaveLength(1);
-		expect(s.list()).toHaveLength(2);
-	} finally {
-		rmSync(root, { recursive: true, force: true });
-	}
-});
-
 test("remove returns whether the item existed", () => {
 	const root = tempRoot();
 	try {
@@ -114,7 +99,7 @@ test("remove returns whether the item existed", () => {
 		const todo = s.add({ title: "x" });
 		expect(s.remove(todo.id)).toBe(true);
 		expect(s.remove(todo.id)).toBe(false);
-		expect(s.list()).toHaveLength(0);
+		expect(s.flat()).toHaveLength(0);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -134,7 +119,7 @@ test("replaceAll overwrites the agent's open items with fresh ones", () => {
 		expect(task?.todos).toHaveLength(2);
 		expect(task?.todos[0]?.status).toBe("done");
 		expect(task?.todos[1]?.status).toBe("pending");
-		expect(s.list()).toHaveLength(2);
+		expect(s.flat()).toHaveLength(2);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -169,8 +154,8 @@ test("add places an item into a named group (created if new) or loose", () => {
 		expect(plan.groups).toHaveLength(1);
 		expect(plan.groups[0]?.title).toBe("Auth");
 		expect(plan.groups[0]?.todos).toHaveLength(2);
-		expect(s.list()).toHaveLength(3);
-		expect(s.list().map((t) => t.title)).toEqual(["grouped", "grouped 2", "loose"]);
+		expect(s.flat()).toHaveLength(3);
+		expect(s.flat().map((t) => t.title)).toEqual(["grouped", "grouped 2", "loose"]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -644,7 +629,7 @@ test("add with an unknown after id throws (nothing written)", () => {
 		const s = store(root);
 		s.add({ title: "existing", group: "Task" });
 		expect(() => s.add({ title: "orphan", after: "t_nope" })).toThrow('No TODO with id "t_nope"');
-		expect(s.list()).toHaveLength(1);
+		expect(s.flat()).toHaveLength(1);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

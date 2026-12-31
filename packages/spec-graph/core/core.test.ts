@@ -14,7 +14,6 @@ import { join, win32 } from "node:path";
 import {
 	buildGraph,
 	DEFAULT_GREP_LIMIT,
-	FIELD_ORDER,
 	FIELDS,
 	graphSlice,
 	grepSpecs,
@@ -24,7 +23,6 @@ import {
 	LIST_FIELDS,
 	LIST_LINK_FIELDS,
 	parseFile,
-	REQUIRED_FIELDS,
 	resolveSpecPath,
 	SINGLE_LINK_FIELDS,
 	SLICE_DIRECTIONS,
@@ -121,23 +119,10 @@ test("FIELDS is the single source for field names and the field tuples derive fr
 		covers: "covers",
 		tags: "tags",
 	});
-	expect([...REQUIRED_FIELDS]).toEqual([FIELDS.id, FIELDS.type, FIELDS.title]);
 	expect([...IDENTITY_FIELDS]).toEqual([FIELDS.id, FIELDS.type]);
 	expect([...SINGLE_LINK_FIELDS]).toEqual([FIELDS.parent]);
 	expect([...LIST_LINK_FIELDS]).toEqual([FIELDS.dependsOn, FIELDS.references, FIELDS.implements]);
 	expect([...LIST_FIELDS]).toEqual([
-		FIELDS.dependsOn,
-		FIELDS.references,
-		FIELDS.implements,
-		FIELDS.covers,
-		FIELDS.tags,
-	]);
-	expect([...FIELD_ORDER]).toEqual([
-		FIELDS.id,
-		FIELDS.type,
-		FIELDS.status,
-		FIELDS.title,
-		FIELDS.parent,
 		FIELDS.dependsOn,
 		FIELDS.references,
 		FIELDS.implements,

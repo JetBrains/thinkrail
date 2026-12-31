@@ -17,8 +17,6 @@ export const FIELDS = {
 	tags: "tags",
 } as const;
 
-export const REQUIRED_FIELDS = [FIELDS.id, FIELDS.type, FIELDS.title] as const;
-
 export const IDENTITY_FIELDS = [FIELDS.id, FIELDS.type] as const;
 
 export const SPEC_TYPES = [
@@ -33,22 +31,11 @@ export type SpecType = (typeof SPEC_TYPES)[number];
 
 export const SPEC_STATUSES = ["draft", "active", "stale", "done", "deprecated"] as const;
 
-export type SpecStatus = (typeof SPEC_STATUSES)[number];
-
 export const SINGLE_LINK_FIELDS = [FIELDS.parent] as const;
 
 export const LIST_LINK_FIELDS = [FIELDS.dependsOn, FIELDS.references, FIELDS.implements] as const;
 
 export const LIST_FIELDS = [...LIST_LINK_FIELDS, FIELDS.covers, FIELDS.tags] as const;
-
-export const FIELD_ORDER = [
-	FIELDS.id,
-	FIELDS.type,
-	FIELDS.status,
-	FIELDS.title,
-	...SINGLE_LINK_FIELDS,
-	...LIST_FIELDS,
-] as const;
 
 export type LinkKind = (typeof SINGLE_LINK_FIELDS)[number] | (typeof LIST_LINK_FIELDS)[number];
 
