@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	type FauxResponseStep,
@@ -14,10 +13,10 @@ import {
 	createAgentSession,
 	DEFAULT_MAX_BYTES,
 	DefaultResourceLoader,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
+import { emptyModelRuntime } from "./testSupport";
 
 async function scenario(responses: FauxResponseStep[]) {
 	const cwd = mkdtempSync(join(tmpdir(), "thinkrail-tool-output-"));
@@ -41,11 +40,7 @@ async function scenario(responses: FauxResponseStep[]) {
 		tokensPerSecond: 100_000,
 		tokenSize: { min: 1024, max: 1024 },
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("tool-output-probe", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

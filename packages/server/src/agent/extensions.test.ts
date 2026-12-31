@@ -11,13 +11,11 @@ import {
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
 import {
 	createAgentSession,
 	DefaultPackageManager,
 	type InlineExtension,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -64,6 +62,7 @@ import { writeFixturePiPackage } from "./packages/testFixtures";
 import type { SkillAdmissionContext } from "./skillAdmission";
 import { skillCarryover } from "./skillCarryover";
 import { skillCatalog } from "./skillCatalog";
+import { emptyModelRuntime } from "./testSupport";
 
 function ctx(trusted: boolean, acknowledged: string[] = []): SkillAdmissionContext {
 	return {
@@ -95,6 +94,15 @@ function stubSkillEnv(home: string, agentDir: string): () => void {
 	return () => restoreEnvironment(original);
 }
 
+function skillWorld(prefix: string) {
+	const root = mkdtempSync(join(tmpdir(), prefix));
+	const project = join(root, "project");
+	const home = join(root, "home");
+	const agentDir = join(root, "pi-agent");
+	for (const dir of [project, home, agentDir]) mkdirSync(dir, { recursive: true });
+	return { root, project, home, agentDir, restore: stubSkillEnv(home, agentDir) };
+}
+
 function writeSkill(root: string, name: string, description: string): void {
 	const directory = join(root, name);
 	mkdirSync(directory, { recursive: true });
@@ -116,25 +124,8 @@ function restoreEnvironment(original: Record<string, string | undefined>): void 
 
 describe("listSkillCommands", () => {
 	it("shares Pi precedence/provenance and does not execute extensions", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-catalog-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
+		const { root, project, home, agentDir, restore } = skillWorld("thinkrail-skill-catalog-");
 		const marker = join(root, "extension-executed");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-
-		const original = Object.fromEntries(
-			["HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"].map(
-				(name) => [name, process.env[name]],
-			),
-		);
-		process.env.HOME = home;
-		process.env.PI_CODING_AGENT_DIR = agentDir;
-		delete process.env.CLAUDE_CONFIG_DIR;
-		delete process.env.CODEX_HOME;
-		delete process.env.GEMINI_CLI_HOME;
 
 		try {
 			const configuredRoot = join(root, "configured-skills");
@@ -214,30 +205,13 @@ describe("listSkillCommands", () => {
 			expect(byName("invalid")).toBeUndefined();
 			expect(existsSync(marker)).toBe(false);
 		} finally {
-			restoreEnvironment(original);
+			restore();
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
 
 	it("withholds project-scoped aliases until the project is trusted", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-trust-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-
-		const original = Object.fromEntries(
-			["HOME", "PI_CODING_AGENT_DIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME"].map(
-				(name) => [name, process.env[name]],
-			),
-		);
-		process.env.HOME = home;
-		process.env.PI_CODING_AGENT_DIR = agentDir;
-		delete process.env.CLAUDE_CONFIG_DIR;
-		delete process.env.CODEX_HOME;
-		delete process.env.GEMINI_CLI_HOME;
+		const { root, project, home, restore } = skillWorld("thinkrail-skill-trust-");
 
 		try {
 			writeSkill(join(project, ".claude", "skills"), "repo-alias", "committed repo skill");
@@ -262,20 +236,13 @@ describe("listSkillCommands", () => {
 			expect(trusted.some((command) => command.name === "skill:repo-alias")).toBe(true);
 			expect(trusted.some((command) => command.name === "skill:repo-native")).toBe(true);
 		} finally {
-			restoreEnvironment(original);
+			restore();
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
 
 	it("does not serve a stale catalog when only disabledGroups differs", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-groups-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, home, restore } = skillWorld("thinkrail-skill-groups-");
 
 		try {
 			writeSkill(join(home, ".claude", "skills"), "personal-widget", "personal skill");
@@ -310,14 +277,7 @@ describe("listSkillCommands", () => {
 	});
 
 	it("a switched-off personal skill never shadows a same-name project alias", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-shadow-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, home, restore } = skillWorld("thinkrail-skill-shadow-");
 		try {
 			writeSkill(join(home, ".claude", "skills"), "deploy", "personal deploy");
 			writeSkill(join(project, ".claude", "skills"), "deploy", "project deploy");
@@ -458,14 +418,7 @@ describe("buildResourceLoader", () => {
 	});
 
 	it("reload re-reads admission so a mid-session group toggle applies", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-reload-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, home, agentDir, restore } = skillWorld("thinkrail-skill-reload-");
 
 		try {
 			writeSkill(join(home, ".claude", "skills"), "reload-widget", "personal skill");
@@ -497,14 +450,7 @@ describe("buildResourceLoader", () => {
 	});
 
 	it("reload picks up a compatibility dir created after construction", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-newdir-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, home, agentDir, restore } = skillWorld("thinkrail-skill-newdir-");
 
 		try {
 			const admission: SkillAdmissionContext = {
@@ -533,14 +479,7 @@ describe("buildResourceLoader", () => {
 	});
 
 	it("keeps a late-appearing untrusted project alias behind the trust gate on reload", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-skill-latetrust-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-skill-latetrust-");
 
 		try {
 			const admission: SkillAdmissionContext = {
@@ -682,11 +621,7 @@ describe("buildResourceLoader", () => {
 		const restore = stubSkillEnv(fixtureHome, agentDir);
 		try {
 			const faux = createFauxCore({ provider: "plugin-reload-probe", api: "plugin-reload-probe" });
-			const runtime = await ModelRuntime.create({
-				credentials: new InMemoryCredentialStore(),
-				modelsPath: null,
-				allowModelNetwork: false,
-			});
+			const runtime = await emptyModelRuntime();
 			runtime.registerProvider(faux.provider, {
 				api: faux.api,
 				baseUrl: "http://faux.local",
@@ -767,14 +702,7 @@ describe("registry extensions", () => {
 	}
 
 	it("loads visualize as a named inline extension with the strict mermaid validator", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-registry-");
 		try {
 			const { extension, execute } = await visualizeTool(project, agentDir);
 			expect(extension.path).toBe("<inline:visualize>");
@@ -798,14 +726,7 @@ describe("registry extensions", () => {
 	});
 
 	it("omits a disabled extension from a new loader and re-decides on reload", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-off-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-registry-off-");
 		let disabled = new Set(["visualize"]);
 		setDisabledExtensionsResolver(() => disabled);
 		try {
@@ -1085,14 +1006,7 @@ describe("registry extensions", () => {
 	});
 
 	it("marks a loader stale when an extension setting changes and current again after reload", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-settings-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-registry-settings-");
 		let values: Record<string, Record<string, boolean>> = {};
 		setExtensionSettingsResolver(() => values);
 		try {
@@ -1120,14 +1034,7 @@ describe("registry extensions", () => {
 	});
 
 	it("loads extensions with the settings snapshot it records, so a change-and-revert mid-reload stays consistent", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-settings-race-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-registry-settings-race-");
 		const off = { "ask-user-question": { richPreviews: false } };
 		const on = { "ask-user-question": { richPreviews: true } };
 		let reads: Record<string, Record<string, boolean>>[] = [];
@@ -1226,14 +1133,7 @@ describe("registry extensions", () => {
 	});
 
 	it("loads web access with its skill and drops both while the extension is off", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-registry-skills-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-registry-skills-");
 		let disabled = new Set<string>();
 		setDisabledExtensionsResolver(() => disabled);
 		try {
@@ -1546,14 +1446,7 @@ describe("pi packages", () => {
 		});
 
 	it("drops a switched-off package's extensions, skills and prompts and re-decides on reload", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-pi-packages-off-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-pi-packages-off-");
 		const pkg = writePackage(root);
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
 		let disabled = new Set<string>();
@@ -1607,14 +1500,7 @@ describe("pi packages", () => {
 	});
 
 	it("never installs a switched-off package that is missing on disk, and hides it from a child's settings too", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-pi-packages-missing-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-pi-packages-missing-");
 		const offline = process.env.PI_OFFLINE;
 		delete process.env.PI_OFFLINE;
 		writeFileSync(
@@ -1646,14 +1532,7 @@ describe("pi packages", () => {
 	});
 
 	it("tells the packages layer when a chat's load installed a declared package", async () => {
-		const root = mkdtempSync(join(tmpdir(), "thinkrail-pi-packages-installed-"));
-		const project = join(root, "project");
-		const home = join(root, "home");
-		const agentDir = join(root, "pi-agent");
-		mkdirSync(project, { recursive: true });
-		mkdirSync(home, { recursive: true });
-		mkdirSync(agentDir, { recursive: true });
-		const restore = stubSkillEnv(home, agentDir);
+		const { root, project, agentDir, restore } = skillWorld("thinkrail-pi-packages-installed-");
 		const pkg = join(root, "pkgs", "late");
 		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: [pkg] }));
 		let installed = 0;

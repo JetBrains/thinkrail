@@ -2,9 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
-import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { AgentSession, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type ExtUiRequest, MCP_PROTOCOL_VERSION } from "@thinkrail/contracts";
 import {
 	createSession,
@@ -25,32 +24,16 @@ import {
 	watchUserMcpConfig,
 } from "./mcpSessions";
 import { configurePiRuntime } from "./piRuntime";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { createWebUiContext, type ExtUiAudience, setExtUiPublisher } from "./webUiContext";
 
 const root = mkdtempSync(join(tmpdir(), "mcp-status-regressions-"));
 const agentDir = join(root, "agent");
 const cwd = join(root, "project");
 const fixture = join(import.meta.dir, "mcp", "fixtures", "stdioServer.ts");
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
-const faux = createFauxCore({
-	provider: "mcp-status",
-	api: "mcp-status",
-	models: [
-		{
-			id: "fixture",
-			name: "fixture",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 100_000,
-			maxTokens: 4096,
-		},
-	],
-});
+let restoreEnv: () => void = () => {};
+const model = modelDef("fixture");
+const faux = createFauxCore({ provider: "mcp-status", api: "mcp-status", models: [model] });
 let notices: { request: ExtUiRequest; audience?: ExtUiAudience }[] = [];
 
 function writeConfig(enabled = true): void {
@@ -66,23 +49,13 @@ function writeConfig(enabled = true): void {
 }
 
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: agentDir,
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	mkdirSync(cwd, { recursive: true });
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	runtime.registerProvider("mcp-status", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...faux.getModel(), api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("mcp-status", faux, model);
 	setSessionManagerFactory((dir) => SessionManager.inMemory(dir));
 	setExtUiPublisher((request, audience) =>
 		notices.push({ request, ...(audience ? { audience } : {}) }),
@@ -104,14 +77,7 @@ afterAll(() => {
 	configurePiRuntime(null);
 	setSessionManagerFactory((dir) => SessionManager.create(dir));
 	setExtUiPublisher(() => {});
-	for (const [key, value] of Object.entries({
-		PI_CODING_AGENT_DIR: saved.agent,
-		THINKRAIL_DATA_DIR: saved.data,
-		PI_OFFLINE: saved.offline,
-	})) {
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 
@@ -121,14 +87,6 @@ const chat = () =>
 		cwd,
 		model: { ...faux.getModel(), thinkingLevels: ["off"] },
 	});
-
-async function waitFor(check: () => boolean | Promise<boolean>): Promise<void> {
-	const until = Date.now() + 5_000;
-	while (!(await check())) {
-		if (Date.now() > until) throw new Error("MCP status did not converge");
-		await Bun.sleep(20);
-	}
-}
 
 const errorNotices = () =>
 	notices.flatMap(({ request }) =>

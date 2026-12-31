@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import en from "@thinkrail/locales/en.json";
 import { resolveBuildRuntimeSources } from "../buildSupport";
 import { listSkillCommands } from "./extensions";
@@ -19,21 +20,6 @@ function walkFiles(dir: string): string[] {
 		else files.push(full);
 	}
 	return files;
-}
-
-function parseFrontmatter(markdown: string): Record<string, string> {
-	const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-	if (!match) return {};
-	const fields: Record<string, string> = {};
-	for (const line of (match[1] ?? "").split(/\r?\n/)) {
-		const pair = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-		if (!pair) continue;
-		const key = pair[1];
-		const raw = (pair[2] ?? "").trim();
-		if (!key) continue;
-		fields[key] = raw.replace(/^["']|["']$/g, "");
-	}
-	return fields;
 }
 
 function listBundledSkillNames(): Set<string> {
@@ -74,9 +60,9 @@ describe("bundled host skills", () => {
 
 			const skillMdPath = join(skillDir, "SKILL.md");
 			expect(existsSync(skillMdPath)).toBe(true);
-			const frontmatter = parseFrontmatter(readFileSync(skillMdPath, "utf8"));
+			const { frontmatter } = parseFrontmatter(readFileSync(skillMdPath, "utf8"));
 			expect(frontmatter.name).toBe(dirName);
-			expect((frontmatter.description ?? "").length).toBeGreaterThan(20);
+			expect(String(frontmatter.description ?? "").length).toBeGreaterThan(20);
 		}
 	});
 

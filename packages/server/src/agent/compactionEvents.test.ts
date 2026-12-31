@@ -2,17 +2,16 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
 import {
 	type AgentSessionEvent,
 	createAgentSession,
 	DefaultResourceLoader,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { isTranscriptMessageRole } from "@thinkrail/contracts";
+import { emptyModelRuntime } from "./testSupport";
 
 const MODEL = {
 	id: "compaction-probe",
@@ -48,11 +47,7 @@ async function runCompactionScenario({
 		models: [MODEL],
 		tokensPerSecond: 100_000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("compaction-probe", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

@@ -22,6 +22,7 @@ import {
 	shouldWarnAnthropicExtraUsage,
 } from "./anthropicExtraUsage";
 import { configurePiRuntime } from "./piRuntime";
+import { modelDef } from "./testSupport";
 import { setExtUiPublisher } from "./webUiContext";
 
 type Runtime = Parameters<typeof anthropicSubscriptionAuthActive>[0];
@@ -98,17 +99,7 @@ describe("shouldWarnAnthropicExtraUsage", () => {
 const faux = createFauxCore({
 	provider: "extra-usage-faux",
 	api: "extra-usage-faux",
-	models: [
-		{
-			id: "faux-model",
-			name: "faux-model",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 100_000,
-			maxTokens: 4096,
-		},
-	],
+	models: [modelDef("faux-model")],
 });
 
 const AMBIENT_KEYS = ["ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"] as const;

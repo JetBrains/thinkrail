@@ -15,6 +15,15 @@ import {
 const header = (extra: Record<string, unknown> = {}) =>
 	JSON.stringify({ type: "session", version: 3, id: "child", timestamp: "", cwd: "/w", ...extra });
 
+const usageOf = (input: number, cost: number) => ({
+	input,
+	output: 1,
+	cacheRead: 0,
+	cacheWrite: 0,
+	totalTokens: input + 1,
+	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
+});
+
 const assistant = (input: number, cost: number) =>
 	JSON.stringify({
 		type: "message",
@@ -26,14 +35,7 @@ const assistant = (input: number, cost: number) =>
 			content: [],
 			provider: "anthropic",
 			model: "claude",
-			usage: {
-				input,
-				output: 1,
-				cacheRead: 0,
-				cacheWrite: 0,
-				totalTokens: input + 1,
-				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
-			},
+			usage: usageOf(input, cost),
 			stopReason: "stop",
 			timestamp: 0,
 		},
@@ -51,15 +53,6 @@ test("childFileUsage totals a fresh child and ignores a line torn by a crash", (
 test("childFileUsage skips forked children whose copied history carries the parent's spend", () => {
 	const content = [header({ parentSession: "/p.jsonl" }), assistant(10, 0.1)].join("\n");
 	expect(childFileUsage("child", content)).toBeUndefined();
-});
-
-const usageOf = (input: number, cost: number) => ({
-	input,
-	output: 1,
-	cacheRead: 0,
-	cacheWrite: 0,
-	totalTokens: input + 1,
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: cost },
 });
 
 test("unrecordedUsage appends a non-negative shortfall, cost-only included, but not cost noise", () => {

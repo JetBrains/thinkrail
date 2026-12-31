@@ -1,21 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { completeOnce, pickModel } from "./oneshot";
 import { configurePiRuntime } from "./piRuntime";
-
-function modelDef(id: string, cost = 0) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: cost, output: cost, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
+import { emptyModelRuntime, modelDef } from "./testSupport";
 
 function stubAvailable(models: ReturnType<typeof withProvider>[]): void {
 	configurePiRuntime({
@@ -73,11 +61,7 @@ test("completeOnce dispatches a single request on the picked model and returns i
 		models: [modelDef("claude-haiku-faux")],
 		tokensPerSecond: 5000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("anthropic", {
 		api: "faux-anthropic",
 		baseUrl: "http://faux.local",

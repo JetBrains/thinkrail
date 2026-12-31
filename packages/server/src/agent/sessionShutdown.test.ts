@@ -2,9 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
 	createSession,
 	disposeAllSessions,
@@ -14,31 +13,22 @@ import {
 	settleSessionsForShutdown,
 } from "./agentSessionManager";
 import { configurePiRuntime } from "./piRuntime";
+import { installFauxRuntime, modelDef, overrideEnv } from "./testSupport";
 
-const model = {
-	id: "shutdown",
-	name: "shutdown",
-	reasoning: false,
-	input: ["text"] as ("text" | "image")[],
-	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-	contextWindow: 100_000,
-	maxTokens: 4096,
-};
+const model = modelDef("shutdown");
 const faux = createFauxCore({ provider: "shutdown", api: "shutdown", models: [model] });
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "session-shutdown-"));
 const agentDir = join(root, "agent");
 const marker = join(root, "shutdown-events.jsonl");
 let sequence = 0;
 
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: agentDir,
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	mkdirSync(join(agentDir, "extensions"), { recursive: true });
 	// The handler's delay is what lets the test tell "awaited" from "fired and forgotten"; using the
 	// extension API after the delay tells "still live" from "invalidated by dispose()". The slow load
@@ -66,19 +56,7 @@ beforeAll(async () => {
 			"",
 		].join("\n"),
 	);
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	runtime.registerProvider("shutdown", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...model, api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("shutdown", faux, model);
 	setSessionManagerFactory((cwd) => SessionManager.inMemory(cwd));
 });
 
@@ -87,12 +65,7 @@ afterAll(async () => {
 	disposeAllSessions();
 	configurePiRuntime(null);
 	setSessionManagerFactory((cwd) => SessionManager.create(cwd));
-	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = saved.agent;
-	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = saved.data;
-	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
-	else process.env.PI_OFFLINE = saved.offline;
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 

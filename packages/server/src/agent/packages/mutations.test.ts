@@ -245,12 +245,7 @@ describe("pi package mutations", () => {
 
 	it("reads a relative install source from the workspace, like `pi install ./tools` there", async () => {
 		const project = join(root, "project");
-		mkdirSync(join(project, "tools", "extensions"), { recursive: true });
-		writeFileSync(
-			join(project, "tools", "package.json"),
-			JSON.stringify({ name: "tools", pi: { extensions: ["./extensions/*.ts"] } }),
-		);
-		writeFileSync(join(project, "tools", "extensions", "t.ts"), extensionSource("tools_tool"));
+		writeFixturePiPackage(join(project, "tools"));
 		const inWorkspace: PiPackageHostContext = { ...ctx, cwd: project };
 		const identity = await installPiPackage(inWorkspace, { source: "./tools", scope: "user" });
 		expect(identity).toBe(`local:${join(project, "tools")}`);
@@ -261,12 +256,7 @@ describe("pi package mutations", () => {
 
 	it("a bare name installs the folder of that name when one exists, else the npm package", async () => {
 		const project = join(root, "project");
-		mkdirSync(join(project, "tools", "extensions"), { recursive: true });
-		writeFileSync(
-			join(project, "tools", "package.json"),
-			JSON.stringify({ name: "tools", pi: { extensions: ["./extensions/*.ts"] } }),
-		);
-		writeFileSync(join(project, "tools", "extensions", "t.ts"), extensionSource("tools_tool"));
+		writeFixturePiPackage(join(project, "tools"));
 		const inWorkspace: PiPackageHostContext = { ...ctx, cwd: project };
 		expect(await installPiPackage(inWorkspace, { source: "tools", scope: "user" })).toBe(
 			`local:${join(project, "tools")}`,

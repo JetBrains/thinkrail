@@ -55,6 +55,16 @@ afterEach(() => {
 	rmSync(directory, { recursive: true, force: true });
 });
 
+function seedOpenAiOverride(modelId: string, contextWindow: number): void {
+	writeFileSync(
+		path,
+		JSON.stringify({ providers: { openai: { modelOverrides: { [modelId]: { contextWindow } } } } }),
+	);
+}
+
+const overrides = (settings: { override: number | null }[]) =>
+	settings.map((entry) => entry.override);
+
 async function runtime(
 	providers: readonly (readonly [string, "openai-responses" | "openai-codex-responses"])[] = [
 		["openai", "openai-responses"],
@@ -96,12 +106,7 @@ function temporaryFiles(): string[] {
 }
 
 test("only OpenAI Responses models capped at 272K or already overridden are offered", async () => {
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: { openai: { modelOverrides: { "gpt-5.5-pro": { contextWindow: 900_000 } } } },
-		}),
-	);
+	seedOpenAiOverride("gpt-5.5-pro", 900_000);
 	await runtime();
 	expect(await listModelContextSettings()).toEqual([
 		{ ...ref, name: "GPT-5.5", contextWindow: 272_000, override: null },
@@ -183,12 +188,7 @@ test("Default removes only the override and preserves credentials, comments, mod
 });
 
 test("Default prunes override objects it empties but never the providers map", async () => {
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: { openai: { modelOverrides: { "gpt-5.5": { contextWindow: 1_000_000 } } } },
-		}),
-	);
+	seedOpenAiOverride("gpt-5.5", 1_000_000);
 	await runtime();
 	await setModelContextWindow(ref, null);
 	expect(config()).toEqual({ providers: {} });
@@ -219,19 +219,12 @@ test("one bulk save covers API, Codex and proxy providers and leaves ineligible 
 });
 
 test("a bulk save from a mixed state replaces every override and bulk Default clears them all", async () => {
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: { openai: { modelOverrides: { "gpt-5.5": { contextWindow: 500_000 } } } },
-		}),
-	);
+	seedOpenAiOverride("gpt-5.5", 500_000);
 	const pi = await runtime([
 		["openai", "openai-responses"],
 		["openai-codex", "openai-codex-responses"],
 		["configured-proxy", "openai-responses"],
 	]);
-	const overrides = (settings: { override: number | null }[]) =>
-		settings.map((entry) => entry.override);
 	const effective = () =>
 		["openai", "openai-codex", "configured-proxy"].map(
 			(provider) => pi.getModel(provider, ref.id)?.contextWindow,
@@ -253,18 +246,11 @@ test("a bulk save from a mixed state replaces every override and bulk Default cl
 });
 
 test("shared saves skip overrides outside the app range; only a targeted save changes them", async () => {
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: { openai: { modelOverrides: { "gpt-5.5": { contextWindow: 1_050_000 } } } },
-		}),
-	);
+	seedOpenAiOverride("gpt-5.5", 1_050_000);
 	const pi = await runtime([
 		["openai", "openai-responses"],
 		["openai-codex", "openai-codex-responses"],
 	]);
-	const overrides = (settings: { override: number | null }[]) =>
-		settings.map((entry) => entry.override);
 	expect(overrides(await listModelContextSettings())).toEqual([1_050_000, null]);
 	expect(overrides(await setModelContextWindow("available", 1_000_000))).toEqual([
 		1_050_000, 1_000_000,
@@ -355,12 +341,7 @@ test("concurrent saves serialize so neither edit is lost", async () => {
 test("external edits are re-read on every read", async () => {
 	const pi = await runtime();
 	expect((await listModelContextSettings())[0]?.override).toBeNull();
-	writeFileSync(
-		path,
-		JSON.stringify({
-			providers: { openai: { modelOverrides: { "gpt-5.5": { contextWindow: 700_000 } } } },
-		}),
-	);
+	seedOpenAiOverride("gpt-5.5", 700_000);
 	expect((await listModelContextSettings())[0]).toMatchObject({
 		contextWindow: 700_000,
 		override: 700_000,

@@ -3,7 +3,6 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import {
 	createFauxCore,
 	type FauxResponseFactory,
@@ -14,7 +13,6 @@ import {
 	type AgentSession,
 	createAgentSession,
 	DefaultResourceLoader,
-	ModelRuntime,
 	SessionManager,
 	SettingsManager,
 	type Skill,
@@ -29,6 +27,7 @@ import {
 	skillCarryoverText,
 	withSkillCarryover,
 } from "./skillCarryover";
+import { emptyModelRuntime } from "./testSupport";
 
 const user = (text: string): Message =>
 	({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() }) as Message;
@@ -429,11 +428,7 @@ async function runScenario(
 		models: [MODEL, SMALL_MODEL],
 		tokensPerSecond: 1_000_000,
 	});
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const runtime = await emptyModelRuntime();
 	runtime.registerProvider("carryover-probe", {
 		api: faux.api,
 		baseUrl: "http://faux.local",

@@ -17,7 +17,6 @@ import { dirname, join } from "node:path";
 import {
 	getCurrentSystemPrompt,
 	getCurrentTools,
-	InMemoryCredentialStore,
 	type Model,
 	type ModelsRefreshResult,
 	type TranscriptContext,
@@ -29,7 +28,7 @@ import {
 } from "@earendil-works/pi-ai/providers/faux";
 import {
 	AgentSession,
-	ModelRuntime,
+	type ModelRuntime,
 	SessionManager,
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
@@ -111,22 +110,11 @@ import { writeCacheWarmingMode } from "./cacheWarming";
 import { setDisabledExtensionsResolver } from "./extensions";
 import { configurePiRuntime } from "./piRuntime";
 import { admissionContextFor } from "./skillAdmission";
+import { emptyModelRuntime, modelDef } from "./testSupport";
 import { assessRespondability, TOOL_RESPONSE_STOPPED_ERROR } from "./toolResponses";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
 const ALL_INTERACTIVE = interactiveTools(() => false);
-
-function modelDef(id: string) {
-	return {
-		id,
-		name: id,
-		reasoning: false,
-		input: ["text"] as ("text" | "image")[],
-		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		contextWindow: 100_000,
-		maxTokens: 4096,
-	};
-}
 
 const fauxA = createFauxCore({
 	provider: "fauxa",
@@ -392,11 +380,7 @@ beforeAll(async () => {
 	priorOffline = process.env.PI_OFFLINE;
 	process.env.PI_OFFLINE = "1";
 
-	runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	runtime = await emptyModelRuntime();
 	runtime.registerProvider("fauxa", cfg(fauxA, "fauxa"));
 	runtime.registerProvider("fauxb", cfg(fauxB, "fauxb"));
 
@@ -433,11 +417,7 @@ test("host shutdown settles credential writes on a live chat's retained runtime,
 		workspaceId: "ws-settle-creds",
 		model: toWireModel(fauxA.getModel()),
 	});
-	const retained = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
+	const retained = await emptyModelRuntime();
 	const liveSettle = jest.spyOn(runtime, "settleCredentialWrites");
 	const activeSettle = jest.spyOn(retained, "settleCredentialWrites");
 	configurePiRuntime(retained);

@@ -2,9 +2,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { createFauxCore } from "@earendil-works/pi-ai/providers/faux";
-import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { ExtUiRequest, LoginFrame, LoginPush, McpStatusSnapshot } from "@thinkrail/contracts";
 import {
 	createSession,
@@ -24,28 +23,12 @@ import {
 	startMcpProbe,
 } from "./mcpSignIn";
 import { configurePiRuntime } from "./piRuntime";
+import { installFauxRuntime, modelDef, overrideEnv, waitFor } from "./testSupport";
 import { resolveExtUi, setExtUiPublisher } from "./webUiContext";
 
-const faux = createFauxCore({
-	provider: "signin",
-	api: "signin",
-	models: [
-		{
-			id: "signin",
-			name: "signin",
-			reasoning: false,
-			input: ["text"],
-			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			contextWindow: 100_000,
-			maxTokens: 4096,
-		},
-	],
-});
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
+const model = modelDef("signin");
+const faux = createFauxCore({ provider: "signin", api: "signin", models: [model] });
+let restoreEnv: () => void = () => {};
 const root = mkdtempSync(join(tmpdir(), "mcp-signin-"));
 const agentDir = join(root, "agent");
 const cwd = join(root, "project");
@@ -55,28 +38,18 @@ let requests: ExtUiRequest[] = [];
 let statuses: McpStatusSnapshot[] = [];
 
 beforeAll(async () => {
-	process.env.PI_CODING_AGENT_DIR = agentDir;
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_OFFLINE = "1";
+	restoreEnv = overrideEnv({
+		PI_CODING_AGENT_DIR: agentDir,
+		THINKRAIL_DATA_DIR: join(root, "data"),
+		PI_OFFLINE: "1",
+	});
 	mkdirSync(agentDir, { recursive: true });
 	mkdirSync(cwd, { recursive: true });
 	writeFileSync(
 		join(agentDir, "mcp.json"),
 		JSON.stringify({ mcpServers: { oauthy: { url: fixture.url, exposure: "direct" } } }),
 	);
-	const runtime = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-	});
-	runtime.registerProvider("signin", {
-		api: faux.api,
-		apiKey: "test",
-		baseUrl: "http://faux.local",
-		streamSimple: faux.streamSimple,
-		models: [{ ...faux.getModel(), api: faux.api }],
-	});
-	configurePiRuntime(runtime);
+	await installFauxRuntime("signin", faux, model);
 	setSessionManagerFactory((dir) => SessionManager.inMemory(dir));
 	setMcpLoginPublisher((push, owner) => pushes.push({ push, owner }));
 	setMcpStatusPublisher((snapshot) => statuses.push(snapshot));
@@ -100,35 +73,15 @@ afterAll(async () => {
 	setExtUiPublisher(() => {});
 	configurePiRuntime(null);
 	setSessionManagerFactory((dir) => SessionManager.create(dir));
-	if (saved.agent === undefined) delete process.env.PI_CODING_AGENT_DIR;
-	else process.env.PI_CODING_AGENT_DIR = saved.agent;
-	if (saved.data === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = saved.data;
-	if (saved.offline === undefined) delete process.env.PI_OFFLINE;
-	else process.env.PI_OFFLINE = saved.offline;
+	restoreEnv();
 	rmSync(root, { recursive: true, force: true });
 });
 
 async function frameOf(loginId: string, kind: LoginFrame["kind"]): Promise<LoginFrame> {
-	const until = Date.now() + 15_000;
-	for (;;) {
-		const found = pushes.find(
-			(entry) => entry.push.loginId === loginId && entry.push.frame.kind === kind,
-		);
-		if (found) return found.push.frame;
-		if (Date.now() > until) throw new Error(`no ${kind} frame`);
-		await Bun.sleep(20);
-	}
-}
-
-async function waitFor<T>(read: () => T | undefined): Promise<T> {
-	const until = Date.now() + 15_000;
-	for (;;) {
-		const value = read();
-		if (value !== undefined) return value;
-		if (Date.now() > until) throw new Error("condition timed out");
-		await Bun.sleep(20);
-	}
+	const found = await waitFor(() =>
+		pushes.find((entry) => entry.push.loginId === loginId && entry.push.frame.kind === kind),
+	);
+	return found.push.frame;
 }
 
 const start = (action: "login" | "test" | "logout", deadlineMs?: number) =>

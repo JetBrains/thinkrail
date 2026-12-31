@@ -84,12 +84,7 @@ function webpVp8lBytes(width: number, height: number): Buffer {
 }
 
 function webpBytes(width: number, height: number): Buffer {
-	const b = Buffer.alloc(30);
-	b.write("RIFF", 0, "ascii");
-	b.writeUInt32LE(22, 4);
-	b.write("WEBP", 8, "ascii");
-	b.write("VP8X", 12, "ascii");
-	b.writeUInt32LE(10, 16);
+	const b = webpRiff("VP8X");
 	b.writeUIntLE(width - 1, 24, 3);
 	b.writeUIntLE(height - 1, 27, 3);
 	return b;
