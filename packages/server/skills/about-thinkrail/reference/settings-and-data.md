@@ -114,3 +114,5 @@ ThinkRail enforces explicit trust for cloned repositories:
   `thinkrail --no-analytics` / `THINKRAIL_NO_ANALYTICS=1`).
 - Feedback surveys are only sent when you explicitly press **Send** in **Settings › Share
   feedback**.
+- `thinkrail feedback` sends only the message, the installation ID, and the version, release channel,
+  build type, OS and CPU type. It works even with additional usage sharing off.

@@ -978,6 +978,9 @@ re-opened transcripts provider-valid.
     the manager bullet above). Pure over pi's `SessionManager` (compaction-aware via
     `buildSessionContext`; idempotent; appends only missing results from the active tail batch) —
     unit-tested against `SessionManager.inMemory`, including failed-attempt and historical-gap replay.
+  - `feedbackNote` — a `before_agent_start` section (`thinkrail-feedback`) that tells the agent when to offer
+    feedback about ThinkRail and the command to send it with, after the user approves the text. Present only
+    when the launcher provided a command and this run can send (`setFeedbackCommand`). Chats only: a subagent has no user to ask.
   - `artifactsGuard` — defaults the agent's output to the workspace for the Artifacts tool
     ([[submodule-server-artifacts]]): a `before_agent_start` system-prompt section (`thinkrail-artifacts`)
     telling the agent to put non-code output under `.thinkrail/context/` by default, while honoring an
@@ -1635,7 +1638,7 @@ re-opened transcripts provider-valid.
     extension, because it compensates for the host's UI and must also cover a user's own install of
     `pi-web-access`, which runs exactly when that extension is switched off;
     `oversizedImageGuard` (the context-level image-size guard, see the `imageGuard` bullet),
-    `artifactsGuard` (see its bullet), `skillCarryover` (see its bullet), **and the
+    `artifactsGuard`, `feedbackNote`, `skillCarryover` (see their bullets), **and the
     caller's `extraFactories`** — per-session host bindings (the workspace-bound subagents extension),
     value-imported so dev and the compiled binary take the same path. pi's own built-in extensions
     (`llama.cpp`, `codemode`, `tool-search`, `mcp`) are loaded only by pi's CLI; an SDK host opts in per
@@ -1712,6 +1715,7 @@ re-opened transcripts provider-valid.
   applying the limit to its cached services);
   the extension on/off seams **`setDisabledExtensionsResolver`** + **`refreshExtensionTools`** (host owns the
   set; this module owns compose-time filtering and live activation timing);
+  the feedback command seam (`setFeedbackCommand`);
   the `set_title` seam (`setTitleToolHost` + `TitleToolHost`/`SET_TITLE_TOOL_NAME`/`SetTitleParams`);
   the bundled-artifact seam (`registerBundledRuntime` +
   `BundledExtensions`/`BundledExtensionFactory`). The publishers, resolvers and handlers above that

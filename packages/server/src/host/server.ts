@@ -74,6 +74,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setFeedbackCommand,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -307,6 +308,7 @@ export interface CreateServerOptions {
 		check(): Promise<HostUpdateNotice | null>;
 		run(): Promise<void>;
 	};
+	feedbackCommand?: string;
 	outboundBufferLimitBytes?: number;
 }
 
@@ -1282,6 +1284,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		additionalEnabled: initialAdditionalAnalyticsEnabled(initialConfig),
 	});
 	configureSurveySource(surveyEndpoint());
+	setFeedbackCommand(surveyEndpoint() ? (options.feedbackCommand ?? null) : null);
 	void refreshInAppSurvey();
 	observeLoggedErrors((scope, error) =>
 		reportError(error, { source: "host_logged", handled: true, scope }),
@@ -1412,6 +1415,7 @@ function restoreSeamDefaults(): void {
 	setReviewCommentHandler(null);
 	setRequestReviewHandler(null);
 	setTitleToolHost(null);
+	setFeedbackCommand(null);
 	setProjectToolsHost(null);
 	setSettingsPublisher(null);
 	setSessionCreatedPublisher(() => {});

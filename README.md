@@ -185,6 +185,8 @@ Additional product usage is shared only while **Share additional usage data** is
 
 Feedback surveys are separate from usage analytics. ThinkRail may invite you to a short survey, and you can also open it from **Settings → Share feedback**. Your answers, including anything you type, are sent to the ThinkRail team only when you press **Send**, and tied to the same random installation ID, not to your name or account. Please don't include secrets, code, or personal data. To have your answers deleted, email [info@thinkrail.ai](mailto:info@thinkrail.ai).
 
+In the `thinkrail` CLI version, an agent may offer to report a problem with ThinkRail to the team. It is told to show you the text and to send it with `thinkrail feedback` only after you approve. The report carries that text, the same random installation ID, and the app version, release channel, build type, OS and CPU type.
+
 The ThinkRail apps and the ThinkRail website ([thinkrail.ai](https://thinkrail.ai/)) use PostHog Inc. services for analytics. The website also uses PostHog Surveys to collect feedback after a desktop download and, only if you choose to provide it, your email address, which is used to ask for further feedback and to send product updates. PostHog's privacy policy is at [posthog.com/privacy](https://posthog.com/privacy).
 
 ## Under the hood

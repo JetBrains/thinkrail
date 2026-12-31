@@ -33,11 +33,12 @@ and process-boot logic lives in `packages/server`.
 
 ## Interface
 
-`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update` or `uninstall` positional
+`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall` or `feedback` positional
 is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
-`thinkrail uninstall [--remove-data|--keep-data] [-y]`) intercepted before the launch flags — see
-*Self-update* / *Uninstall* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
+`thinkrail uninstall [--remove-data|--keep-data] [-y]`,
+`thinkrail feedback <message>`) intercepted before the launch flags — see
+*Self-update* / *Uninstall* / *Feedback* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
 entry needs it too: a subcommand never boots the host, so it must not pay for (or, in `uninstall`'s case,
 re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `localhost`), `--no-open`,
@@ -68,7 +69,7 @@ guidance for older clients/hosts or a failed run. The action invokes this same i
 update subcommand asynchronously; the browser cannot select a command, path, channel, version, or URL. Bounded
 running/succeeded/failed state converges every client, and success requires the user to restart the unsupervised
 host manually rather than aborting active work. Discovery and execution remain absent from
-`update`/`uninstall`/help/version exits and all source/dev launches.
+`update`/`uninstall`/`feedback`/help/version exits and all source/dev launches.
 
 ## Self-update (`thinkrail update`)
 
@@ -105,6 +106,16 @@ fetch and execution touch IO.
 Every update address in the binary is on `install.thinkrail.ai`, so a repository move cannot strand an installed
 CLI ([[module-ci-release]] § CLI installation). `THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL`
 override the installer URLs (testing / forks). See `module-ci-release` for the installers themselves.
+
+## Feedback (`thinkrail feedback`)
+
+`src/feedback.ts` sends one message (arguments, or stdin with `--stdin`, so an agent's heredoc needs no shell escaping)
+through the server's `sendAgentFeedback` ([[submodule-server-analytics]]) without booting a host, and exits
+non-zero unless PostHog accepted it. Stdin is read up to 64 KiB, and never without `--stdin`: a
+script's inherited stdin is not a submission. A binary passes the command to
+`bootHost` as `feedbackCommand`, which is how chat agents learn it; the host advertises it only when this run
+can send. The command runs from `/`, because Bun loads `.env` from the working directory and a project's
+`CI`, `NODE_ENV` or `THINKRAIL_DATA_DIR` must not decide whether or as whom feedback is sent.
 
 ## Uninstall (`thinkrail uninstall`)
 
@@ -349,7 +360,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `uninstall` subcommand), `src/paths.ts` (the installed layout:
   `install.json` + the staging cache root), and `src/powershell.ts` (the Windows PowerShell seam). Central
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
-- **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
+- **Allowed deps:** `@thinkrail/server` (`bootHost`, `sendAgentFeedback`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses),
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +

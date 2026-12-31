@@ -46,6 +46,7 @@ export {
 	setExtensionSettingsResolver,
 	setSpecsEnabledResolver,
 } from "./extensions";
+export { setFeedbackCommand } from "./feedbackNote";
 export {
 	effectiveMcpServerConfig,
 	HOST_BUILTIN_EXTENSION_NAMES,

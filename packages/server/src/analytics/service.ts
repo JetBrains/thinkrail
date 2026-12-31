@@ -96,7 +96,7 @@ interface AnalyticsState {
 
 let state: AnalyticsState | null = null;
 
-function detectOs(): string {
+export function detectOs(): string {
 	if (process.platform === "darwin") return "macos";
 	if (process.platform === "win32") return "windows";
 	return process.platform;
