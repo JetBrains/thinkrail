@@ -247,7 +247,7 @@ export function AuxiliaryRegionRail({
 		(!shared.document[region].visible || groups.every((group) => group.folded)) &&
 		shared.draggingTab &&
 		(shared.draggingTab.kind === "tool" || shared.draggingTab.kind === "terminal") &&
-		canCreateAuxiliaryGroup(shared.document, region, shared.draggingTab, shared.maxSideGroups);
+		canCreateAuxiliaryGroup(shared.document, region, shared.maxSideGroups);
 	const limit = region === "bottom" ? shared.maxBottomGroups : shared.maxSideGroups;
 	const soleGroupIndex = draggedAuxiliary
 		? groups.findIndex(
@@ -258,7 +258,7 @@ export function AuxiliaryRegionRail({
 		if (
 			!draggedAuxiliary ||
 			(soleGroupIndex >= 0 && (paneIndex === soleGroupIndex || paneIndex === soleGroupIndex + 1)) ||
-			!canCreateAuxiliaryGroup(shared.document, region, draggedAuxiliary, limit, paneIndex)
+			!canCreateAuxiliaryGroup(shared.document, region, limit, paneIndex)
 		)
 			return null;
 		return (

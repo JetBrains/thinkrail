@@ -209,15 +209,6 @@ export interface ChatTab {
 	name: string;
 	sessionId: string;
 }
-export interface DocTab {
-	kind: "doc";
-	id: string;
-	workspaceId: string;
-	name: string;
-	content: string;
-	docPath: string;
-	sourceId: string;
-}
 export type DiffTabView = "split" | "inline";
 interface DiffTabBase {
 	kind: "diff";
@@ -321,7 +312,6 @@ export interface ResourceTab {
 export type EditorTab =
 	| FileTab
 	| ChatTab
-	| DocTab
 	| DiffTab
 	| ChangesTab
 	| PlanTab
@@ -354,9 +344,6 @@ export function createChangesTab(
 }
 
 function editorResourceIdentity(tab: EditorTab): string {
-	if (tab.kind === "doc") {
-		return tupleKey("layout-resource", "document", "todo-plan", tab.sourceId);
-	}
 	if (tab.kind === "plan") {
 		return tupleKey("layout-resource", "document", "todo-plan", tab.sessionId);
 	}
@@ -382,8 +369,9 @@ export function planSummarySessionIds(tabs: readonly EditorTab[]): string[] {
 }
 
 export function editorSessionId(tab: EditorTab): string | null {
-	if (tab.kind === "chat" || tab.kind === "plan" || tab.kind === "resource") return tab.sessionId;
-	return tab.kind === "doc" ? tab.sourceId : null;
+	return tab.kind === "chat" || tab.kind === "plan" || tab.kind === "resource"
+		? tab.sessionId
+		: null;
 }
 
 function availableEditorTabId(tabs: readonly EditorTab[], tab: EditorTab): string {
@@ -1210,7 +1198,6 @@ interface AppState {
 		after: string,
 		page: readonly ResourceRecord[],
 	) => void;
-	clearChatResources: (scope: ChatResourceScope) => void;
 	mcpByWorkspace: Record<string, McpWorkspaceProjection>;
 	mcpRevision: number;
 	installMcpList: (read: McpRead, result: McpListResult) => void;
@@ -1419,7 +1406,6 @@ interface AppState {
 		speech?: SpeechStatus,
 	) => void;
 	applyHostUpdate: (hostUpdate: HostUpdateNotice) => void;
-	installProjectSnapshot: (projects: Project[], recentProjects: Project[]) => void;
 	applyProjectUpdated: (project: Project) => void;
 	setWorkspaces: (
 		projectId: string,
@@ -1475,7 +1461,7 @@ interface AppState {
 		syncLayout?: boolean,
 		options?: LayoutOpenOptions,
 	) => void;
-	openDoc: (tab: DocTab | PlanTab | ExtensionTab) => void;
+	openDoc: (tab: PlanTab | ExtensionTab) => void;
 	closeTab: (
 		id: string,
 		syncLayout?: boolean,
@@ -1652,7 +1638,6 @@ interface AppState {
 		syncedTick?: number,
 		options?: LayoutOpenOptions,
 	) => void;
-	closeChatRuntime: (sessionId: string) => void;
 	closeChatToHistory: (
 		sessionId: string,
 		syncLayout?: boolean,
@@ -1710,7 +1695,6 @@ interface AppState {
 	setModelsForProviderVersion: (providerVersion: number, models: WireModel[]) => void;
 	hydrateHiddenModels: (hidden: ModelRef[]) => void;
 	setModelVisibility: (model: ModelRef, visible: boolean) => void;
-	toggleModelVisibility: (model: ModelRef) => void;
 	noteProviderChanged: () => void;
 	invalidateProviderStatus: () => void;
 	installProviderStatus: (version: number, report: ProviderStatusReport | null) => void;
@@ -3107,16 +3091,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 				},
 			};
 		}),
-	clearChatResources: (scope) =>
-		set((state) => ({
-			resourceSnapshots: {
-				...state.resourceSnapshots,
-				[scope.workspaceId]: omitKey(
-					state.resourceSnapshots[scope.workspaceId] ?? {},
-					scope.sessionId,
-				),
-			},
-		})),
 	setOnboardingWizard: (onboardingWizard) => set({ onboardingWizard }),
 	setStatus: (status) =>
 		set((state) => ({
@@ -3165,16 +3139,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 			};
 		}),
 	applyHostUpdate: (hostUpdate) => set({ hostUpdate }),
-	installProjectSnapshot: (projects, recentProjects) =>
-		set((state) => {
-			const openProjects = sortOpenProjects(projects.filter((project) => project.closed !== true));
-			return {
-				projects: openProjects,
-				recentProjects: sortRecentProjects(recentProjects),
-				...reconcileProjectNavigation(state, openProjects),
-				...pruneExpandedProjects(state, openProjects),
-			};
-		}),
 	applyProjectUpdated: (project) =>
 		set((state) => {
 			const projects =
@@ -4511,14 +4475,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 		});
 		replayExtUiOrphans(sessionId, set, get);
 	},
-	closeChatRuntime: (sessionId) =>
-		set((s) => {
-			if (!s.sessions[sessionId]) return {};
-			return {
-				sessions: omitKey(s.sessions, sessionId),
-				skillsSyncedTickBySession: omitKey(s.skillsSyncedTickBySession, sessionId),
-			};
-		}),
 	closeChatToHistory: (sessionId, syncLayout = true, workspaceId, countNavigation = true) =>
 		set((s) => {
 			const wsId = workspaceId ?? s.activeWorkspaceId;
@@ -5134,11 +5090,6 @@ export const useAppStore = create<AppState>((set, get) => ({
 					: [...s.hiddenModels, { provider: model.provider, id: model.id }],
 			};
 		}),
-	toggleModelVisibility: (model) =>
-		get().setModelVisibility(
-			model,
-			get().hiddenModels.some((h) => sameModel(h, model)),
-		),
 	noteProviderChanged: () =>
 		set((s) => ({
 			models: [],

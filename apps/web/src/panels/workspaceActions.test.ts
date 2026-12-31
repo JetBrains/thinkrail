@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import {
+	PROTOCOL_VERSION,
 	type Project,
 	SETTLED_REMOVAL_TIMEOUT_MS,
 	SLOW_GIT_TIMEOUT_MS,
@@ -148,7 +149,9 @@ test("a replayed move reply never reopens a project the host's newer snapshot cl
 	});
 	const moved = project("p1", 300);
 	const target = project("p2", 200);
-	useAppStore.getState().installProjectSnapshot([target], [{ ...moved, closed: true }, target]);
+	useAppStore
+		.getState()
+		.installWelcomeSnapshot(PROTOCOL_VERSION, [target], [{ ...moved, closed: true }, target]);
 	const requests: [string, unknown][] = [];
 	const transport = {
 		request: (method: string, params: unknown) => {

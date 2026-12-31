@@ -266,7 +266,6 @@ export interface InstallPackageBodyProps {
 	onInstallGlobally: () => void;
 }
 
-/** The dialog's content, props-driven so each step renders without a portal. */
 const SOURCE_EXAMPLES: readonly { key: MessageKey; example: string }[] = [
 	{ key: "settings.packages.installDialog.sourceHelp.link", example: "https://pi.dev/packages/…" },
 	{ key: "settings.packages.installDialog.sourceHelp.command", example: "pi install npm:…" },

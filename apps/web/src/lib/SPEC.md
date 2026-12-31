@@ -126,8 +126,7 @@ not this module; the theme-aware highlighter remains app-local.
   `@/lib/highlightCode`). `shell/AppResourceHost` hands the catalog to the resource renderers, while the
   worker and its one WASM file load on first use; theme
   identity/palettes never live in `lib`. Collision-safe browser identity composition lives here too:
-  **`tupleKey()`** length-prefixes independent strings, **`parseTupleKey()`** reads only its requested
-  namespace, and **`layoutResourceIdentity()`** gives every frontend-local placement/cache alias one
+  **`tupleKey()`** length-prefixes independent strings, and **`layoutResourceIdentity()`** gives every frontend-local placement/cache alias one
   semantic resource key, so delimiters and stable noncanonical placement ids cannot split or alias identities.
   An `extension` tab's identity is its extension, panel and **`extensionParamsKey(params)`** (the params
   sorted by key and length-prefixed like `tupleKey`, so neither their order nor a delimiter inside a value
@@ -162,7 +161,7 @@ not this module; the theme-aware highlighter remains app-local.
   agent's or user's title replaces the label everywhere at once), `platformShortcutLabel`, `hasPlatformModifier`, `platformFamily`, `readNativePageZoomBridge`, `getNativePageZoomBridge`, `copyText`, `randomId`, `randomUuid`,
   `MCP_STATE_KEY`, `mcpStateLabel`, `mcpStateTone`, `mcpStatusLabel`, `mcpToolCountLabel`, `isMcpAttentionState`,
   `mcpNeedsAction`, `isMcpActiveState`, the `McpStateTone` type,
-  `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `parseTupleKey`, `layoutResourceIdentity`,
+  `DOUBLE_CLICK_SETTLE_MS`, `firstClickOnly`, `doubleClickPendingMs`, `tupleKey`, `layoutResourceIdentity`,
   `extensionParamsKey`, `isMessageKey`,
   `readLayoutSelection`, `readLayoutNavigationClock`, `sameLayoutAttention`, `nullProto`, the `LayoutAttention`
   type, and the keyboard gate shared by the shell's chords and the panels' plain-letter review

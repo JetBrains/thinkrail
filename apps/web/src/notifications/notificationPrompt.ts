@@ -2,7 +2,6 @@
 export interface PromptStorage {
 	getItem: (key: string) => string | null;
 	setItem: (key: string, value: string) => void;
-	removeItem: (key: string) => void;
 }
 
 const SNOOZE_KEY = "thinkrail.notifications.snoozeUntil";
@@ -17,7 +16,6 @@ function defaultStorage(): PromptStorage | null {
 	}
 }
 
-/** True while a "Not now" snooze is still in effect. */
 export function isPromptSnoozed(now: number = Date.now(), storage = defaultStorage()): boolean {
 	if (!storage) return false;
 	const raw = storage.getItem(SNOOZE_KEY);
@@ -29,8 +27,4 @@ export function isPromptSnoozed(now: number = Date.now(), storage = defaultStora
 /** Record a "Not now": suppress the preface for the next {@link SNOOZE_DAYS} days. */
 export function snoozePrompt(now: number = Date.now(), storage = defaultStorage()): void {
 	storage?.setItem(SNOOZE_KEY, String(now + SNOOZE_MS));
-}
-
-export function clearPromptSnooze(storage = defaultStorage()): void {
-	storage?.removeItem(SNOOZE_KEY);
 }

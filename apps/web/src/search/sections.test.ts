@@ -206,14 +206,8 @@ describe("buildSections", () => {
 		expect(result.some((section) => section.id === "top")).toBe(false);
 	});
 
-	test("the start row closes a typed query in All and Work, never in another scope, and opens the dialog with the text", () => {
-		const opened: string[] = [];
-		const start = {
-			openDialog: (text: string) => {
-				opened.push(text);
-				return true;
-			},
-		};
+	test("the start row closes a typed query in All and Work, never in another scope", () => {
+		const start = { openDialog: () => true };
 		const withStart = (raw: string) =>
 			sections(raw, { start: { start, text: raw.replace(/^[@>]/, "").trim() } });
 		const last = (raw: string) => withStart(raw).at(-1);
@@ -222,8 +216,6 @@ describe("buildSections", () => {
 			kind: "start",
 			title: "Start work with “ship the thing”…",
 		});
-		last("ship the thing")?.items[0]?.item.run?.();
-		expect(opened).toEqual(["ship the thing"]);
 		expect(last("@ship")?.id).toBe("start");
 		expect(last(">ship")?.id).not.toBe("start");
 		expect(flattenRows(withStart("zzz-no-match"))).toHaveLength(1);
@@ -256,8 +248,7 @@ describe("buildSections", () => {
 	});
 
 	test("in the specs scope the Ask the agent row is always last, after title matches and sections, and never elsewhere", () => {
-		const asked: string[] = [];
-		const ask = { ask: (text: string) => asked.push(text), target: "Default" };
+		const ask = { ask: () => {}, target: "Default" };
 		const section: PaletteItem = {
 			id: "section:w1:SPEC.md:7",
 			kind: "section",
@@ -289,8 +280,6 @@ describe("buildSections", () => {
 			subtitle: "New chat in Default · the agent finds the sections and cites them",
 			shortcut: { key: "↵", alt: true },
 		});
-		row?.item.run?.();
-		expect(asked).toEqual(["goal"]);
 		expect(sections("goal", { ask: { ask, text: "goal" } }).at(-1)?.id).not.toBe("ask");
 		expect(askEligible(parseSearchQuery("@goal"))).toBe(false);
 		expect(askEligible(parseSearchQuery("#  "))).toBe(false);

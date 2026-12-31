@@ -121,27 +121,6 @@ export function layoutResourceIdentity<T extends LayoutResourceIdentityInput>(ta
 	}
 }
 
-export function parseTupleKey(key: string, namespace: string): string[] | null {
-	const prefix = `${namespace}:`;
-	if (!key.startsWith(prefix)) return null;
-	const parts: string[] = [];
-	let offset = prefix.length;
-	while (offset < key.length) {
-		const separator = key.indexOf(":", offset);
-		if (separator < 0) return null;
-		const lengthText = key.slice(offset, separator);
-		if (!/^(0|[1-9]\d*)$/.test(lengthText)) return null;
-		const length = Number(lengthText);
-		if (!Number.isSafeInteger(length)) return null;
-		const start = separator + 1;
-		const end = start + length;
-		if (end > key.length) return null;
-		parts.push(key.slice(start, end));
-		offset = end;
-	}
-	return parts;
-}
-
 export function randomId(prefix = "id"): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(16));
 	const value = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");

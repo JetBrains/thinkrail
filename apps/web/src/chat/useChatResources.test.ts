@@ -287,7 +287,7 @@ test("disposed views, generations, unsupported welcomes, cleared entries and tom
 			state().installWelcomeSnapshot(CHAT_RESOURCES_PROTOCOL_VERSION, [], []);
 		},
 		() => state().installWelcomeSnapshot(CHAT_RESOURCES_PROTOCOL_VERSION - 1, [], []),
-		() => state().clearChatResources(scope),
+		() => state().clearWorkspaceTabs(scope.workspaceId),
 		() => state().deleteChat(scope.workspaceId, scope.sessionId),
 		() => state().applyWorkspaceRemoved("p", scope.workspaceId),
 	]) {

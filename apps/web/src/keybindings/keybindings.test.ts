@@ -7,7 +7,6 @@ import {
 	KEYBINDINGS,
 	type KeybindingId,
 	keybindingLabel,
-	keybindingLabels,
 	keybindingShortcut,
 	LOCAL_KEY_DEFAULTS,
 	matchKeybinding,
@@ -21,7 +20,6 @@ const shown = (id: KeybindingId, { browser = false, platform = "" } = {}) =>
 	keybindingShortcut(defaults(platform), id, { browser });
 const label = (id: KeybindingId, { browser = false, platform = "" } = {}) =>
 	keybindingLabel(defaults(platform), id, { browser });
-const labels = (id: KeybindingId, platform = "") => keybindingLabels(defaults(platform), id);
 
 type Modifiers = Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>;
 
@@ -333,8 +331,6 @@ describe("keybinding shortcuts", () => {
 		});
 		expect(label("tab.moveToPreviousGroup", { platform: PLATFORMS.apple })).toBe("⌃⌘←");
 		expect(label("tab.moveToPreviousGroup", { platform: PLATFORMS.linux })).toBe("Ctrl+Alt+←");
-		expect(labels("tab.moveToNextGroup", PLATFORMS.apple)).toEqual(["⌃⌘→"]);
-		expect(labels("tab.moveToNextGroup", PLATFORMS.windows)).toEqual(["Ctrl+Alt+→"]);
 	});
 
 	test("New workspace shows Mod+N where the page receives it and Mod+Alt+N in a browser", () => {
@@ -358,8 +354,6 @@ describe("keybinding shortcuts", () => {
 		expect(label("focus.terminal", { platform: PLATFORMS.linux })).toBe("Ctrl+`");
 		expect(label("region.previous", { platform: PLATFORMS.windows })).toBe("Shift+F6");
 		expect(label("workspace.new", { browser: true, platform: PLATFORMS.linux })).toBe("Ctrl+Alt+N");
-		expect(labels("workspace.new", PLATFORMS.apple)).toEqual(["⌘N", "⌥⌘N"]);
-		expect(labels("workspace.new", PLATFORMS.windows)).toEqual(["Ctrl+N", "Ctrl+Alt+N"]);
 	});
 });
 

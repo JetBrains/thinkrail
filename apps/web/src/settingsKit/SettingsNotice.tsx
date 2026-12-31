@@ -29,7 +29,6 @@ const VARIANT_ICONS: Record<SettingsNoticeVariant, typeof Info> = {
 export interface SettingsNoticeProps {
 	variant: SettingsNoticeVariant;
 	icon?: ReactNode;
-	hideIcon?: boolean;
 	children: ReactNode;
 	action?: ReactNode;
 	rowId?: string | undefined;
@@ -40,7 +39,6 @@ export interface SettingsNoticeProps {
 export function SettingsNotice({
 	variant,
 	icon,
-	hideIcon = false,
 	children,
 	action,
 	rowId,
@@ -65,11 +63,9 @@ export function SettingsNotice({
 				className,
 			)}
 		>
-			{!hideIcon && (
-				<span className={cn("mt-2 shrink-0", styles.icon)}>
-					{icon ?? <IconComponent className="size-14" />}
-				</span>
-			)}
+			<span className={cn("mt-2 shrink-0", styles.icon)}>
+				{icon ?? <IconComponent className="size-14" />}
+			</span>
 			<div className="flex min-w-0 flex-1 flex-col gap-4">
 				<div className="tr-text-ui text-text-default">{children}</div>
 				{action && <div className="flex items-center gap-8">{action}</div>}

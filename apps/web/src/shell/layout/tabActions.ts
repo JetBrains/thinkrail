@@ -425,7 +425,7 @@ function newGroupActions(t: Translator, context: TabActionContext): TabAction[] 
 		: -1;
 	if (current && currentIndex >= 0) {
 		const limit = limitOf(current);
-		const countAvailable = canCreateAuxiliaryGroup(document, current, tab, limit);
+		const countAvailable = canCreateAuxiliaryGroup(document, current, limit);
 		for (const position of ["before", "after"] as const) {
 			const insertAt = currentIndex + (position === "after" ? 1 : 0);
 			const label =
@@ -434,7 +434,7 @@ function newGroupActions(t: Translator, context: TabActionContext): TabAction[] 
 					: t(
 							position === "before" ? "workbench.tab.newGroupAbove" : "workbench.tab.newGroupBelow",
 						);
-			const available = canCreateAuxiliaryGroup(document, current, tab, limit, insertAt);
+			const available = canCreateAuxiliaryGroup(document, current, limit, insertAt);
 			const reason = countAvailable
 				? t("workbench.tab.alreadyAtPosition")
 				: t("workbench.tab.limitedTo", { limit });
@@ -450,11 +450,11 @@ function newGroupActions(t: Translator, context: TabActionContext): TabAction[] 
 	}
 	for (const region of ["left", "right", "bottom"] as const) {
 		const limit = limitOf(region);
-		const countAvailable = canCreateAuxiliaryGroup(document, region, tab, limit);
+		const countAvailable = canCreateAuxiliaryGroup(document, region, limit);
 		for (const edge of ["start", "end"] as const) {
 			const insertAt = edge === "start" ? 0 : document[region].groups.length;
 			const label = t(NEW_REGION_GROUP_LABELS[region][edge]);
-			const available = canCreateAuxiliaryGroup(document, region, tab, limit, insertAt);
+			const available = canCreateAuxiliaryGroup(document, region, limit, insertAt);
 			const reason = countAvailable
 				? t(edge === "start" ? "workbench.tab.alreadyAtStart" : "workbench.tab.alreadyAtEnd")
 				: t("workbench.tab.limitedTo", { limit });

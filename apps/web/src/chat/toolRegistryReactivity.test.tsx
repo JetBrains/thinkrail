@@ -20,7 +20,6 @@ import {
 	resolveProminence,
 	setInstalledToolRenderers,
 	useToolRegistry,
-	useToolRegistryRevision,
 	useToolRenderer,
 } from "./toolRegistry";
 import type { ChatTurn } from "./types";
@@ -159,7 +158,6 @@ describe("installed tool registrations", () => {
 		});
 		const after = currentToolRegistry();
 		expect(after).not.toBe(before);
-		expect(after.revision).toBeGreaterThan(before.revision);
 		expect(getToolRenderer("only_a", before)).toBe(DefaultToolRenderer);
 		expect(getToolRenderer("shared_name")).toBe(builtIn);
 		expect(isInteractiveTool("only_a")).toBe(true);
@@ -193,10 +191,10 @@ describe("installed tool registrations", () => {
 describe("registry hooks", () => {
 	test("a mounted reader re-renders with a renderer registered and removed after first render", async () => {
 		const seen: ToolRenderer[] = [];
-		const revisions: number[] = [];
+		const snapshots: unknown[] = [];
 		function Reader() {
 			seen.push(useToolRenderer("late_tool"));
-			revisions.push(useToolRegistryRevision());
+			snapshots.push(useToolRegistry());
 			return null;
 		}
 		const view = await mount(<Reader />);
@@ -208,7 +206,7 @@ describe("registry hooks", () => {
 			removeInstalledToolRenderers("ext-late");
 		});
 		expect(seen.at(-1)).toBe(DefaultToolRenderer);
-		expect(new Set(revisions).size).toBe(3);
+		expect(new Set(snapshots).size).toBe(3);
 		await view.unmount();
 	});
 

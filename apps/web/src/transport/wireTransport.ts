@@ -43,7 +43,6 @@ import {
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
-	SPEECH_PROTOCOL_VERSION,
 	TEXT_SEARCH_PROTOCOL_VERSION,
 	TOOL_RESPONSE_PROTOCOL_VERSION,
 	TURN_CHANGES_PROTOCOL_VERSION,
@@ -103,10 +102,6 @@ export function supportsPiPackages(protocolVersion: number | null): boolean {
 
 export function supportsFonts(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= FONTS_PROTOCOL_VERSION;
-}
-
-export function supportsSpeech(protocolVersion: number | null): boolean {
-	return protocolVersion !== null && protocolVersion >= SPEECH_PROTOCOL_VERSION;
 }
 
 export function supportsToolResponses(protocolVersion: number | null): boolean {

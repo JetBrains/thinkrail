@@ -1,6 +1,5 @@
 import { useT } from "@thinkrail/locales/react";
 import { inputClass } from "@thinkrail/ui/input";
-import { cn } from "@thinkrail/ui/utils";
 import { useId } from "react";
 import { useSettingsDraft } from "./settingsDraft";
 
@@ -20,7 +19,6 @@ export interface SettingsNumberFieldProps {
 	unit?: string | undefined;
 	placeholder?: string | undefined;
 	disabled?: boolean;
-	className?: string;
 	testId?: string;
 	onCommit: (value: number) => Commit;
 	onClear?: (() => Commit) | undefined;
@@ -34,7 +32,6 @@ export function SettingsNumberField({
 	unit,
 	placeholder,
 	disabled = false,
-	className,
 	testId,
 	onCommit,
 	onClear,
@@ -65,7 +62,7 @@ export function SettingsNumberField({
 					aria-describedby={invalid ? errorId : undefined}
 					data-setting-clean={dirty ? undefined : ""}
 					data-testid={testId}
-					className={inputClass("l", cn("w-64 text-right", className))}
+					className={inputClass("l", "w-64 text-right")}
 				/>
 				{unit ? <span>{unit}</span> : null}
 			</span>

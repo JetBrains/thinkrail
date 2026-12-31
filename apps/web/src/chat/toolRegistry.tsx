@@ -25,7 +25,6 @@ interface ToolRegistration extends BuiltInToolOptions {
 }
 
 export interface ToolRegistry {
-	readonly revision: number;
 	readonly exact: ReadonlyMap<string, ToolRegistration>;
 	readonly prefixes: ReadonlyMap<string, ToolRegistration>;
 }
@@ -46,7 +45,7 @@ function createState(): RegistryState {
 		installed: new Map(),
 		served: new Map(),
 		listeners: new Set(),
-		current: { revision: 0, exact: new Map(), prefixes: new Map() },
+		current: { exact: new Map(), prefixes: new Map() },
 	};
 }
 
@@ -66,7 +65,6 @@ function publish(): void {
 	}
 	for (const [name, registration] of state.builtIn) exact.set(name, registration);
 	state.current = Object.freeze({
-		revision: state.current.revision + 1,
 		exact,
 		prefixes: new Map(state.prefixes),
 	});
@@ -130,10 +128,6 @@ export function subscribeToolRegistry(listener: () => void): () => void {
 
 export function useToolRegistry(): ToolRegistry {
 	return useSyncExternalStore(subscribeToolRegistry, currentToolRegistry, currentToolRegistry);
-}
-
-export function useToolRegistryRevision(): number {
-	return useToolRegistry().revision;
 }
 
 export function useToolRenderer(toolName: string): ToolRenderer {

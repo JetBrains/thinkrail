@@ -4828,8 +4828,6 @@
 	"shell.location.checks.passed_other": "{{count}} checks passed",
 	"shell.location.checks.running_one": "{{pending}} of {{count}} check running",
 	"shell.location.checks.running_other": "{{pending}} of {{count}} checks running",
-	"shell.location.commits_one": "{{count}} commit",
-	"shell.location.commits_other": "{{count}} commits",
 	"shell.location.decision.approved": "Approved",
 	"shell.location.decision.approvedBy": "Approved by {{people}}",
 	"shell.location.decision.changesRequested": "Changes requested",

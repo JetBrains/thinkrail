@@ -488,9 +488,7 @@ export function useChatScroll(
 
 	const pauseForNativeInput = useCallback(
 		(pauseState: "stationary" | "pending" = "stationary") => {
-			const resume = controller.interruptForNativeInput(pauseState);
-			nativeResume.current = resume;
-			return resume;
+			nativeResume.current = controller.interruptForNativeInput(pauseState);
 		},
 		[controller],
 	);

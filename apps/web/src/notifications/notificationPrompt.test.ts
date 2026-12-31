@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import {
-	clearPromptSnooze,
 	isPromptSnoozed,
 	type PromptStorage,
 	SNOOZE_DAYS,
@@ -13,9 +12,6 @@ function memoryStorage(): PromptStorage {
 		getItem: (key) => map.get(key) ?? null,
 		setItem: (key, value) => {
 			map.set(key, value);
-		},
-		removeItem: (key) => {
-			map.delete(key);
 		},
 	};
 }
@@ -40,12 +36,6 @@ describe("notification prompt snooze", () => {
 		expect(isPromptSnoozed(now + SNOOZE_DAYS * day + 1, storage)).toBe(false);
 	});
 
-	test("clear removes the snooze", () => {
-		snoozePrompt(now, storage);
-		clearPromptSnooze(storage);
-		expect(isPromptSnoozed(now + day, storage)).toBe(false);
-	});
-
 	test("a malformed stored value is treated as not snoozed", () => {
 		storage.setItem("thinkrail.notifications.snoozeUntil", "not-a-number");
 		expect(isPromptSnoozed(now, storage)).toBe(false);
@@ -59,6 +49,5 @@ describe("notification prompt snooze", () => {
 	test("a null storage degrades to never-snoozed without throwing", () => {
 		expect(isPromptSnoozed(now, null)).toBe(false);
 		expect(() => snoozePrompt(now, null)).not.toThrow();
-		expect(() => clearPromptSnooze(null)).not.toThrow();
 	});
 });

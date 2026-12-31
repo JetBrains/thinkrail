@@ -1,5 +1,5 @@
 import type { OpenBranchReview, ReviewChecks, ReviewDetails } from "@thinkrail/contracts";
-import { type Translator, t } from "@thinkrail/locales/react";
+import type { Translator } from "@thinkrail/locales/react";
 import { isOpenBranchReview } from "../../panels/useBranchStatus";
 
 export interface RemoteCounts {
@@ -111,8 +111,4 @@ export function reviewSummary(t: Translator, details: ReviewDetails): ReviewSumm
 export function projectInitial(name: string): string {
 	const first = [...name.trim()][0];
 	return first ? first.toLocaleUpperCase() : "?";
-}
-
-export function pluralCommits(count: number): string {
-	return t("shell.location.commits", { count });
 }

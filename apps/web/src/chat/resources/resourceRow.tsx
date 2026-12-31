@@ -44,12 +44,6 @@ export type ResourceTarget =
 	| { kind: "command"; id: string }
 	| { kind: "subagent"; childSessionId: string };
 
-export function resourceTarget(resource: Resource): ResourceTarget {
-	return resource.kind === "command"
-		? { kind: "command", id: resource.summary.id }
-		: { kind: "subagent", childSessionId: resource.summary.childSessionId };
-}
-
 export const resourceId: (resource: Resource) => string = resourceRecordId;
 
 export function actionKey(resource: Resource): string {

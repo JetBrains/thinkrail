@@ -105,16 +105,11 @@ export function flatItems(plan: TodoPlan): TodoItem[] {
 	return [...plan.groups.flatMap((g) => g.todos), ...plan.todos];
 }
 
-export function planSummary(plan: TodoPlan): {
-	done: number;
-	total: number;
-	current: TodoItem | undefined;
-} {
+export function planSummary(plan: TodoPlan): { done: number; total: number } {
 	const all = flatItems(plan);
 	return {
 		done: all.filter((t) => t.status === "done").length,
 		total: all.length,
-		current: all.find((t) => t.status === "in_progress"),
 	};
 }
 
@@ -165,14 +160,6 @@ export function itemOpenFindings(
 		}
 		return paths !== null && c.anchor?.path !== undefined && paths.has(c.anchor.path);
 	}).length;
-}
-
-export function reviewProgress(plan: TodoPlan): { reviewed: number; total: number } {
-	const items = reviewableItems(plan);
-	return {
-		reviewed: items.filter(reviewSettled).length,
-		total: items.length,
-	};
 }
 
 export function planCompletionSummary(plan: TodoPlan): string | undefined {

@@ -78,14 +78,12 @@ export function SettingsGroup({
 export function SettingsSubheading({
 	title,
 	description,
-	testId,
 }: {
 	title: string;
 	description?: ReactNode;
-	testId?: string;
 }) {
 	return (
-		<div data-testid={testId} className="flex min-w-0 flex-col gap-2 px-8 pt-16 pb-4">
+		<div className="flex min-w-0 flex-col gap-2 px-8 pt-16 pb-4">
 			<h4 className="tr-text-ui text-text-default">{title}</h4>
 			{description ? (
 				<p className="break-words text-text-muted tr-text-metadata">{description}</p>

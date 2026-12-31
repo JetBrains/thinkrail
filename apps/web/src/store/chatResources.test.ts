@@ -228,7 +228,7 @@ test("staleness names a dropped socket apart from a failed or in-flight refresh"
 test("clear and rehydrate use distinct revisions so a late read cannot resurrect a projection", () => {
 	state().invalidateChatResources(scope);
 	const first = read();
-	state().clearChatResources(scope);
+	state().clearWorkspaceTabs(scope.workspaceId);
 	state().installChatResources(first, snapshot);
 	expect(projection()).toBeUndefined();
 	state().invalidateChatResources(scope);

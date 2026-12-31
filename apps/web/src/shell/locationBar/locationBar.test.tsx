@@ -13,7 +13,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { LocationBar } from "./LocationBar";
 import {
 	checksSummary,
-	pluralCommits,
 	projectInitial,
 	remoteCounts,
 	reviewChipLabel,
@@ -266,12 +265,10 @@ test("remote counts distinguish an unknown fallback from a known in-sync review"
 	});
 });
 
-test("project initials and commit plurals", () => {
+test("project initials", () => {
 	expect(projectInitial("thinkrail-copy")).toBe("T");
 	expect(projectInitial("  émile")).toBe("É");
 	expect(projectInitial("")).toBe("?");
-	expect(pluralCommits(1)).toBe("1 commit");
-	expect(pluralCommits(2)).toBe("2 commits");
 });
 
 const status = (over: Partial<BranchStatus> = {}): BranchStatus => ({

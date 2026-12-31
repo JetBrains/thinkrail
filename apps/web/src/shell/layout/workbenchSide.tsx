@@ -84,7 +84,6 @@ export const SideGroupView = memo(function SideGroupView({
 	group,
 	groupIndex,
 	selectedId,
-	renderToolBody,
 	onFold,
 	...shared
 }: SharedGroupProps & {
@@ -92,7 +91,6 @@ export const SideGroupView = memo(function SideGroupView({
 	group: LayoutSideGroup;
 	groupIndex: number;
 	selectedId: string | undefined;
-	renderToolBody: WorkbenchProps["renderToolBody"];
 	onFold: () => void;
 }) {
 	const t = useT();
@@ -105,18 +103,12 @@ export const SideGroupView = memo(function SideGroupView({
 	const canCreateAbove = Boolean(
 		draggedSideTab &&
 			canPlaceLayoutTab(draggedSideTab, side) &&
-			canCreateSideGroup(shared.document, side, draggedSideTab, shared.maxSideGroups, groupIndex),
+			canCreateSideGroup(shared.document, side, shared.maxSideGroups, groupIndex),
 	);
 	const canCreateBelow = Boolean(
 		draggedSideTab &&
 			canPlaceLayoutTab(draggedSideTab, side) &&
-			canCreateSideGroup(
-				shared.document,
-				side,
-				draggedSideTab,
-				shared.maxSideGroups,
-				groupIndex + 1,
-			),
+			canCreateSideGroup(shared.document, side, shared.maxSideGroups, groupIndex + 1),
 	);
 	const creationTargets =
 		canCreateAbove || canCreateBelow ? (
@@ -166,7 +158,7 @@ export const SideGroupView = memo(function SideGroupView({
 				region={side}
 				group={group}
 				selected={selected}
-				shared={{ ...shared, renderToolBody }}
+				shared={shared}
 				onFold={onFold}
 			/>
 			<section
@@ -182,7 +174,7 @@ export const SideGroupView = memo(function SideGroupView({
 						key={selected.id}
 						tab={selected}
 						renderTabBody={shared.renderTabBody}
-						renderToolBody={renderToolBody}
+						renderToolBody={shared.renderToolBody}
 					/>
 				) : (
 					<div className="flex h-full items-center justify-center tr-text-metadata text-text-muted">
@@ -384,14 +376,12 @@ export const SideStack = memo(function SideStack({
 	side,
 	attention,
 	projectionEpoch,
-	renderToolBody,
 	onCommit,
 	...shared
 }: SharedGroupProps & {
 	side: LayoutSide;
 	attention: LayoutAttention;
 	projectionEpoch: number;
-	renderToolBody: WorkbenchProps["renderToolBody"];
 	onCommit: WorkbenchProps["onCommit"];
 }) {
 	const t = useT();
@@ -448,7 +438,6 @@ export const SideStack = memo(function SideStack({
 								group={group}
 								groupIndex={documentIndex}
 								selectedId={readLayoutSelection(attention, group.id)}
-								renderToolBody={renderToolBody}
 								onFold={() => {
 									const result = setSideGroupFolded(shared.document, side, group.id, !group.folded);
 									if (!isLayoutUnavailable(result))

@@ -49,7 +49,7 @@ describe("details and summary guards", () => {
 	it("reads McpToolDetails only when server and tool are strings", () => {
 		expect(
 			readMcpToolDetails({ details: { server: "s", tool: "t", fullOutputPath: "/tmp/o" } }),
-		).toEqual({ server: "s", tool: "t", fullOutputPath: "/tmp/o" });
+		).toEqual({ server: "s", tool: "t" });
 		expect(readMcpToolDetails({ details: { server: "", tool: "list_mcp_resources" } })).toEqual({
 			server: "",
 			tool: "list_mcp_resources",

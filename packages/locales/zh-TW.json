@@ -2373,8 +2373,6 @@
 	"shell.location.checks.passed_other": "{{count}} 項檢查通過",
 	"shell.location.checks.running_one": "共 {{count}} 項檢查，{{pending}} 項執行中",
 	"shell.location.checks.running_other": "共 {{count}} 項檢查，{{pending}} 項執行中",
-	"shell.location.commits_one": "{{count}} 次提交",
-	"shell.location.commits_other": "{{count}} 次提交",
 	"shell.location.decision.approved": "已核准",
 	"shell.location.decision.approvedBy": "{{people}} 已核准",
 	"shell.location.decision.changesRequested": "已要求變更",

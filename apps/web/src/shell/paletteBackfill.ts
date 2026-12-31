@@ -47,8 +47,6 @@ export interface PaletteBackfillSources {
 }
 
 export interface PaletteBackfill {
-	readonly schedule: () => void;
-	readonly clearPending: () => void;
 	readonly watch: () => () => void;
 }
 
@@ -84,8 +82,6 @@ export function createPaletteBackfill(sources: PaletteBackfillSources): PaletteB
 	};
 
 	return {
-		schedule,
-		clearPending: projects.clearPending,
 		watch() {
 			let key = scheduleKey(useAppStore.getState());
 			schedule();

@@ -35,7 +35,7 @@ binding does.
   `LOCAL_KEY_DEFAULTS`, `SUGGESTION_KEYS`, `APP_LOCAL_SET`, `LocalCommandSet`, `matchLocal`, `localUses`, `globalHolder`,
   `actsIn`, `resolveKeybindings`, `ResolvedKeybindings`, `ResolvedCommand`, `ResolvedChord`,
   `KeybindingConflict`, `ExtensionCommandSet`, `matchKeybinding`, `pressesChord`, `keybindingShortcut`,
-  `keybindingShortcuts`, `keybindingKeys`, `keybindingLabel`, `keybindingLabels`, `keybindingAria`,
+  `keybindingShortcuts`, `keybindingKeys`, `keybindingLabel`, `keybindingAria`,
   `localIds`, `SHORTCUT_CATALOG`,
   `SHORTCUT_SURFACES`, `SHORTCUT_SURFACE_TITLES`, `ShortcutSurface`, `ShortcutRow`,
   `ShortcutConflictView`, `shortcutRows`, `shortcutKeyCaps`, `DESKTOP_KEYS`.
@@ -125,7 +125,7 @@ binding does.
   flag. An unbound command, or
   one whose every chord lost, shows nothing (`undefined`, no caps, an empty label).
 - **Labels** for tooltips and prose (`⌘K`, `Ctrl+K`, `⌥⌘N`, `Ctrl+Alt+N`) come from `keybindingLabel`
-  (the shown chord) and `keybindingLabels` (every active chord, in the command's order), joining
+  (the shown chord), joining
   `shortcutKeys`'s caps, so chrome that names a chord never spells it by hand; `keybindingAria(resolved,
   ...ids)` is the `aria-keyshortcuts` value of the commands' active chords (the next-step chips').
 - **IME:** the binder ignores every app chord while `event.isComposing`, and every extension command

@@ -2450,7 +2450,6 @@
 	"shell.location.checks.failing_other": "검사 {{count}}개 실패",
 	"shell.location.checks.passed_other": "검사 {{count}}개 통과",
 	"shell.location.checks.running_other": "검사 {{count}}개 중 {{pending}}개 실행 중",
-	"shell.location.commits_other": "커밋 {{count}}개",
 	"shell.location.decision.approved": "승인됨",
 	"shell.location.decision.approvedBy": "{{people}}님이 승인함",
 	"shell.location.decision.changesRequested": "변경 요청됨",

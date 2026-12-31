@@ -1034,7 +1034,6 @@ export function Workbench({
 							canCreateAuxiliaryGroup(
 								document,
 								"bottom",
-								draggingTab,
 								maxBottomGroups,
 								document.bottom.groups.length,
 							)) ? (

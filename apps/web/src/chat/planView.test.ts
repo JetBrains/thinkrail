@@ -19,7 +19,6 @@ import {
 	planSummary,
 	reviewableItems,
 	reviewChangesRequested,
-	reviewProgress,
 	sessionGlance,
 	shouldNudgeOnAdd,
 	verificationStatus,
@@ -86,13 +85,12 @@ test("planSections buckets groups by the host-derived status and loose items by 
 	expect(sections.activeLoose).toEqual([]);
 });
 
-test("planSummary spans loose + groups and surfaces the current step", () => {
+test("planSummary spans loose + groups", () => {
 	const summary = planSummary({
 		todos: [item("loose", "done")],
 		groups: [group("t", [item("a", "in_progress"), item("b")])],
 	});
-	expect(summary).toMatchObject({ done: 1, total: 3 });
-	expect(summary.current?.title).toBe("a");
+	expect(summary).toEqual({ done: 1, total: 3 });
 });
 
 const asked = (responded: boolean, superseded = false, terminal = false): InteractionState => ({
@@ -380,7 +378,6 @@ test("itemRevisions lists the commit history in order; review derivations follow
 	};
 	const plan = { todos: [reviewable, research, approved], groups: [] };
 	expect(reviewableItems(plan).map((t) => t.id)).toEqual([reviewable.id, approved.id]);
-	expect(reviewProgress(plan)).toEqual({ reviewed: 1, total: 2 });
 });
 
 test("isPlanReady is false while a reviewable step is unsettled, true once all are reviewed", () => {
@@ -418,7 +415,7 @@ test("reviewableItems spans adoptedCommits, but planSummary's build count counts
 	const plan = { todos: [planned], groups: [], adoptedCommits: [adopted] };
 	expect(adoptedCommits(plan).map((t) => t.id)).toEqual(["commit:def456"]);
 	expect(reviewableItems(plan).map((t) => t.id)).toEqual([planned.id, "commit:def456"]);
-	expect(planSummary(plan)).toEqual({ done: 1, total: 1, current: undefined });
+	expect(planSummary(plan)).toEqual({ done: 1, total: 1 });
 });
 
 test("itemOpenFindings: counts open agent comments anchored in the item's change set; reviewChangesRequested reads the verdict", () => {

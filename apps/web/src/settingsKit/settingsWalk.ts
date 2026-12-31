@@ -129,7 +129,6 @@ function controlOf<E extends WalkElement<E>>(element: E, unit: E): E | null {
 }
 
 export interface RowParts<E> {
-	readonly unit: E;
 	readonly stop: E | null;
 	readonly controls: readonly E[];
 	readonly toggle: E | null;
@@ -167,7 +166,7 @@ export function partsOfUnit<E extends WalkElement<E>>(unit: E): RowParts<E> {
 	const buttons = free
 		.filter((part) => part !== toggle && part !== primary)
 		.sort((a, b) => visualOrder(a, b));
-	return { unit, stop, controls, toggle, primary, buttons };
+	return { stop, controls, toggle, primary, buttons };
 }
 
 export function placeOf<E extends WalkElement<E>>(root: E, target: E): WalkPlace {

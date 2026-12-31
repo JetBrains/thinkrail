@@ -6,7 +6,6 @@ import {
 	fileDraftIds,
 	fileSummaries,
 	fileThreads,
-	groupComments,
 	lineRef,
 	reviewFileSurface,
 	reviewFlagForPaths,
@@ -62,17 +61,6 @@ test("agent comments ride the same lifecycle as the user's — drafts join the b
 	expect(fileSummaries([agentDraft, agentSent, agentResolved, userDraft])).toEqual([
 		{ path: "src/a.ts", total: 3, drafts: 2, resolved: 1 },
 	]);
-});
-
-test("groupComments: review-level first, then files alphabetically, creation order kept", () => {
-	const groups = groupComments([
-		comment({ id: "c1", anchor: { path: "z.ts", side: "worktree", selectors: [] } }),
-		comment({ id: "c2", kind: "review", anchor: null }),
-		comment({ id: "c3", anchor: { path: "a.ts", side: "worktree", selectors: [] } }),
-		comment({ id: "c4", anchor: { path: "z.ts", side: "worktree", selectors: [] } }),
-	]);
-	expect(groups.map((g) => g.path)).toEqual([null, "a.ts", "z.ts"]);
-	expect(groups[2]?.comments.map((c) => c.id)).toEqual(["c1", "c4"]);
 });
 
 test("lineRef uses the shared anchor labels and stays empty for review-level comments", () => {

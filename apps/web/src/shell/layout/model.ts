@@ -49,7 +49,6 @@ export const LAYOUT_LIMITS = {
 } as const;
 
 export type LayoutSide = "left" | "right";
-export type LayoutAuxiliary = LayoutAuxiliaryRegion;
 export type CenterSplitDirection = "left" | "right" | "up" | "down";
 export type LayoutGroupLocation =
 	| { area: "center"; groupId: string }
@@ -233,14 +232,6 @@ export function findAuxiliaryGroup(
 	return document[region].groups.find((group) => group.id === groupId) ?? null;
 }
 
-export function findSideGroup(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	groupId: string,
-): LayoutSideGroup | null {
-	return findAuxiliaryGroup(document, side, groupId);
-}
-
 export function primaryCenterGroupId(document: WorkspaceLayoutDocument): string {
 	let node = document.center;
 	while (node.kind === "split") node = node.children[0];
@@ -299,22 +290,15 @@ function withGroupTabs(
 	return previewTabId ? { ...base, previewTabId } : base;
 }
 
-function removeTabFromCenter(
-	node: LayoutCenterNode,
-	tabId: string,
-): { node: LayoutCenterNode; sourceGroupId: string | null } {
-	let sourceGroupId: string | null = null;
-	const next = mapCenter(node, (group) => {
+function removeTabFromCenter(node: LayoutCenterNode, tabId: string): LayoutCenterNode {
+	return mapCenter(node, (group) => {
 		if (!group.tabs.some((tab) => tab.id === tabId)) return group;
-		sourceGroupId = group.id;
-		const tabs = group.tabs.filter((tab) => tab.id !== tabId);
 		return withGroupTabs(
 			group,
-			tabs,
+			group.tabs.filter((tab) => tab.id !== tabId),
 			group.previewTabId === tabId ? undefined : group.previewTabId,
 		);
 	});
-	return { node: next, sourceGroupId };
 }
 
 function mapCenter(
@@ -354,10 +338,9 @@ function removeTabEverywhere(
 	document: WorkspaceLayoutDocument,
 	tabId: string,
 ): WorkspaceLayoutDocument {
-	const centerResult = removeTabFromCenter(document.center, tabId);
 	return {
 		...document,
-		center: centerResult.node,
+		center: removeTabFromCenter(document.center, tabId),
 		left: removeTabFromSide(document.left, tabId),
 		right: removeTabFromSide(document.right, tabId),
 		bottom: removeTabFromBottom(document.bottom, tabId),
@@ -801,7 +784,6 @@ export function splitCenterGroup(
 export function canCreateAuxiliaryGroup(
 	document: WorkspaceLayoutDocument,
 	region: LayoutAuxiliaryRegion,
-	_tab: LayoutTab,
 	maxGroups: number,
 	insertAt?: number,
 ): boolean {
@@ -813,11 +795,10 @@ export function canCreateAuxiliaryGroup(
 export function canCreateSideGroup(
 	document: WorkspaceLayoutDocument,
 	side: LayoutSide,
-	tab: LayoutTab,
 	maxGroups: number,
 	insertAt?: number,
 ): boolean {
-	return canCreateAuxiliaryGroup(document, side, tab, maxGroups, insertAt);
+	return canCreateAuxiliaryGroup(document, side, maxGroups, insertAt);
 }
 
 export function createAuxiliaryGroup(
@@ -831,10 +812,10 @@ export function createAuxiliaryGroup(
 	if (resolved.conflictingId) return { reason: t("workbench.layout.tabIdConflict") };
 	const placedTab = resolved.placed;
 	const movingTab = placedTab?.kind === "tool" || placedTab?.kind === "terminal" ? placedTab : tab;
-	if (!canCreateAuxiliaryGroup(document, region, movingTab, maxGroups)) {
+	if (!canCreateAuxiliaryGroup(document, region, maxGroups)) {
 		return { reason: t("workbench.layout.regionGroupLimit", { count: maxGroups }) };
 	}
-	if (!canCreateAuxiliaryGroup(document, region, movingTab, maxGroups, insertAt)) {
+	if (!canCreateAuxiliaryGroup(document, region, maxGroups, insertAt)) {
 		return { reason: t("workbench.layout.tabAlreadyThere") };
 	}
 	const removed = removeTabEverywhere(document, movingTab.id);
@@ -1038,10 +1019,6 @@ export function toggleAuxiliaryPanels(
 		if (location && shown.focusTabId) select.push({ location, tabId: shown.focusTabId });
 	}
 	return next === document ? null : { document: next, panelsToRestore: NO_PANELS, select };
-}
-
-export function canShowSide(document: WorkspaceLayoutDocument, side: LayoutSide): boolean {
-	return document[side].groups.length > 0 || unplacedToolsForRegion(document, side).length > 0;
 }
 
 function focusUnfoldedGroup(
