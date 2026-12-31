@@ -1,34 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { LayoutAttention } from "../../lib";
-import type { LayoutTerminalTab, WorkspaceLayoutDocument } from "../layout";
+import type { LayoutTerminalTab } from "../layout";
 import { findTabLocation } from "../layout";
+import { bottomTwoFocused, twoBottomGroups } from "../twoBottomGroups.test";
 import { placeTerminalForIntent, toLayoutTab } from "./layoutIntents";
 
-function document(): WorkspaceLayoutDocument {
-	return {
-		version: 2,
-		center: { kind: "group", id: "center", tabs: [] },
-		left: { visible: false, width: 0.18, groups: [] },
-		right: { visible: false, width: 0.28, groups: [] },
-		bottom: {
-			visible: false,
-			height: 0.3,
-			alignment: "center",
-			groups: [
-				{ id: "bottom-one", weight: 0.5, folded: false, tabs: [] },
-				{ id: "bottom-two", weight: 0.5, folded: true, tabs: [] },
-			],
-		},
-		toolRestoreTargets: {},
-	};
-}
-
-const attention: LayoutAttention = {
-	selectedByGroup: {},
-	lastFocusedCenterGroupId: "center",
-	lastFocusedSideGroupId: { bottom: "bottom-two" },
-	navigationClockByGroup: { center: 0 },
-};
+const document = () => twoBottomGroups({ folded: true, tabs: [] });
 
 const terminal: LayoutTerminalTab = {
 	kind: "terminal",
@@ -41,7 +17,13 @@ const limits = { maxSideGroups: 6, maxBottomGroups: 3 } as const;
 
 describe("terminal intent routing", () => {
 	test("global creation uses and reveals the last-focused surviving bottom group", () => {
-		const result = placeTerminalForIntent(document(), attention, terminal, undefined, limits);
+		const result = placeTerminalForIntent(
+			document(),
+			bottomTwoFocused,
+			terminal,
+			undefined,
+			limits,
+		);
 		if ("reason" in result) throw new Error(result.reason);
 		expect(findTabLocation(result.document, terminal.id)).toEqual({
 			area: "bottom",
@@ -54,7 +36,7 @@ describe("terminal intent routing", () => {
 	test("a reserved hidden default keeps its captured bottom geometry and does not request focus", () => {
 		const result = placeTerminalForIntent(
 			document(),
-			attention,
+			bottomTwoFocused,
 			terminal,
 			{ area: "bottom", groupId: "bottom-two" },
 			limits,
@@ -74,7 +56,7 @@ describe("terminal intent routing", () => {
 		withoutSlot.bottom.groups = [];
 		const created = placeTerminalForIntent(
 			withoutSlot,
-			attention,
+			bottomTwoFocused,
 			terminal,
 			undefined,
 			limits,
@@ -90,14 +72,14 @@ describe("terminal intent routing", () => {
 	test("global creation makes a bottom slot while an explicit center target stays center", () => {
 		const empty = document();
 		empty.bottom.groups = [];
-		const created = placeTerminalForIntent(empty, attention, terminal, undefined, limits);
+		const created = placeTerminalForIntent(empty, bottomTwoFocused, terminal, undefined, limits);
 		if ("reason" in created) throw new Error(created.reason);
 		expect(findTabLocation(created.document, terminal.id)?.area).toBe("bottom");
 		expect(created.document.bottom.groups).toHaveLength(1);
 
 		const centered = placeTerminalForIntent(
 			document(),
-			attention,
+			bottomTwoFocused,
 			terminal,
 			{ area: "center", groupId: "center" },
 			limits,

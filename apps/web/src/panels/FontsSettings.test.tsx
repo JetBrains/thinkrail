@@ -11,6 +11,7 @@ import { useAppStore } from "@/store";
 import * as transport from "@/transport";
 import { findProps, headlessReact } from "../settingsKit/settingsFakeDom.test";
 import { FontPreview, TerminalSizeRow } from "./FontsSettings";
+import { tag } from "./markupTag.test";
 
 type RowProps = ComponentProps<typeof SettingsRow>;
 type FieldProps = ComponentProps<typeof SettingsNumberField>;
@@ -27,10 +28,6 @@ afterEach(async () => {
 	Object.assign(serverState, savedServer);
 	await act(async () => useAppStore.setState(savedClient, true));
 });
-
-function tag(html: string, testId: string): string {
-	return html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
-}
 
 function renderRow(patch: Partial<typeof serverState>): string {
 	Object.assign(serverState, patch);

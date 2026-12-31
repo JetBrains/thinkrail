@@ -28,6 +28,7 @@ import {
 	modelContextRows,
 	useContextLimit,
 } from "./ModelContextSettings";
+import { tag } from "./markupTag.test";
 
 const setting: ModelContextSetting = {
 	provider: "openai",
@@ -64,10 +65,6 @@ function render({
 			onRetry={() => {}}
 		/>,
 	);
-}
-
-function tag(html: string, testId: string): string {
-	return html.match(new RegExp(`<[a-z]+[^>]*data-testid="${testId}"[^>]*>`))?.[0] ?? "";
 }
 
 function selected(html: string, testId: string): boolean {

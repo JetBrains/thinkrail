@@ -52,7 +52,7 @@ describe("tree search", () => {
 
 describe("treeRowKey", () => {
 	const keys = localKeys(null, "trees", LOCAL_KEY_DEFAULTS.trees);
-	const key = (init: { key: string; code?: string } & Partial<KeyboardEvent>) =>
+	const key = (init: { key: string; code?: string } & Partial<KeyboardEvent>, bound = keys) =>
 		treeRowKey(
 			{
 				code: init.key,
@@ -66,7 +66,7 @@ describe("treeRowKey", () => {
 				defaultPrevented: false,
 				...init,
 			},
-			keys,
+			bound,
 		);
 
 	it("names the row actions a key asks for", () => {
@@ -96,22 +96,7 @@ describe("treeRowKey", () => {
 			"trees",
 			LOCAL_KEY_DEFAULTS.trees,
 		);
-		const press = (code: string) =>
-			treeRowKey(
-				{
-					code,
-					key: code === "KeyR" ? "к" : code,
-					shiftKey: false,
-					altKey: false,
-					ctrlKey: false,
-					metaKey: false,
-					isComposing: false,
-					keyCode: 0,
-					target: null,
-					defaultPrevented: false,
-				},
-				rebound,
-			);
+		const press = (code: string) => key({ code, key: code === "KeyR" ? "к" : code }, rebound);
 		expect(press("KeyR")).toBe("rename");
 		expect(press("F2")).toBeNull();
 		expect(press("Delete")).toBeNull();

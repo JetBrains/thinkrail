@@ -13,6 +13,7 @@ import {
 	matchKeybinding,
 	resolveKeybindings,
 } from ".";
+import { type Modifiers, press } from "./keyPress.test";
 
 const defaults = (platform = "") => resolveKeybindings({ platform });
 const match = (event: Parameters<typeof matchKeybinding>[1], platform = "") =>
@@ -23,8 +24,6 @@ const label = (id: KeybindingId, { browser = false, platform = "" } = {}) =>
 	keybindingLabel(defaults(platform), id, { browser });
 const labels = (id: KeybindingId, platform = "") => keybindingLabels(defaults(platform), id);
 
-type Modifiers = Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>;
-
 type Chord = (typeof KEYBINDINGS)[KeybindingId][number];
 
 const PLATFORMS = {
@@ -33,16 +32,6 @@ const PLATFORMS = {
 	linux: "Linux x86_64",
 	other: "",
 } as const;
-
-const press = (code: string, modifiers: Modifiers = {}, key = "") => ({
-	code,
-	key,
-	ctrlKey: false,
-	metaKey: false,
-	altKey: false,
-	shiftKey: false,
-	...modifiers,
-});
 
 const withAltGraph = (event: ReturnType<typeof press>) => ({
 	...event,

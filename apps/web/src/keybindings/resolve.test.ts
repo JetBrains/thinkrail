@@ -13,23 +13,12 @@ import {
 	resolveKeybindings,
 	SHORTCUT_CATALOG,
 } from ".";
+import { type Modifiers, press } from "./keyPress.test";
 
 const MAC = "MacIntel";
 const LINUX = "Linux x86_64";
 const WINDOWS = "Win32";
 const PLATFORMS = [MAC, LINUX, WINDOWS, ""];
-
-type Modifiers = Partial<Record<"ctrlKey" | "metaKey" | "altKey" | "shiftKey", boolean>>;
-
-const press = (code: string, modifiers: Modifiers = {}, key = "") => ({
-	code,
-	key,
-	ctrlKey: false,
-	metaKey: false,
-	altKey: false,
-	shiftKey: false,
-	...modifiers,
-});
 
 const ctrl = (code: string, modifiers: Modifiers = {}) =>
 	press(code, { ctrlKey: true, ...modifiers });

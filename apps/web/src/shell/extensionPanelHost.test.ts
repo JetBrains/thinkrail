@@ -20,16 +20,6 @@ import {
 import type { LayoutExtensionTab } from "./layout";
 import { panelIntentKey, panelIntents } from "./panelIntents";
 
-function deferred<T>() {
-	let resolve: (value: T) => void = () => {};
-	let reject: (error: unknown) => void = () => {};
-	const promise = new Promise<T>((res, rej) => {
-		resolve = res;
-		reject = rej;
-	});
-	return { promise, resolve, reject };
-}
-
 function hostDeps(overrides: Partial<PanelHostDeps> = {}): PanelHostDeps {
 	return {
 		extension: "insights",
@@ -92,7 +82,7 @@ describe("PanelHost", () => {
 	});
 
 	test("an aborted signal rejects locally; the request it already sent is left to finish", async () => {
-		const reply = deferred<unknown>();
+		const reply = Promise.withResolvers<unknown>();
 		const request = mock(() => reply.promise);
 		const host = createPanelHost(hostDeps({ request }));
 		const controller = new AbortController();

@@ -1,35 +1,12 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { scheduler } from "./attentionFixtures.test";
 import {
 	type AttentionNotificationEngine,
 	type AttentionNotificationEngineDeps,
 	createAttentionNotificationEngine,
-	type TimerHandle,
 } from "./attentionNotificationEngine";
 import type { AttentionEvent, NotificationSpec } from "./formatNotification";
 import type { NotificationPermissionState } from "./webNotifications";
-
-function scheduler() {
-	let nextId = 1;
-	const timers = new Map<number, () => void>();
-	return {
-		schedule(callback: () => void): TimerHandle {
-			const id = nextId++;
-			timers.set(id, callback);
-			return id;
-		},
-		cancel(handle: TimerHandle) {
-			timers.delete(handle as number);
-		},
-		run() {
-			const callbacks = [...timers.values()];
-			timers.clear();
-			for (const callback of callbacks) callback();
-		},
-		get size() {
-			return timers.size;
-		},
-	};
-}
 
 function event(overrides: Partial<AttentionEvent> = {}): AttentionEvent {
 	return {

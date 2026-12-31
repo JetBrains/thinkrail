@@ -299,9 +299,9 @@ describe("the keybindings file", () => {
 	});
 });
 
-describe("planImport", () => {
-	const file = (bindings: unknown[]) => ({ format: "thinkrail-keybindings", version: 1, bindings });
+const file = (bindings: unknown[]) => ({ format: "thinkrail-keybindings", version: 1, bindings });
 
+describe("planImport", () => {
 	test("refuses anything but a version-1 keybindings file", () => {
 		expect(planImport({}, list(), null)).toBeNull();
 		expect(planImport({}, list(), { format: "other", version: 1, bindings: [] })).toBeNull();
@@ -499,11 +499,6 @@ describe("local rows", () => {
 	});
 
 	test("import takes plain local keys, refuses navigation keys and keeps conflicts inside a scope", () => {
-		const file = (bindings: unknown[]) => ({
-			format: "thinkrail-keybindings",
-			version: 1,
-			bindings,
-		});
 		const plan = planImport(
 			{},
 			list(),

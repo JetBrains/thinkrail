@@ -58,6 +58,21 @@ const all = {
 const { onSearch: _search, ...withoutSearch } = all;
 const { onNewWorkspace: _newWorkspace, ...withoutNewWorkspace } = all;
 
+const hint = {
+	extension: "hint-mode",
+	enabled: true,
+	commands: [
+		{
+			id: "hint-mode.show",
+			title: "hintMode.shortcuts.show",
+			chords: [
+				{ code: "KeyF", key: "f" },
+				{ code: "Semicolon", key: ";", mod: true },
+			],
+		},
+	],
+} as const;
+
 describe("global hotkey routing", () => {
 	test("keeps the existing physical-key chords and adds Mod+Shift+J for bottom", () => {
 		expect(route(key("KeyB"), all, false, "Linux")).toBe("view.toggleLeft");
@@ -309,19 +324,7 @@ describe("routing through the resolved table", () => {
 	test("an extension command is never routed as an app chord", () => {
 		const keybindings = resolveKeybindings({
 			platform: "Linux",
-			extensions: [
-				{
-					extension: "hint-mode",
-					enabled: true,
-					commands: [
-						{
-							id: "hint-mode.show",
-							title: "hintMode.shortcuts.show",
-							chords: [{ code: "Semicolon", key: ";", mod: true }],
-						},
-					],
-				},
-			],
+			extensions: [hint],
 		});
 		expect(globalHotkeyCommand(key("Semicolon"), all, false, keybindings)).toBeNull();
 	});
@@ -408,19 +411,7 @@ describe("routing a press", () => {
 		const keybindings = resolveKeybindings({
 			platform: "Linux",
 			overrides: { "hint-mode.show": ["Mod+KeyZ"], "chat.history": ["Mod+Shift+Slash"] },
-			extensions: [
-				{
-					extension: "hint-mode",
-					enabled: true,
-					commands: [
-						{
-							id: "hint-mode.show",
-							title: "hintMode.shortcuts.show",
-							chords: [{ code: "Semicolon", key: ";", mod: true }],
-						},
-					],
-				},
-			],
+			extensions: [hint],
 		});
 		expect(routeHotkey(azertyCtrlW, all, at("linux", keybindings))).toBeNull();
 		expect(routeHotkey(russianCtrlComma, all, at("windows", keybindings))).toBeNull();
@@ -434,20 +425,6 @@ describe("routing a press", () => {
 		});
 	});
 
-	const hint = {
-		extension: "hint-mode",
-		enabled: true,
-		commands: [
-			{
-				id: "hint-mode.show",
-				title: "hintMode.shortcuts.show",
-				chords: [
-					{ code: "KeyF", key: "f" },
-					{ code: "Semicolon", key: ";", mod: true },
-				],
-			},
-		],
-	} as const;
 	const HINT = { kind: "extension", extension: "hint-mode", id: "hint-mode.show" } as const;
 
 	test("a key a focused element's local command holds yields to that element; elsewhere the global acts", () => {

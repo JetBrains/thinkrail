@@ -17,6 +17,12 @@ import {
 import { type ExtensionCatalogRead, readExtensionCatalog } from "./extensionPanelHost";
 import type { LayoutExtensionTab } from "./layout";
 
+async function html(node: ReactNode): Promise<string> {
+	const stream = await renderToReadableStream(node);
+	await stream.allReady;
+	return new Response(stream).text();
+}
+
 function FakePanel({ host, params }: PanelProps) {
 	return (
 		<output data-workspace={host.scope.workspaceId} data-api={host.hostApiVersion}>
@@ -128,8 +134,8 @@ describe("loaded extension panel", () => {
 			hostProtocol: EXTENSION_QUERY_PROTOCOL_VERSION,
 			hostApiVersion: 2,
 		};
-		const render = async () => {
-			const stream = await renderToReadableStream(
+		const render = () =>
+			html(
 				<ExtensionPanelFrame
 					declaration={lazyDeclaration}
 					host={host}
@@ -137,17 +143,14 @@ describe("loaded extension panel", () => {
 					resetKeys={["w1", "tab"]}
 				/>,
 			);
-			await stream.allReady;
-			return new Response(stream).text();
-		};
 
-		const html = await render();
+		const markup = await render();
 		await render();
 
-		expect(html).toContain('data-testid="extension-panel"');
-		expect(html).toContain('data-workspace="w1"');
-		expect(html).toContain('data-api="2"');
-		expect(html).toContain(">table</output>");
+		expect(markup).toContain('data-testid="extension-panel"');
+		expect(markup).toContain('data-workspace="w1"');
+		expect(markup).toContain('data-api="2"');
+		expect(markup).toContain(">table</output>");
 		expect(load).toHaveBeenCalledTimes(1);
 	});
 });
@@ -196,12 +199,6 @@ describe("a tab's panel", () => {
 			resetKeys={["w1", "tab"]}
 		/>
 	);
-
-	async function html(node: ReactNode): Promise<string> {
-		const stream = await renderToReadableStream(node);
-		await stream.allReady;
-		return new Response(stream).text();
-	}
 
 	const viewAttr = (value: unknown) =>
 		`data-view="${JSON.stringify(value).replaceAll('"', "&quot;")}"`;

@@ -93,6 +93,10 @@ function baseDocument(tabs: LayoutCenterTab[] = []): WorkspaceLayoutDocument {
 	};
 }
 
+function terminalTab(tabKey: string, name: string): LayoutTerminalTab {
+	return { kind: "terminal", id: `terminal:${tabKey}`, tabKey, name };
+}
+
 function mutation(result: LayoutOperationResult) {
 	if (isLayoutUnavailable(result)) throw new Error(result.reason);
 	return result;
@@ -100,12 +104,7 @@ function mutation(result: LayoutOperationResult) {
 
 describe("workspace layout model", () => {
 	test("revealing a tool never joins a terminal pane: beside its restore target, or the first pane that can take it", () => {
-		const terminal: LayoutTerminalTab = {
-			kind: "terminal",
-			id: "terminal:right",
-			tabKey: "right",
-			name: "Shell",
-		};
+		const terminal = terminalTab("right", "Shell");
 		let document = baseDocument();
 		document = mutation(closeLayoutTab(document, "tool:files")).document;
 		expect(document.toolRestoreTargets.files).toMatchObject({
@@ -476,12 +475,7 @@ describe("workspace layout model", () => {
 	});
 
 	test("bottom groups accept auxiliary tabs, preserve empty slots, and use independent geometry", () => {
-		const terminal: LayoutTerminalTab = {
-			kind: "terminal",
-			id: "terminal:bottom",
-			name: "Bottom terminal",
-			tabKey: "bottom",
-		};
+		const terminal = terminalTab("bottom", "Bottom terminal");
 		let document = baseDocument([file("one"), terminal]);
 		document = mutation(createAuxiliaryGroup(document, "bottom", terminal, 0, 1)).document;
 		const [bottomGroup] = document.bottom.groups;
@@ -531,12 +525,7 @@ describe("workspace layout model", () => {
 	});
 
 	test("revealing a placed tab shows its hidden side, unfolds its group and focuses it", () => {
-		const terminal: LayoutTerminalTab = {
-			kind: "terminal",
-			id: "terminal:left",
-			tabKey: "left",
-			name: "Shell",
-		};
+		const terminal = terminalTab("left", "Shell");
 		const base = baseDocument([file("a")]);
 		const document: WorkspaceLayoutDocument = {
 			...base,
@@ -564,12 +553,7 @@ describe("workspace layout model", () => {
 	});
 
 	test("bottom removal preserves every frame group after its final tab closes", () => {
-		const terminal: LayoutTerminalTab = {
-			kind: "terminal",
-			id: "terminal:bottom",
-			name: "Bottom terminal",
-			tabKey: "bottom",
-		};
+		const terminal = terminalTab("bottom", "Bottom terminal");
 		const document = baseDocument([file("one")]);
 		document.bottom = {
 			visible: true,
@@ -591,12 +575,7 @@ describe("workspace layout model", () => {
 	});
 
 	test("moving a bottom group's final tab preserves its source frame group", () => {
-		const terminal: LayoutTerminalTab = {
-			kind: "terminal",
-			id: "terminal:bottom",
-			name: "Bottom terminal",
-			tabKey: "bottom",
-		};
+		const terminal = terminalTab("bottom", "Bottom terminal");
 		const document = baseDocument([file("one")]);
 		document.bottom = {
 			visible: true,
@@ -1226,12 +1205,7 @@ describe("workspace layout model", () => {
 });
 
 describe("hiding and restoring every pane", () => {
-	const terminal: LayoutTerminalTab = {
-		kind: "terminal",
-		id: "terminal:one",
-		tabKey: "one",
-		name: "Terminal 1",
-	};
+	const terminal = terminalTab("one", "Terminal 1");
 
 	function leftAndBottom(): WorkspaceLayoutDocument {
 		const document = baseDocument([file("one")]);

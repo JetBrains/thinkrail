@@ -109,9 +109,7 @@ test("a dblclick arriving while the read is in flight publishes only the final k
 	await Promise.all([preview, keep]);
 
 	expect(requests).toHaveLength(1);
-	const opens = useAppStore
-		.getState()
-		.layoutIntents.filter((intent) => intent.kind === "open" && intent.workspaceId === "w1");
+	const opens = openIntents();
 	expect(opens).toHaveLength(1);
 	expect(opens[0]).toMatchObject({ kind: "open", intent: "keep", claimPreview: true });
 });
@@ -229,9 +227,7 @@ test("an overtaken double click keeps its tab without claiming a newer preview s
 	resolveFirst?.(diffResult("old readme", "new readme"));
 	await Promise.all([firstPreview, firstKeep]);
 
-	const opens = useAppStore
-		.getState()
-		.layoutIntents.filter((intent) => intent.kind === "open" && intent.workspaceId === "w1");
+	const opens = openIntents();
 	const olderKeep = opens.find(
 		(intent) =>
 			intent.kind === "open" && intent.tab.kind === "diff" && intent.tab.path === "README.md",
