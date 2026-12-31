@@ -62,6 +62,10 @@ function fixture(channel = "nightly", invalid = false) {
 		cpSync(staged, dir, { recursive: true });
 		const final = `${name}-${version}${suffix}`;
 		expect(readFileSync(join(dir, final), "utf8")).toBe(archive);
+		const cli = `thinkrail-${alias}${ext === "zip" ? ".exe" : ""}`;
+		expect(new TextDecoder().decode(Bun.gunzipSync(readFileSync(join(dir, `${cli}.gz`))))).toBe(
+			cli,
+		);
 		expect(JSON.parse(readFileSync(join(dir, manifest), "utf8"))).toEqual({
 			...doc,
 			artifact: { file: final },
@@ -148,9 +152,9 @@ for (const channel of ["stable", "nightly"])
 		await f.check();
 		expect(f.writes).toEqual([]);
 		await f.publish();
-		expect(f.product.assets).toHaveLength(21);
+		expect(f.product.assets).toHaveLength(26);
 		const sums = readFileSync(join(f.dir, "SHA256SUMS"), "utf8").trim().split("\n");
-		expect(sums).toHaveLength(20);
+		expect(sums).toHaveLength(25);
 		for (const line of sums) {
 			const [hash, name] = line.split("  ");
 			expect(hash).toBe(sha(join(f.dir, String(name))));

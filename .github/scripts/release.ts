@@ -30,8 +30,10 @@ function inventory(channel: string) {
 		const app = sdk === "canary" ? "ThinkRail-canary" : "ThinkRail";
 		const archive = (version = "") =>
 			`${prefix}-${app}${version && `-${version}`}${mac ? ".app" : ""}.tar.zst`;
+		const cli = `thinkrail-${alias}${windows ? ".exe" : ""}`;
 		return {
-			cli: `thinkrail-${alias}${windows ? ".exe" : ""}`,
+			cli,
+			cliGzip: `${cli}.gz`,
 			installer: `thinkrail-desktop-${alias}.${mac ? "dmg" : windows ? "zip" : "tar.gz"}`,
 			manifest: `${prefix}-update.json`,
 			archive,
@@ -89,6 +91,7 @@ export function stage(channel: string, version: string, dir: string, paths: stri
 	doc.artifact.file = t.archive(version);
 	mkdirSync(dir);
 	copyFileSync(cli, join(dir, t.cli));
+	writeFileSync(join(dir, t.cliGzip), Bun.gzipSync(readFileSync(cli), { level: 9 }));
 	copyFileSync(installer, join(dir, t.installer));
 	copyFileSync(archive, join(dir, doc.artifact.file));
 	writeFileSync(join(dir, t.manifest), `${JSON.stringify(doc, null, 2)}\n`);
@@ -242,7 +245,7 @@ export async function deliver(
 ) {
 	const platforms = inventory(channel);
 	const names = platforms
-		.flatMap((t) => [t.cli, t.installer, t.manifest, t.archive(version)])
+		.flatMap((t) => [t.cli, t.cliGzip, t.installer, t.manifest, t.archive(version)])
 		.sort();
 	assert(lstatSync(dir).isDirectory());
 	const sums = join(dir, "SHA256SUMS");

@@ -360,8 +360,11 @@ installers' default repository. CLIs released earlier carry GitHub URLs and depe
 
 Root `install.sh` and `install.ps1` remain CLI-only consumers: validate channel/version identity, resolve the
 requested release, validate its tag against the selected channel's exact grammar before constructing any
-artifact URL, download the native CLI plus `SHA256SUMS`, verify it, and stage replacement in the
-destination directory before an atomic rename. Prefix checks are representation-based rather than ASCII-only:
+artifact URL, download `SHA256SUMS` and the native CLI, verify it, and stage replacement in the
+destination directory before an atomic rename. Each CLI is published plain and as `<name>.gz`, less than half
+the size. The installers take the `.gz` when `SHA256SUMS` lists it and verify it before decompressing; older
+releases, and a shell without `gzip`, use the plain file. Gzip rather than Zstandard, because every supported
+system can already unpack it. The plain file stays for manual downloads. Prefix checks are representation-based rather than ASCII-only:
 Unicode and benign `@`/`+` components remain valid, while each platform rejects characters that would corrupt
 metadata or startup-shell syntax. Git Bash writes native-readable Windows metadata; malformed shell PATH blocks
 are preserved rather than rewritten. On macOS, `install.sh` selects arm64 when the shell runs under Rosetta

@@ -273,21 +273,35 @@ download_asset() {
         "https://github.com/$REPO/releases/download/$TAG/$name"
 }
 
-echo "Downloading $ASSET_NAME ..."
-download_asset "$ASSET_NAME" "$TMP/$ASSET_NAME"
+checksum_of() {
+    awk -v name="$1" '$2 == name {print $1; exit}' "$TMP/SHA256SUMS"
+}
+
 echo "Downloading SHA256SUMS ..."
 download_asset "SHA256SUMS" "$TMP/SHA256SUMS"
 
-echo "Verifying checksum ..."
-expected=$(awk -v name="$ASSET_NAME" '$2 == name {print $1; exit}' "$TMP/SHA256SUMS")
+# Releases published before compressed downloads list only the plain executable.
+DOWNLOAD_NAME="$ASSET_NAME.gz"
+expected=""
+if command -v gzip >/dev/null 2>&1; then
+    expected=$(checksum_of "$DOWNLOAD_NAME")
+fi
+if [ -z "$expected" ]; then
+    DOWNLOAD_NAME="$ASSET_NAME"
+    expected=$(checksum_of "$DOWNLOAD_NAME")
+fi
 if [ -z "$expected" ]; then
     echo "Checksum entry not found for $ASSET_NAME in SHA256SUMS" >&2
     exit 1
 fi
+echo "Downloading $DOWNLOAD_NAME ..."
+download_asset "$DOWNLOAD_NAME" "$TMP/$DOWNLOAD_NAME"
+
+echo "Verifying checksum ..."
 if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$TMP/$ASSET_NAME" | awk '{print $1}')
+    actual=$(sha256sum "$TMP/$DOWNLOAD_NAME" | awk '{print $1}')
 elif command -v shasum >/dev/null 2>&1; then
-    actual=$(shasum -a 256 "$TMP/$ASSET_NAME" | awk '{print $1}')
+    actual=$(shasum -a 256 "$TMP/$DOWNLOAD_NAME" | awk '{print $1}')
 else
     echo "Neither sha256sum nor shasum found; cannot verify checksum" >&2
     exit 1
@@ -300,12 +314,20 @@ if [ "$expected" != "$actual" ]; then
 fi
 echo "  → ok"
 
+write_binary() {
+    if [ "$DOWNLOAD_NAME" = "$ASSET_NAME" ]; then
+        cp "$TMP/$DOWNLOAD_NAME" "$1"
+    else
+        gzip -dc "$TMP/$DOWNLOAD_NAME" > "$1"
+    fi
+}
+
 BIN_DIR="$PREFIX/bin"
 mkdir -p "$BIN_DIR"
 DEST="$BIN_DIR/thinkrail"
 [ "$OS" = "windows" ] && DEST="$BIN_DIR/thinkrail.exe"
 STAGED_BINARY=$(mktemp "$BIN_DIR/.thinkrail.new.XXXXXX")
-if ! cp "$TMP/$ASSET_NAME" "$STAGED_BINARY"; then
+if ! write_binary "$STAGED_BINARY"; then
     echo "Failed to stage ThinkRail in $BIN_DIR; the previous executable was left unchanged." >&2
     exit 1
 fi
