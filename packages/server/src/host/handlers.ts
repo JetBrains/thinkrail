@@ -17,6 +17,7 @@ import type {
 } from "@thinkrail/contracts";
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
+	HISTORY_AS_OF_PROTOCOL_VERSION,
 	isControlMessage,
 	isSpeechModel,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
@@ -1911,6 +1912,8 @@ const handlers: WsHandlers = {
 			filter,
 			labels,
 			limit: clampLimit(p.limit),
+			...(typeof p.asOf === "number" ? { asOf: p.asOf } : {}),
+			settles: !sendsHistoryAsOf(ctx.protocolVersion),
 		});
 	},
 
@@ -2062,6 +2065,10 @@ export function requestErrorReport(method: string): ErrorReport {
 		handled: true,
 		...(isWsMethod(method) ? { requestMethod: method } : {}),
 	};
+}
+
+function sendsHistoryAsOf(protocolVersion: number | undefined): boolean {
+	return protocolVersion === undefined || protocolVersion >= HISTORY_AS_OF_PROTOCOL_VERSION;
 }
 
 function supportsBranchStatus(protocolVersion: number | undefined): boolean {

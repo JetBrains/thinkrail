@@ -1242,6 +1242,29 @@ describe("search.query", () => {
 	});
 });
 
+test("a query answers the history check it waits for until the history is ready", async () => {
+	const waitedFor: (number | undefined)[] = [];
+	const service = createSearchService(
+		readers({
+			sessions: async (asOf) => {
+				waitedFor.push(asOf);
+				return { sessions, state: asOf === 7 ? "ready" : "refreshing", asOf: 7 };
+			},
+		}),
+	);
+	const ask = (historyAsOf?: number) =>
+		service.query({
+			query: "token",
+			kinds: ["transcript"],
+			context: {},
+			...(historyAsOf === undefined ? {} : { historyAsOf }),
+		});
+	const first = await ask();
+	expect(first.historyAsOf).toBe(7);
+	expect((await ask(first.historyAsOf)).historyAsOf).toBeUndefined();
+	expect(waitedFor).toEqual([undefined, 7]);
+});
+
 describe("search.preview", () => {
 	test("a chat preview is a bounded transcript window around the focused message", async () => {
 		const service = createSearchService(readers());
@@ -1302,13 +1325,13 @@ describe("search.preview", () => {
 	});
 
 	test("a preview waits for the history index to reach a chat it has not indexed yet", async () => {
-		let reads = 0;
+		const waitedFor: (number | undefined)[] = [];
 		const service = createSearchService(
 			readers({
-				sessions: async () => {
-					reads += 1;
+				sessions: async (asOf) => {
+					const reads = waitedFor.push(asOf);
 					return reads < 3
-						? { sessions: [], state: reads === 1 ? "cold" : "refreshing" }
+						? { sessions: [], state: reads === 1 ? "cold" : "refreshing", asOf: asOf ?? 7 }
 						: { sessions, state: "ready" };
 				},
 			}),
@@ -1316,7 +1339,7 @@ describe("search.preview", () => {
 		expect(await service.preview({ kind: "chat", sessionId: "s1" })).toMatchObject({
 			kind: "transcript",
 		});
-		expect(reads).toBe(3);
+		expect(waitedFor).toEqual([undefined, 7, 7]);
 	});
 
 	test("a chat whose folder is no open project's workspace has no preview", async () => {

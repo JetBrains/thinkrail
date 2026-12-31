@@ -1,5 +1,15 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+	appendFileSync,
+	closeSync,
+	mkdirSync,
+	mkdtempSync,
+	openSync,
+	readFileSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AssistantMessage, SystemMessage, Usage } from "@earendil-works/pi-ai";
@@ -10,6 +20,7 @@ import { defaultSessionDirFor, writeFixtureSession } from "./testFixtures";
 
 const allowAll = () => true;
 const noLabels = () => ({});
+const posix = test.skipIf(process.platform === "win32");
 
 describe("HistoryIndex.search", () => {
 	let dir: string;
@@ -19,7 +30,6 @@ describe("HistoryIndex.search", () => {
 	});
 
 	afterEach(() => {
-		setSystemTime();
 		rmSync(dir, { recursive: true, force: true });
 	});
 
@@ -212,16 +222,34 @@ describe("HistoryIndex.search", () => {
 		expect(result.messages.map((m) => m.timestamp)).toEqual([6000, 5000]);
 	});
 
-	test("(f) revalidates after the 2s throttle and picks up an appended line", async () => {
-		const path = writeFixtureSession(dir, {
-			id: "sess-a",
-			cwd: "/repo/a",
-			messages: [{ role: "user", text: "original prompt one", timestamp: 1000 }],
-		}).path;
+	const prompts = async (index: HistoryIndex, asOf?: number) => {
+		const result = await index.search({
+			query: "prompt",
+			filter: allowAll,
+			labels: noLabels,
+			...(asOf === undefined ? {} : { asOf }),
+		});
+		return { ...result, texts: result.prompts.map((p) => p.text) };
+	};
 
+	const say = (id: string, text: string, timestamp: number) =>
+		writeFixtureSession(dir, { id, cwd: "/repo/a", messages: [{ role: "user", text, timestamp }] });
+
+	/** A session file whose read does not end until released: a disk check that takes too long. */
+	const slowFile = (name: string) => {
+		const path = join(dir, `${name}.jsonl`);
+		expect(Bun.spawnSync(["mkfifo", path]).success).toBe(true);
+		const fd = openSync(path, "r+");
+		return () => {
+			unlinkSync(path);
+			closeSync(fd);
+		};
+	};
+
+	test("(f) a message written just after a search is in the next one, in either read", async () => {
+		const { path } = say("sess-a", "original prompt one", 1000);
 		const index = new HistoryIndex(dir);
-		const first = await index.search({ query: "prompt", filter: allowAll, labels: noLabels });
-		expect(first.prompts.map((p) => p.text)).toEqual(["original prompt one"]);
+		expect((await prompts(index)).texts).toEqual(["original prompt one"]);
 
 		appendFileSync(
 			path,
@@ -233,18 +261,104 @@ describe("HistoryIndex.search", () => {
 				message: { role: "user", content: "fresh prompt two", timestamp: 9000 },
 			})}\n`,
 		);
+		expect(await prompts(index)).toMatchObject({
+			texts: ["fresh prompt two", "original prompt one"],
+			indexing: false,
+		});
 
-		setSystemTime(Date.now() + 2100);
+		say("sess-b", "fresh prompt three", 10_000);
+		const { sessions, state } = await index.sessions();
+		expect(state).toBe("ready");
+		expect(sessions.map((session) => session.sessionId).sort()).toEqual(["sess-a", "sess-b"]);
+	});
 
-		const second = await index.search({ query: "prompt", filter: allowAll, labels: noLabels });
-		expect(second.prompts.map((p) => p.text)).toEqual(["original prompt one"]);
+	posix(
+		"a message written during a running check is never missed by a complete answer",
+		async () => {
+			say("sess-a", "original prompt one", 1000);
+			const index = new HistoryIndex(dir);
+			await prompts(index);
+			const release = slowFile("held");
+			let running: Awaited<ReturnType<typeof prompts>>;
+			let asked: Awaited<ReturnType<typeof prompts>>;
+			try {
+				running = await prompts(index);
+				say("sess-b", "fresh prompt two", 9000);
+				asked = await prompts(index);
+				expect([running.indexing, asked.indexing]).toEqual([true, true]);
+				expect(asked.asOf).toBeGreaterThan(running.asOf ?? Number.NaN);
+			} finally {
+				release();
+			}
+			expect(await prompts(index, asked.asOf)).toMatchObject({
+				texts: ["fresh prompt two", "original prompt one"],
+				indexing: false,
+			});
+		},
+	);
 
-		let third = second;
-		for (let i = 0; i < 100 && third.prompts.length < 2; i++) {
-			await Bun.sleep(20);
-			third = await index.search({ query: "prompt", filter: allowAll, labels: noLabels });
+	posix(
+		"a retry ends with the check its search started, even when every check is slow",
+		async () => {
+			say("sess-a", "original prompt one", 1000);
+			const index = new HistoryIndex(dir);
+			await prompts(index);
+			const releaseFirst = slowFile("held-1");
+			const asked = await prompts(index);
+			const releaseSecond = slowFile("held-2");
+			releaseFirst();
+			try {
+				expect(asked.indexing).toBe(true);
+				const retry = await prompts(index, asked.asOf);
+				expect(retry).toMatchObject({ texts: ["original prompt one"], indexing: false });
+				expect(retry.asOf).toBeUndefined();
+				expect((await prompts(index)).indexing).toBe(true);
+			} finally {
+				releaseSecond();
+			}
+		},
+	);
+
+	posix("a client that cannot send asOf back stops asking once a check has finished", async () => {
+		say("sess-a", "original prompt one", 1000);
+		const index = new HistoryIndex(dir);
+		const ask = () =>
+			index.search({ query: "prompt", filter: allowAll, labels: noLabels, settles: true });
+		const releaseFirst = slowFile("held-1");
+		expect((await ask()).indexing).toBe(true);
+		const releaseSecond = slowFile("held-2");
+		releaseFirst();
+		try {
+			const settled = await ask();
+			expect(settled.prompts.map((p) => p.text)).toEqual(["original prompt one"]);
+			expect(settled.indexing).toBe(false);
+		} finally {
+			releaseSecond();
 		}
-		expect(third.prompts.map((p) => p.text)).toEqual(["fresh prompt two", "original prompt one"]);
+	});
+
+	posix("sessions() can wait again for the check it asked for first", async () => {
+		say("sess-a", "original prompt one", 1000);
+		const index = new HistoryIndex(dir);
+		await index.sessions();
+		const releaseFirst = slowFile("held-1");
+		const first = await index.sessions();
+		const releaseSecond = slowFile("held-2");
+		releaseFirst();
+		try {
+			expect(first.state).toBe("refreshing");
+			expect((await index.sessions(first.asOf)).state).toBe("ready");
+		} finally {
+			releaseSecond();
+		}
+	});
+
+	test("a retry sent to a restarted host waits for that host's own check", async () => {
+		say("sess-a", "original prompt one", 1000);
+		expect(await prompts(new HistoryIndex(dir), 1_000_000_000)).toMatchObject({
+			texts: ["original prompt one"],
+			indexing: false,
+		});
 	});
 
 	test("(g) a user-text match produces a jumpable prompt hit (messageIndex + 120-char anchorText) and no message hit", async () => {

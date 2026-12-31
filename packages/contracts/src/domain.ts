@@ -2384,6 +2384,8 @@ export interface HistorySearchResult {
 	promptTotal: number;
 	messageTotal: number;
 	indexing: boolean;
+	/** Set while `indexing`: send it back with the retry, so the retry waits for the same disk check. */
+	asOf?: number;
 }
 
 export const SEARCH_KINDS = ["transcript", "file", "spec", "section", "plan"] as const;
@@ -2465,6 +2467,8 @@ export interface SearchGroup {
 
 export interface SearchQueryResult {
 	groups: SearchGroup[];
+	/** Set while the history is not ready: send it back with the retry, so the retry waits for the same disk check. */
+	historyAsOf?: number;
 }
 
 export const TEXT_SEARCH_LIMITS = {

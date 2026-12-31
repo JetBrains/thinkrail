@@ -173,7 +173,8 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
+export const HISTORY_AS_OF_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -1585,7 +1586,7 @@ export interface WsMethodMap {
 	"feedback.survey.submit": { params: SurveySubmitParams; result: Ack };
 	"client.reportError": { params: ClientErrorReport; result: Ack };
 	"history.search": {
-		params: { query: string; scope: HistoryScope; limit?: number };
+		params: { query: string; scope: HistoryScope; limit?: number; asOf?: number };
 		result: HistorySearchResult;
 	};
 	"history.repeat": {
@@ -1615,6 +1616,7 @@ export interface WsMethodMap {
 			kinds?: SearchKind[];
 			context: SearchContext;
 			limit?: number;
+			historyAsOf?: number;
 		};
 		result: SearchQueryResult;
 	};

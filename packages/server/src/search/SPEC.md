@@ -70,7 +70,7 @@ transcript may still be on disk, but nothing may reopen it.
 - **Lifecycle (per group `state`):** `indexing` — the corpus has never loaded (a file list, the first
   spec snapshot, a cold history index; or a plan whose session a cold index has not reached) and the
   client polls; `refreshing` — a reload runs behind the hits shown (the client re-asks quietly a few
-  times); `failed` — the provider threw, the history read failed (transcripts and plans both), or the
+  times, with the reply's `historyAsOf`, so its re-asks wait for one history check instead of starting new ones); `failed` — the provider threw, the history read failed (transcripts and plans both), or the
   root's last list load failed (its last good hits still answer, and the group stays `failed`, also while
   a retry runs, until a load succeeds); else `ready`. Before the providers run, the query waits — at most
   `reloadWaitMs` (150 ms), in parallel — for the reloads the asked corpora have in flight, cold ones
@@ -214,7 +214,8 @@ watched — and answers at once — `{ seq }` or
 `search.preview` has one target, `chat`: a window of `previewMessages` entries around the focused
 message from the history index (never a pi session), each entry cut at `previewMessageChars`. A preview
 is asked once per settled selection, so it waits until the index is ready — a cold build or a warm
-refresh may be reloading that very chat — in bounded rounds of the index's own wait, before answering; a
+refresh may be reloading that very chat — in bounded rounds of the index's own wait, all for the one check its first round
+asked for (`asOf`), before answering; a
 session still unknown then, or one that is not an open project's workspace chat, answers `unavailable`. The focus is the hit's message while
 it still starts with the target's `anchorText` (cut at 120 characters), else the nearest message that
 does — compaction or a branch may have shifted the index since the search — else none. Files and specs are not previewed
@@ -225,7 +226,7 @@ images, HTML, markdown), the same path as a preview tab; a plan has no preview.
 
 - The host never blocks a keystroke on a corpus build beyond the bounded reload wait: file lists load off
   the request, spec snapshots build off the request (and only when read), plans are re-parsed only when
-  changed, and the history index keeps its build budget. A throwing provider or history read is logged
+  changed, and the history index keeps its check budget. A throwing provider or history read is logged
   (`log`, error type only) and answers its group `failed`.
 - Hit ids are stable (`kind:id[:locator]`) so the browser can keep a selection across replies; a
   transcript hit's locator is its message's pi entry id (`HistoryEntry.entryId`), never its index,

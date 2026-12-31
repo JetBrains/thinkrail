@@ -190,8 +190,8 @@ test("a save still answers its path when the chat it names cannot reload", async
 
 test("a check against a still-building index says so instead of answering a definitive null", async () => {
 	updateConfig({ repeatHints: true });
-	const cold = { sessions: async () => ({ sessions: [], state: "cold" as const }) };
+	const cold = { sessions: async () => ({ sessions: [], state: "cold" as const, asOf: 1 }) };
 	expect(await checkRepeat({ text: draft }, cold)).toEqual({ match: null, indexing: true });
-	const ready = { sessions: async () => ({ sessions: [], state: "ready" as const }) };
+	const ready = { sessions: async () => ({ sessions: [], state: "ready" as const, asOf: 1 }) };
 	expect(await checkRepeat({ text: draft }, ready)).toEqual({ match: null });
 });

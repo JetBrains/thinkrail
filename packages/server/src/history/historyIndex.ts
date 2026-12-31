@@ -24,8 +24,8 @@ export interface HistorySession {
 	readonly entries: readonly HistoryEntry[];
 }
 
-const REVALIDATE_MS = 2000;
-const COLD_BUILD_BUDGET_MS = 150;
+const CHECK_BUDGET_MS = 150;
+const SETTLE_WINDOW_MS = 2000;
 const SNIPPET_RADIUS = 60;
 
 export function clampLimit(limit: number | undefined): number {
@@ -58,9 +58,11 @@ async function listJsonl(dir: string): Promise<string[]> {
 
 export class HistoryIndex {
 	private readonly records = new Map<string, SessionRecord>();
-	private building: Promise<void> | null = null;
+	private checking: Promise<void> | null = null;
+	private started = 0;
+	private finished = 0;
+	private finishedAt = Number.NEGATIVE_INFINITY;
 	private built = false;
-	private lastCheck = 0;
 	private readonly sessionDir: string | undefined;
 
 	constructor(sessionDir?: string) {
@@ -123,41 +125,54 @@ export class HistoryIndex {
 		this.built = true;
 	}
 
-	private ensureFresh(): void {
-		const now = Date.now();
-		if (!this.building && (!this.built || now - this.lastCheck > REVALIDATE_MS)) {
-			this.lastCheck = now;
-			this.building = this.refresh()
+	private check(): Promise<void> {
+		if (!this.checking) {
+			this.started += 1;
+			const current = this.started;
+			this.checking = this.refresh()
 				.catch(() => {})
 				.finally(() => {
-					this.building = null;
+					this.finished = current;
+					this.finishedAt = performance.now();
+					this.checking = null;
 				});
 		}
+		return this.checking;
 	}
 
-	private async freshen(): Promise<boolean> {
-		const wasCold = !this.built;
-		this.ensureFresh();
-		if (this.building && wasCold) {
-			await Promise.race([this.building, Bun.sleep(COLD_BUILD_BUDGET_MS)]);
-		}
-		return !this.built || this.building !== null;
+	private async reach(target: number): Promise<void> {
+		while (this.finished < target) await this.check();
 	}
 
-	async sessions(): Promise<{ sessions: readonly HistorySession[]; state: HistoryState }> {
-		this.ensureFresh();
-		if (this.building) await Promise.race([this.building, Bun.sleep(COLD_BUILD_BUDGET_MS)]);
-		const state = !this.built ? "cold" : this.building ? "refreshing" : "ready";
-		return { sessions: [...this.records.values()], state };
+	private async freshen(asOf?: number): Promise<{ target: number; state: HistoryState }> {
+		const next = this.started + 1;
+		const target = asOf !== undefined && asOf < next ? asOf : next;
+		if (this.finished < target)
+			await Promise.race([this.reach(target), Bun.sleep(CHECK_BUDGET_MS)]);
+		const state = !this.built ? "cold" : this.finished < target ? "refreshing" : "ready";
+		return { target, state };
+	}
+
+	async sessions(
+		asOf?: number,
+	): Promise<{ sessions: readonly HistorySession[]; state: HistoryState; asOf: number }> {
+		const { target, state } = await this.freshen(asOf);
+		return { sessions: [...this.records.values()], state, asOf: target };
 	}
 
 	async search(input: {
 		query: string;
 		limit?: number;
+		asOf?: number;
+		/** For a client that cannot send `asOf` back: a check that just finished ends its retries. */
+		settles?: boolean;
 		filter: (cwd: string, sessionId: string) => boolean;
 		labels: (cwd: string) => { workspaceId?: string; projectId?: string };
 	}): Promise<HistorySearchResult> {
-		const indexing = await this.freshen();
+		const { target, state } = await this.freshen(input.asOf);
+		const settled =
+			input.settles === true && performance.now() - this.finishedAt < SETTLE_WINDOW_MS;
+		const complete = state === "ready" || (state === "refreshing" && settled);
 
 		const limit = clampLimit(input.limit);
 		const query = input.query.slice(0, MAX_HISTORY_QUERY_LENGTH);
@@ -215,7 +230,7 @@ export class HistoryIndex {
 			messages: messageCandidates.slice(0, limit),
 			promptTotal: dedupedPrompts.length,
 			messageTotal: messageCandidates.length,
-			indexing,
+			...(complete ? { indexing: false } : { indexing: true, asOf: target }),
 		};
 	}
 }
