@@ -8,16 +8,26 @@ import type {
 	McpServerEntry,
 } from "@earendil-works/pi-coding-agent";
 import { CONFIG_DIR_NAME } from "@earendil-works/pi-coding-agent";
+import {
+	isMcpServerOverride,
+	mcpNamespace,
+	validateMcpServerConfig as validateSharedFields,
+} from "@earendil-works/pi-mcp";
 import type { McpProjectOverride, McpToolGrant, Project } from "@thinkrail/contracts";
+import {
+	hasAuth,
+	hasExposures,
+	isExposure,
+	isJsonObject,
+	isMcpFile,
+	MCP_EXPOSURES,
+} from "./schemas";
 
 // Port of pi's `core/mcp-servers.ts` and `extensions/mcp/config.ts` (MIT, Earendil Works).
 
-const SERVER_NAME = /^[A-Za-z0-9_-]+$/;
-const MCP_EXPOSURES: readonly McpExposure[] = ["codemode", "deferred", "direct", "hidden"];
 const MCP_EXPOSURE_ALIASES: Record<string, McpExposure> = { "codemode-deferred": "codemode" };
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
 const OVERRIDE_KEYS = ["enabled", "exposure", "toolExposure"] as const;
-const STATELESS_PROTOCOL_VERSION = "2026-07-28";
 
 export type McpConfigScope = "global" | "project";
 
@@ -29,102 +39,6 @@ export function projectMcpConfigPath(cwd: string): string {
 	return join(cwd, CONFIG_DIR_NAME, "mcp.json");
 }
 
-export function mcpNamespace(server: string): string {
-	return `mcp__${server.replace(/-/g, "_")}`;
-}
-
-export function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringRecord(value: unknown): value is Record<string, string> {
-	return isRecord(value) && Object.values(value).every((entry) => typeof entry === "string");
-}
-
-export function isOverrideEntry(value: Record<string, unknown>): boolean {
-	return value.command === undefined && value.url === undefined && value.type === undefined;
-}
-
-export function isLoopbackRedirectUri(value: string): boolean {
-	if (!URL.canParse(value)) return false;
-	const url = new URL(value);
-	return (
-		url.protocol === "http:" &&
-		LOOPBACK_HOSTS.includes(url.hostname) &&
-		url.search === "" &&
-		url.hash === ""
-	);
-}
-
-function validateOAuth(value: unknown): string | undefined {
-	if (value === undefined) return undefined;
-	if (!isRecord(value)) return "oauth must be an object";
-	if (value.clientId !== undefined && typeof value.clientId !== "string") {
-		return "oauth.clientId must be a string";
-	}
-	if (value.clientSecret !== undefined && typeof value.clientSecret !== "string") {
-		return "oauth.clientSecret must be a string";
-	}
-	const port = value.callbackPort;
-	if (
-		port !== undefined &&
-		(typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)
-	) {
-		return "oauth.callbackPort must be a port number";
-	}
-	if (value.callbackUrl !== undefined) {
-		if (typeof value.callbackUrl !== "string" || !isLoopbackRedirectUri(value.callbackUrl)) {
-			return "oauth.callbackUrl must be an http URI on localhost, 127.0.0.1, or [::1] without query or fragment";
-		}
-		const urlPort = new URL(value.callbackUrl).port;
-		if (urlPort && port !== undefined && Number(urlPort) !== port) {
-			return "oauth.callbackUrl and oauth.callbackPort name different ports";
-		}
-	}
-	if (value.scope !== undefined && typeof value.scope !== "string")
-		return "oauth.scope must be a string";
-	if (
-		value.clientName !== undefined &&
-		(typeof value.clientName !== "string" || !value.clientName.trim())
-	) {
-		return "oauth.clientName must be a non-empty string";
-	}
-	const registration = value.clientRegistration;
-	if (registration !== undefined && registration !== "auto" && registration !== "dcr") {
-		if (registration !== "cimd") {
-			return 'oauth.clientRegistration must be "auto", "dcr", or "cimd"';
-		}
-		if (value.clientId !== undefined || value.clientName !== undefined) {
-			return 'oauth.clientRegistration "cimd" cannot be combined with oauth.clientId or oauth.clientName';
-		}
-		const callback = typeof value.callbackUrl === "string" ? new URL(value.callbackUrl) : undefined;
-		if (callback && (callback.hostname === "[::1]" || callback.pathname !== "/callback")) {
-			return 'oauth.clientRegistration "cimd" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback';
-		}
-	}
-	const metadataUrl = value.authServerMetadataUrl;
-	if (metadataUrl !== undefined) {
-		const url =
-			typeof metadataUrl === "string" && URL.canParse(metadataUrl)
-				? new URL(metadataUrl)
-				: undefined;
-		if (
-			!url ||
-			!(
-				url.protocol === "https:" ||
-				(url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname))
-			)
-		) {
-			return "oauth.authServerMetadataUrl must be an https URL, or http on localhost, 127.0.0.1, or [::1]";
-		}
-	}
-	return undefined;
-}
-
-function isExposure(value: unknown): value is McpExposure {
-	return typeof value === "string" && (MCP_EXPOSURES as readonly string[]).includes(value);
-}
-
 function resolveExposureAlias(value: unknown): unknown {
 	return typeof value === "string" ? (MCP_EXPOSURE_ALIASES[value] ?? value) : value;
 }
@@ -133,7 +47,7 @@ function resolveExposureAliases(value: Record<string, unknown>): Record<string, 
 	const { exposure, toolExposure } = value;
 	const resolved = { ...value };
 	if (exposure !== undefined) resolved.exposure = resolveExposureAlias(exposure);
-	if (isRecord(toolExposure)) {
+	if (isJsonObject(toolExposure)) {
 		resolved.toolExposure = Object.fromEntries(
 			Object.entries(toolExposure).map(([tool, entry]) => [tool, resolveExposureAlias(entry)]),
 		);
@@ -141,96 +55,39 @@ function resolveExposureAliases(value: Record<string, unknown>): Record<string, 
 	return resolved;
 }
 
-function validateBaseFields(entry: Record<string, unknown>): string | undefined {
-	const { enabled, timeout, description, protocol } = entry;
-	if (enabled !== undefined && typeof enabled !== "boolean") return "enabled must be a boolean";
-	if (protocol !== undefined && protocol !== "auto" && protocol !== STATELESS_PROTOCOL_VERSION) {
-		return `protocol must be "auto" or "${STATELESS_PROTOCOL_VERSION}"`;
-	}
-	if (description !== undefined && typeof description !== "string") {
-		return "description must be a string";
-	}
-	if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
-		return "timeout must be a positive number of seconds";
-	}
-	return undefined;
-}
-
-function validateHttpFields(entry: Record<string, unknown>, url: string): string | undefined {
-	if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) {
-		return "url must be an http or https URL";
-	}
-	if (entry.headers !== undefined && !isStringRecord(entry.headers)) {
-		return "headers must map names to strings";
-	}
-	return validateOAuth(entry.oauth);
-}
-
-function validateStdioFields(entry: Record<string, unknown>): string | undefined {
-	const { args, env, cwd } = entry;
-	if (
-		args !== undefined &&
-		!(Array.isArray(args) && args.every((arg) => typeof arg === "string"))
-	) {
-		return "args must be an array of strings";
-	}
-	if (env !== undefined && !isStringRecord(env)) return "env must map names to strings";
-	if (cwd !== undefined && typeof cwd !== "string") return "cwd must be a string";
-	return undefined;
-}
-
-function checkExposures(entry: Record<string, unknown>): string | undefined {
-	const { exposure, toolExposure } = entry;
+function exposureProblem({ exposure, toolExposure }: Record<string, unknown>): string {
 	const exposures = MCP_EXPOSURES.map((value) => `"${value}"`).join(", ");
 	if (exposure !== undefined && !isExposure(exposure)) {
 		return `exposure must be one of ${exposures}`;
 	}
-	if (toolExposure !== undefined) {
-		if (!isRecord(toolExposure)) return "toolExposure must map tool names to exposures";
-		for (const [tool, value] of Object.entries(toolExposure)) {
-			if (!isExposure(value)) return `toolExposure "${tool}" must be one of ${exposures}`;
-		}
-	}
-	return undefined;
+	if (!isJsonObject(toolExposure)) return "toolExposure must map tool names to exposures";
+	const refused = Object.entries(toolExposure).find(([, value]) => !isExposure(value));
+	return `toolExposure "${refused?.[0]}" must be one of ${exposures}`;
 }
 
-function checkAuth(auth: unknown, url: string): string | undefined {
-	if (auth === undefined) return undefined;
-	if (!isRecord(auth) || typeof auth.provider !== "string" || !auth.provider) {
-		return "auth.provider must be a provider name";
-	}
-	const parsed = new URL(url);
-	if (parsed.protocol !== "https:" && !LOOPBACK_HOSTS.includes(parsed.hostname)) {
-		return "auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]";
-	}
-	return undefined;
+function callbackProblem(callbackUrl: string | undefined): string | undefined {
+	if (callbackUrl === undefined) return undefined;
+	const { hostname, pathname } = new URL(callbackUrl);
+	return hostname === "[::1]" || pathname !== "/callback"
+		? 'oauth.clientRegistration "cimd" requires oauth.callbackUrl on localhost or 127.0.0.1 with path /callback'
+		: undefined;
 }
 
 export function validateMcpServerConfig(name: string, raw: unknown): McpServerConfig | string {
-	if (!SERVER_NAME.test(name))
-		return `invalid server name "${name}" (use letters, digits, "_" and "-")`;
-	if (!isRecord(raw)) return `server "${name}" must be an object`;
-	const value = resolveExposureAliases(raw);
+	const shared = validateSharedFields(name, isJsonObject(raw) ? resolveExposureAliases(raw) : raw, {
+		checkMetadataDocumentCallback: callbackProblem,
+	});
+	if (shared.kind === "invalid") return shared.error;
 	const fail = (error: string) => `server "${name}": ${error}`;
-	const fieldsError = validateBaseFields(value);
-	if (fieldsError) return fail(fieldsError);
-	const { type, url, command } = value;
-	if (type === "sse") {
-		return fail("legacy SSE transport is not supported; use the streamable HTTP URL");
+	if (!hasExposures(shared.config)) return fail(exposureProblem(shared.config));
+	if (shared.kind === "stdio") return shared.config;
+	const { config } = shared;
+	if (!hasAuth(config)) return fail("auth.provider must be a provider name");
+	const { protocol, hostname } = new URL(config.url);
+	if (config.auth && protocol !== "https:" && !LOOPBACK_HOSTS.includes(hostname)) {
+		return fail("auth requires an https URL, or http on localhost, 127.0.0.1, or [::1]");
 	}
-	if (
-		typeof url === "string" &&
-		(type === undefined || type === "http" || type === "streamable-http")
-	) {
-		const error =
-			validateHttpFields(value, url) ?? checkExposures(value) ?? checkAuth(value.auth, url);
-		return error ? fail(error) : (value as unknown as McpServerConfig);
-	}
-	if (typeof command === "string" && (type === undefined || type === "stdio")) {
-		const error = validateStdioFields(value) ?? checkExposures(value);
-		return error ? fail(error) : (value as unknown as McpServerConfig);
-	}
-	return `server "${name}" needs either "command" (stdio) or "url" (streamable HTTP)`;
+	return config;
 }
 
 export interface McpConfigFileEntry {
@@ -269,7 +126,7 @@ function readConfigFile(path: string, scope: McpConfigScope, state: LoadState): 
 		fileError(error instanceof Error ? error.message : String(error));
 		return;
 	}
-	if (!isRecord(parsed) || (parsed.mcpServers !== undefined && !isRecord(parsed.mcpServers))) {
+	if (!isMcpFile(parsed)) {
 		fileError('expected an object with an "mcpServers" object');
 		return;
 	}
@@ -278,20 +135,19 @@ function readConfigFile(path: string, scope: McpConfigScope, state: LoadState): 
 	} else if (parsed.autoEnableCodemode !== undefined) {
 		fileError("autoEnableCodemode must be a boolean");
 	}
-	const mcpServers = isRecord(parsed.mcpServers) ? parsed.mcpServers : {};
-	for (const [name, value] of Object.entries(mcpServers)) {
+	for (const [name, value] of Object.entries(parsed.mcpServers ?? {})) {
 		const entry: McpConfigFileEntry = {
 			name,
 			raw: value,
 			path,
 			scope,
-			override: scope === "project" && isRecord(value) && isOverrideEntry(value),
+			override: scope === "project" && isJsonObject(value) && isMcpServerOverride(value),
 		};
 		state.entries.push(entry);
-		if (scope === "project" && isRecord(value) && state.admitProjectEntry?.(entry) === false) {
+		if (scope === "project" && isJsonObject(value) && state.admitProjectEntry?.(entry) === false) {
 			continue;
 		}
-		if (scope === "project" && isRecord(value) && isOverrideEntry(value)) {
+		if (scope === "project" && isJsonObject(value) && isMcpServerOverride(value)) {
 			const base = servers.get(name);
 			const extra = Object.keys(value).filter(
 				(key) => !(OVERRIDE_KEYS as readonly string[]).includes(key),
@@ -361,7 +217,7 @@ export function loadMcpConfigFiles(options: {
 
 function canonicalJson(value: unknown, preserveOrder = false): string {
 	if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(",")}]`;
-	if (isRecord(value)) {
+	if (isJsonObject(value)) {
 		const keys = Object.keys(value);
 		if (!preserveOrder) keys.sort();
 		return `{${keys

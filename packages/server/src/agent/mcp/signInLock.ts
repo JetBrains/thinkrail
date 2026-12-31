@@ -1,4 +1,4 @@
-import { mcpNamespace } from "./config";
+import { mcpNamespace } from "@earendil-works/pi-mcp";
 
 type McpSignInHolder = "settings" | "chat";
 
