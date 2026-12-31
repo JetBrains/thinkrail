@@ -111,9 +111,10 @@ override the installer URLs (testing / forks). See `module-ci-release` for the i
 
 `src/feedback.ts` sends one message (arguments, else stdin, so an agent's heredoc needs no shell escaping)
 through the server's `sendAgentFeedback` ([[submodule-server-analytics]]) without booting a host, and exits
-non-zero unless PostHog accepted it. A keyed binary passes its own quoted path to `bootHost` as
-`feedbackCommand`, which is how chat agents learn the command; source and unkeyed builds cannot send, so
-they do not advertise it.
+non-zero unless PostHog accepted it. Stdin is read up to 64 KiB. A binary passes the command to
+`bootHost` as `feedbackCommand`, which is how chat agents learn it; the host advertises it only when this run
+can send. The command runs from `/`, because Bun loads `.env` from the working directory and a project's
+`CI`, `NODE_ENV` or `THINKRAIL_DATA_DIR` must not decide whether or as whom feedback is sent.
 
 ## Uninstall (`thinkrail uninstall`)
 
@@ -202,10 +203,9 @@ extensions** (which the server path-loads out of `node_modules` in dev — impos
 and `trash`'s **native helper sidecars** (which macOS/Windows must execute from real filesystem paths):
 
 - `scripts/build-binary.ts` consumes `@thinkrail/server/build-support`, writes three **transient** generated modules, runs
-  `bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --bytecode --format=esm --sourcemap --target=<host|--target>` on
+  `bun build --compile --no-compile-autoload-bunfig --bytecode --format=esm --sourcemap --target=<host|--target>` on
   `src/compiled-entry.ts`, then deletes them (so the artifact cannot execute a project-local
-  `bunfig.toml` preload before ThinkRail boots, nor take settings from a project's `.env`, which could
-  redirect feedback or move its data dir, and the working tree + `tsc` stay clean); each generated
+  `bunfig.toml` preload before ThinkRail boots, and the working tree + `tsc` stay clean); each generated
   module has a committed `.d.ts` type contract `tsc` resolves against
   when the `.ts` is absent:
   - `src/web-assets.generated.ts` — enumerates `apps/web/dist`: a Bun file-attribute import per asset +
@@ -359,7 +359,7 @@ and `trash`'s **native helper sidecars** (which macOS/Windows must execute from 
   `uninstall` subcommand), `src/paths.ts` (the installed layout:
   `install.json` + the staging cache root), and `src/powershell.ts` (the Windows PowerShell seam). Central
   integration remains a server/auth feature; the launcher has no Central subcommand or protocol implementation.
-- **Allowed deps:** `@thinkrail/server` (`bootHost`, `registerBundledRuntime`, build-support, `dataDir` — the
+- **Allowed deps:** `@thinkrail/server` (`bootHost`, `sendAgentFeedback`, `registerBundledRuntime`, build-support, `dataDir` — the
   uninstaller has to name the app state dir, and must name the *same* one the host uses),
   `@thinkrail/shared/startupMark` (the shared boot
   signature renderer) + `@thinkrail/shared/version` (the shared release identity) +

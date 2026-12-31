@@ -29,8 +29,7 @@ export async function sendAgentFeedback(feedback: AgentFeedback): Promise<void> 
 	if (!feedback.posthogApiKey || environmentMute(env)) {
 		throw new Error("Feedback is unavailable in source, CI and test runs. Nothing was sent.");
 	}
-	const host = (env.THINKRAIL_POSTHOG_HOST ?? POSTHOG_EU_HOST).replace(/\/+$/, "");
-	const response = await (feedback.fetchImpl ?? fetch)(`${host}/i/v0/e/`, {
+	const response = await (feedback.fetchImpl ?? fetch)(`${POSTHOG_EU_HOST}/i/v0/e/`, {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		redirect: "error",

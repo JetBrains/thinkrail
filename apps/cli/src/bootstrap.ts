@@ -64,7 +64,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		platform: process.platform,
 		execPath: process.execPath,
 	});
-	const agentFeedbackCommand = feedbackCommand(build, process.execPath, posthogProjectKey);
+	const agentFeedbackCommand = feedbackCommand(build, process.execPath);
 	const { server, port, requested } = await bootHost({
 		port: options.port,
 		host: options.host,

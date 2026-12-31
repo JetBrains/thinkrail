@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type {
 	HostUpdateNotice,
 	ServerWelcome,
@@ -17,6 +17,7 @@ import {
 	refreshSubagentConcurrency,
 } from "../agent";
 import { delegationServiceFor, removeWorkspaceDelegation } from "../agent/delegation";
+import { FEEDBACK_SECTION, feedbackNote } from "../agent/feedbackNote";
 import { disabledPackages } from "../agent/packages";
 import {
 	getAdditionalAnalyticsCapture,
@@ -1025,3 +1026,28 @@ test.skipIf(process.platform === "win32")(
 		});
 	},
 );
+
+test("agents hear about the feedback command only in a run that can send feedback", async () => {
+	const advertised = async (env: Record<string, string>): Promise<string | undefined> => {
+		const sections: Record<string, string> = {};
+		const host = await boot({
+			port: 0,
+			host: "127.0.0.1",
+			portMode: "exact",
+			feedbackCommand: "thinkrail feedback",
+			analytics: {
+				posthogApiKey: TEST_KEY,
+				env,
+				fetchImpl: (async () => new Response("{}")) as unknown as typeof fetch,
+			},
+		});
+		await feedbackNote({
+			on: (_name: string, handler: (event: unknown) => void) =>
+				handler({ systemPromptOptions: { sections } }),
+		} as unknown as ExtensionAPI);
+		await host.server.shutdown();
+		return sections[FEEDBACK_SECTION];
+	};
+	expect(await advertised({})).toContain("thinkrail feedback");
+	expect(await advertised({ CI: "1" })).toBeUndefined();
+});

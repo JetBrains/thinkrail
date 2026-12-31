@@ -17,5 +17,7 @@ async function sections(): Promise<Record<string, string>> {
 test("the agent learns the feedback command only when the launcher provides one", async () => {
 	expect(await sections()).toEqual({});
 	setFeedbackCommand("'/opt/thinkrail' feedback");
-	expect((await sections())[FEEDBACK_SECTION]).toContain("'/opt/thinkrail' feedback <<'EOF'");
+	expect((await sections())[FEEDBACK_SECTION]).toContain(
+		"'/opt/thinkrail' feedback <<'THINKRAIL_FEEDBACK'",
+	);
 });

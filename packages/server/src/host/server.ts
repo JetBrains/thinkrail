@@ -1094,7 +1094,6 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 	installRequestReviewSeam();
 	setTitleToolHost(titleToolHost);
-	setFeedbackCommand(options.feedbackCommand ?? null);
 	setContinueToolHost(continueToolHost);
 	setContinuationPublisher((continuation) =>
 		publishScoped(WS_CHANNELS.chatContinuation, continuation, {
@@ -1285,6 +1284,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		additionalEnabled: initialAdditionalAnalyticsEnabled(initialConfig),
 	});
 	configureSurveySource(surveyEndpoint());
+	setFeedbackCommand(surveyEndpoint() ? (options.feedbackCommand ?? null) : null);
 	void refreshInAppSurvey();
 	observeLoggedErrors((scope, error) =>
 		reportError(error, { source: "host_logged", handled: true, scope }),

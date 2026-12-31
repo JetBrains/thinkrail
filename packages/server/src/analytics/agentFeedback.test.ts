@@ -41,8 +41,10 @@ const send = (overrides: Partial<AgentFeedback> = {}) =>
 		...overrides,
 	});
 
-test("sends the message personless under the installation id, even with additional analytics off", async () => {
-	await send({ env: { THINKRAIL_NO_ANALYTICS: "1" } });
+test("sends the message personless to the team only, even with additional analytics off", async () => {
+	await send({
+		env: { THINKRAIL_NO_ANALYTICS: "1", THINKRAIL_POSTHOG_HOST: "https://other.example" },
+	});
 	expect(requests).toEqual([
 		{
 			url: "https://eu.i.posthog.com/i/v0/e/",

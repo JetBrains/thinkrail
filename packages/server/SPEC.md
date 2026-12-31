@@ -34,7 +34,8 @@ e2e).
   login-shell environment only when the launcher opts in with `resolveShellEnv: true`, applies the stored
   host environment ([[submodule-server-environment]]), pre-warms the
   same initialization before choosing a port, awaits `createServer`, and installs SIGINT/SIGTERM graceful-shutdown handlers), both re-exported from
-  `host/`; plus `registerBundledRuntime` (+ its types, re-exported from `agent/`) — the compiled-binary
+  `host/`; `sendAgentFeedback` (the one-shot `thinkrail feedback` sender, re-exported from `analytics` through `host/`);
+  plus `registerBundledRuntime` (+ its types, re-exported from `agent/`) — the compiled-binary
   seam by which a launcher that cannot path-load the bundled pi extensions (no `node_modules` inside a
   `bun build --compile` binary or packaged Electrobun server runtime) injects them as value-imported factories + a staged skills dir (registry extensions need no injection — their factories arrive through the
   static import graph), injects
@@ -200,7 +201,8 @@ leaf: the repeat-hint handlers resolve the location, read `repeatHints` / the mu
 covered bodies from `templates` + `authoring`, call `history.findRepeat`, and after a save with a
 `sessionId` ask `agent` for the session's resource reload — none of the three leaves knows the others.
 
-Analytics is host-mediated the same way: **every capture call site lives in `host`**. Host translates
+Analytics is host-mediated the same way: **every capture call site lives in `host`**, except
+`sendAgentFeedback`, which `host` only re-exports for the CLI's one-shot `thinkrail feedback` (no host runs there). Host translates
 existing boot, session, setup, task, review and PR observations into the closed event vocabulary and
 syncs the additional-data delivery gate from applied updates that explicitly contain `analyticsEnabled`;
 unrelated settings broadcasts preserve the current preference. Correlation stays host-local and clears when

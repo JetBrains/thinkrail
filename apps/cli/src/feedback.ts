@@ -8,13 +8,23 @@ Send feedback about ThinkRail to its team. It carries your message, a random ins
 the app version, release channel and build type, and your OS and CPU type.
 Please don't include secrets, code, or personal data.`;
 
-export function feedbackCommand(
-	build: BuildKind,
-	execPath: string,
-	apiKey: string,
-): string | undefined {
-	if (build !== "binary" || !apiKey) return undefined;
-	return `'${execPath.replaceAll("'", `'\\''`)}' feedback`;
+export function feedbackCommand(build: BuildKind, execPath: string): string | undefined {
+	if (build !== "binary") return undefined;
+	return `cd / && '${execPath.replaceAll("'", `'\\''`)}' feedback`;
+}
+
+const STDIN_LIMIT_BYTES = 64 * 1024;
+
+export async function readMessage(input: AsyncIterable<Uint8Array>): Promise<string> {
+	const decoder = new TextDecoder();
+	let bytes = 0;
+	let text = "";
+	for await (const chunk of input) {
+		bytes += chunk.byteLength;
+		if (bytes > STDIN_LIMIT_BYTES) throw new Error("Feedback is too long. Nothing was sent.");
+		text += decoder.decode(chunk, { stream: true });
+	}
+	return text + decoder.decode();
 }
 
 export interface FeedbackIo {
@@ -32,7 +42,7 @@ const defaultIo = (build: BuildKind): FeedbackIo => ({
 			channel,
 			build,
 		}),
-	readStdin: () => Bun.stdin.text(),
+	readStdin: () => readMessage(Bun.stdin.stream()),
 	isTty: process.stdin.isTTY === true,
 });
 

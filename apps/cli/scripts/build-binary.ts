@@ -135,7 +135,6 @@ try {
 			"build",
 			"--compile",
 			"--no-compile-autoload-bunfig",
-			"--no-compile-autoload-dotenv",
 			"--bytecode",
 			"--format=esm",
 			"--sourcemap",

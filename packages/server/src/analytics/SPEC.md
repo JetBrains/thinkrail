@@ -12,7 +12,7 @@ tags: [analytics, privacy]
 
 Host-only product analytics and error reports shared by CLI/source/desktop, delivered personless to
 PostHog EU. The module owns the closed event vocabulary, catalog bucketing, installation identity usage,
-exception sanitization, delivery, consent gates and bounded shutdown. Host alone observes feature outcomes and captures events; feature
+exception sanitization, delivery, consent gates and bounded shutdown. Host alone observes feature outcomes and captures events (one exception: `sendAgentFeedback`, which the CLI calls); feature
 modules remain analytics-free. Sibling dependency edges belong to [[module-server]].
 
 - **Public surface:** agent feedback (`sendAgentFeedback`), initialization, basic capture, consent-scoped additional capture, the survey endpoint
@@ -84,7 +84,7 @@ or null whenever no client exists; the host is the only caller of both.
 outside a host. Like the survey it is an explicit submission: personless, keyed by the installation ID, with
 the standard environment properties, sent whatever the additional preference and never from unkeyed, CI or
 test runs. It posts to PostHog directly instead of through the sink, which swallows delivery failures the
-caller must see. The user's approval is an instruction to the agent ([[submodule-server-agent]]
+caller must see, and ignores `THINKRAIL_POSTHOG_HOST`, which a project's `.env` could set. The user's approval is an instruction to the agent ([[submodule-server-agent]]
 `feedbackNote`), not enforced here.
 
 The review-comment funnel is host-observed off existing wire/tool actions: `review_comment_added`

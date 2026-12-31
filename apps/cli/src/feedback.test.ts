@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { feedbackCommand, runFeedback } from "./feedback";
+import { feedbackCommand, readMessage, runFeedback } from "./feedback";
 
 let sent: string[];
 let log: ReturnType<typeof spyOn>;
@@ -51,10 +51,27 @@ test("a failed send is reported with a non-zero exit", async () => {
 	expect(log).not.toHaveBeenCalled();
 });
 
-test("only a keyed binary advertises its own quoted path", () => {
-	expect(feedbackCommand("binary", "/it's here/thinkrail", "key")).toBe(
-		`'/it'\\''s here/thinkrail' feedback`,
+test("stdin is read whole, and an endless one is refused early", async () => {
+	const bytes = new TextEncoder().encode("né");
+	async function* split() {
+		yield bytes.slice(0, 2);
+		yield bytes.slice(2);
+	}
+	expect(await readMessage(split())).toBe("né");
+	let reads = 0;
+	async function* endless() {
+		for (;;) {
+			reads += 1;
+			yield new Uint8Array(16 * 1024);
+		}
+	}
+	await expect(readMessage(endless())).rejects.toThrow("too long");
+	expect(reads).toBe(5);
+});
+
+test("only a binary offers its own quoted path, run away from the project's .env", () => {
+	expect(feedbackCommand("binary", "/it's here/thinkrail")).toBe(
+		`cd / && '/it'\\''s here/thinkrail' feedback`,
 	);
-	expect(feedbackCommand("source", "/usr/bin/bun", "key")).toBeUndefined();
-	expect(feedbackCommand("binary", "/opt/thinkrail", "")).toBeUndefined();
+	expect(feedbackCommand("source", "/usr/bin/bun")).toBeUndefined();
 });

@@ -980,7 +980,7 @@ re-opened transcripts provider-valid.
     unit-tested against `SessionManager.inMemory`, including failed-attempt and historical-gap replay.
   - `feedbackNote` — a `before_agent_start` section (`thinkrail-feedback`) that tells the agent when to offer
     feedback about ThinkRail and the command to send it with, after the user approves the text. Present only
-    when the launcher provided a command (`setFeedbackCommand`). Chats only: a subagent has no user to ask.
+    when the launcher provided a command and this run can send (`setFeedbackCommand`). Chats only: a subagent has no user to ask.
   - `artifactsGuard` — defaults the agent's output to the workspace for the Artifacts tool
     ([[submodule-server-artifacts]]): a `before_agent_start` system-prompt section (`thinkrail-artifacts`)
     telling the agent to put non-code output under `.thinkrail/context/` by default, while honoring an
