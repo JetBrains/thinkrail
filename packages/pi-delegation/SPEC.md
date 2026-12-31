@@ -167,7 +167,7 @@ shutdown release barriers; and finalized outcomes after a shrinking compaction.
   `InlineExtension`s, so an embedder passes bare factories or `{ name, factory }` and keeps the name
   in pi diagnostics — `buildChildSettings` (decision #31), and optional `isModelAllowed(model)` (host
   model-admission predicate enforced on explicit, inherited, pi-auto-picked and resource-child models;
-  absent allows every runtime model), and `onExtensionError` (decision #32).
+  absent allows every runtime model), `onExtensionError` (decision #32) and `childUi` (decision #33).
 - Storage helpers: `defaultDelegationRoot` / `delegationSessionDir` / `deriveChildSessionFile`
   (post-restart transcript reads) / `DEFAULT_SCOPE`.
 - The contract types themselves (incl. `DelegationError`/`DelegationErrorCode`) — enumerated and
@@ -483,8 +483,8 @@ run-scoped signal. Non-user paths retain their behavior.
     own extensions follow decision #32). `SessionOptions.extensions: true` loads exactly
     `DelegationBindings.childExtensionFactories` (pi's loader loads injected factories even under
     `noExtensions` — verified); the `tools` allowlist gates which of the set's tools are callable;
-    a child loading any factory is bound `mode: "print"` (headless — `ctx.hasUI` false, dialogs
-    skipped). It also loads `DelegationBindings.childInstalledExtensionFactories` after the
+    a child is bound `mode: "print"` (headless — `ctx.hasUI` false, dialogs
+    skipped) unless the embedder binds `childUi` (decision #33). It also loads `DelegationBindings.childInstalledExtensionFactories` after the
     curated set and a resource's factories, so a third-party factory never takes a tool name from
     them (pi gives a name to its first registration); the core's tool-less cancelled-prompt hook
     still loads after all of them, so an installed `input` hook that resumes after cancellation
@@ -584,3 +584,13 @@ run-scoped signal. Non-user paths retain their behavior.
     can neither list nor stop them.
     Not covered: instances in one folder share module state; `ctx.modelRegistry` still reaches the shared
     runtime; pure pi (its `ctx` does not carry the loaded files) and resource contexts.
+33. **A child's hooks may ask through the embedder** (issue #545). A guard that asks before `bash` needs
+    an answer, or it blocks everything in a child. `DelegationBindings.childUi` gives each child of a
+    session parent a UI context; the child is then bound `mode: "rpc"`, like an embedder's own chat.
+    - `signal()` aborts when the current run is cancelled, also by the child's own `ctx.abort()`, or the child ends, before `session_shutdown`,
+      so no question outlives its child. The embedder turns an abort into pi's cancelled result.
+    - Until the child is registered, so in its `session_start` hooks, `signal()` is already aborted and
+      nobody is asked: creation has no handle to stop it by, so an open question there would hang the
+      parent's stop and disposal.
+    - `ctx.hasUI` follows `isAvailable()` live, because clients come and go during a child's life.
+    - Without the binding, and in resource children, a child stays headless. The core shows nothing itself.

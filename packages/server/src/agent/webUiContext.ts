@@ -21,6 +21,15 @@ export function setExtUiPublisher(fn: ExtUiPublisher): void {
 	publish = fn;
 }
 
+let reachesClient: (sessionId: string) => boolean = () => false;
+export function setExtUiReach(fn: (sessionId: string) => boolean): void {
+	reachesClient = fn;
+}
+
+export function extUiReachesClient(sessionId: string): boolean {
+	return reachesClient(sessionId);
+}
+
 let stateChanged: (sessionId: string) => void = () => {};
 export function setExtUiStateChanged(fn: (sessionId: string) => void): void {
 	stateChanged = fn;

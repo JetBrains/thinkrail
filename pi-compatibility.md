@@ -358,6 +358,11 @@ restart and toggle-reload regressions on upgrades.
   that the runtime's provider methods still receive the extension path, that `extensionsOverride` runs
   before the session is built, and that `claimExtensionInput` still gates custom and user sends; run
   `parentExtensions.test.ts` and the server's `childExtensions.test.ts` on every upgrade.
+- **Live `hasUI` in children** — [[module-pi-delegation]], `assemble` in `src/service.ts` (decision #33). Pi
+  derives `ctx.hasUI` from whether a UI context was bound, once. A child's questions reach somebody only
+  while a client is connected, so the runner's public `hasUI` method is wrapped before bind. **Removal
+  gate:** a UI context that can report its own availability. Re-verify that `createContext` reads
+  `runner.hasUI()` on each access; `childExtensions.test.ts` covers both answers.
 - **Search reviews per session** — [[module-ext-web-access]], `patches/pi-web-access@0.45.0.patch` on
   `dist/index.js`. Upstream keeps open search reviews (curators) in one map per process and closes all of
   them whenever any extension instance starts or shuts down, so a child or another chat would cancel a
