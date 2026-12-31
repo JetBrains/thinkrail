@@ -106,19 +106,19 @@ import {
 	hasLiveSessionChildren,
 	reconcileSessionSubagentUsage,
 	removeWorkspaceDelegation,
-	stopSessionChildren,
+	retireSessionChildren,
 	subagentsFor,
 } from "./delegation";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
 import {
 	buildResourceLoader,
+	childExtensionPaths,
 	disabledExtensions,
 	extensionSettingsKey,
 	isLoaderPolicyStale,
 	listSkillCatalog,
 	loadsDisabledExtensionSkills,
 	packagePolicyKey,
-	providerExtensionPaths,
 	SPEC_TOOL_PREFIX,
 	specsEnabledFor,
 	toSkillCommands,
@@ -1357,7 +1357,7 @@ export async function applyPiResourceTrust(
 	const dispositions: Record<string, TrustReloadDisposition> = {};
 	for (const [sessionId, entry] of stale) {
 		if (!piResourceTrustFor(entry.workspaceId))
-			await stopSessionChildren(entry.workspaceId, sessionId, "user").settled;
+			await retireSessionChildren(entry.workspaceId, sessionId, "user");
 		try {
 			dispositions[sessionId] = await requestSessionReload(sessionId);
 		} catch (error) {
@@ -3972,8 +3972,7 @@ export function liveParentContext(sessionId: string): ParentContext | undefined 
 		thinkingLevel: session.thinkingLevel,
 		modelRuntime: session.modelRuntime,
 		isProjectTrusted,
-		providerExtensionPaths: (provider) =>
-			providerExtensionPaths(session.resourceLoader, provider, isProjectTrusted()),
+		extensionPaths: childExtensionPaths(session.resourceLoader, isProjectTrusted()),
 	};
 }
 

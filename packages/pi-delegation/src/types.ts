@@ -2,6 +2,7 @@ import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type {
 	ExtensionContext,
+	ExtensionError,
 	InlineExtension,
 	ModelRegistry,
 	ModelRuntime,
@@ -133,6 +134,7 @@ export type DelegationErrorCode =
 	| "unknown-parent"
 	| "already-running"
 	| "disposed"
+	| "preparation-timeout"
 	| "resource-exists"
 	| "model-unavailable"
 	| "unsupported-auth"
@@ -164,6 +166,7 @@ export interface ChildHandle {
 	steer(text: string): Promise<void>;
 	/** Installs cancellation synchronously; the promise may await active-run settlement. */
 	abort(reason?: string): Promise<void>;
+	retire(): Promise<void>;
 	dispose(): Promise<void>;
 	onEvent(l: (e: LifecycleEvent) => void): () => void;
 	collectResult(): RunSnapshot | undefined;
@@ -189,8 +192,11 @@ export type ParentContext = Pick<ExtensionContext, "cwd" | "model" | "thinkingLe
 	Partial<Pick<ExtensionContext, "isProjectTrusted">> & {
 		modelRuntime?: ModelRuntime;
 		modelRegistry?: ExtensionContext["modelRegistry"];
-		/** Loaded paths that registered `provider`, within the child's trust; its children load them. */
-		providerExtensionPaths?: (provider: string) => readonly string[];
+		/**
+		 * Loaded extension files, within the child's trust, that every child loads too: their hooks run, a tool
+		 * the child already has or its `tools` name is theirs, any other tool stays out.
+		 */
+		extensionPaths?: readonly string[];
 	};
 
 export interface DelegationBindings {
@@ -206,6 +212,7 @@ export interface DelegationBindings {
 	buildChildSettings?: (cwd: string, projectTrusted: boolean) => SettingsManager;
 	/** Optional host model-admission predicate; defaults to allowing every runtime model. */
 	isModelAllowed?: (model: { provider: string; id: string }) => boolean;
+	onExtensionError?: (parentSessionId: string, error: ExtensionError) => void;
 }
 
 export type HistoryCaptureSource =
