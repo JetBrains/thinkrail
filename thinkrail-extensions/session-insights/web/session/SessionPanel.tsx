@@ -287,7 +287,7 @@ interface SectionsProps {
 	overview: SessionOverview | null;
 	trace: LoadedTrace;
 	navigation: Navigation;
-	timeline: Loadable<SessionTimelineResult>;
+	timeline: Loadable<FoundTimeline>;
 	analysis: Loadable<SessionAnalysisResult>;
 	subagents: Loadable<SessionSubagentsResult>;
 	insights: {
@@ -408,12 +408,6 @@ function SessionSections({
 				</ModeLoading>
 			);
 		const value = timeline.value;
-		if (!value.timeline)
-			return (
-				<ModeLoading modes={modes}>
-					<Notice testId="timeline-missing">{t("sessionInsights.session.missing")}</Notice>
-				</ModeLoading>
-			);
 		return mode === "turns" ? (
 			<TurnsView
 				host={host}
@@ -947,6 +941,10 @@ export default function SessionPanel({ host, params }: PanelProps) {
 }
 
 /** A timeline answer counts as found only with a timeline. */
-function found(value: SessionTimelineResult): SessionTimelineResult | null {
-	return value.timeline ? value : null;
+type FoundTimeline = SessionTimelineResult & {
+	timeline: NonNullable<SessionTimelineResult["timeline"]>;
+};
+function found(value: SessionTimelineResult): FoundTimeline | null {
+	const { timeline } = value;
+	return timeline ? { ...value, timeline } : null;
 }

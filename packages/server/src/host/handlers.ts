@@ -182,7 +182,7 @@ import {
 	prefetchBranch,
 	remoteRefOidAsync,
 } from "../git";
-import { githubAuthStatus, githubRefresh } from "../github";
+import { githubAuthStatus } from "../github";
 import { clampLimit, getHistoryIndex } from "../history";
 import { localesDir, readLocalLocales } from "../locales";
 import { logger } from "../log";
@@ -566,7 +566,6 @@ export const workspaceCreationHandoff: CreationHandoff = async (workspace, kicko
 	const sent = internal
 		? ackSend(runObservation.send(sessionId, "internal", send))
 		: sendUserMessage("prompt", sessionId, kickoff.text, clientKey, send);
-	sent.catch(() => {});
 	try {
 		await Promise.race([preflight, sent]);
 		return chat;
@@ -1122,7 +1121,7 @@ const handlers: WsHandlers = {
 			Array.isArray(params.numbers) ? params.numbers : [],
 		),
 	"github.authStatus": () => githubAuthStatus(),
-	"github.refresh": () => githubRefresh(),
+	"github.refresh": () => githubAuthStatus(),
 	"pr.preview": (params, ctx) =>
 		previewPr(
 			params.sessionId && !params.source && !supportsBranchStatus(ctx.protocolVersion)

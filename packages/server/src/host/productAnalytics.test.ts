@@ -25,7 +25,6 @@ import { maybeAttachChangeArtifacts, settleChangeArtifacts } from "../todos";
 import { handleRequest } from "./handlers";
 import { dropLogin, recordLoginStart, trackLoginOutcome } from "./loginAnalytics";
 import {
-	additionalAnalyticsEnabled,
 	applyAdditionalAnalyticsSettings,
 	captureAdditional,
 	captureReviewCommentAdded,
@@ -100,7 +99,6 @@ test("initialization stays off before an unconfirmed dialog, then the persisted 
 			expect(initialAdditionalAnalyticsEnabled(config)).toBe(
 				analyticsEnabled && analyticsConsentConfirmed,
 			);
-			expect(additionalAnalyticsEnabled(config)).toBe(analyticsEnabled);
 		}
 	}
 });

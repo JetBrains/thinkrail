@@ -340,9 +340,7 @@ async function prepare(id: string, project: Project, signal: AbortSignal): Promi
 }
 
 function stallText(): string {
-	return stallMs >= 60_000
-		? `${Math.round(stallMs / 60_000)} minutes`
-		: `${Math.round(stallMs / 1000)} seconds`;
+	return `${Math.round(stallMs / 60_000)} minutes`;
 }
 
 function noHooksDir(): string {

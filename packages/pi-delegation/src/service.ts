@@ -351,12 +351,9 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		}
 		const scope = pending;
 		scope.add(settled);
-		let completed = false;
 		return {
 			lifetime,
 			complete() {
-				if (completed) return;
-				completed = true;
 				finish();
 				scope.delete(settled);
 				if (scope.size === 0) pendingParentPreparations.delete(lifetime);
@@ -742,10 +739,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		}
 	}
 
-	function makeHandle(entry: ChildEntry): ChildHandle {
-		const record = entry.record;
-		if (!("parentSessionId" in record))
-			throw new DelegationError("invalid-child-record", "Not a parent child");
+	function makeHandle(entry: ChildEntry, record: SpawnRecord): ChildHandle {
 		return {
 			get sessionId() {
 				return entry.record.sessionId;
@@ -1000,7 +994,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			listeners: new Set(),
 			disposed: false,
 		};
-		const handle = makeHandle(entry);
+		const handle = makeHandle(entry, record);
 		entry.handle = handle;
 		children.set(record.sessionId, entry);
 		let siblings = byParent.get(parentSessionId);

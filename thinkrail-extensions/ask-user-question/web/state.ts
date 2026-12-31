@@ -186,7 +186,6 @@ export function choiceKeyAction(
 	count: number,
 	otherIndex: number,
 ): ChoiceKeyAction {
-	if (count <= 0) return { type: "none" };
 	if (command !== null) return COMMAND_ACTIONS[command] ?? { type: "none" };
 	if (key === "ArrowDown") return { type: "move", index: (index + 1) % count };
 	if (key === "ArrowUp") return { type: "move", index: (index - 1 + count) % count };

@@ -1,7 +1,7 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { usePiRuntime } from "./agentSessionManager";
 import { preferredDefaultModel } from "./modelDefaults";
-import { type AvailableModelsRuntime, settledAvailableModels } from "./piRuntime";
+import { type ModelAvailabilityRuntime, settledAvailableModels } from "./piRuntime";
 
 export type ModelTier = "cheap" | "default";
 
@@ -29,7 +29,10 @@ const CHEAP_MODELS: ReadonlyArray<readonly [provider: string, idPrefix: string]>
 	["xai", "grok-build"],
 ];
 
-function pickModelFromRuntime(runtime: AvailableModelsRuntime, tier: ModelTier): Model<Api> | null {
+function pickModelFromRuntime(
+	runtime: ModelAvailabilityRuntime,
+	tier: ModelTier,
+): Model<Api> | null {
 	const available = settledAvailableModels(runtime);
 	if (available.length === 0) return null;
 	if (tier === "default") return preferredDefaultModel(available) ?? null;

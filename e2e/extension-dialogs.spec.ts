@@ -46,31 +46,27 @@ async function routeWire(page: Page): Promise<Wire> {
 		browser = route;
 		const server = route.connectToServer();
 		route.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as {
-					method?: string;
-					params?: { response?: { id: string; value: unknown } };
-				};
-				const response = frame.params?.response;
-				if (frame.method === "session.extUiReply" && response) {
-					replies.push(response);
-					for (const [sessionId, request] of asking) {
-						if (request.id === response.id) asking.delete(sessionId);
-					}
+			const frame = JSON.parse(message.toString()) as {
+				method?: string;
+				params?: { response?: { id: string; value: unknown } };
+			};
+			const response = frame.params?.response;
+			if (frame.method === "session.extUiReply" && response) {
+				replies.push(response);
+				for (const [sessionId, request] of asking) {
+					if (request.id === response.id) asking.delete(sessionId);
 				}
-			} catch {}
+			}
 			server.send(message);
 		});
 		server.onMessage((message) => {
-			try {
-				const frame = JSON.parse(message.toString()) as { channel?: string; data?: unknown };
-				if (frame.channel === "session.state" && frame.data) {
-					route.send(
-						JSON.stringify({ ...frame, data: withDialog(frame.data as SessionStateRecord) }),
-					);
-					return;
-				}
-			} catch {}
+			const frame = JSON.parse(message.toString()) as { channel?: string; data?: unknown };
+			if (frame.channel === "session.state" && frame.data) {
+				route.send(
+					JSON.stringify({ ...frame, data: withDialog(frame.data as SessionStateRecord) }),
+				);
+				return;
+			}
 			route.send(message);
 		});
 	});

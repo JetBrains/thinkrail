@@ -10,14 +10,7 @@ async function proxyOneSpecGraphFailure(page: Page) {
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			let frame: { id?: string; method?: string };
-			try {
-				frame = JSON.parse(raw) as typeof frame;
-			} catch {
-				server.send(message);
-				return;
-			}
+			const frame = JSON.parse(message.toString()) as { id?: string; method?: string };
 			if (frame.id && frame.method === "spec.graph") {
 				readCount += 1;
 				if (armed && !injected) {

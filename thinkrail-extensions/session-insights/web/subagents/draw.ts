@@ -118,12 +118,11 @@ export function drawWave(
 		context.setLineDash([]);
 		context.lineWidth = 1;
 		if (run.activity) {
-			const scaleT = (t: number) => xOf(t);
 			context.save();
 			context.beginPath();
 			context.rect(xa, y - 7, xb - xa, 14);
 			context.clip();
-			ticksOn(context, run.activity, scaleT, y - 5, 3, y - 1, 6, palette, xb);
+			ticksOn(context, run.activity, xOf, y - 5, 3, y - 1, 6, palette, xb);
 			context.restore();
 		}
 		if (run.consumedAt !== null) {

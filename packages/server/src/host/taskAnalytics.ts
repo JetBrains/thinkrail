@@ -80,10 +80,7 @@ export class TaskObservation {
 				this.completed.set(sessionId, completed);
 			}
 			for (const group of before.values()) if (!group.done) completed.delete(group.id);
-			let finished = false;
 			return async () => {
-				if (finished) return;
-				finished = true;
 				try {
 					if (capture !== this.getCapture()) return;
 					await settleChangeArtifacts(workspaceId);

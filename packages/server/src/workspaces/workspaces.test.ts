@@ -35,7 +35,6 @@ import {
 	recordWorkspaceHead,
 	removeWorkspace,
 	renameWorkspace,
-	seedWorkspaceHead,
 	settleWorkspace,
 	setWorkspaceDiffBase,
 	setWorkspacePublisher,
@@ -2019,16 +2018,16 @@ test("watch-start observation compares a retained HEAD baseline after watcher re
 	for (const row of all) if (row.id === ws.id) row.lastActiveAt = stale;
 	writeFileSync(join(dataDir, "workspaces.json"), JSON.stringify(all));
 
-	seedWorkspaceHead(ws.id);
-	seedWorkspaceHead(ws.id);
+	recordWorkspaceHead(ws.id);
+	recordWorkspaceHead(ws.id);
 	writeFileSync(join(ws.worktreePath, "work.txt"), "work\n");
 	git(ws.worktreePath, "add", "-A");
 	git(ws.worktreePath, "commit", "-m", "work");
-	seedWorkspaceHead(ws.id);
+	recordWorkspaceHead(ws.id);
 	expect(
 		listWorkspaceRecords("p1").find((row) => row.id === ws.id)?.lastActiveAt ?? 0,
 	).toBeGreaterThan(stale);
-	expect(() => seedWorkspaceHead("missing")).not.toThrow();
+	expect(() => recordWorkspaceHead("missing")).not.toThrow();
 });
 
 test("setWorkspaceReview persists a trimmed snapshot and stays silent when nothing changed", async () => {

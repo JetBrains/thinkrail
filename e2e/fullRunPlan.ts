@@ -52,12 +52,6 @@ export function selectFocusedFullRunPhases(
 	noAgentTests: number,
 	agentTests: number,
 ): FullRunPhase[] {
-	if (!Number.isInteger(noAgentTests) || noAgentTests < 0) {
-		throw new Error("No-agent selected test count must be a non-negative integer");
-	}
-	if (!Number.isInteger(agentTests) || agentTests < 0) {
-		throw new Error("Agent selected test count must be a non-negative integer");
-	}
 	const phases: FullRunPhase[] = [];
 	if (noAgentTests > 0) phases.push("no-agent");
 	if (agentTests > 0) phases.push("agent");

@@ -199,7 +199,6 @@ import {
 	listAllWorkspaceRecords,
 	recordWorkspaceHead,
 	replayPendingHandoffs,
-	seedWorkspaceHead,
 	setChatPublishers,
 	setWorkspaceCreationHandoff,
 	setWorkspaceCreationPublisher,
@@ -1069,7 +1068,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	);
 	setFsNudgePublisher(publishFsChanged);
 
-	setWatchStartedPublisher(seedWorkspaceHead);
+	setWatchStartedPublisher(recordWorkspaceHead);
 	setRepoMetaPublisher((workspaceId) => {
 		recordWorkspaceHead(workspaceId);
 		syncWorkspaceBranch(workspaceId);

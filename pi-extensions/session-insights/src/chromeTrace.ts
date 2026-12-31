@@ -177,7 +177,6 @@ export function chromeTrace(input: ChromeTraceInput): ChromeTrace {
 	const turns = trace.events.filter((event) => event.kind === "turn");
 	if (turns.length > 0) out.push(...threadName(TID_TURNS, "turns", 0));
 	for (const event of turns) {
-		if (event.kind !== "turn") continue;
 		out.push(
 			slice(event, `turn ${event.n}`, TID_TURNS, start, { n: event.n, trigger: event.trigger }),
 		);

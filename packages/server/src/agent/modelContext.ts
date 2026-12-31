@@ -20,7 +20,7 @@ import {
 	splitModelsSource,
 	writeModelsFile,
 } from "./modelsFile";
-import { type AvailableModelsRuntime, settledAvailableModels } from "./piRuntime";
+import { type ModelAvailabilityRuntime, settledAvailableModels } from "./piRuntime";
 
 const OPENAI_RESPONSES_APIS = new Set(["openai-responses", "openai-codex-responses"]);
 
@@ -29,7 +29,7 @@ function overridePath(model: Pick<ModelContextSetting, "provider" | "id">): stri
 }
 
 function listSettings(
-	runtime: AvailableModelsRuntime,
+	runtime: ModelAvailabilityRuntime,
 	config: Node | undefined,
 ): ModelContextSetting[] {
 	return settledAvailableModels(runtime).flatMap((model) => {

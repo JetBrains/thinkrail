@@ -1,7 +1,7 @@
 import type {
 	AppConfig,
 	AppConfigUpdate,
-	JbcentralConnectResult,
+	JbcentralActionResult,
 	OpenPrResult,
 	ProviderStatusReport,
 	ReviewComment,
@@ -25,10 +25,6 @@ type SetupState = Extract<AdditionalAnalyticsEvent, { name: "setup_state_observe
 type SetupResult = Extract<AdditionalAnalyticsEvent, { name: "setup_action_finished" }>["params"];
 type FailureReason = SetupResult["reason"];
 
-export function additionalAnalyticsEnabled(config: Pick<AppConfig, "analyticsEnabled">): boolean {
-	return config.analyticsEnabled;
-}
-
 export function initialAdditionalAnalyticsEnabled(
 	config: Pick<AppConfig, "analyticsEnabled" | "analyticsConsentConfirmed">,
 ): boolean {
@@ -41,16 +37,12 @@ export function applyAdditionalAnalyticsSettings(
 ): boolean {
 	if (appliedUpdate.analyticsEnabled === undefined) return false;
 	const previousGrant = additionalCapture();
-	setAdditionalAnalyticsEnabled(additionalAnalyticsEnabled(config));
+	setAdditionalAnalyticsEnabled(config.analyticsEnabled);
 	return additionalCapture() !== previousGrant;
 }
 
 export function additionalCapture(): AdditionalAnalyticsCapture | null {
-	try {
-		return getAdditionalAnalyticsCapture();
-	} catch {
-		return null;
-	}
+	return getAdditionalAnalyticsCapture();
 }
 
 export function captureAdditional(
@@ -244,7 +236,7 @@ export async function observeSetupAction<T>(
 }
 
 export function centralConnectOutcome(
-	result: JbcentralConnectResult,
+	result: JbcentralActionResult,
 ): Pick<SetupResult, "outcome" | "reason"> {
 	if (result.outcome === "applied") return { outcome: "succeeded", reason: "none" };
 	return {

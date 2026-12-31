@@ -108,10 +108,7 @@ async function compilerConfiguration(
 	};
 	const found = findConfigFile(dirname(barrel));
 	const rootPrefix = `${resolve(root)}${sep}`;
-	if (
-		found === undefined ||
-		(resolve(found) !== resolve(root) && !resolve(found).startsWith(rootPrefix))
-	) {
+	if (found === undefined || !resolve(found).startsWith(rootPrefix)) {
 		return { key: "<default>", options: fallback, rootNames: [] };
 	}
 	const loaded = await api.readConfigFile(found);

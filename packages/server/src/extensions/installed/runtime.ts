@@ -816,9 +816,6 @@ export class InstalledExtensions {
 			return found;
 		})();
 		this.#updates = { at: Date.now(), value };
-		value.catch(() => {
-			this.#updates = undefined;
-		});
 		return value;
 	}
 }

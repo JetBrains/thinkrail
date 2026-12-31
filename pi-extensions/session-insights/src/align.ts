@@ -427,11 +427,15 @@ async function promptRows(
 	};
 }
 
-async function turnPairs(
+/**
+ * Turn pairs: the first turns, then later turns by prompt word overlap — the weighted LCS calls use,
+ * so its tables stay linear in the turns and it yields to the event loop.
+ */
+export async function pairTurns(
 	a: readonly (readonly number[])[],
 	b: readonly (readonly number[])[],
-	meter: AlignMeter,
-	clock: Clock,
+	meter: AlignMeter = { live: 0, peak: 0 },
+	clock: Clock = { at: performance.now() },
 ): Promise<TurnPair[]> {
 	if (a.length === 0 || b.length === 0) return [];
 	const pairs: TurnPair[] = [
@@ -449,18 +453,6 @@ async function turnPairs(
 			by: "prompt",
 		});
 	return pairs;
-}
-
-/**
- * Turn pairs: the first turns, then later turns by prompt word overlap — the weighted LCS calls use,
- * so its tables stay linear in the turns and it yields to the event loop.
- */
-export function pairTurns(
-	a: readonly (readonly number[])[],
-	b: readonly (readonly number[])[],
-	meter: AlignMeter = { live: 0, peak: 0 },
-): Promise<TurnPair[]> {
-	return turnPairs(a, b, meter, { at: performance.now() });
 }
 
 /** A whole alignment, before paging. */
@@ -497,7 +489,7 @@ export async function alignSessions(
 	const classA = classIds(left.steps);
 	const classB = classIds(right.steps);
 	await breathe(clock);
-	const pairs = await turnPairs(left.words, right.words, { live: 0, peak: 0 }, clock);
+	const pairs = await pairTurns(left.words, right.words, { live: 0, peak: 0 }, clock);
 	const rows: AlignRow[] = [];
 	const totals: Record<AlignOp, number> = { same: 0, similar: 0, onlyA: 0, onlyB: 0 };
 	const push = (row: AlignRow) => {

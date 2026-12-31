@@ -2,7 +2,6 @@ import type {
 	JbcentralAction,
 	JbcentralActionFailureReason,
 	JbcentralActionResult,
-	JbcentralConnectResult,
 	JbcentralLoginResult,
 	JbcentralQuotaSnapshot,
 	JbcentralStatus,
@@ -543,7 +542,7 @@ function scheduleAction(
 	return task;
 }
 
-export function connectJbcentral(): Promise<JbcentralConnectResult> {
+export function connectJbcentral(): Promise<JbcentralActionResult> {
 	return scheduleAction("connect", connect);
 }
 

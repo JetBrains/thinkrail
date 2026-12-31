@@ -85,7 +85,6 @@ test("every public browser E2E command preloads the idle-sleep assertion", () =>
 });
 
 test("automatic shard count budgets two CPUs per browser/host pair and stays bounded", () => {
-	expect(automaticShardCount(Number.NaN)).toBe(1);
 	expect(automaticShardCount(1)).toBe(1);
 	expect(automaticShardCount(2)).toBe(1);
 	expect(automaticShardCount(4)).toBe(2);

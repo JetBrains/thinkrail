@@ -132,10 +132,6 @@ function emptyState(): SummaryState {
 	};
 }
 
-function cloneState(state: SummaryState): SummaryState {
-	return structuredClone(state);
-}
-
 function slot<T>(map: Record<string, T>, key: string, create: () => T): T {
 	const existing = Object.hasOwn(map, key) ? map[key] : undefined;
 	if (existing !== undefined) return existing;
@@ -373,7 +369,7 @@ export class SummaryBuilder {
 	private legacy: { entry: Record<string, unknown> & FileEntry; range: ByteRange }[] | null = null;
 
 	constructor(resume?: SummaryState) {
-		this.state = resume ? cloneState(resume) : emptyState();
+		this.state = resume ? structuredClone(resume) : emptyState();
 	}
 
 	add(entry: unknown, range: ByteRange): void {
@@ -398,7 +394,7 @@ export class SummaryBuilder {
 			return { state, final: state, appendable: false };
 		}
 		if (!tail) return { state: this.state, final: this.state, appendable: true };
-		const final = cloneState(this.state);
+		const final = structuredClone(this.state);
 		foldEntry(final, tail.entry, tail.range);
 		return { state: this.state, final, appendable: true };
 	}

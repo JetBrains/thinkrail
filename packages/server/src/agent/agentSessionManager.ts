@@ -2044,7 +2044,7 @@ async function listSessionInfosStrict(
 	return infos;
 }
 
-async function listSessionsInternal(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
+export async function listSessions(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
 	const live: SessionSummary[] = [];
 	const liveIds = new Set<string>();
 	const liveFiles = new Set<string>();
@@ -2078,10 +2078,6 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 			};
 		});
 	return [...live, ...disk];
-}
-
-export function listSessions(workspaceId: string, cwd: string): Promise<SessionSummary[]> {
-	return listSessionsInternal(workspaceId, cwd);
 }
 
 export interface SessionStateWorkspace {
@@ -2495,7 +2491,7 @@ async function openDiskSession(
 	);
 }
 
-async function ensureSessionAttachedInternal(
+export async function ensureSessionAttached(
 	sessionId: string,
 	workspaceId: string,
 	cwd: string,
@@ -2521,15 +2517,7 @@ async function ensureSessionAttachedInternal(
 	return true;
 }
 
-export function ensureSessionAttached(
-	sessionId: string,
-	workspaceId: string,
-	cwd: string,
-): Promise<boolean> {
-	return ensureSessionAttachedInternal(sessionId, workspaceId, cwd);
-}
-
-async function getSessionMessagesInternal(
+export async function getSessionMessages(
 	sessionId: string,
 	workspaceId: string,
 	cwd: string,
@@ -2574,14 +2562,6 @@ export const sessionImageSource: ImageSource = {
 		return findMessageImage(entry.session.messages, hash) ?? findMessageImage(persisted, hash);
 	},
 };
-
-export function getSessionMessages(
-	sessionId: string,
-	workspaceId: string,
-	cwd: string,
-): Promise<{ summary: SessionSummary; messages: TranscriptMessage[] }> {
-	return getSessionMessagesInternal(sessionId, workspaceId, cwd);
-}
 
 export async function readFinalAssistantTexts(
 	workspaceId: string,

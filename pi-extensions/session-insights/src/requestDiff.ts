@@ -387,10 +387,7 @@ export async function buildRequestDiff(
 	const listed: RequestMessage[] = [];
 	now.messages.forEach((message, index) => {
 		const state = states[index] ?? "same";
-		const edge =
-			index < EDGE_MESSAGES ||
-			(index < sameRun && index >= sameRun - EDGE_MESSAGES) ||
-			(sameRun === states.length && index >= states.length - EDGE_MESSAGES);
+		const edge = index < EDGE_MESSAGES || (index < sameRun && index >= sameRun - EDGE_MESSAGES);
 		if (state !== "same" || edge) listed.push(toMessage(message, index + 1, state));
 	});
 	const kept = new Set(now.messages.map((message) => message.key));

@@ -115,7 +115,7 @@ export function HotspotDetail({
 		const ref = result.sessions[index];
 		return ref ? [ref] : [];
 	});
-	const latest = refs[0] ?? null;
+	const shown = top ?? refs[0];
 	const rules = result.hotspots.rules;
 	return (
 		<div
@@ -183,16 +183,13 @@ export function HotspotDetail({
 					</span>
 				))}
 				<div className="flex flex-wrap gap-4">
-					{(top ?? latest) ? (
+					{shown ? (
 						<Button
 							variant="outline"
 							size="s"
 							iconLeft={RiFlowChart}
 							data-testid="hotspot-open-session"
-							onClick={() => {
-								const ref = top ?? latest;
-								if (ref) onOpenSession(ref, null);
-							}}
+							onClick={() => onOpenSession(shown, null)}
 						>
 							{t("sessionInsights.hotspots.openSession")}
 						</Button>

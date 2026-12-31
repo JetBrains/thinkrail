@@ -15,14 +15,10 @@ test.beforeEach(() => {
 	rmSync(E2E_EDITOR_LOG, { force: true });
 });
 
-async function settleAfterCreate(page: import("@playwright/test").Page): Promise<void> {
-	await waitTerminalReady(page);
-}
-
 test("Open in launches the detected editor detached at the worktree path", async ({ page }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	const row = worktreeRows(page).first();
 
 	await openWorkspaceMenu(row);
@@ -43,7 +39,7 @@ test("Copy path copies the worktree's absolute path to the clipboard", async ({
 	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	const row = worktreeRows(page).first();
 
 	await openWorkspaceMenu(row);
@@ -57,7 +53,7 @@ test("a managed workspace can rename its display label inline without changing G
 }) => {
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	const row = worktreeRows(page).first();
 
 	await openWorkspaceMenu(row);
@@ -114,7 +110,7 @@ test("an open inline rename survives reconnect", async ({ page }) => {
 
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	const row = worktreeRows(page).first();
 	await openWorkspaceMenu(row);
 	await page.getByTestId("workspace-rename").click();
@@ -157,7 +153,7 @@ test("a workspace removed while the window was disconnected leaves its sidebar a
 
 	await openFixtureProject(page);
 	const created = await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	await expect(worktreeRows(page)).toHaveCount(1);
 
 	await firstSocket?.close();
@@ -192,7 +188,7 @@ test("the Default workspace's kebab menu offers only non-mutating actions", asyn
 test("right-click opens the workspace's kebab menu without activating it", async ({ page }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 
 	const activeRow = worktreeRows(page).first();
 	const defaultRow = page.locator('[data-testid="workspace-item"][data-kind="default"]');
@@ -223,7 +219,7 @@ test("the kebab is hover-only ONLY on devices that actually have hover — never
 }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
-	await settleAfterCreate(page);
+	await waitTerminalReady(page);
 	const row = worktreeRows(page).first();
 	const kebab = row.getByTestId("workspace-menu");
 

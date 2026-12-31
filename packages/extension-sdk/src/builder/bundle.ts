@@ -281,7 +281,6 @@ export async function bundleWebHalf({ root, entry, outFile, minify, manifest }: 
 			write: true,
 		});
 	} catch (error) {
-		if (error instanceof ExtensionBuildError) throw error;
 		const nested = findBuildError(error);
 		if (nested) throw nested;
 		const missing = missingSharedExports(error);

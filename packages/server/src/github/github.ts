@@ -75,10 +75,6 @@ export async function githubAuthStatus(): Promise<GithubAuthStatus> {
 	return auth === "missing" ? SIGNED_OUT : auth;
 }
 
-export function githubRefresh(): Promise<GithubAuthStatus> {
-	return githubAuthStatus();
-}
-
 export async function ghSetupProblem(): Promise<GhSetupProblem | null> {
 	if (process.env.THINKRAIL_GH_OFFLINE === "1") return null;
 	const auth = await probeGhAuth();

@@ -69,7 +69,7 @@ const ORIGIN_TEXT: Readonly<Record<Origin, string>> = {
 
 const COUNT = new Intl.NumberFormat("en-US");
 
-function escapeHtml(text: string): string {
+function esc(text: string): string {
 	return text
 		.replace(/&/g, "&amp;")
 		.replace(/</g, "&lt;")
@@ -77,8 +77,6 @@ function escapeHtml(text: string): string {
 		.replace(/"/g, "&quot;")
 		.replace(/'/g, "&#39;");
 }
-
-const esc = escapeHtml;
 
 function count(value: number): string {
 	return COUNT.format(value);
