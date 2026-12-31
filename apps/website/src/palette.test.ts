@@ -19,8 +19,6 @@ const DARK = themeVars(":root");
 const THEMES = {
 	dark: DARK,
 	light: { ...DARK, ...themeVars('[data-theme="light"]') },
-	darcula: { ...DARK, ...themeVars('[data-theme="darcula"]') },
-	gruvbox: { ...DARK, ...themeVars('[data-theme="gruvbox"]') },
 };
 
 function luminance(hex: string): number {

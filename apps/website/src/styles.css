@@ -47,14 +47,8 @@
 	--control-primary-bg-hovered: var(--accent-hover);
 	--control-primary-text: var(--on-accent);
 	--gold: #ffd54b;
-	--red: #ff4b75;
-	--blue: #6ac8ff;
 
-	--sx-kw: #ff7b72;
 	--sx-str: #a5d6ff;
-	--sx-num: #79c0ff;
-	--sx-fn: #d2a8ff;
-	--sx-type: #ffa657;
 	--sx-cm: #8b949e;
 	--sx-prop: #79c0ff;
 	--sx-punct: #e6edf3;
@@ -82,7 +76,6 @@
 
 	/* ── Transitions ───────────────────────────────────────────────────────── */
 	--transition-fast: 150ms ease;
-	--transition-normal: 250ms ease;
 
 	/* ── Blog semantic aliases (map to main tokens) ─────────────────────────── */
 	--blog-text: var(--text);
@@ -93,29 +86,6 @@
 	--blog-border: var(--border);
 
 	color-scheme: dark;
-}
-
-[data-theme="darcula"] {
-	--chrome: #3c3f41;
-	--container-workspace-bg: #3c3f41;
-	--container-header-bg: #2b2b2b;
-	--elevated: #3c3f41;
-	--hover: #4c5052;
-	--input: #45494a;
-	--border: #323232;
-	--border2: #4b4f52;
-	--text: #abb9c7;
-	--muted: #aeb8c1;
-	--hint: #969fa7;
-	--accent: #8dff4f;
-	--sx-kw: #cc7832;
-	--sx-str: #6a8759;
-	--sx-num: #6897bb;
-	--sx-fn: #ffc66d;
-	--sx-type: #ffc66d;
-	--sx-cm: #808080;
-	--sx-prop: #9876aa;
-	--sx-punct: #a9b7c6;
 }
 
 [data-theme="light"] {
@@ -137,45 +107,12 @@
 	--link: var(--accent);
 	--green: #1a7f37;
 	--gold: #946300;
-	--red: #d02533;
-	--blue: #2265cf;
-	--sx-kw: #cf222e;
 	--sx-str: #0a3069;
-	--sx-num: #0550ae;
-	--sx-fn: #8250df;
-	--sx-type: #953800;
 	--sx-cm: #6e7781;
 	--sx-prop: #0550ae;
 	--sx-punct: #24292f;
 	--shadow: 0 24px 80px rgb(15 20 40 / 0.18);
 	color-scheme: light;
-}
-
-[data-theme="gruvbox"] {
-	--chrome: #282828;
-	--container-workspace-bg: #282828;
-	--container-header-bg: #1d2021;
-	--elevated: #3c3836;
-	--hover: #504945;
-	--input: #3c3836;
-	--border: #3c3836;
-	--border2: #504945;
-	--text: #ebdbb2;
-	--muted: #a89984;
-	--hint: #928374;
-	--accent: #8dff4f;
-	--green: #41cb66;
-	--gold: #fabd2f;
-	--red: #fb4934;
-	--blue: #83a598;
-	--sx-kw: #fb4934;
-	--sx-str: #b8bb26;
-	--sx-num: #d3869b;
-	--sx-fn: #b8bb26;
-	--sx-type: #fabd2f;
-	--sx-cm: #928374;
-	--sx-prop: #83a598;
-	--sx-punct: #a89984;
 }
 
 /* ── Reset & base ───────────────────────────────────────────────────────── */
@@ -297,30 +234,6 @@ code {
 	min-width: 0;
 }
 
-.traffic {
-	display: flex;
-	gap: 7px;
-	margin-right: 2px;
-}
-
-.traffic i {
-	width: 11px;
-	height: 11px;
-	border-radius: 50%;
-}
-
-.traffic i:nth-child(1) {
-	background: #ff5f57;
-}
-
-.traffic i:nth-child(2) {
-	background: #febc2e;
-}
-
-.traffic i:nth-child(3) {
-	background: #28c840;
-}
-
 .wordmark-logo {
 	display: inline-flex;
 	align-items: center;
@@ -350,14 +263,6 @@ code {
 	gap: 4px;
 	border-left: 1px solid var(--border2);
 	padding-left: 14px;
-}
-
-.scope-project {
-	display: none;
-}
-
-.scope-crumbs .i {
-	display: none;
 }
 
 .scope-name {
@@ -434,11 +339,6 @@ code {
 [data-theme="dark"] .theme-icon-sun,
 [data-theme="light"] .theme-icon-moon {
 	display: block;
-}
-
-.gh-btn,
-.discord-btn {
-	color: var(--muted);
 }
 
 .gh-btn:hover,
@@ -529,10 +429,6 @@ code {
 	color: var(--text);
 }
 
-.tree-row.dim {
-	opacity: 0.5;
-}
-
 /* Site pages nested under the `website` workspace — real navigation, not part of the mock. */
 .tree-row.page {
 	padding-left: 44px;
@@ -542,13 +438,6 @@ a.tree-row:hover {
 	background: var(--hover);
 	color: var(--text);
 	text-decoration: none;
-}
-
-/* The rows that remain a static mock (the `data-mock-hint` wrapper) keep the tree's row rhythm. */
-.tree-mock {
-	display: flex;
-	flex-direction: column;
-	gap: 1px;
 }
 
 .rail-note {
@@ -793,24 +682,8 @@ a.tree-row:hover {
 	margin: 18px 0;
 }
 
-.sx-kw {
-	color: var(--sx-kw);
-}
-
 .sx-str {
 	color: var(--sx-str);
-}
-
-.sx-num {
-	color: var(--sx-num);
-}
-
-.sx-fn {
-	color: var(--sx-fn);
-}
-
-.sx-type {
-	color: var(--sx-type);
 }
 
 .sx-cm {
@@ -1786,12 +1659,6 @@ h3.install-cli-heading {
 	flex-shrink: 0;
 }
 
-p.footer-fineprint {
-	font-size: 12px;
-	color: var(--hint);
-	font-family: var(--font-mono);
-}
-
 /* ── Right rail ─────────────────────────────────────────────────────────── */
 
 .rail-right {
@@ -1824,14 +1691,6 @@ p.footer-fineprint {
 
 .rail-tab.dim {
 	cursor: help;
-}
-
-.badge-add {
-	color: var(--green);
-	font-family: var(--font-mono);
-	font-weight: 500;
-	text-transform: none;
-	letter-spacing: 0;
 }
 
 .filetree {
@@ -1876,20 +1735,11 @@ p.footer-fineprint {
 	padding-left: 48px;
 }
 
-.ft-row.folder {
-	color: var(--muted);
-}
-
 /* Ties with `a.tree-row:hover`; wins by source order, so a selected row keeps its accent bg when hovered. */
 .ft-row.active,
 a.tree-row.selected {
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	color: var(--text);
-}
-
-.ft-row.dim {
-	opacity: 0.45;
-	cursor: help;
 }
 
 /* Terminal */
@@ -1935,23 +1785,6 @@ a.tree-row.selected {
 .term-replay:hover {
 	color: var(--text);
 	background: var(--hover);
-}
-
-.terminal-tab {
-	font-size: 11.5px;
-	padding: 3px 10px;
-	border-radius: 4px;
-	background: var(--elevated);
-	color: var(--muted);
-}
-
-.term-copy {
-	margin-left: auto;
-	width: 26px;
-	height: 26px;
-	font-size: 13px;
-	border: 0;
-	background: transparent;
 }
 
 .term-screen {
@@ -2053,10 +1886,6 @@ html:not(.anim) .term-caret {
 	gap: 6px;
 }
 
-.sb-spacer {
-	flex: 1;
-}
-
 /* ── Scrollbars (themed, like the app) ──────────────────────────────────── */
 
 .editor,
@@ -2109,28 +1938,6 @@ html:not(.anim) .term-caret {
 [data-mock-hint]:hover .active,
 [data-mock-hint]:hover .active * {
 	color: var(--text);
-}
-
-[data-mock-hint] a,
-[data-mock-hint] button {
-	pointer-events: none;
-	cursor: default;
-}
-
-[data-mock-hint] .i {
-	color: var(--hint);
-	opacity: 0.7;
-	transition:
-		color 150ms ease-out,
-		opacity 150ms ease-out;
-}
-
-/* Re-enable pointer events for the tooltip layer */
-.mock-tooltip-layer {
-	position: fixed;
-	inset: 0;
-	pointer-events: none;
-	z-index: 1000;
 }
 
 .mock-tooltip {
@@ -2211,11 +2018,6 @@ a.hero-download-other .i {
 
 .ft-row.active .i {
 	color: var(--accent);
-}
-
-[data-mock-hint]:hover .i {
-	color: var(--muted);
-	opacity: 0.85;
 }
 
 a.tree-row.selected .i {
@@ -2304,23 +2106,11 @@ a.tree-row.selected .i {
 	.scope-branch {
 		display: none;
 	}
-
-	.traffic {
-		display: none;
-	}
-
-	.sb-wide {
-		display: none;
-	}
 }
 
 @media (max-width: 560px) {
 	.scope {
 		display: none;
-	}
-
-	html.install-tabs-ready .install-tabs {
-		height: 36px;
 	}
 
 	html.install-tabs-ready .install-os-tabs {
@@ -2422,12 +2212,10 @@ a.tree-row.selected .i {
 	.statusbar {
 		white-space: normal;
 		overflow: visible;
-		justify-content: flex-start;
 	}
 
 	.sb-item {
 		flex-wrap: wrap;
-		justify-content: flex-start;
 		width: 100%;
 	}
 
@@ -2467,8 +2255,7 @@ a.tree-row.selected .i {
 	}
 
 	[data-mock-hint],
-	[data-mock-hint] *,
-	[data-mock-hint] .i {
+	[data-mock-hint] * {
 		transition: none;
 	}
 
@@ -2552,10 +2339,6 @@ a.tree-row.selected .i {
 }
 
 /* ── Blog Single Post ───────────────────────────────────────────────────── */
-
-.blog-post {
-	max-width: 100%;
-}
 
 .blog-post-header {
 	margin-bottom: var(--space-2xl);
@@ -2754,10 +2537,6 @@ a.tree-row.selected .i {
 	line-height: inherit;
 }
 
-.blog-post-content .astro-code .line {
-	display: inline;
-}
-
 /* Shiki dual-theme: select colors based on data-theme */
 .blog-post-content .astro-code,
 .blog-post-content .astro-code span {
@@ -2853,28 +2632,6 @@ a.tree-row.selected .i {
 	width: 100%;
 	height: auto;
 	aspect-ratio: 16 / 9;
-}
-
-/* YouTube embeds via <video> tag (responsive 16:9 wrapper) */
-.blog-post-content .youtube-embed {
-	position: relative;
-	width: 100%;
-	padding-bottom: 56.25%;
-	margin: var(--space-lg) 0;
-	border-radius: 0.5rem;
-	overflow: hidden;
-	background: var(--blog-code-bg);
-}
-
-.blog-post-content .youtube-embed iframe {
-	position: absolute;
-	top: 0;
-	left: 0;
-	width: 100%;
-	height: 100%;
-	margin: 0;
-	border: none;
-	border-radius: 0.5rem;
 }
 
 .blog-post-content hr {

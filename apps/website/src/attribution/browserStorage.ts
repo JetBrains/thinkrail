@@ -167,37 +167,6 @@ export function recordAttributionTouch(
 	}
 }
 
-export function readAttributionContext(
-	journeyId: string | undefined,
-	storage: AttributionStorage,
-	now = Date.now(),
-): AttributionContext | undefined {
-	if (journeyId === undefined || !journeyIdPattern.test(journeyId)) return undefined;
-	try {
-		const raw = storage.getItem(storageKey);
-		if (raw === null) return undefined;
-		let parsed: unknown;
-		try {
-			parsed = JSON.parse(raw);
-		} catch {
-			storage.removeItem(storageKey);
-			return undefined;
-		}
-		const context = parseStoredContext(parsed, now, journeyId);
-		if (context === undefined || now - context.last_touch.touched_at > attributionLifetimeMs) {
-			storage.removeItem(storageKey);
-			return undefined;
-		}
-		return {
-			...(context.bridge_id === undefined ? {} : { bridge_id: context.bridge_id }),
-			first_touch: context.first_touch,
-			last_touch: context.last_touch,
-		};
-	} catch {
-		return undefined;
-	}
-}
-
 export function createBridgeId(): string | undefined {
 	try {
 		const bytes = crypto.getRandomValues(new Uint8Array(32));

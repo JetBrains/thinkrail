@@ -169,7 +169,6 @@ export function initDownloadThanks(
 		field.setAttribute("aria-labelledby", legendId(step));
 		field.dataset.surveyFreeText = "";
 		field.maxLength = downloadSurveyFreeTextLimit;
-		field.required = false;
 		if (step.placeholder !== undefined) field.placeholder = step.placeholder;
 		if (field instanceof HTMLInputElement) {
 			field.type = "email";

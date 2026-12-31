@@ -26,7 +26,6 @@
 	--color-text-muted: var(--text-muted);
 	--color-text-subtle: var(--text-subtle);
 	--color-text-disabled: var(--text-disabled);
-	--color-border-strong: var(--border-strong);
 	--color-border-default: var(--border-default);
 	--color-border-muted: var(--border-muted);
 	--color-container-card-bg: var(--container-card-bg);
@@ -34,12 +33,9 @@
 	--color-container-terminal-bg: var(--container-terminal-bg);
 	--color-container-workspace-bg: var(--container-workspace-bg);
 	--color-control-bg: var(--control-bg);
-	--color-control-bg-hovered: var(--control-bg-hovered);
 	--color-control-border-active: var(--control-border-active);
-	--color-control-border-default: var(--control-border-default);
 	--color-container-overlay-bg: var(--container-overlay-bg);
 	--color-primary-subtle: var(--primary-subtle);
-	--color-primary-soft: var(--primary-soft);
 	--color-primary-muted: var(--primary-muted);
 	--color-primary-strong: var(--primary-strong);
 
@@ -50,10 +46,8 @@
 }
 
 :root {
-	--zinc-0: oklch(1 0 0);
 	--zinc-50: oklch(0.985 0 0);
 	--zinc-100: oklch(0.967 0.001 286.4);
-	--zinc-200: oklch(0.92 0.004 286.3);
 	--zinc-350: oklch(0.791 0.01 286.2);
 	--zinc-500: oklch(0.552 0.014 285.9);
 	--zinc-600: oklch(0.442 0.015 285.8);
@@ -68,7 +62,6 @@
 	--text-muted: var(--zinc-350);
 	--text-subtle: var(--zinc-500);
 	--text-disabled: var(--zinc-600);
-	--border-strong: var(--zinc-200);
 	--border-default: var(--zinc-700);
 	--border-muted: var(--zinc-800);
 	--container-card-bg: var(--zinc-800);
@@ -76,12 +69,9 @@
 	--container-terminal-bg: var(--zinc-925);
 	--container-workspace-bg: var(--zinc-950);
 	--control-bg: var(--zinc-900);
-	--control-bg-hovered: var(--zinc-800);
 	--control-border-active: var(--zinc-700);
-	--control-border-default: var(--zinc-800);
 	--primary: oklch(0.899 0.233 136.7);
 	--primary-subtle: color-mix(in srgb, var(--primary) 10%, transparent);
-	--primary-soft: color-mix(in srgb, var(--primary) 20%, transparent);
 	--primary-muted: color-mix(in srgb, var(--primary) 40%, transparent);
 	--primary-strong: color-mix(in srgb, var(--primary) 60%, transparent);
 	--primary-foreground: var(--zinc-950);

@@ -1,16 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
-	attributionLifetimeMs,
 	attributionStorageKey,
-	bridgeIdPattern,
 	classifyReferrer,
 	createBridgeId,
-	readAttributionContext,
 	readStoredAttributionContext,
 	recordAttributionTouch,
 	storeLatestAttributionBridge,
 	touchFromNavigation,
-} from ".";
+} from "./browserStorage";
+import { attributionLifetimeMs, bridgeIdPattern } from "./protocol";
 
 const journeyA = "01890f47-75a3-4d8f-9a72-4f0e35be292b";
 const journeyB = "4c1829b0-f3a7-4db7-b09c-c638fb394b4e";
@@ -93,7 +91,7 @@ describe("attribution browser storage", () => {
 		expect(context?.last_touch.source).toBe("last");
 
 		recordAttributionTouch(journeyB, "https://thinkrail.ai/vibecoding/", "", storage, now + 2);
-		const reset = readAttributionContext(journeyB, storage, now + 2);
+		const reset = readStoredAttributionContext(storage, now + 2);
 		expect(reset?.first_touch).toEqual({
 			referrer_class: "direct",
 			touched_at: now + 2,
@@ -131,7 +129,7 @@ describe("attribution browser storage", () => {
 			now + 2,
 		);
 
-		const preserved = readAttributionContext(journeyA, storage, now + 2);
+		const preserved = readStoredAttributionContext(storage, now + 2);
 		expect(preserved?.last_touch.source).toBe("newsletter");
 		expect(preserved?.last_touch.touched_at).toBe(now);
 	});
@@ -146,7 +144,7 @@ describe("attribution browser storage", () => {
 			storage,
 			now + 1,
 		);
-		expect(readAttributionContext(journeyA, storage, now + 1)?.last_touch.referrer_class).toBe(
+		expect(readStoredAttributionContext(storage, now + 1)?.last_touch.referrer_class).toBe(
 			"search",
 		);
 
@@ -157,7 +155,7 @@ describe("attribution browser storage", () => {
 			storage,
 			now + 2,
 		);
-		const tagged = readAttributionContext(journeyA, storage, now + 2)?.last_touch;
+		const tagged = readStoredAttributionContext(storage, now + 2)?.last_touch;
 		expect(tagged?.campaign).toBe("launch");
 		expect(tagged?.referrer_class).toBe("internal");
 	});
@@ -255,18 +253,10 @@ describe("attribution browser storage", () => {
 		expect(readStoredAttributionContext(storage, now + attributionLifetimeMs + 1)).toBeUndefined();
 	});
 
-	test("does not access storage without a current consented journey", () => {
-		const storage = memoryStorage();
-		expect(readAttributionContext(undefined, storage, now)).toBeUndefined();
-		expect(storage.calls).toEqual([]);
-	});
-
 	test("expires and removes context after thirty days", () => {
 		const storage = memoryStorage();
 		recordAttributionTouch(journeyA, "https://thinkrail.ai/", "", storage, now);
-		expect(
-			readAttributionContext(journeyA, storage, now + attributionLifetimeMs + 1),
-		).toBeUndefined();
+		expect(readStoredAttributionContext(storage, now + attributionLifetimeMs + 1)).toBeUndefined();
 		expect(storage.values.has(attributionStorageKey)).toBeFalse();
 	});
 });
