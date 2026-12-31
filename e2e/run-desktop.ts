@@ -15,7 +15,6 @@ import {
 } from "./fixtures/paths";
 import globalSetup from "./global-setup";
 import globalTeardown from "./global-teardown";
-import { holdE2eIdleSleep } from "./idleSleep";
 import { laneShard, parseJobShard } from "./shardPlan";
 import { shardTestListArgs } from "./shardTestLists";
 
@@ -137,7 +136,6 @@ async function startDesktop() {
 	}
 }
 
-await holdE2eIdleSleep();
 const playwrightArgs = ["-c", "e2e/playwright.desktop.config.ts", ...process.argv.slice(2)];
 const fixturesBuilt = await buildExtensionFixtures(playwrightArgs);
 if (fixturesBuilt !== 0) process.exit(fixturesBuilt);

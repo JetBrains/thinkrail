@@ -1,4 +1,4 @@
-import { realpathSync, rmSync, writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
@@ -103,67 +103,63 @@ test("the Density slider moves every row role together and is remembered per cli
 	test.setTimeout(90_000);
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await openFixtureProject(page);
-	const session = seedChat();
-	try {
-		await enterDefaultWorkspace(page);
-		await openPersistedChat(page, CHAT);
+	seedChat();
+	await enterDefaultWorkspace(page);
+	await openPersistedChat(page, CHAT);
 
-		expect(await densityAttribute(page)).toBeNull();
-		expect(await workbenchGeometry(page)).toEqual(EXPECTED["0"]);
-		await shot(page, "density", "workbench-default");
+	expect(await densityAttribute(page)).toBeNull();
+	expect(await workbenchGeometry(page)).toEqual(EXPECTED["0"]);
+	await shot(page, "density", "workbench-default");
 
-		const dialog = await openSettingsSection(page, "appearance");
-		const slider = dialog.getByTestId("density-input");
-		const value = dialog.getByTestId("density-value");
-		const reset = dialog.getByTestId("settings-reset-density");
-		await expect(value).toHaveText("Default");
-		await expect(reset).toHaveCount(0);
-		expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
-			SETTINGS_ROW_HEIGHT["0"],
-		);
-		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["0"]);
-		await shot(dialog, "density", "appearance-default");
+	const dialog = await openSettingsSection(page, "appearance");
+	const slider = dialog.getByTestId("density-input");
+	const value = dialog.getByTestId("density-value");
+	const reset = dialog.getByTestId("settings-reset-density");
+	await expect(value).toHaveText("Default");
+	await expect(reset).toHaveCount(0);
+	expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
+		SETTINGS_ROW_HEIGHT["0"],
+	);
+	expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["0"]);
+	await shot(dialog, "density", "appearance-default");
 
-		await slider.focus();
-		await page.keyboard.press("ArrowLeft");
-		await page.keyboard.press("ArrowLeft");
-		await expect(value).toHaveText("−2");
-		await expect(slider).toHaveValue("-2");
-		await expect(reset).toBeVisible();
-		expect(await densityAttribute(page)).toBe("-2");
-		expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
-			SETTINGS_ROW_HEIGHT["-2"],
-		);
-		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["-2"]);
-		await shot(dialog, "density", "appearance-denser");
-		await closeSettings(page);
-		expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
-		await shot(page, "density", "workbench-denser");
+	await slider.focus();
+	await page.keyboard.press("ArrowLeft");
+	await page.keyboard.press("ArrowLeft");
+	await expect(value).toHaveText("−2");
+	await expect(slider).toHaveValue("-2");
+	await expect(reset).toBeVisible();
+	expect(await densityAttribute(page)).toBe("-2");
+	expect(await height(dialog.getByTestId("settings-nav-appearance"))).toBe(
+		SETTINGS_ROW_HEIGHT["-2"],
+	);
+	expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["-2"]);
+	await shot(dialog, "density", "appearance-denser");
+	await closeSettings(page);
+	expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
+	await shot(page, "density", "workbench-denser");
 
-		await page.reload();
-		await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-		expect(await densityAttribute(page)).toBe("-2");
-		await openPersistedChat(page, CHAT);
-		expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
+	await page.reload();
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	expect(await densityAttribute(page)).toBe("-2");
+	await openPersistedChat(page, CHAT);
+	expect(await workbenchGeometry(page)).toEqual(EXPECTED["-2"]);
 
-		await openSettingsSection(page, "appearance");
-		await expect(value).toHaveText("−2");
-		await reset.click();
-		await expect(value).toHaveText("Default");
-		expect(await densityAttribute(page)).toBeNull();
+	await openSettingsSection(page, "appearance");
+	await expect(value).toHaveText("−2");
+	await reset.click();
+	await expect(value).toHaveText("Default");
+	expect(await densityAttribute(page)).toBeNull();
 
-		await slider.focus();
-		await page.keyboard.press("ArrowRight");
-		await page.keyboard.press("ArrowRight");
-		await expect(value).toHaveText("+2");
-		expect(await densityAttribute(page)).toBe("2");
-		expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["2"]);
-		await closeSettings(page);
-		expect(await workbenchGeometry(page)).toEqual(EXPECTED["2"]);
-		await shot(page, "density", "workbench-roomier");
-	} finally {
-		rmSync(session.path, { force: true });
-	}
+	await slider.focus();
+	await page.keyboard.press("ArrowRight");
+	await page.keyboard.press("ArrowRight");
+	await expect(value).toHaveText("+2");
+	expect(await densityAttribute(page)).toBe("2");
+	expect(await height(dialog.getByTestId("theme-option-dark"))).toBe(SETTINGS_ROW_HEIGHT["2"]);
+	await closeSettings(page);
+	expect(await workbenchGeometry(page)).toEqual(EXPECTED["2"]);
+	await shot(page, "density", "workbench-roomier");
 });
 
 test("in a narrow window the track keeps its place and width while a drag changes the value", async ({

@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { REAL_CENTRAL_E2E_ENV } from "./fixtures/centralAgent";
-import { holdE2eIdleSleep } from "./idleSleep";
 import {
 	E2E_ROOT_DIR,
 	PARENT_SIGNAL_OWNER_ENV,
@@ -166,7 +165,6 @@ async function runShards(
 }
 
 async function main(): Promise<number> {
-	await holdE2eIdleSleep();
 	const { playwrightArgs, shardOverride } = parseRunnerArgs(process.argv.slice(2));
 	const job = parseJobShard(process.env.THINKRAIL_E2E_JOB_SHARD);
 	const shardCount = resolveShardCount({

@@ -44,7 +44,7 @@ user?, dialog?, stopWhen?, forbid?, watchdog?, expect, judge?, record? }`.
   abort-shaped error solely when the caller confirms a signal/budget asked for it; an unrequested
   "aborted" is a provider/network crash and rethrows). Never `setModel`.
 - `events` — `EventLog`: one process-wide `setSessionPublisher` subscriber buffers every session's
-  events unconditionally (capture can't miss early events); queries + `waitFor` + compact transcript
+  events unconditionally (capture can't miss early events); queries + compact transcript
   rendering; deltas APPEND, `partialResult` REPLACES.
 - `workspace` — throwaway git cwds under the e2e data dir (`empty` / `code-only` / `specced` /
   custom seed).

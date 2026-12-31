@@ -155,7 +155,6 @@ test("previews show the question's subject and the picked option in fixed frames
 			.poll(() => readFileSync(session.path, "utf8"))
 			.toContain(`"previewFile":"${MOCKUPS}/sidebar.html"`);
 	} finally {
-		rmSync(session.path, { force: true });
 		cleanup();
 	}
 });
@@ -166,7 +165,7 @@ test("a preview opens full screen without paging or skipping, and a removed file
 	await page.setViewportSize({ width: 1400, height: 1100 });
 	await openFixtureProject(page);
 	const cleanup = writeMockups(MOCKUP_FILES);
-	const session = seedQuestionnaire("preview keys", "ask-preview-keys", LAYOUT_ROUND);
+	seedQuestionnaire("preview keys", "ask-preview-keys", LAYOUT_ROUND);
 
 	try {
 		const card = await openRound(page, "preview keys");
@@ -189,7 +188,6 @@ test("a preview opens full screen without paging or skipping, and a removed file
 		);
 		expect(await height(card)).toBe(settled);
 	} finally {
-		rmSync(session.path, { force: true });
 		cleanup();
 	}
 });
@@ -288,7 +286,7 @@ test("the compare overlay flips through the options, scrolls a pair together, an
 	await page.setViewportSize({ width: 1400, height: 1100 });
 	await openFixtureProject(page);
 	const cleanup = writeMockups(COMPARE_FILES);
-	const session = seedQuestionnaire("compare options", "ask-compare-options", COMPARE_ROUND);
+	seedQuestionnaire("compare options", "ask-compare-options", COMPARE_ROUND);
 
 	try {
 		const card = await openRound(page, "compare options");
@@ -387,7 +385,6 @@ test("the compare overlay flips through the options, scrolls a pair together, an
 		await expect(overlay.getByTestId("ask-compare-choose")).toHaveCount(0);
 		await expect(overlay.getByTestId("ask-compare-legend")).toContainText("Esc close");
 	} finally {
-		rmSync(session.path, { force: true });
 		cleanup();
 	}
 });
@@ -426,7 +423,7 @@ test("an agent mockup runs its own scripts without network and is stopped when i
 	const cleanup = writeMockups({
 		"interactive.html": interactiveMockup(new URL(page.url()).origin),
 	});
-	const session = seedQuestionnaire("interactive mockup", "ask-interactive-mockup", {
+	seedQuestionnaire("interactive mockup", "ask-interactive-mockup", {
 		questions: [
 			{
 				question: "Should the settings panel collapse?",
@@ -475,7 +472,6 @@ test("an agent mockup runs its own scripts without network and is stopped when i
 		await page.waitForTimeout(1500);
 		expect(await page.evaluate(() => Reflect.get(window, "__replacementProbes"))).toEqual([]);
 	} finally {
-		rmSync(session.path, { force: true });
 		cleanup();
 	}
 });
@@ -489,7 +485,7 @@ parent.postMessage({ source: "thinkrail-html-scroll", kind: "loaded", top: 0, le
 location.replace("data:text/html,left");
 </script><p>never</p></body></html>`,
 	});
-	const session = seedQuestionnaire("early leave", "ask-early-leave", {
+	seedQuestionnaire("early leave", "ask-early-leave", {
 		questions: [
 			{
 				question: "Which banner?",
@@ -512,7 +508,6 @@ location.replace("data:text/html,left");
 		await expect(pane.getByTestId("html-left-page")).toBeVisible();
 		await expect(pane.locator("iframe")).toHaveCount(0);
 	} finally {
-		rmSync(session.path, { force: true });
 		cleanup();
 	}
 });

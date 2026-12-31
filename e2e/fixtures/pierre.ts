@@ -91,14 +91,6 @@ async function pierreLineRef(
 	return { line: ref.line, type: ref.type };
 }
 
-export async function pierreLineNumber(
-	surface: Locator,
-	text: string,
-	which: "first" | "last" = "last",
-): Promise<string> {
-	return (await pierreLineRef(surface, text, which)).line;
-}
-
 export async function selectPierreLine(
 	surface: Locator,
 	text: string,

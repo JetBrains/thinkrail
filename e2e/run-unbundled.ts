@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { STANDALONE_EXTENSIONS_ENV } from "./fixtures/standaloneExtensions";
-import { holdE2eIdleSleep } from "./idleSleep";
 import { runE2eProcess } from "./processRunner";
 
 const bun = process.execPath;
@@ -11,7 +10,6 @@ const run = async (command: string[], env: NodeJS.ProcessEnv = process.env) =>
 	(await runE2eProcess(command, { env })).exitCode;
 
 async function main(): Promise<number> {
-	await holdE2eIdleSleep();
 	const reused = process.env[STANDALONE_EXTENSIONS_ENV];
 	const stage = reused ?? mkdtempSync(join(tmpdir(), "thinkrail-e2e-standalone-"));
 	try {

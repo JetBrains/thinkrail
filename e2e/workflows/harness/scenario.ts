@@ -1,12 +1,12 @@
 import { test } from "@playwright/test";
 import { type Check, type CheckResult, runChecks } from "./checks";
-import { type AnsweredRound, attachDialog, type DialogConfig } from "./dialog";
+import { attachDialog, type DialogConfig } from "./dialog";
 import { captureEvents, type EventLog } from "./events";
 import { type JudgeResult, judgeTranscript } from "./judge";
 import { applyArtifactPreset, isRecordMode, recordFixture, useTranscriptFixture } from "./presets";
 import { appendRunRecord } from "./runlog";
 import { endSession, promptTurn, startSession, stopTurn } from "./session";
-import { type Signal, type SignalHit, watchSignals } from "./signals";
+import { type Signal, watchSignals } from "./signals";
 import { nextUserMessage, openingMessage, type UserSimConfig } from "./userSim";
 import { assessOnTrack, checkBudget, DEFAULT_BUDGET, type WatchdogConfig } from "./watchdog";
 import { seedWorkspace, type WorkspaceSeed } from "./workspace";
@@ -33,15 +33,8 @@ export interface ScenarioDef {
 export interface ScenarioResult {
 	pass: boolean;
 	failed: string[];
-	checks: CheckResult[];
 	judge: JudgeResult | null;
-	hit: SignalHit | null;
-	watchdogReason: string | null;
-	answered: AnsweredRound[];
 	log: EventLog;
-	cwd: string;
-	model: string;
-	durationMs: number;
 }
 
 function missingEntryError(def: ScenarioDef) {
@@ -146,15 +139,8 @@ export async function runScenario(def: ScenarioDef): Promise<ScenarioResult> {
 		return {
 			pass: failed.length === 0,
 			failed,
-			checks,
 			judge,
-			hit,
-			watchdogReason,
-			answered: dialog.answered,
 			log,
-			cwd,
-			model,
-			durationMs: Date.now() - startedAt,
 		};
 	} catch (error) {
 		crashed = error instanceof Error ? error.message : String(error);

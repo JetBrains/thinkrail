@@ -5,14 +5,9 @@ import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } fro
 import { commitFile, gitAs } from "./fixtures/git";
 
 // The TODO → review workflow's user-visible half, no agent: a seeded plan whose done steps carry
-// completion summaries + real commit artifacts (the host's change-set shape) renders on the plan page
-// with the separate reviewed counter; an unsettled step wears the primary Check it button ON its
-// collapsed row, and a step whose review sidecar records `reviewed` (the state a settled review leaves
-// behind) wears the circled Checked glyph and no affordance. There is no in-page manual verdict UI
-// (the `manually` toggle + Approve/Ask-to-fix pair was removed) and no separate summary-first "Review
-// mode" page (task-plan-review-kebab): findings live in the right-panel Review tab, header actions are
-// a kebab menu. Actually settling a review (the review subagent's verdict, ask-to-fix's fix cycle,
-// Check All's pass) is @agent territory; the seeded JSON here is exactly the shape those leave behind.
+// completion summaries + real commit artifacts (the host's change-set shape) renders on the plan page.
+// Actually settling a review (the review subagent's verdict, ask-to-fix's fix cycle, Check All's
+// pass) is @agent territory; the seeded JSON here is exactly the shape those leave behind.
 
 test("reviewable steps show the reviewed counter, Check it, and the settled Checked state", async ({
 	page,
@@ -196,23 +191,17 @@ test("reviewable steps show the reviewed counter, Check it, and the settled Chec
 	await expect(page.getByTestId("plan-review-all")).not.toHaveAttribute("data-disabled", "");
 	await page.keyboard.press("Escape");
 
-	// The unsettled step: the row's review slot holds the primary Check it button (clicking it asks the
-	// worker to run request_review — an @agent concern); the change-set disclosure carries no second one.
-	// No manual verdict UI exists beside it.
+	// The change-set disclosure carries no second Check it button; clicking it is an @agent concern.
 	await expect(openItem).toHaveAttribute("data-reviewed", "false");
 	await openItem.getByTestId("plan-change-set-toggle").click();
 	await expect(openItem.getByTestId("plan-start-review")).toHaveCount(1);
 	await expect(openItem.getByTestId("plan-review-manually")).toHaveCount(0);
 
-	// The settled step: circled Checked glyph, no review affordance anywhere on the row.
 	const reviewedItem = pane.getByTestId("plan-item").filter({ hasText: "Implement retry policy" });
 	await expect(reviewedItem).toHaveAttribute("data-reviewed", "true");
-	// The settled step wears a "Checked" label to the right of its title (no leading status glyph).
 	await expect(reviewedItem.getByTestId("plan-item-verified")).toContainText("Checked");
 	await expect(reviewedItem.getByTestId("plan-start-review")).toHaveCount(0);
 
-	// The changes-requested step wears the warning ON the collapsed row: alert glyph + the
-	// "Needs a fix" chip; the reviewer's note is a detail (expand to read it).
 	const flaggedItem = pane.getByTestId("plan-item").filter({ hasText: "Implement parser" });
 	await expect(flaggedItem).toHaveAttribute("data-changes-requested", "true");
 	await expect(flaggedItem.getByTestId("plan-item-changes-requested")).toContainText("Needs a fix");
@@ -348,8 +337,7 @@ test("the plan page groups items into a Now block and Done, and adds a task inli
 	const pane = page.getByTestId("plan-pane");
 	await expect(pane).toBeVisible();
 
-	// The Now block holds both the active and the pending items (with an "Up next" divider between);
-	// done lives under Done. There is no separate To-do section anymore.
+	// The Now block holds both the active and the pending items (with an "Up next" divider between).
 	const now = pane.getByTestId("plan-now-executing");
 	await expect(now).toContainText("Now");
 	await expect(pane.getByTestId("plan-todo-section")).toHaveCount(0);
@@ -359,8 +347,6 @@ test("the plan page groups items into a Now block and Done, and adds a task inli
 		pane.getByTestId("plan-done-section").getByTestId("plan-item").filter({ hasText: "Init repo" }),
 	).toBeVisible();
 
-	// The add-task control: button reveals an inline input; Enter adds the task, which appears in the
-	// Session block.
 	await expect(pane.getByTestId("plan-add-input")).toHaveCount(0);
 	await now.getByTestId("plan-add-task").click();
 	const input = pane.getByTestId("plan-add-input");
@@ -407,7 +393,6 @@ test("plan items have no UI remove control, and the add box takes multi-line inp
 	const pane = page.getByTestId("plan-pane");
 	await expect(pane).toBeVisible();
 
-	// Multi-line add: Shift+Enter inserts a newline (no submit), plain Enter submits.
 	await pane.getByTestId("plan-add-task").click();
 	const input = pane.getByTestId("plan-add-input");
 	await input.click();
@@ -549,7 +534,6 @@ test("a re-opened plan keeps the completion note on the page, marked stale, but 
 	const pane = page.getByTestId("plan-pane");
 	await expect(pane).toBeVisible();
 
-	// The plan is not all-done, yet the note stays visible — marked stale ("updating") instead of gone.
 	await expect(pane.getByTestId("plan-progress")).toContainText("1/2 done");
 	await expect(pane.getByTestId("plan-overall-summary")).toContainText("Everything shipped");
 	await expect(pane.getByTestId("plan-summary-stale")).toBeVisible();

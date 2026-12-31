@@ -374,9 +374,7 @@ async function transcriptGeometry(page: Page, rowText: string) {
 		const rect = row.getBoundingClientRect();
 		return {
 			scrollTop: scroller.scrollTop,
-			maxScrollTop: scroller.scrollHeight - scroller.clientHeight,
 			clientHeight: scroller.clientHeight,
-			top: rect.top - view.top,
 			tail: rect.bottom - (view.top + scroller.clientHeight),
 		};
 	}, rowText);
