@@ -31,6 +31,7 @@ import {
 	settleSessionsForShutdown,
 } from "../agent";
 import { setAdditionalAnalyticsEnabled } from "../analytics";
+import { initRepo } from "../git/testFixtures";
 import { loadChats } from "../persistence";
 import { openProject } from "../projects";
 import { resetConfigCache } from "../settings";
@@ -127,10 +128,7 @@ function git(cwd: string, ...args: string[]): void {
 
 function gitRepo(path: string): string {
 	mkdirSync(path, { recursive: true });
-	git(path, "init", "-b", "main");
-	git(path, "config", "user.email", "t@thinkrail.test");
-	git(path, "config", "user.name", "test");
-	git(path, "config", "commit.gpgsign", "false");
+	initRepo(path);
 	writeFileSync(join(path, "README.md"), "# repo\n");
 	git(path, "add", "-A");
 	git(path, "commit", "-m", "init");

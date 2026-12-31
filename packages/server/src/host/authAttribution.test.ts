@@ -98,6 +98,15 @@ async function addFauxProvider(
 	return core;
 }
 
+function offlineRuntime(store = new InMemoryCredentialStore()): Promise<ModelRuntime> {
+	return ModelRuntime.create({
+		credentials: store,
+		modelsPath: null,
+		allowModelNetwork: false,
+		refreshOnCreate: false,
+	});
+}
+
 beforeEach(async () => {
 	directory = mkdtempSync(join(tmpdir(), "thinkrail-auth-attribution-"));
 	process.env.THINKRAIL_DATA_DIR = directory;
@@ -113,12 +122,7 @@ beforeEach(async () => {
 	setSessionCreatedPublisher(() => {});
 	setSessionPublisher(({ sessionId, event }) => runObservation.observe(sessionId, event));
 	credentials = new InMemoryCredentialStore();
-	runtime = await ModelRuntime.create({
-		credentials,
-		modelsPath: null,
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	runtime = await offlineRuntime(credentials);
 	faux = await addFauxProvider(runtime, credentials, "anthropic", "api_key");
 	configurePiRuntime(runtime);
 	saveWorkspaces([
@@ -288,12 +292,7 @@ test("unmodified builtin providers report preconfigured stored keys without an i
 });
 
 test("a chat created without any usable model still counts, bucketed as none", async () => {
-	const bare = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	const bare = await offlineRuntime();
 	configurePiRuntime(bare);
 	const created = (await handleRequest(
 		"session.create",
@@ -308,12 +307,7 @@ test("a chat created without any usable model still counts, bucketed as none", a
 });
 
 test("a chat without a project created without any usable model is bucketed as none too", async () => {
-	const bare = await ModelRuntime.create({
-		credentials: new InMemoryCredentialStore(),
-		modelsPath: null,
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	const bare = await offlineRuntime();
 	configurePiRuntime(bare);
 	resetChatIdCache();
 	try {
@@ -410,12 +404,7 @@ test("retained sessions keep their generation's API-key auth when new same-provi
 	const retainedId = await createChat();
 	const retainedGeneration = getSessionRuntimeGeneration(retainedId);
 	const nextCredentials = new InMemoryCredentialStore();
-	const nextRuntime = await ModelRuntime.create({
-		credentials: nextCredentials,
-		modelsPath: null,
-		allowModelNetwork: false,
-		refreshOnCreate: false,
-	});
+	const nextRuntime = await offlineRuntime(nextCredentials);
 	const nextFaux = await addFauxProvider(nextRuntime, nextCredentials, "anthropic", "subscription");
 	configurePiRuntimeFactory(async () => nextRuntime);
 	const candidate = await preparePiRuntimeGeneration([]);

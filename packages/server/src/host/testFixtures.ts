@@ -1,6 +1,27 @@
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
+
+let outerDataDir: { value: string | undefined } | undefined;
+
+export function makeDataDir(prefix: string, options: { resolve?: boolean } = {}): string {
+	outerDataDir ??= { value: process.env.THINKRAIL_DATA_DIR };
+	const made = mkdtempSync(join(tmpdir(), prefix));
+	const dir = options.resolve ? realpathSync(made) : made;
+	process.env.THINKRAIL_DATA_DIR = dir;
+	return dir;
+}
+
+export function removeDataDir(dir: string): void {
+	rmSync(dir, { recursive: true, force: true });
+	const outer = outerDataDir?.value;
+	outerDataDir = undefined;
+	if (outer === undefined) delete process.env.THINKRAIL_DATA_DIR;
+	else process.env.THINKRAIL_DATA_DIR = outer;
+}
 
 export const CLOSE_OPCODE = 0x8;
 
@@ -75,4 +96,43 @@ export async function stalledClient(
 	);
 	socket.pause();
 	return { socket, received };
+}
+
+interface ClientFrame {
+	channel?: string;
+	id?: string;
+	ok?: boolean;
+	result?: unknown;
+	error?: string;
+	errorCode?: string;
+	errorDetail?: unknown;
+}
+
+export async function connectClient(port: number, clientKey: string) {
+	const socket = new WebSocket(
+		`ws://127.0.0.1:${port}/ws?client=${clientKey}&protocol=${PROTOCOL_VERSION}`,
+	);
+	const replies = new Map<string, ClientFrame>();
+	let closed = false;
+	const welcomed = new Promise<void>((resolve) => {
+		socket.addEventListener("message", (event) => {
+			const frame = JSON.parse(String(event.data)) as ClientFrame;
+			if (frame.channel === WS_CHANNELS.serverWelcome) resolve();
+			if (frame.id) replies.set(frame.id, frame);
+		});
+	});
+	socket.addEventListener("close", () => {
+		closed = true;
+	});
+	await welcomed;
+	const send = (id: string, method: string, params: unknown) =>
+		socket.send(JSON.stringify({ id, method, params }));
+	const reply = async (id: string): Promise<ClientFrame> => {
+		const deadline = Date.now() + 10_000;
+		while (!replies.has(id) && !closed && Date.now() < deadline) await Bun.sleep(10);
+		const frame = replies.get(id);
+		if (!frame) throw new Error(`no reply to ${id} (socket ${closed ? "closed" : "open"})`);
+		return frame;
+	};
+	return { socket, send, reply, isClosed: () => closed };
 }

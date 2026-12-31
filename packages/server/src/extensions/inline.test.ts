@@ -7,6 +7,7 @@ import type {
 	LoadExtensionsResult,
 } from "@earendil-works/pi-coding-agent";
 import type { ExtensionSessionServices } from "@thinkrail/extension-api/server";
+import { fakeHostServices } from "./hostServices.fixture";
 import {
 	extensionSessionServices,
 	type HostSessionServices,
@@ -91,17 +92,7 @@ describe("registryInlineExtensions", () => {
 describe("registryInlineExtensions with per-session factories", () => {
 	const labels = new WeakMap<ExtensionSessionServices["expectToolResponse"], string>();
 	const session = (label: string): HostSessionServices => {
-		const services: HostSessionServices = {
-			expectToolResponse: () => {},
-			awaitToolResponse: async () => ({ kind: "deferred" }),
-			workspaceFiles: {
-				check: async () => {},
-				checkArtifacts: async (paths) => paths.map((path) => ({ path })),
-				ensureArtifactsDir: async () => {},
-				scratchDir: "",
-				artifactsDir: "",
-			},
-		};
+		const services = fakeHostServices();
 		labels.set(services.expectToolResponse, label);
 		return services;
 	};
@@ -263,17 +254,7 @@ describe("an installed factory that never settles", () => {
 				"extensions",
 				undefined,
 				[installed("hung", extension)],
-				{
-					expectToolResponse: () => {},
-					awaitToolResponse: async () => ({ kind: "deferred" }),
-					workspaceFiles: {
-						check: async () => {},
-						checkArtifacts: async (paths) => paths.map((path) => ({ path })),
-						ensureArtifactsDir: async () => {},
-						scratchDir: "",
-						artifactsDir: "",
-					},
-				},
+				fakeHostServices(),
 			);
 			if (!inline || typeof inline === "function") throw new Error("missing hung");
 			jest.useFakeTimers();
@@ -497,17 +478,7 @@ describe("preferRegistryTools", () => {
 });
 
 describe("extensionSessionServices", () => {
-	const host: HostSessionServices = {
-		expectToolResponse: () => {},
-		awaitToolResponse: async () => ({ kind: "deferred" }),
-		workspaceFiles: {
-			check: async () => {},
-			checkArtifacts: async (paths) => paths.map((path) => ({ path })),
-			ensureArtifactsDir: async () => {},
-			scratchDir: "",
-			artifactsDir: "",
-		},
-	};
+	const host = fakeHostServices();
 	const extension = {
 		name: "demo",
 		extensions: [],

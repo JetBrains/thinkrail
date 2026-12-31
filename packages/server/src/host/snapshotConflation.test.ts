@@ -1,25 +1,13 @@
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import type { PiEvent, SessionEventPayload } from "@thinkrail/contracts";
 import { PROTOCOL_VERSION, WS_CHANNELS } from "@thinkrail/contracts";
 import * as agent from "../agent";
-import { resetAnalyticsForTests } from "../analytics";
-import { resetJbcentralStateForTests } from "../auth";
-import { resetConfigCache } from "../settings";
-import { createServer, type RunningServer } from "./server";
+import { useIsolatedHost } from "./isolatedHost.fixture";
 import * as socketSend from "./socketSend";
 import { CLOSE_OPCODE, serverFrames, stalledClient, until } from "./testFixtures";
 
 const BIG_SETTING = "x".repeat(256 * 1024);
 const SESSION = "conflation-session";
-const saved = {
-	agent: process.env.PI_CODING_AGENT_DIR,
-	data: process.env.THINKRAIL_DATA_DIR,
-	offline: process.env.PI_OFFLINE,
-};
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "trpi-conflation-")));
 const realSend = socketSend.sendOrQuarantine;
 const sockets = new Map<string, socketSend.OutboundSocket>();
 const sendSpy = spyOn(socketSend, "sendOrQuarantine").mockImplementation((ws, ...rest) => {
@@ -33,35 +21,11 @@ const publisherSpy = spyOn(agent, "setSessionPublisher").mockImplementation((fn)
 	publish = fn;
 	realSetPublisher(fn);
 });
-let server: RunningServer;
+const host = useIsolatedHost("conflation");
 
-beforeAll(async () => {
-	process.env.THINKRAIL_DATA_DIR = join(root, "data");
-	process.env.PI_CODING_AGENT_DIR = join(root, "agent");
-	process.env.PI_OFFLINE = "1";
-	resetConfigCache();
-	await resetJbcentralStateForTests();
-	agent.configurePiRuntime(null);
-	server = await createServer({ port: 0, host: "127.0.0.1" });
-});
-
-afterAll(async () => {
-	await server.shutdown();
+afterAll(() => {
 	sendSpy.mockRestore();
 	publisherSpy.mockRestore();
-	resetAnalyticsForTests();
-	await resetJbcentralStateForTests();
-	agent.configurePiRuntime(null);
-	resetConfigCache();
-	for (const [key, value] of [
-		["PI_CODING_AGENT_DIR", saved.agent],
-		["THINKRAIL_DATA_DIR", saved.data],
-		["PI_OFFLINE", saved.offline],
-	] as const) {
-		if (value === undefined) delete process.env[key];
-		else process.env[key] = value;
-	}
-	rmSync(root, { recursive: true, force: true });
 });
 
 const toolUpdate = (toolCallId: string, text: string): PiEvent => ({
@@ -99,7 +63,7 @@ function toolFrames(frames: readonly { text: string }[], toolCallId: string): st
 
 test("a backpressured socket gets only the newest stream snapshot, even when nothing follows it", async () => {
 	const healthy = new WebSocket(
-		`ws://127.0.0.1:${server.port}/ws?client=healthy&protocol=${PROTOCOL_VERSION}`,
+		`ws://127.0.0.1:${host.server.port}/ws?client=healthy&protocol=${PROTOCOL_VERSION}`,
 	);
 	const healthyFrames: { text: string }[] = [];
 	const replies = new Set<string>();
@@ -110,7 +74,7 @@ test("a backpressured socket gets only the newest stream snapshot, even when not
 		if (frame.channel === WS_CHANNELS.piEvent) healthyFrames.push({ text });
 	});
 	await new Promise((resolve) => healthy.addEventListener("open", resolve, { once: true }));
-	const stalled = await stalledClient(server.port, "stalled");
+	const stalled = await stalledClient(host.server.port, "stalled");
 	let updates = 0;
 	const backlog = async () => {
 		for (let round = 0; round < 128; round += 1) {

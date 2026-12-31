@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { initializeAnalytics, resetAnalyticsForTests } from "../analytics";
 import { dropLogin, recordLoginStart, trackLoginOutcome } from "./loginAnalytics";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 const TEST_KEY = "phc_test";
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 interface BatchEntry {
 	event: string;
@@ -18,8 +15,7 @@ interface BatchEntry {
 let sent: BatchEntry[];
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-login-analytics-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-login-analytics-test-");
 	resetAnalyticsForTests();
 	sent = [];
 	initializeAnalytics({
@@ -36,9 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 async function drained(count: number): Promise<void> {

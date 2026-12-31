@@ -24,6 +24,7 @@ import {
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
 import * as git from "../git";
+import { initRepo } from "../git/testFixtures";
 import { loadTurns, saveWorkspaces } from "../persistence";
 import { resetConfigCache } from "../settings";
 import { listTurns, setTurnPublisher, TurnTracker } from "../turns";
@@ -51,10 +52,7 @@ beforeEach(async () => {
 	process.env.PI_OFFLINE = "1";
 	repo = join(directory, "repo");
 	mkdirSync(repo);
-	sh("init", "-b", "main");
-	sh("config", "user.email", "t@thinkrail.test");
-	sh("config", "user.name", "test");
-	sh("config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	sh("add", "-A");
 	sh("commit", "-m", "init");

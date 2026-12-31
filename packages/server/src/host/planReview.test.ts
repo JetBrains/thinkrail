@@ -33,6 +33,7 @@ import {
 	setAdditionalAnalyticsEnabled,
 	shutdownAnalytics,
 } from "../analytics";
+import { initRepo } from "../git/testFixtures";
 import { saveWorkspaces } from "../persistence";
 import * as reviews from "../reviews";
 import { getReviewSnapshot } from "../reviews";
@@ -1305,10 +1306,7 @@ test("itemTitleOf labels a Review-All adopted commit with its subject, not the c
 	// card / detached-failure toast must name its subject, so itemTitleOf has to look there too.
 	const wt = mkdtempSync(join(tmpdir(), "planreview-adopt-"));
 	const ws = "ws-adopt";
-	sh(wt, "init", "-b", "main");
-	sh(wt, "config", "user.email", "t@thinkrail.test");
-	sh(wt, "config", "user.name", "test");
-	sh(wt, "config", "commit.gpgsign", "false");
+	initRepo(wt);
 	writeFileSync(join(wt, "README.md"), "# repo\n");
 	sh(wt, "add", "-A");
 	sh(wt, "commit", "-m", "init");

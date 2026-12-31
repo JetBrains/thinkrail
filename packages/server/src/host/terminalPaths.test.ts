@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, win32 } from "node:path";
 import { MAX_TERMINAL_PATH_CANDIDATES, MAX_TERMINAL_PATH_LENGTH } from "@thinkrail/contracts";
 import { listWorkspaceRecords } from "../workspaces";
@@ -9,12 +8,12 @@ import {
 	reachesForeignNetworkRoot,
 	resolveTerminalPaths,
 } from "./terminalPaths";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 let dataDir: string;
 let root: string;
 let other: string;
 let outside: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function file(path: string, content = "x\n"): void {
 	mkdirSync(dirname(path), { recursive: true });
@@ -37,8 +36,7 @@ const found = (kind: "file" | "dir", relPath: string) => ({ kind, relPath });
 const none = { kind: null, relPath: null };
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-terminal-paths-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-terminal-paths-");
 	root = join(dataDir, "repo");
 	other = join(dataDir, "worktrees", "w2");
 	outside = join(dataDir, "outside");
@@ -63,9 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 describe("locateTerminalPaths", () => {

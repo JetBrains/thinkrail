@@ -69,6 +69,7 @@ import {
 	resetSurveyForTests,
 	setFeedbackPublisher,
 } from "../feedback";
+import { initRepo } from "../git/testFixtures";
 import { defaultSessionDirFor, writeFixtureSession } from "../history/testFixtures";
 import { addComment, getReviewSnapshot } from "../reviews";
 import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from "../settings";
@@ -93,12 +94,12 @@ import {
 	workspaceCreationHandoff,
 } from "./handlers";
 import { withChangeLock } from "./reviewLock";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 const CTX = { clientKey: "test-client" };
 
 let dataDir: string;
 let repo: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 const savedTestAgentDir = process.env.PI_CODING_AGENT_DIR;
 
 let handlerFaux: ReturnType<typeof createFauxCore> | null = null;
@@ -165,18 +166,14 @@ function withFakeGh(script: string): void {
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-handlers-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-handlers-test-");
 	process.env.PI_CODING_AGENT_DIR = join(dataDir, "pi");
 	resetConfigCache();
 	resetFeedbackForTests();
 	resetSurveyForTests();
 	repo = join(dataDir, "repo");
 	mkdirSync(repo);
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "t@thinkrail.test");
-	git(repo, "config", "user.name", "test");
-	git(repo, "config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, "README.md"), "# repo\n");
 	git(repo, "add", "-A");
 	git(repo, "commit", "-m", "init");
@@ -194,9 +191,7 @@ afterEach(() => {
 	resetFeedbackForTests();
 	resetSurveyForTests();
 	resetAnalyticsForTests();
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 	if (savedTestAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 	else process.env.PI_CODING_AGENT_DIR = savedTestAgentDir;
 });

@@ -114,11 +114,7 @@ test("session.getContextBreakdown reads a live session before and after its firs
 	const sessionId = await startSession();
 	const context = { clientKey: "client" };
 
-	const before = (await handleRequest(
-		"session.getContextBreakdown",
-		{ sessionId },
-		context,
-	)) as ContextBreakdown;
+	const before = await breakdownOf(sessionId);
 	expect(before.sessionId).toBe(sessionId);
 	expect(before.model?.id).toBe("context-breakdown");
 	expect(before.contextWindow).toBe(100_000);
@@ -131,11 +127,7 @@ test("session.getContextBreakdown reads a live session before and after its firs
 
 	await handleRequest("session.prompt", { sessionId, text: "Read the repo please" }, context);
 
-	const after = (await handleRequest(
-		"session.getContextBreakdown",
-		{ sessionId },
-		context,
-	)) as ContextBreakdown;
+	const after = await breakdownOf(sessionId);
 	const stats = (await handleRequest("session.getStats", { sessionId }, context)) as {
 		contextUsage?: { tokens: number | null };
 	};

@@ -22,6 +22,7 @@ import {
 import { resetAnalyticsForTests } from "../analytics";
 import { listArtifacts } from "../artifacts";
 import { resetJbcentralStateForTests } from "../auth";
+import { initRepo } from "../git/testFixtures";
 import { saveWorkspaces } from "../persistence";
 import { resetConfigCache } from "../settings";
 import * as watch from "../watch";
@@ -50,10 +51,7 @@ beforeEach(async () => {
 	repo = join(directory, "repo");
 	outside = mkdtempSync(join(tmpdir(), "thinkrail-artifacts-outside-"));
 	mkdirSync(repo);
-	sh("init", "-b", "main");
-	sh("config", "user.email", "t@thinkrail.test");
-	sh("config", "user.name", "test");
-	sh("config", "commit.gpgsign", "false");
+	initRepo(repo);
 	writeFileSync(join(repo, ".gitignore"), "out/\n");
 	sh("add", "-A");
 	sh("commit", "-m", "init");

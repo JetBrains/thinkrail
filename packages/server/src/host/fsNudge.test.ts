@@ -1,12 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Workspace, WorkspaceFsChangedPayload } from "@thinkrail/contracts";
 import { nudgeBaseRefWorkspaces, setFsNudgePublisher } from "./fsNudge";
+import { makeDataDir, removeDataDir } from "./testFixtures";
 
 let dataDir: string;
-const savedDataDir = process.env.THINKRAIL_DATA_DIR;
 
 function ws(id: string, projectId: string, extra: Partial<Workspace>): Workspace {
 	return {
@@ -21,8 +20,7 @@ function ws(id: string, projectId: string, extra: Partial<Workspace>): Workspace
 }
 
 beforeEach(() => {
-	dataDir = mkdtempSync(join(tmpdir(), "trpi-fsnudge-test-"));
-	process.env.THINKRAIL_DATA_DIR = dataDir;
+	dataDir = makeDataDir("trpi-fsnudge-test-");
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify([
@@ -37,9 +35,7 @@ beforeEach(() => {
 
 afterEach(() => {
 	setFsNudgePublisher(null);
-	rmSync(dataDir, { recursive: true, force: true });
-	if (savedDataDir === undefined) delete process.env.THINKRAIL_DATA_DIR;
-	else process.env.THINKRAIL_DATA_DIR = savedDataDir;
+	removeDataDir(dataDir);
 });
 
 test("nudges exactly the project's workspaces whose diff base is the moved ref, as pathless frames", () => {

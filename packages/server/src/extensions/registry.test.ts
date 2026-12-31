@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSyn
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fakeHostServices } from "./hostServices.fixture";
 import {
 	builtinServerExtensions,
 	extensionSkillRoots,
@@ -54,19 +55,13 @@ describe("server extension registry", () => {
 				(inline) => (typeof inline === "function" ? "fn" : inline.name),
 			);
 		expect(names()).toEqual(["web-access", "next-steps"]);
-		expect(
-			names({
-				expectToolResponse: () => {},
-				awaitToolResponse: () => Promise.resolve({ kind: "deferred" as const }),
-				workspaceFiles: {
-					check: async () => {},
-					checkArtifacts: async (paths) => paths.map((path) => ({ path })),
-					ensureArtifactsDir: async () => {},
-					scratchDir: "",
-					artifactsDir: "",
-				},
-			}),
-		).toEqual(["visualize", "ask-user-question", "web-access", "next-steps", "outputs"]);
+		expect(names(fakeHostServices())).toEqual([
+			"visualize",
+			"ask-user-question",
+			"web-access",
+			"next-steps",
+			"outputs",
+		]);
 		expect(
 			registryInlineExtensions("childExtensions").map((inline) =>
 				typeof inline === "function" ? "fn" : inline.name,

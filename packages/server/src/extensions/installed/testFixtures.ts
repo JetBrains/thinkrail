@@ -1,12 +1,35 @@
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterEach } from "bun:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ExtensionInstaller } from "./installer";
+import type { InstalledExtensionsOptions } from "./runtime";
 
 let counter = 0;
 
 export function tempDir(prefix = "thinkrail-ext-"): string {
 	return mkdtempSync(join(tmpdir(), prefix));
+}
+
+export function useTempDirs(): (prefix?: string) => string {
+	const roots: string[] = [];
+	afterEach(() => {
+		for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+	});
+	return (prefix) => {
+		const root = tempDir(prefix);
+		roots.push(root);
+		return root;
+	};
+}
+
+export function baseOptions(dataDir: string): InstalledExtensionsOptions {
+	return {
+		dataDir,
+		reservedNames: () => ["visualize"],
+		skillRoots: () => [],
+		offline: () => false,
+	};
 }
 
 export interface FixtureOptions {

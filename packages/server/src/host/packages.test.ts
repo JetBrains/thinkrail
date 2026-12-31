@@ -96,6 +96,9 @@ afterEach(() => {
 	resetConfigCache();
 });
 
+const install = <T = PackageInstallResult>(params: Record<string, unknown>) =>
+	handleRequest("packages.install", params, CTX) as Promise<T>;
+
 const list = (workspaceId?: string) =>
 	handleRequest(
 		"packages.list",
@@ -125,11 +128,11 @@ test("lists user scope without a workspace and repository scope with a trusted o
 test("installing for me a package the repository already declares returns a row instead of failing", async () => {
 	mkdirSync(join(repo, ".pi"), { recursive: true });
 	writeFileSync(join(repo, ".pi", "settings.json"), JSON.stringify({ packages: [pkg] }));
-	const summary = (await handleRequest(
-		"packages.install",
-		{ source: pkg, scope: "user", workspaceId: "w1" },
-		CTX,
-	)) as PiPackageSummary;
+	const summary = await install<PiPackageSummary>({
+		source: pkg,
+		scope: "user",
+		workspaceId: "w1",
+	});
 	expect(summary).toMatchObject({ scope: "user", shadowed: true, enabled: true });
 });
 
@@ -156,11 +159,7 @@ test("reveal opens a single-file package's folder, not the file, and a forced ch
 
 test("install returns the new row, turns the package on, and publishes a change", async () => {
 	updateConfig({ disabledPackages: [`local:${pkg}`] });
-	const summary = (await handleRequest(
-		"packages.install",
-		{ source: pkg, scope: "user" },
-		CTX,
-	)) as PiPackageSummary;
+	const summary = await install<PiPackageSummary>({ source: pkg, scope: "user" });
 	expect(summary).toMatchObject({ name: "@fixture/pi-tools", scope: "user", enabled: true });
 	expect(summary.resources.find((r) => r.displayName === "hello.ts")?.tools).toEqual([
 		"fixture_hello",
@@ -176,7 +175,7 @@ test("install returns the new row, turns the package on, and publishes a change"
 });
 
 test("a remove whose uninstall fails still reconciles chats and pages with the persisted declaration", async () => {
-	await handleRequest("packages.install", { source: pkg, scope: "user" }, CTX);
+	await install({ source: pkg, scope: "user" });
 	published = 0;
 	const remove = spyOn(DefaultPackageManager.prototype, "remove").mockRejectedValue(
 		new Error("EACCES"),
@@ -203,11 +202,7 @@ test("a file:// source lists, removes and installs like the path it names", asyn
 	expect(listed[0]).toMatchObject({ identity: `local:${pkg}`, source: `file://${pkg}` });
 	await handleRequest("packages.remove", { source: `file://${pkg}`, scope: "user" }, CTX);
 	expect((await list()).packages).toHaveLength(0);
-	const summary = (await handleRequest(
-		"packages.install",
-		{ source: `file://${pkg}`, scope: "user" },
-		CTX,
-	)) as PiPackageSummary;
+	const summary = await install<PiPackageSummary>({ source: `file://${pkg}`, scope: "user" });
 	expect(summary.identity).toBe(`local:${pkg}`);
 	expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages).toEqual([
 		relative(agentDir, pkg),
@@ -225,11 +220,11 @@ test("installing for the repository a folder the user already declares returns t
 		enabled: true,
 		switchKeys: [`local:${tools}`],
 	});
-	const summary = (await handleRequest(
-		"packages.install",
-		{ source: "./tools", scope: "project", workspaceId: "w1" },
-		CTX,
-	)) as PiPackageSummary;
+	const summary = await install<PiPackageSummary>({
+		source: "./tools",
+		scope: "project",
+		workspaceId: "w1",
+	});
 	expect(summary).toMatchObject({ scope: "project", enabled: true });
 	expect(summary.switchKeys.sort()).toEqual([`local:${tools}`, projectKey].sort());
 	expect(getConfig().disabledPackages).toEqual([]);
@@ -248,11 +243,7 @@ test("a failure after the declaration was written is not reported as an install 
 		throw new Error("catalog exploded");
 	});
 	try {
-		const error = await handleRequest(
-			"packages.install",
-			{ source: pkg, scope: "user" },
-			CTX,
-		).catch((e) => e);
+		const error = await install({ source: pkg, scope: "user" }).catch((e) => e);
 		expect(errorCodeOf(error)).toBe("PACKAGE_INSTALLED_UNLISTED");
 		expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).packages).toEqual([
 			relative(agentDir, pkg),
@@ -270,11 +261,7 @@ test("a repository install needs a trusted project", async () => {
 			{ id: "p1", name: "repo", path: repo, slug: "repo", lastOpened: 1, piResourceTrust: "unset" },
 		]),
 	);
-	const error = await handleRequest(
-		"packages.install",
-		{ source: pkg, scope: "project", workspaceId: "w1" },
-		CTX,
-	).catch((e) => e);
+	const error = await install({ source: pkg, scope: "project", workspaceId: "w1" }).catch((e) => e);
 	expect(errorCodeOf(error)).toBe("PACKAGE_UNTRUSTED");
 });
 
@@ -334,11 +321,7 @@ test("installs a package with a thinkrail manifest as an extension, never into p
 			pi: { extensions: ["./server"] },
 		});
 		updateConfig({ disabledExtensions: ["host-ext"] });
-		const result = (await handleRequest(
-			"packages.install",
-			{ source: folder, scope: "user" },
-			CTX,
-		)) as PackageInstallResult;
+		const result = await install({ source: folder, scope: "user" });
 		expect(result).toMatchObject({
 			installed: "extension",
 			name: "host-ext",
@@ -381,11 +364,9 @@ test("refuses an extension at repository scope before anything is written", asyn
 	const stop = startInstalledExtensions({ dataDir: join(root, "data"), onChange: () => {} });
 	try {
 		const folder = writeExtensionPackage(join(root, "pkgs", "ext"));
-		const failure = await handleRequest(
-			"packages.install",
-			{ source: folder, scope: "project", workspaceId: "w1" },
-			CTX,
-		).catch((error: unknown) => error);
+		const failure = await install({ source: folder, scope: "project", workspaceId: "w1" }).catch(
+			(error: unknown) => error,
+		);
 		expect(errorCodeOf(failure)).toBe("EXTENSION_SCOPE_UNSUPPORTED");
 		expect(() => readFileSync(join(root, "data", "extensions.json"), "utf8")).toThrow();
 		expect(() => readFileSync(join(repo, ".pi", "settings.json"), "utf8")).toThrow();
@@ -397,11 +378,7 @@ test("refuses an extension at repository scope before anything is written", asyn
 test("still installs a plain pi package as a package while extensions run", async () => {
 	const stop = startInstalledExtensions({ dataDir: join(root, "data"), onChange: () => {} });
 	try {
-		const result = (await handleRequest(
-			"packages.install",
-			{ source: pkg, scope: "user" },
-			CTX,
-		)) as PackageInstallResult;
+		const result = await install({ source: pkg, scope: "user" });
 		expect(result).toMatchObject({
 			installed: "package",
 			name: "@fixture/pi-tools",
@@ -472,11 +449,7 @@ function fetchCounts(templates: Record<string, string>) {
 test("an npm pi package is fetched once, by pi, and declared in pi's settings", async () => {
 	const counts = fetchCounts({ "npm:fixture-tools": pkg });
 	try {
-		const result = (await handleRequest(
-			"packages.install",
-			{ source: "npm:fixture-tools", scope: "user" },
-			CTX,
-		)) as PackageInstallResult;
+		const result = await install({ source: "npm:fixture-tools", scope: "user" });
 		expect(result).toMatchObject({ installed: "package", name: "@fixture/pi-tools" });
 		expect(counts.pi).toEqual(["npm:fixture-tools"]);
 		expect(counts.removed).toEqual([]);
@@ -494,11 +467,7 @@ test("an npm extension is fetched by pi, removed from pi's root, and installed i
 	const folder = writeExtensionPackage(join(root, "pkgs", "host-ext"));
 	const counts = fetchCounts({ "npm:host-ext": folder });
 	try {
-		const result = (await handleRequest(
-			"packages.install",
-			{ source: "npm:host-ext", scope: "user" },
-			CTX,
-		)) as PackageInstallResult;
+		const result = await install({ source: "npm:host-ext", scope: "user" });
 		expect(result).toMatchObject({ installed: "extension", name: "host-ext" });
 		expect(counts.pi).toEqual(["npm:host-ext"]);
 		expect(counts.removed).toEqual(["npm:host-ext"]);
@@ -518,7 +487,7 @@ test("an npm extension pi's root already held stays there, undeclared", async ()
 	cpSync(folder, join(agentDir, "npm", "node_modules", "host-ext"), { recursive: true });
 	const counts = fetchCounts({ "npm:host-ext": folder });
 	try {
-		await handleRequest("packages.install", { source: "npm:host-ext", scope: "user" }, CTX);
+		await install({ source: "npm:host-ext", scope: "user" });
 		expect(counts.removed).toEqual([]);
 		expect(counts.thinkrail).toEqual(["npm:host-ext"]);
 		expect(existsSync(join(agentDir, "npm", "node_modules", "host-ext", "package.json"))).toBe(
@@ -534,11 +503,11 @@ test("an npm extension asked for the repository is refused after one fetch, leav
 	const folder = writeExtensionPackage(join(root, "pkgs", "host-ext"));
 	const counts = fetchCounts({ "npm:host-ext": folder });
 	try {
-		const failure = await handleRequest(
-			"packages.install",
-			{ source: "npm:host-ext", scope: "project", workspaceId: "w1" },
-			CTX,
-		).catch((error: unknown) => error);
+		const failure = await install({
+			source: "npm:host-ext",
+			scope: "project",
+			workspaceId: "w1",
+		}).catch((error: unknown) => error);
 		expect(errorCodeOf(failure)).toBe("EXTENSION_SCOPE_UNSUPPORTED");
 		expect(counts.pi).toEqual(["npm:host-ext"]);
 		expect(counts.removed).toEqual(["npm:host-ext"]);

@@ -7,6 +7,7 @@ import * as agent from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
 import { forgetOpenBranchReview } from "../branch-review";
+import { initRepo } from "../git/testFixtures";
 import { saveWorkspaces } from "../persistence";
 import { resetConfigCache } from "../settings";
 import * as subprocess from "../subprocess";
@@ -110,10 +111,7 @@ beforeEach(async () => {
 		lastActiveAt: Date.now(),
 	};
 	mkdirSync(workspace.worktreePath);
-	git("init", "-b", "main");
-	git("config", "user.email", "t@thinkrail.test");
-	git("config", "user.name", "test");
-	git("config", "commit.gpgsign", "false");
+	initRepo(workspace.worktreePath);
 	writeFileSync(join(workspace.worktreePath, "README.md"), "# repo\n");
 	git("add", "README.md");
 	git("commit", "-m", "init");
