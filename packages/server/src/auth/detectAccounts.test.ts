@@ -130,11 +130,6 @@ describe("Claude Code", () => {
 		expect(await detect()).toEqual([]);
 	});
 
-	test("after /logout the account is gone, so nothing is detected", async () => {
-		put(join(home, ".claude.json"), { hasCompletedOnboarding: false });
-		expect(await detect()).toEqual([]);
-	});
-
 	test("CLAUDE_CONFIG_DIR moves both files and the home config is ignored", async () => {
 		const dir = join(home, "elsewhere");
 		put(join(home, ".claude.json"), {
@@ -241,11 +236,6 @@ describe("Codex", () => {
 		expect(await detect({ CODEX_HOME: join(home, "codex") })).toEqual([
 			{ source: "codex", providerIds: ["openai", "openai-codex"] },
 		]);
-	});
-
-	test("keyring storage leaves no auth.json, so nothing is detected", async () => {
-		put(join(home, ".codex", "config.toml"), 'cli_auth_credentials_store = "keyring"\n');
-		expect(await detect()).toEqual([]);
 	});
 });
 

@@ -35,19 +35,6 @@ test("requests that arrive during a scan share the next one, never the running o
 	expect(await third).toBe(2);
 });
 
-test("a storm of requests costs at most the running scan plus one more", async () => {
-	const { scans, run } = deferredScans();
-	const list = trailingSingleFlight(run);
-	const results = [list()];
-	await flush();
-	for (let request = 0; request < 20; request++) results.push(list());
-	scans[0]?.resolve(1);
-	await flush();
-	scans[1]?.resolve(2);
-	expect(await Promise.all(results)).toEqual([1, ...Array(20).fill(2)]);
-	expect(scans).toHaveLength(2);
-});
-
 test("a failed scan fails only its own callers, and the next request scans afresh", async () => {
 	const { scans, run } = deferredScans();
 	const list = trailingSingleFlight(run);

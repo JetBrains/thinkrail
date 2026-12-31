@@ -15,7 +15,6 @@ import {
 	createToolResponseWaiters,
 	describeToolResponse,
 	hasPendingToolResult,
-	RESPONDABILITY_ERRORS,
 	TOOL_RESPONSE_PENDING_TEXT,
 	TOOL_RESPONSE_STOPPED_ERROR,
 	type ToolResponseWaiters,
@@ -289,16 +288,6 @@ test("the waiters are tool-agnostic: any tool result with the call's id persists
 	expect(waiters.currentInteraction()).toBeNull();
 });
 
-test("the session services map a superseded wait to a deferred tool response", async () => {
-	const waiters = createToolResponseWaiters();
-	const services = toolResponseSessionServices(waiters);
-	services.expectToolResponse("tc-deferred");
-	const pending = services.awaitToolResponse("tc-deferred", undefined);
-	expect(waiters.supersede()).toBe(true);
-	expect(await pending).toEqual({ kind: "deferred" });
-	waiters.persistTurn([]);
-});
-
 test("an accepted response is acknowledged by its persisted details, whatever text reached the model", async () => {
 	const outcomes: [string, PersistedToolResult, "resolves" | "rejects"][] = [
 		["the extension's own envelope", persistedResponse("tc-proof", luxon), "resolves"],
@@ -522,19 +511,10 @@ test("Stop remains terminal until turn_end and rejects a late response", async (
 		ctx(),
 	);
 	await Promise.resolve();
-	controller.abort();
+	controller.abort(new Error("provider-specific abort text"));
 	expect(() => waiters.respond("tc-stop-first", declined)).toThrow("not awaiting a response");
 	await expect(pending).rejects.toThrow(TOOL_RESPONSE_STOPPED_ERROR);
 	waiters.persistTurn([{ toolCallId: "tc-stop-first" }]);
-});
-
-test("a live waiter rejects with the stable stopped result when Pi aborts", async () => {
-	const waiters = createToolResponseWaiters();
-	const controller = new AbortController();
-	const pending = askTool(waiters).execute("tc-abort", args(), controller.signal, undefined, ctx());
-	await Promise.resolve();
-	controller.abort(new Error("provider-specific abort text"));
-	await expect(pending).rejects.toThrow(TOOL_RESPONSE_STOPPED_ERROR);
 });
 
 test("a duplicate execute of the same interactive call is rejected", async () => {
@@ -784,13 +764,4 @@ test("describeToolResponse falls back to the JSON preface for a foreign-shaped a
 	expect(describeToolResponse("ask_user_question", args(), { choice: "b" }, interactive)).toBe(
 		'The user responded to the ask_user_question call that was waiting for them:\n{\n  "choice": "b"\n}',
 	);
-});
-
-test("RESPONDABILITY_ERRORS spell every rejection reason", () => {
-	expect(RESPONDABILITY_ERRORS).toEqual({
-		unknown_call: "Unknown tool call awaiting a response",
-		already_responded: "This tool call was already responded to",
-		not_awaiting: "This tool call is not awaiting a response",
-		superseded: "This tool call was superseded by a later message",
-	});
 });

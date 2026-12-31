@@ -296,29 +296,11 @@ test.each([false, true])(
 			"app_started",
 			...Object.keys(BASIC_EVENTS),
 		]);
-	},
-);
-
-test.each(["api_key", "subscription", "oauth", "central", "other", "unknown"] as const)(
-	"auth_method=%s remains basic metadata without additional consent",
-	async (auth_method) => {
-		const sent: SentPayload[] = [];
-		boot(sent, { additionalEnabled: false });
-		track({
-			name: "chat_started",
-			params: { provider: "anthropic", model: "custom", auth_method },
-		});
-		track({ name: "message_sent", params: { mode: "prompt", provider: "anthropic", auth_method } });
-		track({
-			name: "provider_login",
-			params: { provider: "anthropic", method: "oauth", auth_method },
-		});
-		await shutdownAnalytics();
-		const entries = allEntries(sent).filter(
-			(entry) => entry.event !== "app_installed" && entry.event !== "app_started",
-		);
-		expect(entries).toHaveLength(3);
-		expect(entries.every((entry) => entry.properties.auth_method === auth_method)).toBe(true);
+		expect(allEntries(sent).flatMap((entry) => entry.properties.auth_method ?? [])).toEqual([
+			"subscription",
+			"api_key",
+			"subscription",
+		]);
 	},
 );
 

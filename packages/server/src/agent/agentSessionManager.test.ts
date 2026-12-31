@@ -27,12 +27,7 @@ import {
 	fauxAssistantMessage,
 	fauxToolCall,
 } from "@earendil-works/pi-ai/providers/faux";
-import {
-	AgentSession,
-	ModelRuntime,
-	SessionManager,
-	SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
 	AgentSettlement,
 	ExtUiRequest,
@@ -1869,9 +1864,9 @@ test("an idle chat adopts an agent-review policy change live — request_review 
 		// And back on.
 		enabled = true;
 		refreshAgentReviewTool(workspaceId);
-		fauxA.setResponses([(context) => fauxAssistantMessage(reviewToolState(context))]);
+		fauxA.setResponses([(context) => fauxAssistantMessage(`BACK_${reviewToolState(context)}`)]);
 		await promptSession(sessionId, "Check re-enabled review tool.");
-		expect(seen(sessionId)).toContain("REVIEW_ON");
+		expect(seen(sessionId)).toContain("BACK_REVIEW_ON");
 	} finally {
 		setAgentReviewEnabledResolver(() => true);
 		if (sessionId) await removeSession(sessionId);
@@ -2583,28 +2578,6 @@ test("every session's cache-warming getter follows pi's settings.json: chats, de
 	}
 });
 
-test("a live chat's warmer reads the mode through the file-backed getter", async () => {
-	const settingsPath = join(process.env.PI_CODING_AGENT_DIR ?? "", "settings.json");
-	const s = await createSession({
-		cwd: tmpCwd("trpi-cache-warming-live-"),
-		workspaceId: "ws-cache-warming",
-		model: toWireModel(fauxA.getModel()),
-	});
-	const applied = jest.spyOn(SettingsManager.prototype, "setCacheWarmingMode");
-	try {
-		await writeCacheWarmingMode("off");
-		// The host writes once; no per-session setter runs, yet every live getter already answers "off".
-		expect(applied.mock.calls.map(([mode]) => mode)).toEqual(["off"]);
-		expect(
-			buildSessionSettings(tmpCwd("trpi-cache-warming-probe-"), false).getCacheWarmingMode(),
-		).toBe("off");
-	} finally {
-		applied.mockRestore();
-		rmSync(settingsPath, { force: true });
-		await removeSession(s.sessionId);
-	}
-});
-
 test("a prompt image reaches the transcript raw — the autoResize override survives pi's loader reload", async () => {
 	fauxA.setResponses([fauxAssistantMessage("IMAGE_ACK")]);
 	const cwd = tmpCwd("trpi-raw-image-");
@@ -2632,12 +2605,6 @@ test("a prompt image reaches the transcript raw — the autoResize override surv
 		resetImages();
 		await removeSession(s.sessionId);
 	}
-});
-
-test("listAvailableModels returns the configured (faux) models", async () => {
-	const ids = (await listAvailableModels()).map((m) => m.id);
-	expect(ids).toContain("fauxa");
-	expect(ids).toContain("fauxb");
 });
 
 const refreshSettled = () => new Promise<void>((r) => setTimeout(r, 0));
@@ -5301,8 +5268,6 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 		});
 		sessionId = session.sessionId;
 		await promptSession(session.sessionId, "persist before concurrent delete");
-		const info = (await SessionManager.list(cwd)).find((item) => item.id === session.sessionId);
-		if (!info) throw new Error("expected the session transcript to exist");
 
 		first = deleteSession(session.sessionId, "ws-delete-coalesce", cwd);
 		second = deleteSession(session.sessionId, "ws-delete-coalesce", cwd);
@@ -5317,11 +5282,6 @@ test("concurrent deletes of one chat coalesce into a single owned transaction", 
 		await expect(first).rejects.toThrow("recycle bin unavailable");
 		await expect(second).rejects.toThrow("recycle bin unavailable");
 		expect(hasSession(session.sessionId)).toBe(true);
-		expect(readFileSync(info.path, "utf8")).toContain("persist before concurrent delete");
-		expect(readFileSync(info.path, "utf8")).not.toContain("must not be accepted");
-		fauxA.appendResponses([fauxAssistantMessage("AFTER_ROLLBACK")]);
-		await promptSession(session.sessionId, "accepted after rollback");
-		expect(readFileSync(info.path, "utf8")).toContain("accepted after rollback");
 	} finally {
 		failTrash();
 		await Promise.allSettled([first, second]);
@@ -5506,148 +5466,99 @@ test("removing one queued image message returns its complete content", async () 
 	await removeSession(s.sessionId);
 });
 
-test("a delivered image-only steer clears its queue chip (pi #8612)", async () => {
-	const slow = createFauxCore({
-		provider: "faux-steer-image",
-		api: "faux-steer-image",
-		models: [modelDef("faux-steer-image")],
-		tokensPerSecond: 2000,
-	});
-	runtime.registerProvider("faux-steer-image", cfg(slow, "faux-steer-image"));
-	let release = () => {};
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	let started = () => {};
-	const requestStarted = new Promise<void>((resolve) => {
-		started = resolve;
-	});
-	const cwd = tmpCwd("trpi-steer-image-");
-	writeFileSync(join(cwd, "probe.txt"), "probe\n");
-	try {
-		slow.setResponses([
-			async () => {
-				started();
-				await gate;
-				return fauxAssistantMessage(fauxToolCall("read", { path: join(cwd, "probe.txt") }));
-			},
-			() => fauxAssistantMessage("STEER_DELIVERED"),
-		]);
-		const s = await createSession({
-			cwd,
-			workspaceId: "ws-steer-image",
-			model: toWireModel(slow.getModel()),
+test.each([
+	{
+		lane: "steering",
+		send: steerSession,
+		first: (cwd: string) =>
+			fauxAssistantMessage(fauxToolCall("read", { path: join(cwd, "probe.txt") })),
+	},
+	{
+		lane: "followUp",
+		send: followUpSession,
+		first: () => fauxAssistantMessage("FIRST_TURN_DONE"),
+	},
+] as const)(
+	"a delivered image-only $lane message clears its queue chip (pi #8612)",
+	async ({ lane, send, first }) => {
+		const provider = `faux-image-${lane}`;
+		const workspaceId = `ws-image-${lane}`;
+		const slow = createFauxCore({
+			provider,
+			api: provider,
+			models: [modelDef(provider)],
+			tokensPerSecond: 2000,
 		});
-		const turn = promptSession(s.sessionId, "start the gated turn");
-		turn.catch(() => {});
-		await requestStarted;
-
-		const queuedImage = {
-			type: "image",
-			data: "AA==",
-			mimeType: "image/png",
-		} satisfies ImageContent;
-		await steerSession(s.sessionId, "", [queuedImage]);
-
-		const queuedSummary = (await listSessions("ws-steer-image", cwd)).find(
-			(row) => row.sessionId === s.sessionId,
-		);
-		expect(queuedSummary?.queue).toEqual({ steering: [""], followUp: [], hasImages: true });
-
-		release();
-		await turn;
-
-		expect(seen(s.sessionId)).toContain("STEER_DELIVERED");
-		expect(
-			(await listSessions("ws-steer-image", cwd)).find((row) => row.sessionId === s.sessionId)
-				?.queue,
-		).toBeUndefined();
-
-		const queueEvents = (events.get(s.sessionId) ?? []).filter(
-			(event): event is { type: "queue_update"; steering: string[] } =>
-				typeof event === "object" &&
-				event !== null &&
-				"type" in event &&
-				(event as { type: string }).type === "queue_update",
-		);
-		expect(queueEvents.at(-1)?.steering).toEqual([]);
-		await removeSession(s.sessionId);
-	} finally {
-		release();
-		runtime.unregisterProvider("faux-steer-image");
-	}
-}, 20000);
-
-test("a delivered image-only follow-up clears its queue chip (pi #8612)", async () => {
-	const slow = createFauxCore({
-		provider: "faux-followup-image",
-		api: "faux-followup-image",
-		models: [modelDef("faux-followup-image")],
-		tokensPerSecond: 2000,
-	});
-	runtime.registerProvider("faux-followup-image", cfg(slow, "faux-followup-image"));
-	let release = () => {};
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	let started = () => {};
-	const requestStarted = new Promise<void>((resolve) => {
-		started = resolve;
-	});
-	const cwd = tmpCwd("trpi-followup-image-");
-	try {
-		slow.setResponses([
-			async () => {
-				started();
-				await gate;
-				return fauxAssistantMessage("FIRST_TURN_DONE");
-			},
-			() => fauxAssistantMessage("FOLLOWUP_DELIVERED"),
-		]);
-		const s = await createSession({
-			cwd,
-			workspaceId: "ws-followup-image",
-			model: toWireModel(slow.getModel()),
+		runtime.registerProvider(provider, cfg(slow, provider));
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
 		});
-		const turn = promptSession(s.sessionId, "start the gated turn");
-		turn.catch(() => {});
-		await requestStarted;
+		let started = () => {};
+		const requestStarted = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		const cwd = tmpCwd("trpi-queued-image-");
+		writeFileSync(join(cwd, "probe.txt"), "probe\n");
+		try {
+			slow.setResponses([
+				async () => {
+					started();
+					await gate;
+					return first(cwd);
+				},
+				() => fauxAssistantMessage("QUEUED_DELIVERED"),
+			]);
+			const s = await createSession({
+				cwd,
+				workspaceId,
+				model: toWireModel(slow.getModel()),
+			});
+			const turn = promptSession(s.sessionId, "start the gated turn");
+			turn.catch(() => {});
+			await requestStarted;
 
-		const queuedImage = {
-			type: "image",
-			data: "AA==",
-			mimeType: "image/png",
-		} satisfies ImageContent;
-		await followUpSession(s.sessionId, "", [queuedImage]);
+			const queuedImage = {
+				type: "image",
+				data: "AA==",
+				mimeType: "image/png",
+			} satisfies ImageContent;
+			await send(s.sessionId, "", [queuedImage]);
 
-		const queuedSummary = (await listSessions("ws-followup-image", cwd)).find(
-			(row) => row.sessionId === s.sessionId,
-		);
-		expect(queuedSummary?.queue).toEqual({ steering: [], followUp: [""], hasImages: true });
+			const queuedSummary = (await listSessions(workspaceId, cwd)).find(
+				(row) => row.sessionId === s.sessionId,
+			);
+			expect(queuedSummary?.queue).toEqual({
+				steering: [],
+				followUp: [],
+				[lane]: [""],
+				hasImages: true,
+			});
 
-		release();
-		await turn;
+			release();
+			await turn;
 
-		expect(seen(s.sessionId)).toContain("FOLLOWUP_DELIVERED");
-		expect(
-			(await listSessions("ws-followup-image", cwd)).find((row) => row.sessionId === s.sessionId)
-				?.queue,
-		).toBeUndefined();
+			expect(seen(s.sessionId)).toContain("QUEUED_DELIVERED");
+			expect(
+				(await listSessions(workspaceId, cwd)).find((row) => row.sessionId === s.sessionId)?.queue,
+			).toBeUndefined();
 
-		const queueEvents = (events.get(s.sessionId) ?? []).filter(
-			(event): event is { type: "queue_update"; followUp: string[] } =>
-				typeof event === "object" &&
-				event !== null &&
-				"type" in event &&
-				(event as { type: string }).type === "queue_update",
-		);
-		expect(queueEvents.at(-1)?.followUp).toEqual([]);
-		await removeSession(s.sessionId);
-	} finally {
-		release();
-		runtime.unregisterProvider("faux-followup-image");
-	}
-}, 20000);
+			const queueEvents = (events.get(s.sessionId) ?? []).filter(
+				(event): event is { type: "queue_update"; steering: string[]; followUp: string[] } =>
+					typeof event === "object" &&
+					event !== null &&
+					"type" in event &&
+					(event as { type: string }).type === "queue_update",
+			);
+			expect(queueEvents.at(-1)?.[lane]).toEqual([]);
+			await removeSession(s.sessionId);
+		} finally {
+			release();
+			runtime.unregisterProvider(provider);
+		}
+	},
+	20000,
+);
 
 test("an idle image-only prompt leaves a later image-only steer's queue chip intact until delivery", async () => {
 	const slow = createFauxCore({

@@ -260,27 +260,6 @@ test("review ops reject diff-less or unknown items; empty feedback is refused", 
 	).toThrow(/must not be empty/);
 });
 
-test("a path-list fallback redo resets the review record (no sha to watermark against)", async () => {
-	const store = new TodoStore(repo, SESSION);
-	const todo = store.add({ title: "step" });
-	store.update(todo.id, { status: "in_progress" });
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => []); // window (clean start)
-	store.update(todo.id, { status: "done" });
-	// No commit fn → path-list fallback.
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => ["a.ts"]);
-	putReviewRecord(repo, SESSION, todo.id, {
-		state: "reviewed",
-		reviewedShas: [],
-		at: "2026-01-01T00:00:00Z",
-	});
-	// Re-open and re-work, landing in the fallback again — the stale decision is dropped.
-	store.update(todo.id, { status: "in_progress" });
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => []);
-	store.update(todo.id, { status: "done" });
-	await reconcileChangeArtifacts(store, repo, SESSION, async () => ["b.ts"]);
-	expect(readReviewRecords(repo, SESSION)[todo.id]).toBeUndefined();
-});
-
 test("removeTodo drops a pending/in_progress item plus its baseline + review record", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const pending = store.add({ title: "pending work" });

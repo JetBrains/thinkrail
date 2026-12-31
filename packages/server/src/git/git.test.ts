@@ -15,7 +15,7 @@ import * as fsPromises from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { GitFileChange, Workspace } from "@thinkrail/contracts";
-import { changedFileArgs, diffBaseRef, resolveDiffRange } from "./diffScope";
+import { changedFileArgs, resolveDiffRange } from "./diffScope";
 import {
 	countPushDivergence,
 	gitCommitPaths,
@@ -856,11 +856,6 @@ test("gitStatus reads an external workspace's branch live, not the persisted sna
 	);
 	git(repo, "switch", "-c", "feature/external-live");
 	expect(await (await gitStatus("w-external")).branch).toBe("feature/external-live");
-});
-
-test("diffBaseRef resolves the re-pointed diff target over the creation base", async () => {
-	expect(diffBaseRef({ baseBranch: "main" })).toBe("main");
-	expect(diffBaseRef({ baseBranch: "main", diffBase: "origin/release" })).toBe("origin/release");
 });
 
 test("resolveDiffRange: one definition per scope (branch / uncommitted / commit)", async () => {

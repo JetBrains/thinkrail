@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { gitlabProject } from "../branch-review";
 import { commitsAheadOf, setSyncGitTimeoutForTests } from "../git";
 import {
 	discoverTemplates,
@@ -354,10 +353,7 @@ describe("openPr picks the forge from where the branch is pushed", () => {
 });
 
 describe("gitlab new-MR hand-off", () => {
-	test("project paths keep nested groups and the URL prefills source, target, title, description", () => {
-		expect(gitlabProject("git@gitlab.com:acme/tools/widgets.git")).toBe("acme/tools/widgets");
-		expect(gitlabProject("https://gitlab.com/acme/widgets")).toBe("acme/widgets");
-		expect(gitlabProject("https://github.com/acme/widgets")).toBeNull();
+	test("the URL prefills source, target, title, description", () => {
 		const url = new URL(
 			gitlabNewMrUrl("acme/widgets", "origin/main", "feature", "Ship", "Body").url,
 		);

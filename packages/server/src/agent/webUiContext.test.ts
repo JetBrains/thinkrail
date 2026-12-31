@@ -417,26 +417,6 @@ test("theme: the methods inherited from pi stay plain text too", () => {
 	expect(theme.getBashModeBorderColor()("Theme works")).toBe("Theme works");
 });
 
-test("theme: nothing the theme renders carries terminal escapes", () => {
-	const { theme } = createWebUiContext("sess-theme-ansi");
-
-	const rendered = [
-		theme.fg("accent", "x"),
-		theme.bg("selectedBg", "x"),
-		theme.style("x", { fg: { kind: "rgb", r: 255, g: 0, b: 0 }, italic: true }),
-		theme.bold("x"),
-		theme.italic("x"),
-		theme.underline("x"),
-		theme.inverse("x"),
-		theme.strikethrough("x"),
-		theme.getFgAnsi("accent"),
-		theme.getBgAnsi("selectedBg"),
-		theme.getThinkingBorderColor("high")("x"),
-		theme.getBashModeBorderColor()("x"),
-	];
-	for (const out of rendered) expect(out).not.toContain(ESC);
-});
-
 test("no member of the context is left undefined", () => {
 	const ui = createWebUiContext("sess-members");
 

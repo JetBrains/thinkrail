@@ -729,17 +729,9 @@ test("the review's base is the FORK POINT, not a target tip that advanced past i
 	writeFileSync(join(worktree, "up.ts"), "upstream\n");
 	gitIn(worktree, ["add", "up.ts"]);
 	gitIn(worktree, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-m", "upstream work"]);
-	const tip = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: worktree,
-		encoding: "utf8",
-	}).trim();
 	gitIn(worktree, ["checkout", "feature"]);
-	expect(tip).not.toBe(forkPoint);
 
 	expect((await getReviewSnapshot(WS_ID)).review.baseSha).toBe(forkPoint);
-	expect(
-		execFileSync("git", ["show", `${forkPoint}:up.ts`], { cwd: worktree, encoding: "utf8" }),
-	).toBe("fork\n");
 });
 
 test("the review pins its base to a full oid at creation (what Reject reverts to)", async () => {

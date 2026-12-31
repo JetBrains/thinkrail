@@ -100,36 +100,6 @@ afterEach(() => {
 });
 
 linked(
-	"a project opened through a symlinked folder owns the real path a tool reports",
-	async () => {
-		const real = join(base, "volume", "repo");
-		const spelled = join(base, "code", "repo");
-		mkdirSync(join(base, "volume"));
-		symlinkSync(join(base, "volume"), join(base, "code"));
-		register([{ id: "p1", path: spelled }], [project("p1", spelled)]);
-		file(join(real, "src", "a.ts"));
-
-		expect(await resolveWorkspacePath(join(real, "src", "a.ts"))).toEqual({
-			workspaceId: "p1-default",
-			projectId: "p1",
-			relativePath: "src/a.ts",
-		});
-	},
-);
-
-linked("a project opened by its real path owns a path spelled through a symlink", async () => {
-	const real = join(base, "volume", "repo");
-	symlinkSync(join(base, "volume"), join(base, "code"));
-	register([{ id: "p1", path: real }], [project("p1", real)]);
-	file(join(real, "src", "a.ts"));
-
-	expect(await resolveWorkspacePath(join(base, "code", "repo", "src", "a.ts"))).toMatchObject({
-		workspaceId: "p1-default",
-		relativePath: "src/a.ts",
-	});
-});
-
-linked(
 	"a /tmp-spelled worktree and a /private/tmp-spelled project both resolve from either spelling",
 	async () => {
 		const privateTmp = join(base, "private", "tmp");

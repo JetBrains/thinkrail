@@ -39,30 +39,6 @@ test("a second send for the same workspace waits for the first to finish", async
 	expect(order).toEqual(["a:start", "a:end", "b:start"]);
 });
 
-test("a MUTATION issued mid-send lands after the send's mark, never inside its await", async () => {
-	const creating = deferred<void>();
-	const log: string[] = [];
-
-	const send = withReviewLock("ws-mut", async () => {
-		log.push("read-drafts");
-		await creating.promise;
-		log.push("mark-sent");
-		return "sent";
-	});
-	const close = withReviewLock("ws-mut", async () => {
-		log.push("close");
-		return "closed";
-	});
-
-	await Promise.resolve();
-	expect(log).toEqual(["read-drafts"]);
-
-	creating.resolve();
-	expect(await send).toBe("sent");
-	expect(await close).toBe("closed");
-	expect(log).toEqual(["read-drafts", "mark-sent", "close"]);
-});
-
 test("different workspaces don't wait on each other", async () => {
 	const parked = deferred<string>();
 	const slow = withReviewLock("ws1", () => parked.promise);

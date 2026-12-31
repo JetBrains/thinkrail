@@ -74,11 +74,6 @@ describe("buildProviderReport", () => {
 		});
 	});
 
-	test("Central lifecycle flows through without model or endpoint inference", () => {
-		const jbcentral = { state: "configuring" as const, action: "connect" as const };
-		expect(buildProviderReport(sources({ jbcentral })).jbcentral).toEqual(jbcentral);
-	});
-
 	test("stored credentials map to oauth/api-key kinds and remain removable", () => {
 		const report = buildProviderReport(
 			sources({

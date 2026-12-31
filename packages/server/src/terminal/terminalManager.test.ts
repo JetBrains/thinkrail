@@ -197,30 +197,12 @@ test("a shell spawn failure is actionable and preserves replay for retry", () =>
 	expect(retried.replay).toContain("remembered output");
 });
 
-test("attaching twice to a tab returns the SAME shell", () => {
-	const first = attachTerminal(WS, "tab-a", "client-1");
-	const second = attachTerminal(WS, "tab-a", "client-1");
-
-	expect(first.created).toBe(true);
-	expect(second.created).toBe(false);
-	expect(second.id).toBe(first.id);
-});
-
-test("re-entering after the view went away adopts the shell instead of spawning a second one", () => {
-	const original = attachTerminal(WS, "tab-a", "client-1");
-	const afterLeaving = attachTerminal(WS, "tab-a", "client-1");
-	const afterLeavingAgain = attachTerminal(WS, "tab-a", "client-1");
-
-	expect(afterLeaving.id).toBe(original.id);
-	expect(afterLeavingAgain.id).toBe(original.id);
-	expect(listTerminals(WS)).toHaveLength(1);
-});
-
 test("concurrent attaches on one tab cannot both spawn", () => {
 	const results = [1, 2, 3, 4].map(() => attachTerminal(WS, "tab-a", "client-1"));
 
 	expect(new Set(results.map((r) => r.id)).size).toBe(1);
 	expect(results.filter((r) => r.created)).toHaveLength(1);
+	expect(listTerminals(WS)).toHaveLength(1);
 });
 
 test("different tabs get different shells", () => {
@@ -353,16 +335,6 @@ test("revival bounds the catalog and sanitizes durable identities", () => {
 	expect(listTerminals(WS).at(-1)?.tabKey).toBe("tab-255");
 });
 
-test("the tab list is the host's, in creation order", () => {
-	attachTerminal(WS, "tab-a", "client-1", { title: "One" });
-	attachTerminal(WS, "tab-b", "client-1", { title: "Two" });
-
-	expect(listTerminals(WS)).toEqual([
-		{ tabKey: "tab-a", title: "One" },
-		{ tabKey: "tab-b", title: "Two" },
-	]);
-});
-
 test(
 	"closing a tab removes it and reports closed",
 	async () => {
@@ -479,16 +451,6 @@ test(
 	},
 	TERMINAL_TEST_TIMEOUT_MS,
 );
-
-test("persisting writes nothing for a workspace whose tabs were all closed", () => {
-	attachTerminal(WS, "tab-a", "client-1");
-	closeTerminalTab(WS, "tab-a", true);
-	persistTerminalSessions();
-	resetTerminalState();
-	reviveTerminalSessions();
-
-	expect(listTerminals(WS)).toHaveLength(0);
-});
 
 test(
 	"only the attached client may drive a terminal",

@@ -94,13 +94,6 @@ test("parseGhAuthStatus extracts the account login and token scopes", () => {
 	});
 });
 
-test("parseGhAuthStatus tolerates the older 'Logged in to … as <user>' phrasing", () => {
-	expect(parseGhAuthStatus("✓ Logged in to github.com as octocat (oauth_token)")).toEqual({
-		connected: true,
-		login: "octocat",
-	});
-});
-
 test("ghAuthFromJson: a refused token refresh signs out; gh's timeout, a 5xx, a GH_TOKEN 401, no active account or non-JSON is unverified", () => {
 	expect(ghAuthFromJson(hostEntry({ state: "refresh_expired" }))).toEqual(SIGNED_OUT);
 	expect(

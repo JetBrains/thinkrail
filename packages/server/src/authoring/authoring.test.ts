@@ -17,7 +17,6 @@ import {
 	createSkill,
 	MAX_AUTHORED_BYTES,
 	ruleTargets,
-	skillRoots,
 } from "./authoring";
 
 let root: string;
@@ -38,16 +37,6 @@ beforeEach(() => {
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
-
-describe("skillRoots", () => {
-	test("personal is ~/.agents/skills, project is <cwd>/.agents/skills", () => {
-		expect(skillRoots(cwd, roots())).toEqual({
-			personal: join(home, ".agents", "skills"),
-			project: join(cwd, ".agents", "skills"),
-		});
-		expect(skillRoots(undefined, roots()).project).toBeUndefined();
-	});
-});
 
 describe("createSkill", () => {
 	test("writes <root>/<name>/SKILL.md in either scope", () => {

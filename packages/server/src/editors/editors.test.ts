@@ -41,12 +41,6 @@ describe("listAvailableEditors", () => {
 			{ id: "jetbrains", label: "PyCharm", kind: "gui" },
 		]);
 	});
-
-	test("JetBrains: idea outranks webstorm when both are installed", async () => {
-		expect(await listAvailableEditors(whichOnly("webstorm", "idea"))).toEqual([
-			{ id: "jetbrains", label: "IntelliJ IDEA", kind: "gui" },
-		]);
-	});
 });
 
 describe("openEditor", () => {

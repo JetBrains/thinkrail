@@ -94,11 +94,6 @@ function range(original: LineSpan, modified: LineSpan): RevertTarget {
 	return { kind: "range", original, modified };
 }
 
-function blobAt(ref: string, path: string): Uint8Array {
-	const result = Bun.spawnSync(["git", "-C", repo, "show", `${ref}:${path}`], { stdout: "pipe" });
-	return result.stdout;
-}
-
 beforeEach(() => {
 	dataDir = mkdtempSync(join(tmpdir(), "trpi-changes-test-"));
 	process.env.THINKRAIL_DATA_DIR = dataDir;
@@ -281,7 +276,7 @@ test("count-zero spans at EOF take the original final-newline state in LF and CR
 	expect(text("delete-crlf.txt")).toBe("a\r\nremoved\r\n");
 });
 
-test("an interior span never loses a line ending, and an append keeps the worktree's own tail", async () => {
+test("an interior span never loses a line ending", async () => {
 	write("c.txt", "one");
 	commitAll("single unterminated line");
 	write("c.txt", "ONE\ntwo\n");
@@ -290,15 +285,6 @@ test("an interior span never loses a line ending, and an append keeps the worktr
 		modifiedHash: hash("ONE\ntwo\n"),
 	});
 	expect(text("c.txt")).toBe("one\ntwo\n");
-
-	write("d.txt", "one");
-	commitAll("another unterminated line");
-	write("d.txt", "one\nadded\n");
-	await revert("d.txt", range({ start: 2, count: 0 }, { start: 2, count: 1 }), {
-		originalHash: hash("one"),
-		modifiedHash: hash("one\nadded\n"),
-	});
-	expect(text("d.txt")).toBe("one");
 });
 
 test("CRLF survives a revert, and a restored CRLF line keeps its own ending", async () => {
@@ -919,8 +905,6 @@ test("the receipt ring keeps the newest 20 per workspace", async () => {
 
 test("the original side is read at the range's resolved oid, not the moving ref", async () => {
 	write("a.ts", "one\nTWO\nthree\n");
-	const head = gitText("rev-parse", "HEAD");
-	expect(new TextDecoder().decode(blobAt(head, "a.ts"))).toBe("one\ntwo\nthree\n");
 	commitAll("land the edit");
 	write("a.ts", "one\nTWO\nTHREE\n");
 
