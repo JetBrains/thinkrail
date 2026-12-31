@@ -527,6 +527,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 		websocket: {
 			maxPayloadLength: WS_MAX_FRAME_BYTES,
 			backpressureLimit: outboundBufferLimitBytes,
+			perMessageDeflate: true,
 			open(ws) {
 				if (ws.data.speechSocket) {
 					ws.data.speech = createSpeechRelay(ws);

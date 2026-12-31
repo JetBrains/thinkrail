@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 import {
+	MAX_COMPRESSED_FRAME_BYTES,
+	MIN_COMPRESSED_FRAME_BYTES,
 	type OutboundSocket,
 	SLOW_CONSUMER_DRAIN_DEADLINE_MS,
 	type SlowConsumerError,
@@ -13,6 +15,7 @@ interface FakeSocket extends OutboundSocket {
 	closes: number;
 	terminations: number;
 	sent: string[];
+	compressed: boolean[];
 }
 
 function fakeSocket(outcome: number | Error, readyState: number = WebSocket.OPEN): FakeSocket {
@@ -23,9 +26,11 @@ function fakeSocket(outcome: number | Error, readyState: number = WebSocket.OPEN
 		closes: 0,
 		terminations: 0,
 		sent: [],
-		send(frame) {
+		compressed: [],
+		send(frame, compress = false) {
 			if (outcome instanceof Error) throw outcome;
 			socket.sent.push(frame);
+			socket.compressed.push(compress);
 			return outcome;
 		},
 		getBufferedAmount: () => socket.buffered,
@@ -96,4 +101,19 @@ test("a socket that is already closing or throws is closed without a warning", (
 		expect(socket.data.slowSince).toBeUndefined();
 		expect(warnings).toEqual([]);
 	}
+});
+
+test("only frames inside the compression window ask to be compressed", () => {
+	const socket = fakeSocket(1);
+	const { warn } = collectWarnings();
+	for (const frame of [
+		"x".repeat(MIN_COMPRESSED_FRAME_BYTES - 1),
+		"x".repeat(MIN_COMPRESSED_FRAME_BYTES),
+		"x".repeat(MAX_COMPRESSED_FRAME_BYTES),
+		"x".repeat(MAX_COMPRESSED_FRAME_BYTES + 1),
+		"文".repeat(MAX_COMPRESSED_FRAME_BYTES / 2),
+	]) {
+		sendOrQuarantine(socket, frame, "session.getMessages reply", warn);
+	}
+	expect(socket.compressed).toEqual([false, true, true, false, false]);
 });
