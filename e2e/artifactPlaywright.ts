@@ -1,5 +1,6 @@
 import { devices, type PlaywrightTestConfig } from "@playwright/test";
 import { toolHomeEnv } from "@thinkrail/shared/toolHomes";
+import { laneFolder } from "./artifactLanes";
 import { executableOnPath, hermeticE2ePath, hermeticE2eShell } from "./fixtures/executables";
 import {
 	E2E_CENTRAL_BAD_EXTENSION_SOURCE,
@@ -50,6 +51,7 @@ export function artifactPlaywrightConfig(
 	baseURL: string,
 	managedFixtures: boolean,
 ): PlaywrightTestConfig {
+	const reportFolder = laneFolder(`../playwright-report-${name}`);
 	return {
 		testDir: ".",
 		testIgnore: SEPARATE_SUITES,
@@ -62,11 +64,11 @@ export function artifactPlaywrightConfig(
 		reporter: process.env.CI
 			? [
 					["github"],
-					["html", { open: "never", outputFolder: `../playwright-report-${name}` }],
-					["./flakyReporter.ts", { outputFolder: `../playwright-report-${name}` }],
+					["html", { open: "never", outputFolder: reportFolder }],
+					["./flakyReporter.ts", { outputFolder: reportFolder }],
 				]
 			: "list",
-		outputDir: `../test-results-${name}`,
+		outputDir: laneFolder(`../test-results-${name}`),
 		...(managedFixtures
 			? {
 					globalSetup: "./global-setup.ts",

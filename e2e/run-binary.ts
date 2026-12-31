@@ -3,21 +3,23 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { artifactRun, runArtifactLanes } from "./artifactLanes";
 import { buildExtensionFixtures } from "./extensionFixtures";
 import { holdE2eIdleSleep } from "./idleSleep";
-import { laneShard, parseJobShard } from "./shardPlan";
 import { shardTestListArgs } from "./shardTestLists";
 
 async function main(): Promise<number> {
 	await holdE2eIdleSleep();
-	const playwrightArgs = ["-c", "e2e/playwright.binary.config.ts", ...process.argv.slice(2)];
-	const built = await buildExtensionFixtures(playwrightArgs);
+	const run = artifactRun(process.argv.slice(2));
+	const playwrightArgs = ["-c", "e2e/playwright.binary.config.ts", ...run.playwrightArgs];
+	const built = run.insideLane ? 0 : await buildExtensionFixtures(playwrightArgs);
 	if (built !== 0) return built;
+	if (run.lanes > 1) return runArtifactLanes("e2e/run-binary.ts", run);
 	const listDir = mkdtempSync(join(tmpdir(), "thinkrail-e2e-test-lists-"));
 	try {
 		const [testListArgs = []] = await shardTestListArgs(
 			playwrightArgs,
-			[laneShard(parseJobShard(process.env.THINKRAIL_E2E_JOB_SHARD), 1, 1)],
+			[run.shard],
 			process.env,
 			listDir,
 		);
