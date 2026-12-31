@@ -11,24 +11,8 @@ import {
 	registerResourceRenderer,
 } from "../registry";
 import { codeRenderer } from "../renderers/code";
+import { testHost as host } from "../testing/host";
 import { preloadRendererView, RendererView, usePreloadResourceView } from "./rendererMount";
-
-const host: ResourceHost = {
-	markdown: () => null,
-	code: {
-		languages: [],
-		languageId: () => null,
-		pierreTheme: { name: "test", appearance: "dark", style: {} },
-		editorTheme: () => ({ rules: [], colors: {} }),
-	},
-	bytesUrl: () => "",
-	openFile: () => {},
-	openComparison: () => {},
-	readFile: async () => ({ content: "" }),
-	subscribeFileChanges: () => () => {},
-	FileReview: () => null,
-	ReviewSend: () => null,
-};
 
 const cleanups: (() => void)[] = [];
 let sequence = 0;

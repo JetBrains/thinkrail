@@ -9,6 +9,7 @@ import { hostEnvironment } from "./src/artifactProbes";
 import { readSettledJson, waitForDocument } from "./src/documents";
 import { assertInstallerSmokeEnvironment } from "./src/installerEnvironment";
 import {
+	failureMessage,
 	pollUntil,
 	reapProcess,
 	runWithCleanup,
@@ -133,15 +134,13 @@ function readyDocumentPids(): number[] {
 	return [pid, launcherPid].filter(validPid);
 }
 
-function message(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 async function step<T>(name: string, run: () => T | Promise<T>): Promise<T> {
 	try {
 		return await run();
 	} catch (error) {
-		throw new Error(`installer smoke step "${name}" failed: ${message(error)}`, { cause: error });
+		throw new Error(`installer smoke step "${name}" failed: ${failureMessage(error)}`, {
+			cause: error,
+		});
 	}
 }
 

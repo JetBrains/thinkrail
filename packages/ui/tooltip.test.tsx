@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Popover, PopoverTrigger } from "./popover";
+import { ROOT, sourceFiles, webSourceRoots } from "./sourceScan";
 import { IconTooltip, TooltipProvider } from "./tooltip";
 
 function renderTriggerPair(wrapTrigger: boolean): string {
@@ -33,30 +34,7 @@ describe("IconTooltip over another Radix trigger", () => {
 	});
 });
 
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const EXTENSIONS = join(ROOT, "thinkrail-extensions");
-const SOURCE_ROOTS = [
-	join(ROOT, "apps/web/src"),
-	join(ROOT, "packages/ui"),
-	...readdirSync(EXTENSIONS, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.map((entry) => join(EXTENSIONS, entry.name, "web"))
-		.filter((path) => existsSync(path)),
-];
-
-function sourceFiles(dir: string): string[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir)) {
-		if (entry === "node_modules") continue;
-		const path = join(dir, entry);
-		if (statSync(path).isDirectory()) {
-			out.push(...sourceFiles(path));
-			continue;
-		}
-		if (/\.tsx$/.test(entry) && !/\.test\.tsx$/.test(entry)) out.push(path);
-	}
-	return out;
-}
+const SOURCE_ROOTS = webSourceRoots();
 
 test("a pass-through tooltip's wrapper is let through by the app's one stylesheet rule", () => {
 	const marker = "data-pass-through";
@@ -69,7 +47,7 @@ test("a pass-through tooltip's wrapper is let through by the app's one styleshee
 });
 
 test("no call site hand-rolls the wrapper span", () => {
-	const offenders = SOURCE_ROOTS.flatMap(sourceFiles).filter((path) =>
+	const offenders = SOURCE_ROOTS.flatMap((root) => sourceFiles(root, /\.tsx$/)).filter((path) =>
 		/<IconTooltip[^>]*>\s*<span className="flex">/.test(readFileSync(path, "utf8")),
 	);
 	expect(offenders.map((path) => relative(ROOT, path))).toEqual([]);

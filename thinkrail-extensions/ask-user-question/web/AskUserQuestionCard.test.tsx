@@ -82,27 +82,27 @@ describe("Discuss availability", () => {
 	});
 });
 
-describe("placements", () => {
-	const questions = [question(1, 2), question(2, 2)];
-	const renderAt = (
-		placement: ToolInteraction["placement"],
-		toolCallId = "call-placement",
-		result: unknown = undefined,
-	) =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<AskUserQuestionCard
-					toolCallId={toolCallId}
-					toolName="ask_user_question"
-					args={{ questions }}
-					result={result}
-					status={result === undefined ? "running" : "done"}
-					streaming={false}
-					interaction={{ ...interaction, placement }}
-				/>
-			</TooltipProvider>,
-		);
+const renderAt = (
+	placement: ToolInteraction["placement"],
+	toolCallId = "call-placement",
+	result: unknown = undefined,
+	accepting = true,
+) =>
+	renderToStaticMarkup(
+		<TooltipProvider>
+			<AskUserQuestionCard
+				toolCallId={toolCallId}
+				toolName="ask_user_question"
+				args={{ questions: [question(1, 2), question(2, 2)] }}
+				result={result}
+				status={result === undefined ? "running" : "done"}
+				streaming={false}
+				interaction={{ ...interaction, state: { ...interaction.state, accepting }, placement }}
+			/>
+		</TooltipProvider>,
+	);
 
+describe("placements", () => {
 	it("renders the transcript stub, not the questionnaire, while the live copy is docked", () => {
 		const html = renderAt("stub");
 		expect(html).toContain('data-tone="docked"');
@@ -151,23 +151,7 @@ describe("placements", () => {
 
 describe("keyboard seams", () => {
 	const renderDock = (toolCallId: string, accepting = true) =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<AskUserQuestionCard
-					toolCallId={toolCallId}
-					toolName="ask_user_question"
-					args={{ questions: [question(1, 2), question(2, 2)] }}
-					result={undefined}
-					status="running"
-					streaming={false}
-					interaction={{
-						...interaction,
-						state: { ...interaction.state, accepting },
-						placement: "dock",
-					}}
-				/>
-			</TooltipProvider>,
-		);
+		renderAt("dock", toolCallId, undefined, accepting);
 	const claimed = (html: string) =>
 		[...html.matchAll(/<[a-z]+\b[^>]*\bdata-focus-claim="true"[^>]*>/g)].map(
 			([tag]) => /data-testid="([^"]+)"/.exec(tag)?.[1],

@@ -1,52 +1,8 @@
 import { expect, test } from "bun:test";
-import {
-	createNativeUpdateController,
-	type NativeUpdaterDependency,
-	type NativeUpdaterInfo,
-	type NativeUpdaterStatusEntry,
-} from "./controller";
+import { createNativeUpdateController } from "./controller";
 import type { UpdateJournal, UpdateJournalStore } from "./journal";
 import { createDesktopQuitCoordinator, type DesktopQuitCoordinator } from "./quitCoordinator";
-
-async function settle(): Promise<void> {
-	for (let index = 0; index < 12; index += 1) await Promise.resolve();
-}
-
-function deferred(): { promise: Promise<void>; resolve(): void } {
-	let resolve = (): void => {};
-	const promise = new Promise<void>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
-class FakeUpdater implements NativeUpdaterDependency {
-	info: NativeUpdaterInfo = {
-		version: "1.1.0",
-		updateAvailable: true,
-		updateReady: true,
-		error: "",
-	};
-	listener: ((entry: NativeUpdaterStatusEntry) => void) | null = null;
-
-	updateInfo(): NativeUpdaterInfo {
-		return this.info;
-	}
-
-	onStatusChange(listener: ((entry: NativeUpdaterStatusEntry) => void) | null): void {
-		this.listener = listener;
-	}
-
-	async checkForUpdate(): Promise<NativeUpdaterInfo> {
-		return this.info;
-	}
-
-	async downloadUpdate(): Promise<void> {}
-
-	emit(entry: NativeUpdaterStatusEntry): void {
-		this.listener?.(entry);
-	}
-}
+import { FakeUpdater, settle } from "./testUpdater";
 
 class MemoryJournal implements UpdateJournalStore {
 	value: UpdateJournal | null;
@@ -127,7 +83,7 @@ const pendingJournal: UpdateJournal = {
 };
 
 test("an install attempt spans the vetoed first call and journals the handoff before quit", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal();
 	const { controller } = await readyController(updater, journal);
 
@@ -168,7 +124,7 @@ test("an install attempt spans the vetoed first call and journals the handoff be
 });
 
 test("a second-handoff error ends the attempt instead of leaving it installing", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal();
 	const { controller } = await readyController(updater, journal);
 	await controller.restartToUpdate();
@@ -191,7 +147,7 @@ test("a second-handoff error ends the attempt instead of leaving it installing",
 });
 
 test("a handoff that never starts shutdown fails the attempt with the SDK error or a default", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const { controller } = await readyController(updater, new MemoryJournal(), {
 		restartToUpdate: async () => false,
 	});
@@ -205,7 +161,7 @@ test("a handoff that never starts shutdown fails the attempt with the SDK error 
 });
 
 test("a reconciled failure after relaunch becomes a durable result merged with the pending journal", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal(pendingJournal);
 	const { controller, scheduled } = journalController(updater, journal);
 	expect(scheduled.map((entry) => entry.delay)).toEqual([5000]);
@@ -231,7 +187,7 @@ test("a reconciled failure after relaunch becomes a durable result merged with t
 	expect(journal.value).toEqual({ schemaVersion: 1, state: "resolved", result });
 	expect(scheduled[0]?.cancelled).toBe(true);
 
-	const rehydrated = journalController(new FakeUpdater(), journal).controller;
+	const rehydrated = journalController(new FakeUpdater(true), journal).controller;
 	expect((await rehydrated.getState()).lastInstall).toEqual(result);
 	await rehydrated.dismissInstallResult();
 	expect((await rehydrated.getState()).lastInstall).toBeNull();
@@ -239,7 +195,7 @@ test("a reconciled failure after relaunch becomes a durable result merged with t
 });
 
 test("a reconciled success without a journal reports an upgrade from an older build", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal();
 	const { controller, scheduled } = journalController(updater, journal, { version: "1.1.0" });
 	expect(scheduled).toEqual([]);
@@ -261,7 +217,9 @@ test("a pending journal without an installer result resolves by the running vers
 		["1.1.0", "installed"],
 	] as const) {
 		const journal = new MemoryJournal(pendingJournal);
-		const { controller, scheduled } = journalController(new FakeUpdater(), journal, { version });
+		const { controller, scheduled } = journalController(new FakeUpdater(true), journal, {
+			version,
+		});
 		expect((await controller.getState()).lastInstall).toBeNull();
 		scheduled[0]?.callback();
 		expect((await controller.getState()).lastInstall).toMatchObject({
@@ -275,7 +233,7 @@ test("a pending journal without an installer result resolves by the running vers
 });
 
 test("accepting a new install attempt clears the previous result", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal(pendingJournal);
 	const { controller, scheduled } = await readyController(updater, journal);
 	scheduled[0]?.callback();
@@ -286,9 +244,9 @@ test("accepting a new install attempt clears the previous result", async () => {
 });
 
 test("the controller and quit coordinator keep one attempt through a delayed shutdown", async () => {
-	const updater = new FakeUpdater();
+	const updater = new FakeUpdater(true);
 	const journal = new MemoryJournal();
-	const shutdown = deferred();
+	const shutdown = Promise.withResolvers<void>();
 	let applyCalls = 0;
 	let coordinator: DesktopQuitCoordinator;
 	coordinator = createDesktopQuitCoordinator({

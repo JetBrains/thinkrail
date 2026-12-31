@@ -10,12 +10,14 @@ import { layoutLanes, TimelineItems } from "../timeline/layout";
 import {
 	type CanvasRecord,
 	fakeCanvas,
+	GANTT_TEXT,
 	PALETTE,
 	recordingContext,
+	timed,
 	withBrowser,
 } from "./canvas.test";
 import { llm, mark, T0, tool, turn } from "./events.test";
-import { GanttEngine, type GanttText, headerBands } from "./gantt";
+import { GanttEngine, headerBands } from "./gantt";
 import { TraceModel } from "./model";
 import { clampView, TimeScale } from "./scale";
 
@@ -91,16 +93,6 @@ function dashedLength(record: CanvasRecord): number {
 	return total;
 }
 
-function timed(draw: () => void): number {
-	let elapsed = Number.POSITIVE_INFINITY;
-	for (let run = 0; run < 3; run += 1) {
-		const started = performance.now();
-		draw();
-		elapsed = Math.min(elapsed, performance.now() - started);
-	}
-	return elapsed;
-}
-
 describe("a draw at the minimum zoom is the viewport's work, not the session's", () => {
 	const budget = process.env.SESSION_INSIGHTS_PERF === "1" ? 8 : 80;
 
@@ -112,16 +104,7 @@ describe("a draw at the minimum zoom is the viewport's work, not the session's",
 			const engine = new GanttEngine(fakeCanvas(context), fakeCanvas(context), fakeCanvas(context));
 			const model = new TraceModel(longSession());
 			const open = new Map<string, boolean>();
-			const text: GanttText = {
-				font: "12px sans-serif",
-				time: () => "10:00",
-				date: () => "Nov 1",
-				breakLabel: () => "",
-				hover: () => "call",
-				band: () => "skill",
-				hidden: () => "",
-			};
-			engine.setPalette(PALETTE, text);
+			engine.setPalette(PALETTE, GANTT_TEXT);
 			engine.setSize(width, height, 1);
 			engine.setState({
 				model,

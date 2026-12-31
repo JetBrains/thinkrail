@@ -2,67 +2,10 @@ import { expect, test } from "bun:test";
 import {
 	createNativeUpdateController,
 	isStrictlyNewerVersion,
-	type NativeUpdaterDependency,
 	type NativeUpdaterInfo,
-	type NativeUpdaterStatusEntry,
 } from "./controller";
 import { hasDesktopArtifactTestSeam, nativeUpdatesEnabled } from "./enablement";
-
-interface Deferred<T> {
-	promise: Promise<T>;
-	resolve(value: T): void;
-	reject(error: unknown): void;
-}
-
-function deferred<T>(): Deferred<T> {
-	let resolve = (_value: T): void => {};
-	let reject = (_error: unknown): void => {};
-	const promise = new Promise<T>((done, fail) => {
-		resolve = done;
-		reject = fail;
-	});
-	return { promise, resolve, reject };
-}
-
-async function settle(): Promise<void> {
-	for (let index = 0; index < 12; index += 1) await Promise.resolve();
-}
-
-class FakeUpdater implements NativeUpdaterDependency {
-	info: NativeUpdaterInfo = {
-		version: "1.1.0",
-		updateAvailable: true,
-		updateReady: false,
-		error: "",
-	};
-	checkCalls = 0;
-	downloadCalls = 0;
-	checkResult: Promise<NativeUpdaterInfo> | undefined;
-	downloadResult: Promise<void> | undefined;
-	listener: ((entry: NativeUpdaterStatusEntry) => void) | null = null;
-
-	updateInfo(): NativeUpdaterInfo {
-		return this.info;
-	}
-
-	onStatusChange(listener: ((entry: NativeUpdaterStatusEntry) => void) | null): void {
-		this.listener = listener;
-	}
-
-	async checkForUpdate(): Promise<NativeUpdaterInfo> {
-		this.checkCalls += 1;
-		return this.checkResult ? this.checkResult : this.info;
-	}
-
-	async downloadUpdate(): Promise<void> {
-		this.downloadCalls += 1;
-		if (this.downloadResult) await this.downloadResult;
-	}
-
-	emit(entry: NativeUpdaterStatusEntry): void {
-		this.listener?.(entry);
-	}
-}
+import { FakeUpdater, settle } from "./testUpdater";
 
 function scheduledController(updater: FakeUpdater, restartToUpdate = async () => true) {
 	const scheduled: Array<{ delay: number; callback: () => void; cancelled: boolean }> = [];
@@ -97,7 +40,7 @@ async function prepareUpdate(
 	updater: FakeUpdater,
 ): Promise<void> {
 	await findAvailable(controller);
-	const pendingDownload = deferred<void>();
+	const pendingDownload = Promise.withResolvers<void>();
 	updater.downloadResult = pendingDownload.promise;
 	await controller.downloadUpdate();
 	updater.info = { ...updater.info, updateReady: true };
@@ -143,7 +86,7 @@ test("enables only supported packaged production identities and blocks artifact 
 
 test("automatic and prompt checks coalesce, stop at available, and schedule the next check", async () => {
 	const updater = new FakeUpdater();
-	const pendingCheck = deferred<NativeUpdaterInfo>();
+	const pendingCheck = Promise.withResolvers<NativeUpdaterInfo>();
 	updater.checkResult = pendingCheck.promise;
 	const { controller, scheduled } = scheduledController(updater);
 	const revisions: number[] = [];
@@ -176,7 +119,7 @@ test("download is explicit and coalesced, publishes transfer then preparation, a
 	const updater = new FakeUpdater();
 	const { controller } = scheduledController(updater);
 	await findAvailable(controller);
-	const pendingDownload = deferred<void>();
+	const pendingDownload = Promise.withResolvers<void>();
 	updater.downloadResult = pendingDownload.promise;
 
 	await controller.downloadUpdate();
@@ -242,7 +185,7 @@ test("the native updater's progress-free sequence stays downloading until the pa
 	const updater = new FakeUpdater();
 	const { controller } = scheduledController(updater);
 	await findAvailable(controller);
-	const pendingDownload = deferred<void>();
+	const pendingDownload = Promise.withResolvers<void>();
 	updater.downloadResult = pendingDownload.promise;
 
 	const published: Array<{ status: string; progress: number | null }> = [];
@@ -293,7 +236,7 @@ test("a native download failure that resolves the SDK call still fails the downl
 
 test("a matching ready callback wins over a late download rejection", async () => {
 	const updater = new FakeUpdater();
-	const pendingDownload = deferred<void>();
+	const pendingDownload = Promise.withResolvers<void>();
 	updater.downloadResult = pendingDownload.promise;
 	const { controller } = scheduledController(updater);
 	await findAvailable(controller);
@@ -315,7 +258,7 @@ test("a matching ready callback wins over a late download rejection", async () =
 
 test("install clicked from updateReady waits for the coalesced download acknowledgement", async () => {
 	const updater = new FakeUpdater();
-	const pendingDownload = deferred<void>();
+	const pendingDownload = Promise.withResolvers<void>();
 	updater.downloadResult = pendingDownload.promise;
 	let restartCalls = 0;
 	const { controller } = scheduledController(updater, async () => {
@@ -382,7 +325,7 @@ test("check and download failures retain their retry phase", async () => {
 
 test("a prepared package survives an unrelated failed check and installs without a feed recheck", async () => {
 	const updater = new FakeUpdater();
-	const restart = deferred<boolean>();
+	const restart = Promise.withResolvers<boolean>();
 	let restartCalls = 0;
 	const { controller } = scheduledController(updater, () => {
 		restartCalls += 1;

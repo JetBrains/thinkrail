@@ -23,6 +23,12 @@ const keymap = (platform: string, scopes: LocalKeymap["scopes"] = new Map()): Lo
 });
 const linux = localKeys(keymap(LINUX), REVIEW_SURFACE_SCOPE, DEFAULTS);
 const mac = localKeys(keymap(MAC), REVIEW_SURFACE_SCOPE, DEFAULTS);
+const reviewWith = (bindings: NonNullable<ReturnType<LocalKeymap["scopes"]["get"]>>) =>
+	localKeys(
+		keymap(LINUX, new Map([[REVIEW_SURFACE_SCOPE, bindings]])),
+		REVIEW_SURFACE_SCOPE,
+		DEFAULTS,
+	);
 
 const LETTER_CODES: Readonly<Record<string, string>> = { m: "KeyM", v: "KeyV", n: "KeyN" };
 
@@ -100,22 +106,10 @@ test("Enter or Shift+Mod+M comments; other chords pass through to their owners",
 });
 
 test("a rebound twin or comment chord replaces its default; the locked keys stay", () => {
-	const rebound = localKeys(
-		keymap(
-			LINUX,
-			new Map([
-				[
-					REVIEW_SURFACE_SCOPE,
-					[
-						{ id: "arrows.down", chord: { code: "KeyN", key: "N" } },
-						{ id: "review.surface.comment", chord: { code: "KeyC", key: "C", alt: true } },
-					],
-				],
-			]),
-		),
-		REVIEW_SURFACE_SCOPE,
-		DEFAULTS,
-	);
+	const rebound = reviewWith([
+		{ id: "arrows.down", chord: { code: "KeyN", key: "N" } },
+		{ id: "review.surface.comment", chord: { code: "KeyC", key: "C", alt: true } },
+	]);
 	expect(cursorCommand(key("n"), rebound)).toEqual({
 		kind: "move",
 		direction: "down",
@@ -138,23 +132,11 @@ test("a rebound twin or comment chord replaces its default; the locked keys stay
 });
 
 test("an exact twin match wins; Shift extends only a shifted press of an unshifted twin", () => {
-	const shifted = localKeys(
-		keymap(
-			LINUX,
-			new Map([
-				[
-					REVIEW_SURFACE_SCOPE,
-					[
-						{ id: "arrows.down", chord: { code: "KeyK", key: "K", shift: true } },
-						{ id: "arrows.up", chord: { code: "KeyK", key: "K" } },
-						{ id: "arrows.left", chord: { code: "KeyH", key: "H" } },
-					],
-				],
-			]),
-		),
-		REVIEW_SURFACE_SCOPE,
-		DEFAULTS,
-	);
+	const shifted = reviewWith([
+		{ id: "arrows.down", chord: { code: "KeyK", key: "K", shift: true } },
+		{ id: "arrows.up", chord: { code: "KeyK", key: "K" } },
+		{ id: "arrows.left", chord: { code: "KeyH", key: "H" } },
+	]);
 	expect(shifted.match(key("k"))).toBe("arrows.up");
 	expect(cursorCommand(key("k"), shifted)).toEqual({
 		kind: "move",
@@ -176,36 +158,16 @@ test("an exact twin match wins; Shift extends only a shifted press of an unshift
 		direction: "down",
 		extend: true,
 	});
-	const shiftOnly = localKeys(
-		keymap(
-			LINUX,
-			new Map([
-				[
-					REVIEW_SURFACE_SCOPE,
-					[{ id: "arrows.down", chord: { code: "KeyK", key: "K", shift: true } }],
-				],
-			]),
-		),
-		REVIEW_SURFACE_SCOPE,
-		DEFAULTS,
-	);
+	const shiftOnly = reviewWith([
+		{ id: "arrows.down", chord: { code: "KeyK", key: "K", shift: true } },
+	]);
 	expect(cursorCommand(key("k"), shiftOnly)).toBeNull();
 });
 
 test("a local command the surface does not own passes its chord through", () => {
-	const rebound = localKeys(
-		keymap(
-			LINUX,
-			new Map([
-				[
-					REVIEW_SURFACE_SCOPE,
-					[{ id: "review.surface.saveDraft", chord: { code: "Enter", key: "↵", alt: true } }],
-				],
-			]),
-		),
-		REVIEW_SURFACE_SCOPE,
-		DEFAULTS,
-	);
+	const rebound = reviewWith([
+		{ id: "review.surface.saveDraft", chord: { code: "Enter", key: "↵", alt: true } },
+	]);
 	expect(cursorCommand(key("Enter", { altKey: true }), rebound)).toBeNull();
 	expect(composerSubmit(key("Enter", { altKey: true }), rebound)).toBe("save");
 });

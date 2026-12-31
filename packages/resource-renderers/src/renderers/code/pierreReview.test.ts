@@ -88,18 +88,6 @@ test("a one-sided selection opens a composer on that side; a cross-side selectio
 });
 
 test("a file places only the threads whose end line still exists in the text", () => {
-	const thread = (id: string, endLine: number): ReviewThread => ({
-		id,
-		body: id,
-		status: "draft",
-		anchorState: "anchored",
-		anchor: {
-			path: "a.ts",
-			side: "worktree",
-			contentHash: "h",
-			selectors: [{ kind: "lineRange", startLine: endLine, endLine }],
-		},
-	});
 	const whole: ReviewThread = {
 		...thread("whole", 1),
 		anchor: { ...thread("whole", 1).anchor, selectors: [] },

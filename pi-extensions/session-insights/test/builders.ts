@@ -325,3 +325,23 @@ export function writeSession(root: string, folder: string, builder: TranscriptBu
 	writeFileSync(file, builder.text());
 	return file;
 }
+
+/** A failed test run whose retry was emitted and stopped before it ran: the chain ends in a call without a result. */
+export function retryStopped(id: string, start: number): TranscriptBuilder {
+	const builder = new TranscriptBuilder({ id, cwd: "/work/a", start });
+	builder.user("Run the parser tests");
+	builder.assistant({
+		toolCalls: [{ id: "b1", name: "bash", arguments: { command: "bun test parser" } }],
+	});
+	builder.toolResult({
+		toolCallId: "b1",
+		toolName: "bash",
+		isError: true,
+		text: "1 fail\nCommand exited with code 1",
+	});
+	builder.assistant({
+		toolCalls: [{ id: "b2", name: "bash", arguments: { command: "bun test parser --bail" } }],
+		stopReason: "aborted",
+	});
+	return builder;
+}

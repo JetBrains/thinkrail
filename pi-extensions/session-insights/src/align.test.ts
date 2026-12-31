@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { tempDir, writeSession } from "../test/builders.ts";
-import { type Call, ed, gr, rd, sessionOf, sh } from "../test/calls.ts";
+import { type Call, ed, facts, gr, rd, sessionOf, sh, tool } from "../test/calls.ts";
 import { LARGE_TEST_MS, longestStall, withinBudget } from "../test/perf.ts";
 import {
 	AlignmentCache,
@@ -14,45 +14,13 @@ import {
 	pairTurns,
 	parseAlignParams,
 } from "./align.ts";
-import { ALIGN_RULES, type ToolEvent, type TurnPair } from "./core.ts";
-import type { CallFacts } from "./facts.ts";
+import { ALIGN_RULES, type TurnPair } from "./core.ts";
 import { jaccard, promptWords } from "./repeats.ts";
 import { mulberry32 } from "./stats.ts";
 import { TraceStore } from "./traceStore.ts";
 
 const root = tempDir("align");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
-
-function tool(name: string, head?: string): ToolEvent {
-	return {
-		kind: "tool",
-		id: "t",
-		parent: null,
-		depth: 1,
-		t0: 0,
-		t1: 0,
-		timing: "notMeasured",
-		label: "",
-		tool: name,
-		family: "other",
-		toolCallId: "c",
-		argsChars: 0,
-		resultChars: 0,
-		...(head ? { head } : {}),
-	};
-}
-
-const facts = (skill: string | null, writes = false): CallFacts => ({
-	key: "",
-	path: null,
-	words: [],
-	objects: [],
-	skill,
-	todo: null,
-	edit: false,
-	writes,
-	file: null,
-});
 
 /** The best total score by a full table: the reference the split alignment must reach. */
 function bestScore(n: number, m: number, score: PairScore): number {

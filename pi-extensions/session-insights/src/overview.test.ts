@@ -1,7 +1,14 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { cached, TranscriptBuilder, tempDir, usage, writeSession } from "../test/builders.ts";
+import {
+	cached,
+	retryStopped,
+	TranscriptBuilder,
+	tempDir,
+	usage,
+	writeSession,
+} from "../test/builders.ts";
 import { statsOver } from "../test/stats.ts";
 import { buildContextView } from "./context.ts";
 import { OVERVIEW_RULES } from "./core.ts";
@@ -290,21 +297,7 @@ describe("session.overview", () => {
 	});
 
 	test("a retry that never ran reads as missing, not as a success", async () => {
-		const builder = new TranscriptBuilder({ id: "retry-stopped", cwd: "/work/a", start: T0 });
-		builder.user("Run the parser tests");
-		builder.assistant({
-			toolCalls: [{ id: "b1", name: "bash", arguments: { command: "bun test parser" } }],
-		});
-		builder.toolResult({
-			toolCallId: "b1",
-			toolName: "bash",
-			isError: true,
-			text: "1 fail\nCommand exited with code 1",
-		});
-		builder.assistant({
-			toolCalls: [{ id: "b2", name: "bash", arguments: { command: "bun test parser --bail" } }],
-			stopReason: "aborted",
-		});
+		const builder = retryStopped("retry-stopped", T0);
 		const file = writeSession(root, "retry-stopped", builder);
 		const { overview } = await overviewOf(file, "retry-stopped");
 		const chain = overview?.errors?.chain;

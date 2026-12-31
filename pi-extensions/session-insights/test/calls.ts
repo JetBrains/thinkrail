@@ -1,3 +1,5 @@
+import type { ToolEvent } from "../src/core.ts";
+import type { CallFacts } from "../src/facts.ts";
 import { TranscriptBuilder } from "./builders.ts";
 
 /** A call: the tool, its arguments, whether it failed, and its result's details. */
@@ -124,3 +126,34 @@ export const CONTAINED_SECRET_CALLS: readonly Call[] = [
 		},
 	],
 ];
+
+export function tool(name: string, head?: string): ToolEvent {
+	return {
+		kind: "tool",
+		id: "t",
+		parent: null,
+		depth: 1,
+		t0: 0,
+		t1: 0,
+		timing: "notMeasured",
+		label: "",
+		tool: name,
+		family: "other",
+		toolCallId: "c",
+		argsChars: 0,
+		resultChars: 0,
+		...(head ? { head } : {}),
+	};
+}
+
+export const facts = (skill: string | null, writes = false): CallFacts => ({
+	key: "",
+	path: null,
+	words: [],
+	objects: [],
+	skill,
+	todo: null,
+	edit: false,
+	writes,
+	file: null,
+});

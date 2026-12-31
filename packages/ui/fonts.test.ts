@@ -1,9 +1,8 @@
 import { expect, mock, test } from "bun:test";
+import { withGlobals } from "./fakeGlobals";
 import { fontsLoaded, fontsRevision, onFontsChange, watchFont } from "./fonts";
 
 test("onFontsChange observes only the published fonts revision and returns cleanup", () => {
-	const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-	const previousObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
 	const root = { dataset: { fonts: "abc" } };
 	const observe = mock((_target: unknown, _options: MutationObserverInit) => {});
 	const disconnect = mock(() => {});
@@ -17,15 +16,7 @@ test("onFontsChange observes only the published fonts revision and returns clean
 		disconnect = disconnect;
 	}
 
-	try {
-		Object.defineProperty(globalThis, "document", {
-			configurable: true,
-			value: { documentElement: root },
-		});
-		Object.defineProperty(globalThis, "MutationObserver", {
-			configurable: true,
-			value: Observer,
-		});
+	withGlobals({ document: { documentElement: root }, MutationObserver: Observer }, () => {
 		const stop = onFontsChange(onChange);
 		expect(observe).toHaveBeenCalledWith(root, {
 			attributes: true,
@@ -36,12 +27,7 @@ test("onFontsChange observes only the published fonts revision and returns clean
 		expect(fontsRevision()).toBe("abc");
 		stop();
 		expect(disconnect).toHaveBeenCalledTimes(1);
-	} finally {
-		if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
-		else Reflect.deleteProperty(globalThis, "document");
-		if (previousObserver) Object.defineProperty(globalThis, "MutationObserver", previousObserver);
-		else Reflect.deleteProperty(globalThis, "MutationObserver");
-	}
+	});
 });
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -56,15 +42,10 @@ interface FakeFontState {
 function withFakeFonts(
 	run: (state: FakeFontState, change: () => void, loads: (() => void)[]) => Promise<void>,
 ) {
-	const saved = ["document", "MutationObserver", "getComputedStyle"].map(
-		(name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const,
-	);
 	const state: FakeFontState = { fonts: "1", fontFaces: "0", family: '"Fira Code"', size: 13 };
 	const loads: (() => void)[] = [];
 	let notify: (() => void) | undefined;
-	const define = (name: string, value: unknown) =>
-		Object.defineProperty(globalThis, name, { configurable: true, value });
-	define("document", {
+	const fakeDocument = {
 		documentElement: {
 			dataset: {
 				get fonts() {
@@ -82,29 +63,23 @@ function withFakeFonts(
 			remove: () => {},
 		}),
 		fonts: { load: () => new Promise<void>((resolve) => loads.push(resolve)) },
-	});
-	define(
-		"MutationObserver",
-		class {
-			constructor(callback: () => void) {
-				notify = callback;
-			}
-			observe() {}
-			disconnect() {}
-		},
-	);
-	define("getComputedStyle", () => ({
+	};
+	class Observer {
+		constructor(callback: () => void) {
+			notify = callback;
+		}
+		observe() {}
+		disconnect() {}
+	}
+	const getComputedStyle = () => ({
 		fontFamily: state.family,
 		fontSize: `${state.size}px`,
 		fontWeight: "400",
 		fontVariantLigatures: "none",
-	}));
-	return run(state, () => notify?.(), loads).finally(() => {
-		for (const [name, descriptor] of saved) {
-			if (descriptor) Object.defineProperty(globalThis, name, descriptor);
-			else Reflect.deleteProperty(globalThis, name);
-		}
 	});
+	return withGlobals({ document: fakeDocument, MutationObserver: Observer, getComputedStyle }, () =>
+		run(state, () => notify?.(), loads),
+	);
 }
 
 test("watchFont applies only the latest change, once its faces have loaded", () =>
@@ -139,14 +114,9 @@ test("watchFont re-applies an unchanged family when the face set changes, and sk
 		stop();
 	}));
 
-test("fontsLoaded waits for the face of the resolved weight, not just the regular one", async () => {
-	const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
+test("fontsLoaded waits for the face of the resolved weight, not just the regular one", () => {
 	const load = mock((_font: string) => Promise.resolve([]));
-	try {
-		Object.defineProperty(globalThis, "document", {
-			configurable: true,
-			value: { fonts: { load } },
-		});
+	return withGlobals({ document: { fonts: { load } } }, async () => {
 		await fontsLoaded({
 			family: '"Ubuntu Mono", monospace',
 			size: 18,
@@ -154,8 +124,5 @@ test("fontsLoaded waits for the face of the resolved weight, not just the regula
 			ligatures: false,
 		});
 		expect(load).toHaveBeenCalledWith('530 18px "Ubuntu Mono", monospace');
-	} finally {
-		if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
-		else Reflect.deleteProperty(globalThis, "document");
-	}
+	});
 });

@@ -86,6 +86,26 @@ function controlsWithoutTabStop(html: string): string[] {
 		.filter((tag) => !/\btabindex="-?\d+"/.test(tag));
 }
 
+const renderReceipt = (toolCallId: string, questions: AskUserQuestionItem[]) =>
+	renderToStaticMarkup(
+		<AskUserQuestionCard
+			toolCallId={toolCallId}
+			toolName="ask_user_question"
+			args={{ questions }}
+			result={{
+				details: {
+					cancelled: false,
+					answers: [
+						{ questionIndex: 0, question: single.question, kind: "option", answer: BOTTOM },
+					],
+				},
+			}}
+			status="done"
+			streaming={false}
+			interaction={interaction}
+		/>,
+	);
+
 describe("every control is an explicit tab stop (WebKit skips buttons without one)", () => {
 	it("covers the active card's tabs, choices, Other and footer", () => {
 		const html = renderToStaticMarkup(
@@ -173,24 +193,7 @@ describe("every control is an explicit tab stop (WebKit skips buttons without on
 	});
 
 	it("covers the answered receipt's fold and per-question Options toggles", () => {
-		const html = renderToStaticMarkup(
-			<AskUserQuestionCard
-				toolCallId="call-tab-stops-receipt"
-				toolName="ask_user_question"
-				args={{ questions: [single, multi] }}
-				result={{
-					details: {
-						cancelled: false,
-						answers: [
-							{ questionIndex: 0, question: single.question, kind: "option", answer: BOTTOM },
-						],
-					},
-				}}
-				status="done"
-				streaming={false}
-				interaction={interaction}
-			/>,
-		);
+		const html = renderReceipt("call-tab-stops-receipt", [single, multi]);
 		expect(html).toContain('data-testid="ask-receipt-toggle"');
 		expect(html).toContain('data-testid="ask-receipt-options-toggle"');
 		expect(controlsWithoutTabStop(html)).toEqual([]);
@@ -201,24 +204,7 @@ describe("every control is an explicit tab stop (WebKit skips buttons without on
 			...single,
 			options: single.options.map((option) => ({ ...option, preview: `# ${option.label}` })),
 		};
-		const html = renderToStaticMarkup(
-			<AskUserQuestionCard
-				toolCallId="call-tab-stops-receipt-compare"
-				toolName="ask_user_question"
-				args={{ questions: [previewed] }}
-				result={{
-					details: {
-						cancelled: false,
-						answers: [
-							{ questionIndex: 0, question: single.question, kind: "option", answer: BOTTOM },
-						],
-					},
-				}}
-				status="done"
-				streaming={false}
-				interaction={interaction}
-			/>,
-		);
+		const html = renderReceipt("call-tab-stops-receipt-compare", [previewed]);
 		expect(html).toContain('data-testid="ask-receipt-compare"');
 		expect(controlsWithoutTabStop(html)).toEqual([]);
 	});

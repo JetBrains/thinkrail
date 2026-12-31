@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { SkillActivation } from "@thinkrail/pi-session-insights/core";
 import { clipSpan, drawSkillRow, hatch, type Visible } from "./bands";
-import { PALETTE, recordingContext, type StrokedLine } from "./canvas.test";
+import { PALETTE, recordingContext, type StrokedLine, timed } from "./canvas.test";
 import { T0 } from "./events.test";
 import { clampView, TimeScale, type View } from "./scale";
 
@@ -75,12 +75,7 @@ describe("skill hatching", () => {
 			const record = row();
 			expect(record.lineTos).toBeGreaterThan(width / HATCH_PX);
 			expect(record.lineTos).toBeLessThanOrEqual(width / HATCH_PX + 20);
-			let elapsed = Number.POSITIVE_INFINITY;
-			for (let run = 0; run < 3; run += 1) {
-				const started = performance.now();
-				row();
-				elapsed = Math.min(elapsed, performance.now() - started);
-			}
+			const elapsed = timed(row);
 			expect(elapsed).toBeLessThan(process.env.SESSION_INSIGHTS_PERF === "1" ? 2 : 20);
 		}
 	});

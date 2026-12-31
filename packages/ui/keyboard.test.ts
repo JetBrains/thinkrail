@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
+import { relative } from "node:path";
 import {
 	ARROW_TWIN_COMMANDS,
 	ariaKeyShortcuts,
@@ -16,6 +15,7 @@ import {
 	twinArrow,
 	yieldEscapeToIme,
 } from "./keyboard";
+import { ROOT, sourceFiles, webSourceRoots } from "./sourceScan";
 
 function escapeEvent(init: { isComposing: boolean; keyCode: number }) {
 	let prevented = false;
@@ -199,17 +199,7 @@ describe("yieldEscapeToIme", () => {
 	});
 });
 
-const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const EXTENSIONS = join(ROOT, "thinkrail-extensions");
-const SOURCE_ROOTS = [
-	join(ROOT, "apps/web/src"),
-	join(ROOT, "packages/ui"),
-	join(ROOT, "packages/resource-renderers/src"),
-	...readdirSync(EXTENSIONS, { withFileTypes: true })
-		.filter((entry) => entry.isDirectory())
-		.map((entry) => join(EXTENSIONS, entry.name, "web"))
-		.filter((path) => existsSync(path)),
-];
+const SOURCE_ROOTS = webSourceRoots("packages/resource-renderers/src");
 
 const KEY_HANDLER = /onKeyDown|onKeyUp|addEventListener\(\s*["']key(?:down|up)/;
 const TEXT_FIELD = /<input\b|<textarea\b|<Textarea\b|HTMLInputElement|HTMLTextAreaElement/;
@@ -227,26 +217,12 @@ const UNGUARDED_BY_DESIGN: Record<string, string> = {
 		"its only key handler is the swipe divider slider (swipeDividerValue yields to an IME); its only input is the onion opacity range",
 };
 
-function sourceFiles(dir: string): string[] {
-	const out: string[] = [];
-	for (const entry of readdirSync(dir)) {
-		if (entry === "node_modules") continue;
-		const path = join(dir, entry);
-		if (statSync(path).isDirectory()) {
-			out.push(...sourceFiles(path));
-			continue;
-		}
-		if (/\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry)) out.push(path);
-	}
-	return out;
-}
-
 function handlesTextFieldKeys(source: string): boolean {
 	return KEY_HANDLER.test(source) && TEXT_FIELD.test(source);
 }
 
 describe("text-field key handlers yield to an active IME", () => {
-	const files = SOURCE_ROOTS.flatMap(sourceFiles).map((path) => ({
+	const files = SOURCE_ROOTS.flatMap((root) => sourceFiles(root, /\.tsx?$/)).map((path) => ({
 		path: relative(ROOT, path).replaceAll("\\", "/"),
 		source: readFileSync(path, "utf8"),
 	}));

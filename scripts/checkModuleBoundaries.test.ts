@@ -31,6 +31,24 @@ function write(root: string, path: string, content: string): void {
 	writeFileSync(target, content);
 }
 
+function workspaceManifest(
+	root: string,
+	moduleRoot: string,
+	name: string,
+	dependencies: readonly string[],
+): void {
+	write(
+		root,
+		`${moduleRoot}/package.json`,
+		JSON.stringify({
+			name,
+			dependencies: Object.fromEntries(
+				dependencies.map((dependency) => [dependency, "workspace:*"]),
+			),
+		}),
+	);
+}
+
 function fixture(): string {
 	const root = mkdtempSync(join(tmpdir(), "thinkrail-module-boundaries-"));
 	roots.push(root);
@@ -178,18 +196,11 @@ test("ignores generated framework files without excluding desktop source", () =>
 
 test("rejects manifest, type-only, dynamic, CommonJS, and relative cross-boundary edges", () => {
 	const root = fixture();
-	write(
-		root,
-		"apps/desktop/package.json",
-		JSON.stringify({
-			name: "@thinkrail/desktop",
-			dependencies: {
-				"@thinkrail/server": "workspace:*",
-				"@thinkrail/shared": "workspace:*",
-				"@thinkrail/web": "workspace:*",
-			},
-		}),
-	);
+	workspaceManifest(root, "apps/desktop", "@thinkrail/desktop", [
+		"@thinkrail/server",
+		"@thinkrail/shared",
+		"@thinkrail/web",
+	]);
 	write(
 		root,
 		"apps/web/src/typeLeak.ts",
@@ -517,14 +528,7 @@ test("accepts SDK edges, extension manifest unions, same-half sources, and publi
 		],
 		["packages/server", "@thinkrail/server", ["@thinkrail/extension-api", "@thinkrail/ext-future"]],
 	] as const) {
-		write(
-			root,
-			`${moduleRoot}/package.json`,
-			JSON.stringify({
-				name,
-				dependencies: Object.fromEntries(dependencies.map((name) => [name, "workspace:*"])),
-			}),
-		);
+		workspaceManifest(root, moduleRoot, name, dependencies);
 	}
 	write(root, "packages/ui/src/index.ts", 'export type { Value } from "@thinkrail/contracts";');
 	write(
@@ -567,22 +571,11 @@ test("accepts SDK edges, extension manifest unions, same-half sources, and publi
 
 test("keeps resource renderers on contracts and ui, consumed by the web app only", () => {
 	const root = fixture();
-	write(
-		root,
-		"packages/ui/package.json",
-		JSON.stringify({
-			name: "@thinkrail/ui",
-			dependencies: { "@thinkrail/contracts": "workspace:*" },
-		}),
-	);
-	write(
-		root,
-		"packages/resource-renderers/package.json",
-		JSON.stringify({
-			name: "@thinkrail/resource-renderers",
-			dependencies: { "@thinkrail/contracts": "workspace:*", "@thinkrail/ui": "workspace:*" },
-		}),
-	);
+	workspaceManifest(root, "packages/ui", "@thinkrail/ui", ["@thinkrail/contracts"]);
+	workspaceManifest(root, "packages/resource-renderers", "@thinkrail/resource-renderers", [
+		"@thinkrail/contracts",
+		"@thinkrail/ui",
+	]);
 	write(
 		root,
 		"packages/resource-renderers/src/view.tsx",
@@ -604,14 +597,7 @@ test("locales is a leaf every UI surface and the host may import", () => {
 		["packages/ui", "@thinkrail/ui", ["@thinkrail/locales"]],
 		["apps/web", "@thinkrail/web", ["@thinkrail/contracts", "@thinkrail/locales"]],
 	] as const) {
-		write(
-			root,
-			`${moduleRoot}/package.json`,
-			JSON.stringify({
-				name,
-				dependencies: Object.fromEntries(dependencies.map((dep) => [dep, "workspace:*"])),
-			}),
-		);
+		workspaceManifest(root, moduleRoot, name, dependencies);
 	}
 	write(root, "apps/web/src/a.ts", 'import "@thinkrail/locales/react";');
 	write(root, "packages/ui/a.ts", 'import "@thinkrail/locales/react";');
@@ -777,17 +763,10 @@ test.each([
 
 test("rejects manifest edges onto the SDK and the samples", () => {
 	const root = publishedSdkFixture();
-	write(
-		root,
-		"apps/website/package.json",
-		JSON.stringify({
-			name: "@thinkrail/website",
-			dependencies: {
-				"@thinkrail/extension-sdk": "workspace:*",
-				"@thinkrail/example-extension-sample": "workspace:*",
-			},
-		}),
-	);
+	workspaceManifest(root, "apps/website", "@thinkrail/website", [
+		"@thinkrail/extension-sdk",
+		"@thinkrail/example-extension-sample",
+	]);
 	expect(moduleBoundaryViolations(root)).toEqual([
 		"apps/website/package.json: dependencies.@thinkrail/example-extension-sample creates forbidden apps/website -> extension-examples/sample edge",
 		"apps/website/package.json: dependencies.@thinkrail/extension-sdk creates forbidden apps/website -> packages/extension-sdk edge",

@@ -1,9 +1,8 @@
 import { expect, mock, test } from "bun:test";
+import { withGlobals } from "./fakeGlobals";
 import { onThemeSwap } from "./theme";
 
 test("onThemeSwap observes only the completed root theme signal and returns cleanup", () => {
-	const previousDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-	const previousObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
 	const root = {};
 	const observe = mock((_target: unknown, _options: MutationObserverInit) => {});
 	const disconnect = mock(() => {});
@@ -17,15 +16,7 @@ test("onThemeSwap observes only the completed root theme signal and returns clea
 		disconnect = disconnect;
 	}
 
-	try {
-		Object.defineProperty(globalThis, "document", {
-			configurable: true,
-			value: { documentElement: root },
-		});
-		Object.defineProperty(globalThis, "MutationObserver", {
-			configurable: true,
-			value: Observer,
-		});
+	withGlobals({ document: { documentElement: root }, MutationObserver: Observer }, () => {
 		const stop = onThemeSwap(onSwap);
 		expect(observe).toHaveBeenCalledTimes(1);
 		expect(observe).toHaveBeenCalledWith(root, {
@@ -39,10 +30,5 @@ test("onThemeSwap observes only the completed root theme signal and returns clea
 		expect(disconnect).not.toHaveBeenCalled();
 		stop();
 		expect(disconnect).toHaveBeenCalledTimes(1);
-	} finally {
-		if (previousDocument) Object.defineProperty(globalThis, "document", previousDocument);
-		else Reflect.deleteProperty(globalThis, "document");
-		if (previousObserver) Object.defineProperty(globalThis, "MutationObserver", previousObserver);
-		else Reflect.deleteProperty(globalThis, "MutationObserver");
-	}
+	});
 });

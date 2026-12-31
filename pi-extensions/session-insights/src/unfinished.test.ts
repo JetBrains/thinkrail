@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
+import { retryStopped, TranscriptBuilder, tempDir, writeSession } from "../test/builders.ts";
 import { statsOver } from "../test/stats.ts";
 import { buildErrorDetail, buildSessionAnalysis } from "./analysis.ts";
 import { statsScope } from "./crossSession.ts";
@@ -60,26 +60,6 @@ function stopped(id: string, date = 1): TranscriptBuilder {
 	});
 	builder.user("Where are we?");
 	builder.assistant({ text: "All tests pass now." });
-	return builder;
-}
-
-/** A failed test run whose retry was emitted and stopped before it ran: the chain ends in a call without a result. */
-function retryStopped(id: string): TranscriptBuilder {
-	const builder = new TranscriptBuilder({ id, cwd: "/work/a", start: day(2) });
-	builder.user("Run the parser tests");
-	builder.assistant({
-		toolCalls: [{ id: "b1", name: "bash", arguments: { command: "bun test parser" } }],
-	});
-	builder.toolResult({
-		toolCallId: "b1",
-		toolName: "bash",
-		isError: true,
-		text: "1 fail\nCommand exited with code 1",
-	});
-	builder.assistant({
-		toolCalls: [{ id: "b2", name: "bash", arguments: { command: "bun test parser --bail" } }],
-		stopReason: "aborted",
-	});
 	return builder;
 }
 
@@ -208,7 +188,7 @@ describe("a call without a recorded result never ran", () => {
 	});
 
 	test("a recovery chain that ends in a call without a result is unfinished, never recovered", async () => {
-		const { store, file, trace } = await loaded("chain", retryStopped("retry-stopped"));
+		const { store, file, trace } = await loaded("chain", retryStopped("retry-stopped", day(2)));
 		const friction = analyseFriction(trace);
 		const chains = friction.chains.filter((chain) => chain.kind === "tool");
 		expect(chains).toHaveLength(1);
@@ -247,7 +227,7 @@ describe("a call without a recorded result never ran", () => {
 
 	test("/insights reports the chain as unfinished", async () => {
 		const agentDir = join(root, "agent");
-		const builder = retryStopped("019f0000-0000-7000-8000-0000000000aa");
+		const builder = retryStopped("019f0000-0000-7000-8000-0000000000aa", day(2));
 		writeSession(join(agentDir, "sessions"), "--work-a--", builder);
 		const parsed = parseInsightsArgs("--session 019f0000-0000-7000-8000-0000000000aa");
 		if (!parsed.ok) throw new Error(parsed.message);

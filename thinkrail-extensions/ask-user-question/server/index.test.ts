@@ -76,6 +76,10 @@ function compose(
 	return { tool, factories, handlers };
 }
 
+function ask(respond: Parameters<typeof compose>[0]) {
+	return compose(respond).tool.execute("tc", args, undefined, undefined, {});
+}
+
 const text = (result: { content: { text: string }[] }) =>
 	result.content.map((block) => block.text).join("");
 
@@ -109,13 +113,7 @@ describe("the ask-user-question server half", () => {
 	});
 
 	test("the package's deferral ack is the host's pending marker", async () => {
-		const deferred = await compose(async () => ({ kind: "deferred" })).tool.execute(
-			"tc",
-			args,
-			undefined,
-			undefined,
-			{},
-		);
+		const deferred = await ask(async () => ({ kind: "deferred" }));
 		expect(deferred.details).toEqual({ kind: "ack" });
 	});
 
@@ -154,46 +152,22 @@ describe("the ask-user-question server half", () => {
 	});
 
 	test("a deferral is the canonical ack that ends the turn; abandonment reports the stop", async () => {
-		const deferred = await compose(async () => ({ kind: "deferred" })).tool.execute(
-			"tc",
-			args,
-			undefined,
-			undefined,
-			{},
-		);
+		const deferred = await ask(async () => ({ kind: "deferred" }));
 		expect(text(deferred)).toBe(ASK_ACK_TEXT);
 		expect(isAckDetails(deferred.details)).toBe(true);
 		expect(deferred.terminate).toBe(true);
-		const abandoned = await compose(async () => ({ kind: "abandoned" })).tool.execute(
-			"tc",
-			args,
-			undefined,
-			undefined,
-			{},
-		);
+		const abandoned = await ask(async () => ({ kind: "abandoned" }));
 		expect(text(abandoned)).toBe(ASK_STOPPED_ERROR);
 		expect(abandoned.terminate).toBe(true);
 	});
 
 	test("a malformed response or a refused wait fails the call", async () => {
-		await expect(
-			compose(async () => ({ kind: "response", value: { kind: "ack" } })).tool.execute(
-				"tc",
-				args,
-				undefined,
-				undefined,
-				{},
-			),
-		).rejects.toThrow("Malformed ask_user_question response");
-		await expect(
-			compose(() => Promise.reject(new Error(ASK_STOPPED_ERROR))).tool.execute(
-				"tc",
-				args,
-				undefined,
-				undefined,
-				{},
-			),
-		).rejects.toThrow(ASK_STOPPED_ERROR);
+		await expect(ask(async () => ({ kind: "response", value: { kind: "ack" } }))).rejects.toThrow(
+			"Malformed ask_user_question response",
+		);
+		await expect(ask(() => Promise.reject(new Error(ASK_STOPPED_ERROR)))).rejects.toThrow(
+			ASK_STOPPED_ERROR,
+		);
 	});
 
 	test("declares the rich-preview setting, on by default", () => {
