@@ -139,6 +139,7 @@ try {
 			"--format=esm",
 			"--sourcemap",
 			`--target=${target ?? "bun"}`,
+			...runtimeSources.externalModules.map((module) => `--external=${module}`),
 			...windowsMetadataFlags(target),
 			entryPath,
 			"--outfile",

@@ -42,7 +42,10 @@ e2e).
   (the OAuth flows + the Bedrock module) that pi otherwise reaches through binary-hostile
   variable-specifier dynamic imports (see the agent SPEC). Build-only
   **`@thinkrail/server/build-support`** is the single manifest of bundled extension entries, skill roots,
-  per-platform `bun-pty` libraries, and trash helpers consumed by both launcher packagers. Artifact
+  per-platform `bun-pty` libraries, trash helpers, and modules left out of the bundle (`externalModules`), consumed by both launcher packagers.
+  `externalModules` are the parts of `mermaid` that only draw: the layout engines and `katex`. The host only parses, and mermaid imports them
+  lazily while drawing, so the host never runs those imports. `bundledMermaid.test.ts` fails when a mermaid upgrade
+  renames one or starts to need it for parsing. Artifact
   fixture/assertion runners live in [[module-artifact-tests]], not in this library. The package also exposes the
   **`@thinkrail/server/agent` subpath export** (the `agent` barrel): the
   server-side session surface for the **headless workflow-test harness** (`e2e/workflows/`), which
