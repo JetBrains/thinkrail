@@ -1,4 +1,4 @@
-export { type AgentFeedback, sendAgentFeedback } from "./agentFeedback";
+export { sendAgentFeedback } from "./agentFeedback";
 export type { ErrorSource } from "./errors";
 export type {
 	AcquisitionCampaignProperties,

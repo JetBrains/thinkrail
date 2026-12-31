@@ -33,11 +33,12 @@ and process-boot logic lives in `packages/server`.
 
 ## Interface
 
-`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update` or `uninstall` positional
+`bin` = `./src/index.ts` (bun runs the TS source directly). A leading `update`, `uninstall` or `feedback` positional
 is a **subcommand** (`thinkrail update [--channel stable|nightly]
 [--version X.Y.Z|X.Y.Z-nightly.N|latest]`,
-`thinkrail uninstall [--remove-data|--keep-data] [-y]`) intercepted before the launch flags — see
-*Self-update* / *Uninstall* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
+`thinkrail uninstall [--remove-data|--keep-data] [-y]`,
+`thinkrail feedback <message>`) intercepted before the launch flags — see
+*Self-update* / *Uninstall* / *Feedback* below. The set lives in `args.ts` (`parseSubcommand`) because the compiled
 entry needs it too: a subcommand never boots the host, so it must not pay for (or, in `uninstall`'s case,
 re-create) the staged asset cache. Otherwise the launch args: `--port` (stable default 24242,
 scans upward to the next free port on collision), `--host` (default `localhost`), `--no-open`,
@@ -68,7 +69,7 @@ guidance for older clients/hosts or a failed run. The action invokes this same i
 update subcommand asynchronously; the browser cannot select a command, path, channel, version, or URL. Bounded
 running/succeeded/failed state converges every client, and success requires the user to restart the unsupervised
 host manually rather than aborting active work. Discovery and execution remain absent from
-`update`/`uninstall`/help/version exits and all source/dev launches.
+`update`/`uninstall`/`feedback`/help/version exits and all source/dev launches.
 
 ## Self-update (`thinkrail update`)
 
@@ -201,9 +202,10 @@ extensions** (which the server path-loads out of `node_modules` in dev — impos
 and `trash`'s **native helper sidecars** (which macOS/Windows must execute from real filesystem paths):
 
 - `scripts/build-binary.ts` consumes `@thinkrail/server/build-support`, writes three **transient** generated modules, runs
-  `bun build --compile --no-compile-autoload-bunfig --bytecode --format=esm --sourcemap --target=<host|--target>` on
+  `bun build --compile --no-compile-autoload-bunfig --no-compile-autoload-dotenv --bytecode --format=esm --sourcemap --target=<host|--target>` on
   `src/compiled-entry.ts`, then deletes them (so the artifact cannot execute a project-local
-  `bunfig.toml` preload before ThinkRail boots, and the working tree + `tsc` stay clean); each generated
+  `bunfig.toml` preload before ThinkRail boots, nor take settings from a project's `.env`, which could
+  redirect feedback or move its data dir, and the working tree + `tsc` stay clean); each generated
   module has a committed `.d.ts` type contract `tsc` resolves against
   when the `.ts` is absent:
   - `src/web-assets.generated.ts` — enumerates `apps/web/dist`: a Bun file-attribute import per asset +

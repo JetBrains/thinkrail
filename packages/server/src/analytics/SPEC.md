@@ -15,11 +15,11 @@ PostHog EU. The module owns the closed event vocabulary, catalog bucketing, inst
 exception sanitization, delivery, consent gates and bounded shutdown. Host alone observes feature outcomes and captures events; feature
 modules remain analytics-free. Sibling dependency edges belong to [[module-server]].
 
-- **Public surface:** agent feedback (`sendAgentFeedback`, `AgentFeedback`), initialization, basic capture, consent-scoped additional capture, the survey endpoint
+- **Public surface:** agent feedback (`sendAgentFeedback`), initialization, basic capture, consent-scoped additional capture, the survey endpoint
   and response capture (`surveyEndpoint`, `SurveyEndpoint`, `captureSurveyResponse`), additional-data
   enablement, error reports (`reportError`, `reportFatalError`, `reportClientError`, `ErrorReport`, `ErrorSource`),
   shutdown/test reset, event types, bucket helpers and `BuildKind`.
-- **Allowed deps:** persistence, log, contracts types and `EXTENSION_ASSETS_ROUTE`, pi-ai's built-in catalog, Node, and `posthog-node`
+- **Allowed deps:** persistence, log, contracts types, `EXTENSION_ASSETS_ROUTE` and `SURVEY_OPEN_TEXT_LIMIT`, pi-ai's built-in catalog, Node, and `posthog-node`
   inside the sink only (`errors.ts` is SDK-free; the sink adapts it into `before_send`).
 - **Forbidden:** importing host/feature siblings; being imported outside host; exposing the installation
   UUID on the wire; copying rich feature payloads into telemetry except the survey response and agent feedback documented

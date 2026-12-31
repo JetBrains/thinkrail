@@ -8,7 +8,7 @@ export function setFeedbackCommand(next: string | null): void {
 	command = next;
 }
 
-export function feedbackRule(feedbackCommand: string): string {
+function feedbackRule(feedbackCommand: string): string {
 	return [
 		"When ThinkRail itself (its tools, skills or app) fails, confuses you or lacks something the task needs, or the user has feedback about it, offer to report it to the ThinkRail team. Show the exact text, and once the user approves it, send it:",
 		"```bash",
