@@ -403,7 +403,10 @@ re-opened transcripts provider-valid.
     result: pi's value for programmatic callers (bash puts up to 1 MiB of raw output there), never
     persisted and never rendered, so forwarding it would only grow every live frame and the browser
     store. `entry_appended` is projected to `{ entryType }` only: extension and pi-internal entry payloads
-    never cross the wire. **Image bytes never cross it either.** Every image is projected to a reference
+    never cross the wire. One exception: a displayed extension notice (`isExtensionNoticeMessage`) that an
+    extension commits from `turn_end` or `agent_before_settle` leaves as a `message_end` without its
+    `details`, because pi announces it only as an appended entry. Pi emits no `entry_appended` for a
+    custom message it announces by `message_end`, so a notice never crosses twice. **Image bytes never cross it either.** Every image is projected to a reference
     through `images.projectImages(…, sessionId)` ([[submodule-server-images]]) at each of agent's wire seams:
     - `projectSessionEvent`, which covers every event, `turn_end.toolResults` and `agent_end.messages`;
     - `getSessionMessages`;
@@ -1075,8 +1078,8 @@ re-opened transcripts provider-valid.
     host also hints: for a user-started run with a budgeted section, the prompt is searched against the
     catalog and up to 3 **unlisted** skills matched distinctively — a matched term in at most 5% of the
     catalog that is in the skill's name, or two such terms — come back as `before_agent_start`'s
-    `message`, a persisted `thinkrail/skill-hint` custom message (`display: false`; the web ignores
-    unknown custom types) whose `details.skills` names them. It lands in the history tail after the
+    `message`, a persisted `thinkrail/skill-hint` custom message (`display: false`, so the web
+    ignores it) whose `details.skills` names them. It lands in the history tail after the
     user turn, so the cached prefix is untouched. A skill is not hinted again while an earlier hint
     naming it is still in pi's compaction-aware context (`buildContextEntries`), so the rule survives a
     reload or restart and lapses only once compaction summarizes that hint away. A `/skill:` prompt

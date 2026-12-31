@@ -1397,4 +1397,15 @@ test("a manual compaction waits for the agent and for a compaction already runni
 			"s1",
 		),
 	).toBe("compacting");
+	expect(
+		selectCompactionBlocker(
+			state({
+				turns: [
+					{ kind: "compaction", id: "c1", status: "running" },
+					{ kind: "system", id: "n1", text: "Heads up", label: "ext" },
+				],
+			}),
+			"s1",
+		),
+	).toBe("compacting");
 });

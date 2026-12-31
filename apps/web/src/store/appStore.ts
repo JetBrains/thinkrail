@@ -62,6 +62,7 @@ import {
 	isChatHandoffMessage,
 	isContinueInWorkspaceRequestMessage,
 	isControlMessage,
+	isExtensionNoticeMessage,
 	isLineWidth,
 	isLocalePreference,
 	isProjectsFolder,
@@ -102,6 +103,7 @@ import {
 	defaultTerminalTitle,
 	isPreviewCompatibleTabKind,
 	type LayoutAttention,
+	lastNonNoticeTurn,
 	layoutResourceIdentity,
 	matchesSkillInvocationCommand,
 	nullProto,
@@ -878,7 +880,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 				const message = event.message;
 				const text = userText(message.content);
 				if (isControlMessage(text)) return rt;
-				const last = rt.turns[rt.turns.length - 1];
+				const last = lastNonNoticeTurn(rt.turns);
 				if (last?.kind === "user") {
 					const optimisticText = userText(last.message.content);
 					const invocation = parseSkillInvocation(text);
@@ -888,7 +890,7 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					) {
 						return {
 							...rt,
-							turns: [...rt.turns.slice(0, -1), { ...last, message }],
+							turns: [...rt.turns.filter((turn) => turn !== last), { ...last, message }],
 						};
 					}
 				}
@@ -996,6 +998,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							id: randomUuid(),
 							details: event.message.details,
 							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isExtensionNoticeMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "system",
+							id: randomUuid(),
+							text: customMessageText(event.message.content),
+							label: event.message.customType,
 						},
 					],
 				};

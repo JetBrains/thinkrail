@@ -185,6 +185,13 @@ describe("system and failure notices", () => {
 		expect(renderRow({ kind: "system", id: "n", text: "Just so you know" }, false)).toContain(
 			"Just so you know",
 		);
+		const custom = renderRow(
+			{ kind: "system", id: "c", text: "<b>Hi</b>", label: "my-ext" },
+			false,
+		);
+		expect(custom).toContain(">my-ext<");
+		expect(custom).toContain("&lt;b&gt;Hi&lt;/b&gt;");
+		expect(custom).not.toContain("overflow-y-auto");
 		expect(footerText({ outcome: "done", elapsedMs: 3_000 })).toBe("Done in 3s");
 		await applyLocale("de", {
 			de: {

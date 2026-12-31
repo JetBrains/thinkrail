@@ -15,7 +15,7 @@ import {
 	type WorkspaceArtifactsSnapshot,
 } from "@thinkrail/contracts";
 import { strArg } from "@thinkrail/extension-api/web";
-import { projectRelativePath } from "../lib";
+import { isNoticeTurn, projectRelativePath } from "../lib";
 import type { ArtifactsRoundFilter } from "../store";
 import { type AssistantFailure, assistantFailure } from "./assistantFailure";
 import type { ChatMessageOrder } from "./chatPreferences";
@@ -51,7 +51,7 @@ export type ActivityStep = RoutineToolStep | ThinkingStep;
 
 export type ChatRow =
 	| { kind: "user"; id: string; message: WireUserMessage; attachmentNames?: string[] }
-	| { kind: "system"; id: string; text: string }
+	| { kind: "system"; id: string; text: string; label?: string }
 	| {
 			kind: "error";
 			id: string;
@@ -298,9 +298,11 @@ export function deriveRows(
 		run = [];
 	};
 
+	let latest: ChatTurn | undefined;
 	for (let i = 0; i < turns.length; i++) {
 		const turn = turns[i];
 		if (!turn) continue;
+		if (!isNoticeTurn(turn)) latest = turn;
 		if (turn.kind === "assistant") {
 			const { message } = turn;
 			const dead = !assistantToolCallsAreExecutable(message.stopReason);
@@ -358,7 +360,13 @@ export function deriveRows(
 					});
 					break;
 				case "system":
-					if (turn.text !== undefined) rows.push({ kind: "system", id: turn.id, text: turn.text });
+					if (turn.text !== undefined)
+						rows.push({
+							kind: "system",
+							id: turn.id,
+							text: turn.text,
+							...(turn.label ? { label: turn.label } : {}),
+						});
 					break;
 				case "error":
 					rows.push({
@@ -405,8 +413,7 @@ export function deriveRows(
 			}
 		}
 		const next = turns[i + 1];
-		const roundEnded = !opensRound(turn) && (next ? opensRound(next) : !isStreaming);
-		if (roundEnded) {
+		if (latest && !opensRound(latest) && (next ? opensRound(next) : !isStreaming)) {
 			flushRun();
 			const data = turnDivider(
 				turns,
@@ -418,7 +425,7 @@ export function deriveRows(
 				toolResults,
 				registry,
 			);
-			if (data) rows.push({ kind: "divider", id: `${turn.id}:divider`, data });
+			if (data) rows.push({ kind: "divider", id: `${latest.id}:divider`, data });
 		}
 	}
 	flushRun(isStreaming);

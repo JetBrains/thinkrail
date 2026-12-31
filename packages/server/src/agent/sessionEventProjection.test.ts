@@ -1,5 +1,19 @@
 import { expect, test } from "bun:test";
-import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { createFauxCore, fauxAssistantMessage } from "@earendil-works/pi-ai/providers/faux";
+import {
+	type AgentSessionEvent,
+	createAgentSession,
+	DefaultResourceLoader,
+	type ExtensionFactory,
+	ModelRuntime,
+	SessionManager,
+	SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import type { PiEvent } from "@thinkrail/contracts";
 import { projectSessionEvent } from "./sessionEventProjection";
 
 test("compaction_end serializes only the versioned token-count allowlist", () => {
@@ -118,6 +132,116 @@ test("entry_appended carries only the appended entry's type", () => {
 		"session-1",
 	);
 	expect(projected).toEqual({ type: "entry_appended", entryType: "custom" });
+});
+
+test("only a displayed extension notice leaves an appended entry, as a message without its details", () => {
+	const project = (customType: string, display: boolean) =>
+		projectSessionEvent(
+			{
+				type: "entry_appended",
+				entry: {
+					type: "custom_message",
+					id: "entry-1",
+					parentId: null,
+					timestamp: "2026-10-24T00:00:00.000Z",
+					customType,
+					content: "checks passed",
+					display,
+					details: { secret: "not-for-the-wire" },
+				},
+			},
+			null,
+			"session-1",
+		);
+	expect(project("my-ext", true)).toEqual({
+		type: "message_end",
+		message: {
+			role: "custom",
+			customType: "my-ext",
+			content: "checks passed",
+			display: true,
+			timestamp: Date.parse("2026-10-24T00:00:00.000Z"),
+		},
+	});
+	const hidden: PiEvent = { type: "entry_appended", entryType: "custom_message" };
+	expect(project("my-ext", false)).toEqual(hidden);
+	expect(project("todo-review-fix", true)).toEqual(hidden);
+});
+
+test("pi announces each notice once, whether an extension sends it or commits it at a boundary", async () => {
+	const cwd = mkdtempSync(join(tmpdir(), "thinkrail-notices-"));
+	const notice = (customType: string) => ({ customType, content: customType, display: true });
+	const extension: ExtensionFactory = (pi) => {
+		let turns = 0;
+		let settling = false;
+		pi.on("turn_end", () => {
+			if (turns++ > 0) return;
+			pi.sendMessage(notice("sent"), { triggerTurn: false });
+			return { entries: [{ type: "custom_message", ...notice("turn-end") }], continue: true };
+		});
+		pi.on("agent_before_settle", () => {
+			if (settling) return;
+			settling = true;
+			return { entries: [{ type: "custom_message", ...notice("before-settle") }] };
+		});
+	};
+	const model = {
+		id: "notices",
+		name: "Notices",
+		reasoning: false,
+		input: ["text" as const],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 200_000,
+		maxTokens: 100,
+	};
+	const faux = createFauxCore({ provider: "notices", api: "notices", models: [model] });
+	faux.setResponses([fauxAssistantMessage("first"), fauxAssistantMessage("second")]);
+	const modelRuntime = await ModelRuntime.create({
+		credentials: new InMemoryCredentialStore(),
+		modelsPath: null,
+		allowModelNetwork: false,
+	});
+	modelRuntime.registerProvider("notices", {
+		api: faux.api,
+		baseUrl: "http://faux.local",
+		apiKey: "faux",
+		streamSimple: faux.streamSimple,
+		models: [{ ...model, api: faux.api }],
+	});
+	const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
+	const resourceLoader = new DefaultResourceLoader({
+		cwd,
+		agentDir: cwd,
+		settingsManager,
+		extensionFactories: [extension],
+	});
+	await resourceLoader.reload();
+	const { session } = await createAgentSession({
+		cwd,
+		agentDir: cwd,
+		model: faux.getModel(),
+		modelRuntime,
+		settingsManager,
+		resourceLoader,
+		sessionManager: SessionManager.inMemory(cwd),
+	});
+	const announced: string[] = [];
+	session.subscribe((event) => {
+		const projected = projectSessionEvent(event, null, session.sessionId);
+		if (projected.type === "message_end" && projected.message.role === "custom")
+			announced.push(projected.message.customType);
+	});
+	try {
+		await session.prompt("go");
+		const persisted = session.sessionManager
+			.getBranch()
+			.flatMap((entry) => (entry.type === "custom_message" ? [entry.customType] : []));
+		expect(persisted.toSorted()).toEqual(["before-settle", "sent", "turn-end"]);
+		expect(announced).toEqual(persisted);
+	} finally {
+		session.dispose();
+		rmSync(cwd, { recursive: true, force: true });
+	}
 });
 
 test("every image an event carries leaves as a reference, while pi's own objects keep their bytes", () => {

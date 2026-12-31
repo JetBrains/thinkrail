@@ -3,6 +3,7 @@ import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
+import { lastNonNoticeTurn } from "../lib";
 import { LEVEL_LABEL } from "./modelPicker";
 import type { TurnDividerData } from "./rows";
 import { contextPart, formatElapsed } from "./SessionStatsBar";
@@ -37,7 +38,7 @@ export function streamStatus(
 	toolResults: Readonly<Record<string, ToolResultState>> = {},
 ): StreamStatus {
 	if (awaiting) return { phase: "awaiting" };
-	const lastTurn = turns.at(-1);
+	const lastTurn = lastNonNoticeTurn(turns);
 	if (lastTurn?.kind === "compaction" && lastTurn.status === "running")
 		return { phase: "compacting" };
 	if (lastTurn?.kind === "retry") {

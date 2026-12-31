@@ -472,7 +472,8 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
     `WireCustomMessage.customType` itself stays
     `string` — the namespace is open (any pi extension can mint custom messages and they all cross the
     wire), so strictness lives at the producer + the guard, which validates the details *shape* (wire
-    data is untrusted — another process, possibly another protocol version). The first interactive tool
+    data is untrusted — another process, possibly another protocol version). **`isExtensionNoticeMessage`**
+    matches a displayed message of a type no guard here owns, which the chat shows as a plain notice. The first interactive tool
     is the ask-user-question extension's ([[module-ext-ask-user-question]]), answered through the host's
     mailbox (server `agent/toolResponses` — see its SPEC for the design rationale); the chat renders the
     card **inline** and replies via `session.respondToTool` (correlated by the tool call id; the value is
@@ -875,7 +876,7 @@ Settings row against an older host. **`AppConfig.repeatHints`** (default `false`
   present `thinkingLevel` as one of pi's closed levels, never just "an object is present" (PR #303 review finding). That validator is the one home for the
   shape check — the web's Agent-card reader
   narrows through it too — plus **`customMessageText`** — the one text extraction over
-  `WireCustomMessage.content` (string | blocks), shared by the web's event reducer and hydration so the
+  `WireCustomMessage.content` (string | blocks; a malformed block reads as empty), shared by the web's event reducer and hydration so the
   background result row's report text derives once.
   **history-search read DTOs** — **`HistoryScope`** (the overlay's cycle: this chat → workspace →
   project → everywhere); **`PromptHit`** (a recalled prompt; carries optional `messageIndex` +
@@ -1813,7 +1814,8 @@ so an already-loaded old client clears retired markers after reconnect. No activ
   Node-only carries *what* it mirrors, never *which pi version it was last checked against*: those
   markers had to be hand-edited across several files on every bump and nothing verified them. A
   UI-relevant lifecycle member must be explicit here (especially the host-enriched `agent_settled`, and
-  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats);
+  `entry_appended`, which the host projects to `{ entryType }` so the UI can refresh stats, or to a
+  `message_end` for an extension notice);
   UI-irrelevant session events may remain unmodelled and ignored. Re-audit a
   mirror when a bump's changelog touches it, not because a comment names a version.
 - **Type-only, from the package roots, always** (type-only imports are erased by

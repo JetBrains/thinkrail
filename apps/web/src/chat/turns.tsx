@@ -102,7 +102,7 @@ function ChatTurnViewImpl({
 				/>
 			);
 		case "system":
-			return <SystemTurn text={row.text} />;
+			return <SystemTurn text={row.text} label={row.label} />;
 		case "error":
 			return (
 				<ErrorTurn
@@ -649,14 +649,21 @@ function ToolRow({
 	);
 }
 
-function SystemTurn({ text }: { text: string }) {
+function SystemTurn({ text, label }: { text: string; label?: string | undefined }) {
 	return (
 		<div
 			data-testid="chat-message"
 			data-role="system"
 			className="text-center text-text-muted tr-text-metadata"
 		>
-			{text}
+			{label ? <div className="break-words text-text-subtle">{label}</div> : null}
+			<div
+				className={cn(
+					label && "mx-auto w-fit max-w-full whitespace-pre-wrap break-words text-left",
+				)}
+			>
+				{text}
+			</div>
 		</div>
 	);
 }

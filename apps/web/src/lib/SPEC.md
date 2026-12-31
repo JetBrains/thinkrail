@@ -146,7 +146,7 @@ not this module; the theme-aware highlighter remains app-local.
   `pathWithinRoot` (the same canonical containment as a predicate: an absolute path's root-relative form,
   `""` for the root itself, `null` outside it or for a relative input, so `..` can never borrow a root),
   `joinWorkspacePath`,
-  `shallowEqualArrays`, `userText`, `firstNonBlankLine` (first trimmed non-empty line, `undefined` when
+  `shallowEqualArrays`, `userText`, `isNoticeTurn` / `lastNonNoticeTurn` (which transcript turns are extension notices, by shape, so `store` and `chat` share the rule without `lib` importing chat types), `firstNonBlankLine` (first trimmed non-empty line, `undefined` when
   the text is blank — shared by chat's thinking-heading extraction and history prompt rows), `isShellInert` (a value made only of characters that stay literal in POSIX, PowerShell,
   and cmd, so it may be interpolated into a command a human copies and runs), `parseSkillInvocation`, `matchesSkillInvocationCommand`,
   `relativeTime`, `compactAge`, the render-time default names `chatName` / `terminalName` (+ the

@@ -34,6 +34,12 @@ describe("insertRoundCloser", () => {
 		expect(ids([command("wake", "stopped", "wake")])).toEqual(["wake", "closer"]);
 		expect(ids([command("legacy-stop", "stopped")])).toEqual(["closer", "legacy-stop"]);
 		expect(ids([command("legacy-done", "completed")])).toEqual(["legacy-done", "closer"]);
+
+		const notice: ChatTurn = { kind: "system", id: "notice", text: "saved", label: "my-ext" };
+		const stopped = command("stopped", "stopped");
+		expect(ids([stopped, notice])).toEqual(["closer", "stopped", "notice"]);
+		expect(ids([notice, stopped])).toEqual(["notice", "closer", "stopped"]);
+		expect(ids([notice])).toEqual(["notice", "closer"]);
 	});
 });
 

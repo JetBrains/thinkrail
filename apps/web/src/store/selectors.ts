@@ -59,6 +59,7 @@ import {
 	isAbsolutePath,
 	isMcpActiveState,
 	type LayoutAttention,
+	lastNonNoticeTurn,
 	layoutResourceIdentity,
 	mcpNeedsAction,
 	normalizePath,
@@ -1663,7 +1664,7 @@ export function selectCompactionBlocker(
 ): "missing" | "compacting" | "working" | null {
 	const runtime = state.sessions[sessionId];
 	if (!runtime) return "missing";
-	const last = runtime.turns.at(-1);
+	const last = lastNonNoticeTurn(runtime.turns);
 	if (last?.kind === "compaction" && last.status === "running") return "compacting";
 	if (runtime.isStreaming || (runtime.hostState && isSessionWorking(runtime.hostState)))
 		return "working";

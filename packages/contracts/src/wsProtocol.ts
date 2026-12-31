@@ -882,12 +882,30 @@ export function opensChatRound(message: unknown): boolean {
 	);
 }
 
+const TYPED_CUSTOM_MESSAGES: ReadonlySet<string> = new Set([
+	TOOL_RESPONSE_CUSTOM_TYPE,
+	LEGACY_ASK_ANSWERS_CUSTOM_TYPE,
+	SUBAGENT_COMPLETION_CUSTOM_TYPE,
+	BACKGROUND_COMMAND_COMPLETION_CUSTOM_TYPE,
+	TODO_REVIEW_FIX_CUSTOM_TYPE,
+	CONTINUE_IN_WORKSPACE_REQUEST_CUSTOM_TYPE,
+	CHAT_HANDOFF_CUSTOM_TYPE,
+]);
+
+export function isExtensionNoticeMessage(message: unknown): message is WireCustomMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { [K in keyof WireCustomMessage]?: unknown };
+	return (
+		m.role === "custom" &&
+		m.display === true &&
+		typeof m.customType === "string" &&
+		!TYPED_CUSTOM_MESSAGES.has(m.customType) &&
+		(typeof m.content === "string" || Array.isArray(m.content))
+	);
+}
+
 export function customMessageText(content: WireCustomMessage["content"]): string {
-	if (typeof content === "string") return content;
-	return content
-		.filter((c): c is Extract<typeof c, { type: "text" }> => c.type === "text")
-		.map((c) => c.text)
-		.join("");
+	return plainText(content);
 }
 
 export type ClientErrorKind = "render" | "window" | "rejection";
