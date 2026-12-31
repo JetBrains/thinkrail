@@ -1,7 +1,6 @@
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import type { ToolResponsePendingDetails } from "@thinkrail/contracts";
 import type { AskUserQuestionArgs } from "@thinkrail/pi-ask-user-question/core";
 import {
 	enterDefaultWorkspace,
@@ -10,7 +9,9 @@ import {
 	openPersistedChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { seedQuestionnaire } from "./fixtures/ask";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { openPlanPage } from "./fixtures/plan";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_800_000_000;
@@ -31,30 +32,7 @@ test("a pending ask surfaces on the rail as waiting_question glance, not paused"
 			},
 		],
 	} satisfies AskUserQuestionArgs;
-	const ack: ToolResponsePendingDetails = { kind: "ack" };
-	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: "rail glance on pending ask",
-		messages: [
-			{ role: "user", text: "Ping.", timestamp: BASE_TS },
-			{
-				role: "assistant",
-				content: [
-					{ type: "toolCall", id: "ask-rail", name: "ask_user_question", arguments: askArgs },
-				],
-				stopReason: "toolUse",
-				timestamp: BASE_TS + 1000,
-			},
-			{
-				role: "toolResult",
-				toolCallId: "ask-rail",
-				toolName: "ask_user_question",
-				content: [{ type: "text", text: "awaiting" }],
-				details: ack,
-				isError: false,
-				timestamp: BASE_TS + 2000,
-			},
-		],
-	});
+	const session = seedQuestionnaire("rail glance on pending ask", "ask-rail", askArgs, BASE_TS);
 	try {
 		await enterDefaultWorkspace(page);
 		await hideAuxiliaryWorkbench(page);
@@ -82,36 +60,12 @@ test("a pending ask_user_question is answerable from the plan page", async ({ pa
 			},
 		],
 	} satisfies AskUserQuestionArgs;
-	const ack: ToolResponsePendingDetails = { kind: "ack" };
-	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: "plan ask question",
-		messages: [
-			{ role: "user", text: "Ask me.", timestamp: BASE_TS },
-			{
-				role: "assistant",
-				content: [{ type: "toolCall", id: "ask-1", name: "ask_user_question", arguments: args }],
-				stopReason: "toolUse",
-				timestamp: BASE_TS + 1000,
-			},
-			{
-				role: "toolResult",
-				toolCallId: "ask-1",
-				toolName: "ask_user_question",
-				content: [{ type: "text", text: "awaiting" }],
-				details: ack,
-				isError: false,
-				timestamp: BASE_TS + 2000,
-			},
-		],
-	});
+	const session = seedQuestionnaire("plan ask question", "ask-1", args, BASE_TS);
 	try {
 		await enterDefaultWorkspace(page);
 		await hideAuxiliaryWorkbench(page);
 		await openPersistedChat(page, "plan ask question");
-		await revealWorkbenchTool(page, "plan");
-		await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-		const pane = page.getByTestId("plan-pane");
-		await expect(pane).toBeVisible();
+		const pane = await openPlanPage(page);
 		const card = pane.getByTestId("plan-ask");
 		await expect(card.getByTestId("ask-question-text")).toHaveText("Which rollout should we use?");
 		await card.getByTestId("ask-option").filter({ hasText: "Green" }).click();
@@ -175,10 +129,7 @@ test("the plan shows the agent's latest message when it isn't asking or on a ste
 		await enterDefaultWorkspace(page);
 		await hideAuxiliaryWorkbench(page);
 		await openPersistedChat(page, "agent activity");
-		await revealWorkbenchTool(page, "plan");
-		await page.getByTestId("plan-rail-pane").getByTestId("todo-open-plan").click();
-		const pane = page.getByTestId("plan-pane");
-		await expect(pane).toBeVisible();
+		const pane = await openPlanPage(page);
 		await expect(pane.getByTestId("plan-agent-message")).toContainText("day_of_visit avalanche");
 	} finally {
 		rmSync(todosPath, { force: true });
@@ -207,30 +158,7 @@ test("a pending question's file preview renders on the plan page and opens in a 
 			},
 		],
 	} satisfies AskUserQuestionArgs;
-	const ack: ToolResponsePendingDetails = { kind: "ack" };
-	const session = seedWorkspaceSession(repo, {
-		name: "plan ask preview",
-		messages: [
-			{ role: "user", text: "Ask me.", timestamp: BASE_TS },
-			{
-				role: "assistant",
-				content: [
-					{ type: "toolCall", id: "ask-plan-preview", name: "ask_user_question", arguments: args },
-				],
-				stopReason: "toolUse",
-				timestamp: BASE_TS + 1000,
-			},
-			{
-				role: "toolResult",
-				toolCallId: "ask-plan-preview",
-				toolName: "ask_user_question",
-				content: [{ type: "text", text: "awaiting" }],
-				details: ack,
-				isError: false,
-				timestamp: BASE_TS + 2000,
-			},
-		],
-	});
+	const session = seedQuestionnaire("plan ask preview", "ask-plan-preview", args, BASE_TS);
 	try {
 		await enterDefaultWorkspace(page);
 		await hideAuxiliaryWorkbench(page);

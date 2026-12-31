@@ -2,7 +2,12 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./fixtures/app";
-import { moveMouseToChatViewport } from "./fixtures/chatScroll";
+import {
+	moveMouseToChatViewport,
+	readChatScrollGeometry,
+	readRowTop,
+	readViewportMiddleRow,
+} from "./fixtures/chatScroll";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import {
@@ -64,20 +69,25 @@ const history = (exchanges: number) =>
 		},
 	]).flat();
 
-test("a following reader's streaming edge stays on the pin line after every layout pass", async ({
-	page,
-}) => {
+async function openStreamingChat(page: Page, title: string, exchanges: number) {
 	const wire = await interceptAppWire(page);
 	await openFixtureProject(page);
-	const title = "stream pin";
 	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
 		name: title,
-		messages: history(2),
+		messages: history(exchanges),
 	});
 	await enterDefaultWorkspace(page);
 	await openPersistedChat(page, title);
 	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
 	await expect(chat).toBeVisible();
+	return { wire, seeded, chat };
+}
+
+test("a following reader's streaming edge stays on the pin line after every layout pass", async ({
+	page,
+}) => {
+	const title = "stream pin";
+	const { wire, seeded, chat } = await openStreamingChat(page, title, 2);
 	await installSampler(page);
 
 	const replay = textStreamReplay(
@@ -112,17 +122,8 @@ test("a following reader's streaming edge stays on the pin line after every layo
 test("a reader who wheels up while the edge is pinned detaches and the text under them stays put", async ({
 	page,
 }) => {
-	const wire = await interceptAppWire(page);
-	await openFixtureProject(page);
 	const title = "stream detach";
-	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: title,
-		messages: history(2),
-	});
-	await enterDefaultWorkspace(page);
-	await openPersistedChat(page, title);
-	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
-	await expect(chat).toBeVisible();
+	const { wire, seeded, chat } = await openStreamingChat(page, title, 2);
 
 	const replay = textStreamReplay(
 		seeded.id,
@@ -131,13 +132,8 @@ test("a reader who wheels up while the edge is pinned detaches and the text unde
 	);
 	const streaming = playStreamReplay(wire(), replay, FRAME_GAP_MS);
 	await expect
-		.poll(() =>
-			chat.evaluate((root) => {
-				const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-				return scroller !== null && scroller.scrollHeight > scroller.clientHeight + 300;
-			}),
-		)
-		.toBe(true);
+		.poll(async () => (await readChatScrollGeometry(chat)).maxScrollTop)
+		.toBeGreaterThan(300);
 	await expect(chat).toHaveAttribute("data-follow-state", "following");
 
 	await moveMouseToChatViewport(page, chat);
@@ -160,32 +156,13 @@ test("a reader who wheels up while the edge is pinned detaches and the text unde
 				requestAnimationFrame(frame);
 			}),
 	);
-	const anchor = await chat.evaluate((root) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		if (!scroller) throw new Error("missing Virtuoso scroller");
-		const viewport = scroller.getBoundingClientRect();
-		const middle = viewport.top + viewport.height / 2;
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find((candidate) => {
-			const rect = candidate.getBoundingClientRect();
-			return rect.top <= middle && rect.bottom >= middle;
-		});
-		const id = row?.getAttribute("data-chat-row-id");
-		if (!row || !id) throw new Error("no chat row intersects the viewport middle");
-		return { id, top: row.getBoundingClientRect().top - viewport.top };
-	});
+	const anchor = await readViewportMiddleRow(chat);
 
 	await streaming;
 	await expect(chat).toContainText(replay.finalTail);
 	await expect(chat).toHaveAttribute("data-streaming", "false");
 	await expect(chat).toHaveAttribute("data-follow-state", "detached");
-	const settledTop = await chat.evaluate((root, rowId) => {
-		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
-		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find(
-			(candidate) => candidate.getAttribute("data-chat-row-id") === rowId,
-		);
-		if (!scroller || !row) throw new Error(`chat row ${rowId} left the rendered transcript`);
-		return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-	}, anchor.id);
+	const settledTop = await readRowTop(chat, anchor.id);
 	expect(Math.abs(settledTop - anchor.top)).toBeLessThanOrEqual(PIN_TOLERANCE_PX);
 });
 
@@ -194,17 +171,8 @@ test("a reader scrolling up through a streaming answer is never pushed back towa
 }) => {
 	const notches = 40;
 	const notchPx = 30;
-	const wire = await interceptAppWire(page);
-	await openFixtureProject(page);
 	const title = "stream upward";
-	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: title,
-		messages: history(20),
-	});
-	await enterDefaultWorkspace(page);
-	await openPersistedChat(page, title);
-	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
-	await expect(chat).toBeVisible();
+	const { wire, seeded, chat } = await openStreamingChat(page, title, 20);
 
 	const replay = textStreamReplay(seeded.id, streamedMarkdown(title, 20_000), BASE_TS + 200_000);
 	const streaming = playStreamReplay(wire(), replay, FRAME_GAP_MS);
@@ -281,17 +249,8 @@ test("a reader scrolling up through a streaming answer is never pushed back towa
 test("a wheel that follows a motionless one moves the reader by its notch, without the pin catching up first", async ({
 	page,
 }) => {
-	const wire = await interceptAppWire(page);
-	await openFixtureProject(page);
 	const title = "stream second wheel";
-	const seeded = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {
-		name: title,
-		messages: history(20),
-	});
-	await enterDefaultWorkspace(page);
-	await openPersistedChat(page, title);
-	const chat = page.getByTestId("chat-scroll").filter({ visible: true });
-	await expect(chat).toBeVisible();
+	const { wire, seeded, chat } = await openStreamingChat(page, title, 20);
 
 	const replay = textStreamReplay(seeded.id, streamedMarkdown(title, 12_000), BASE_TS + 300_000);
 	const streaming = playStreamReplay(wire(), replay, FRAME_GAP_MS);

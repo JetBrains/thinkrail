@@ -1,6 +1,5 @@
 import { realpathSync, rmSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import type { SessionResources, WsClientMessage, WsParams } from "@thinkrail/contracts";
 import {
 	closeSettings,
 	createWorkspaceViaDialog,
@@ -15,6 +14,7 @@ import {
 	waitTerminalReady,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { serveRunningCommand } from "./fixtures/runningCommand";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const overlay = (page: Page) => page.getByTestId("hint-mode");
@@ -289,32 +289,8 @@ test("Shift on a hidden Resources row action's label focuses it, and it stays sh
 	page,
 }) => {
 	const stops: string[] = [];
-	await page.routeWebSocket(/\/ws(\?|$)/, (browser) => {
-		const server = browser.connectToServer();
-		browser.onMessage((message) => {
-			const frame = JSON.parse(message.toString()) as WsClientMessage;
-			if ("method" in frame && frame.method === "session.resources") {
-				const scope = frame.params as WsParams<"session.resources">;
-				const result: SessionResources = {
-					...scope,
-					commands: [
-						{
-							id: "cmd-watch",
-							sessionId: scope.sessionId,
-							name: "watcher",
-							command: "bun run watch",
-							status: "running",
-							startedAt: Date.now() - 60_000,
-						},
-					],
-					subagents: [],
-				};
-				browser.send(JSON.stringify({ id: frame.id, ok: true, result }));
-				return;
-			}
-			if ("method" in frame && frame.method === "backgroundCommand.stop") stops.push(frame.id);
-			server.send(message);
-		});
+	await serveRunningCommand(page, (frame) => {
+		if ("method" in frame && frame.method === "backgroundCommand.stop") stops.push(frame.id);
 	});
 	await openFixtureProject(page);
 	const session = seedWorkspaceSession(realpathSync(E2E_FIXTURE_REPO), {

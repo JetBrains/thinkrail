@@ -11,37 +11,13 @@ import {
 	revealWorkbenchTool,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { type ClientFrame, observeClientFrames, promptTexts } from "./fixtures/clientFrames";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
 const BASE_TS = 1_700_960_000_000;
 const SUGGESTIONS = ["Run the e2e suite", "Open a PR"];
-
-interface ClientFrame {
-	method?: string;
-	params?: { text?: string };
-}
-
-async function observeClientFrames(page: Page, frames: ClientFrame[]): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
-		const server = ws.connectToServer();
-		ws.onMessage((message) => {
-			const raw = typeof message === "string" ? message : message.toString();
-			try {
-				frames.push(JSON.parse(raw) as ClientFrame);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => ws.send(message));
-	});
-}
-
-function promptTexts(frames: ClientFrame[]): string[] {
-	return frames.flatMap((frame) =>
-		frame.method === "session.prompt" && frame.params?.text ? [frame.params.text] : [],
-	);
-}
 
 type SeedMessage = Parameters<typeof seedWorkspaceSession>[1]["messages"][number];
 const ANSWER = "Fixed: the debounce window now outlasts the poll interval.";

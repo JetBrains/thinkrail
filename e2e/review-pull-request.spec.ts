@@ -8,8 +8,8 @@ import {
 } from "./fixtures/app";
 import { gitAs } from "./fixtures/git";
 import { type FakePr, githubOrigin, writeGhScenario } from "./fixtures/github";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
 
 // v133 /skill:reviewing-a-pr's pull-request completion against the fake gh + github-ssh seam (e2e/SPEC.md).
 
@@ -73,22 +73,17 @@ async function openCreateDialog(page: Page) {
 
 const completion = (page: Page) => page.getByTestId("pull-request-completion");
 
-async function forgetPullRequestFilters(baseURL: string | undefined): Promise<void> {
-	if (!baseURL) throw new Error("review spec needs the isolated host URL");
-	const wire = await E2eWire.connect(Number(new URL(baseURL).port));
-	try {
+async function forgetPullRequestFilters(page: Page): Promise<void> {
+	await withWire(page, async (wire) => {
 		const projects = await wire.request("project.list", {});
 		await wire.request("settings.update", {
 			config: { pullRequestFilters: Object.fromEntries(projects.map((p) => [p.id, null])) },
 		});
-	} finally {
-		wire.close();
-	}
+	});
 }
 
 test("Cmd+N offers pull requests after the command, and a pick starts the review from its base", async ({
 	page,
-	baseURL,
 }) => {
 	const startCreates = trackStartCreate(page);
 	await openFixtureProject(page);
@@ -149,9 +144,7 @@ test("Cmd+N offers pull requests after the command, and a pick starts the review
 		await expect(firstMessage).toContainText("reviewing-a-pr");
 		await expect(firstMessage).toContainText(PR_URL(41));
 
-		if (!baseURL) throw new Error("review spec needs the isolated host URL");
-		const wire = await E2eWire.connect(Number(new URL(baseURL).port));
-		try {
+		await withWire(page, async (wire) => {
 			const projects = await wire.request("project.list", {});
 			const project = projects.find((p) => realpathSync(p.path) === realpathSync(E2E_FIXTURE_REPO));
 			if (!project) throw new Error("fixture project is not open");
@@ -159,9 +152,7 @@ test("Cmd+N offers pull requests after the command, and a pick starts the review
 			expect(skills.find((skill) => skill.name === "skill:reviewing-a-pr")).toMatchObject({
 				argumentCompletion: "pull-request",
 			});
-		} finally {
-			wire.close();
-		}
+		});
 	} finally {
 		origin.dispose();
 	}
@@ -169,7 +160,6 @@ test("Cmd+N offers pull requests after the command, and a pick starts the review
 
 test("a filter chosen with the keyboard is remembered for the project's next opening", async ({
 	page,
-	baseURL,
 }) => {
 	await openFixtureProject(page);
 	const origin = githubProject();
@@ -205,12 +195,12 @@ test("a filter chosen with the keyboard is remembered for the project's next ope
 		await page.getByTestId("pull-request-scope-all").click();
 		await expect(completion(page).getByTestId("pull-request-option")).toHaveCount(2);
 	} finally {
-		await forgetPullRequestFilters(baseURL);
+		await forgetPullRequestFilters(page);
 		origin.dispose();
 	}
 });
 
-test("the keyboard reaches the next page and every author", async ({ page, baseURL }, testInfo) => {
+test("the keyboard reaches the next page and every author", async ({ page }, testInfo) => {
 	await openFixtureProject(page);
 	const origin = githubProject(`acme/paged-${testInfo.repeatEachIndex}-${Date.now()}`);
 	try {
@@ -265,14 +255,13 @@ test("the keyboard reaches the next page and every author", async ({ page, baseU
 		await expect(list.getByTestId("pull-request-option")).toHaveCount(1);
 		await expect(dialog.getByTestId("ws-prompt")).toBeFocused();
 	} finally {
-		await forgetPullRequestFilters(baseURL);
+		await forgetPullRequestFilters(page);
 		origin.dispose();
 	}
 });
 
 test("the Author list holds everyone with an open pull request, loaded as needed", async ({
 	page,
-	baseURL,
 }, testInfo) => {
 	await openFixtureProject(page);
 	const origin = githubProject(`acme/authors-${testInfo.repeatEachIndex}-${Date.now()}`);
@@ -312,7 +301,7 @@ test("the Author list holds everyone with an open pull request, loaded as needed
 		await page.getByTestId("pull-request-author-option").first().click();
 		await expect(page.getByTestId("pull-request-scope-all")).toHaveAttribute("data-on", "true");
 	} finally {
-		await forgetPullRequestFilters(baseURL);
+		await forgetPullRequestFilters(page);
 		origin.dispose();
 	}
 });

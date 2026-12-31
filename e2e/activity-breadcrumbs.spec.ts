@@ -1,10 +1,11 @@
-import { appendFileSync, realpathSync, utimesSync } from "node:fs";
+import { realpathSync, utimesSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
 	defaultWorkspaceRow,
 	enterDefaultWorkspace,
 	openFixtureProject,
+	openSettingsSection,
 } from "./fixtures/app";
 import {
 	moveMouseToChatViewport,
@@ -26,30 +27,53 @@ const usage = {
 	cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
 
-function appendMessage(path: string, id: string, parentId: string, message: object): string {
-	appendFileSync(
-		path,
-		`${JSON.stringify({
-			type: "message",
-			id,
-			parentId,
-			timestamp: new Date(BASE_TS).toISOString(),
-			message,
-		})}\n`,
-	);
-	return id;
+function toolResult(
+	toolCallId: string,
+	toolName: string,
+	output: string,
+	timestamp = BASE_TS + 2_000,
+) {
+	return {
+		role: "toolResult" as const,
+		toolCallId,
+		toolName,
+		content: [{ type: "text" as const, text: output }],
+		isError: false,
+		timestamp,
+	};
 }
 
 async function selectMessageOrder(
 	page: Page,
 	order: "oldest-first" | "newest-first",
 ): Promise<void> {
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-chat").click();
+	await openSettingsSection(page, "chat");
 	const option = page.getByTestId(`chat-order-${order}`);
 	await option.click();
 	await expect(option).toHaveAttribute("data-active", "true");
 	await closeSettings(page);
+}
+
+function readOffsetFromScrollerTop(element: Locator): Promise<number> {
+	return element.evaluate((node) => {
+		const scroller = node.closest<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing Virtuoso scroller");
+		return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+	});
+}
+
+async function scrollUntilTrailShows(tool: Locator, trail: Locator): Promise<void> {
+	await expect
+		.poll(async () => {
+			await tool.evaluate((node) => {
+				const scroller = node.closest<HTMLElement>("[data-virtuoso-scroller]");
+				if (!scroller) throw new Error("missing Virtuoso scroller");
+				scroller.scrollTop +=
+					node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 80;
+			});
+			return trail.isVisible();
+		})
+		.toBe(true);
 }
 
 function seedNestedActivityChat(name: string) {
@@ -73,67 +97,56 @@ function seedNestedActivityChat(name: string) {
 				).join(" "),
 				timestamp: BASE_TS + 2_000,
 			},
-		],
-	});
-	const assistantId = `${chat.id}-a1`;
-	appendMessage(chat.path, assistantId, `${chat.id}-m2`, {
-		role: "assistant",
-		content: [
-			{ type: "toolCall", id: "read-prefix", name: "read", arguments: { path: "watch.ts" } },
-			{ type: "thinking", thinking: "I should inspect the coalescer test next." },
-			{ type: "toolCall", id: "read-nested", name: "read", arguments: { path: "watch.test.ts" } },
-			{ type: "thinking", thinking: "The failing case needs a bounded max-wait assertion." },
 			{
-				type: "toolCall",
-				id: "bash-long",
-				name: "bash",
-				arguments: { command: "bun test watch.test.ts" },
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "read-prefix", name: "read", arguments: { path: "watch.ts" } },
+					{ type: "thinking", thinking: "I should inspect the coalescer test next." },
+					{
+						type: "toolCall",
+						id: "read-nested",
+						name: "read",
+						arguments: { path: "watch.test.ts" },
+					},
+					{ type: "thinking", thinking: "The failing case needs a bounded max-wait assertion." },
+					{
+						type: "toolCall",
+						id: "bash-long",
+						name: "bash",
+						arguments: { command: "bun test watch.test.ts" },
+					},
+				],
+				usage,
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 1_000,
 			},
-		],
-		usage,
-		stopReason: "toolUse",
-		timestamp: BASE_TS + 1_000,
-	});
-	let parentId = assistantId;
-	for (const [toolCallId, toolName, output] of [
-		["read-prefix", "read", "watcher source"],
-		[
-			"read-nested",
-			"read",
-			Array.from({ length: 60 }, (_, index) => `coalescer regression line ${index + 1}`).join("\n"),
-		],
-		[
-			"bash-long",
-			"bash",
-			Array.from({ length: 120 }, (_, index) => `passing watcher assertion ${index + 1}`).join(
-				"\n",
+			toolResult("read-prefix", "read", "watcher source"),
+			toolResult(
+				"read-nested",
+				"read",
+				Array.from({ length: 60 }, (_, index) => `coalescer regression line ${index + 1}`).join(
+					"\n",
+				),
 			),
-		],
-	] as const) {
-		parentId = appendMessage(chat.path, `${chat.id}-${toolCallId}`, parentId, {
-			role: "toolResult",
-			toolCallId,
-			toolName,
-			content: [{ type: "text", text: output }],
-			isError: false,
-			timestamp: BASE_TS + 2_000,
-		});
-	}
-	appendMessage(chat.path, `${chat.id}-a2`, parentId, {
-		role: "assistant",
-		content: [
+			toolResult(
+				"bash-long",
+				"bash",
+				Array.from({ length: 120 }, (_, index) => `passing watcher assertion ${index + 1}`).join(
+					"\n",
+				),
+			),
 			{
-				type: "text",
+				role: "assistant",
 				text: Array.from(
 					{ length: 15 },
 					(_, index) =>
 						`The watcher checkpoint ${index + 1} now flushes within the bounded window.`,
 				).join("\n\n"),
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 3_000,
 			},
 		],
-		usage,
-		stopReason: "stop",
-		timestamp: BASE_TS + 3_000,
 	});
 	utimesSync(chat.path, new Date(BASE_TS), new Date(BASE_TS));
 	return chat;
@@ -144,48 +157,41 @@ test("a model-authored Thinking heading stays bounded and appears only while fol
 }) => {
 	await page.setViewportSize({ width: 1280, height: 780 });
 	await openFixtureProject(page);
+	const toolNames = ["get_search_content", "fetch_content", "web_search", "spec_grep", "read"];
 	const chat = seedWorkspaceSession(repoCwd(), {
 		name: "thinking summary",
-		messages: [{ role: "user", text: "Check the formatter output.", timestamp: BASE_TS }],
-	});
-	const assistantId = `${chat.id}-a1`;
-	const toolNames = ["get_search_content", "fetch_content", "web_search", "spec_grep", "read"];
-	appendMessage(chat.path, assistantId, `${chat.id}-m0`, {
-		role: "assistant",
-		content: [
+		messages: [
+			{ role: "user", text: "Check the formatter output.", timestamp: BASE_TS },
 			{
-				type: "thinking",
-				thinking:
-					"**Evaluating formatting process**\n\nI should inspect the formatted file before continuing.",
+				role: "assistant",
+				content: [
+					{
+						type: "thinking",
+						thinking:
+							"**Evaluating formatting process**\n\nI should inspect the formatted file before continuing.",
+					},
+					...toolNames.map((name, index) => ({
+						type: "toolCall" as const,
+						id: `summary-tool-${index}`,
+						name,
+						arguments: {},
+					})),
+				],
+				usage,
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 1_000,
 			},
-			...toolNames.map((name, index) => ({
-				type: "toolCall",
-				id: `summary-tool-${index}`,
-				name,
-				arguments: {},
-			})),
+			...toolNames.map((name, index) =>
+				toolResult(`summary-tool-${index}`, name, "completed", BASE_TS + 2_000 + index),
+			),
+			{
+				role: "assistant",
+				text: "The formatter output is consistent.",
+				usage,
+				stopReason: "stop",
+				timestamp: BASE_TS + 3_000,
+			},
 		],
-		usage,
-		stopReason: "toolUse",
-		timestamp: BASE_TS + 1_000,
-	});
-	let parentId = assistantId;
-	for (const [index, toolName] of toolNames.entries()) {
-		parentId = appendMessage(chat.path, `${chat.id}-summary-tool-${index}`, parentId, {
-			role: "toolResult",
-			toolCallId: `summary-tool-${index}`,
-			toolName,
-			content: [{ type: "text", text: "completed" }],
-			isError: false,
-			timestamp: BASE_TS + 2_000 + index,
-		});
-	}
-	appendMessage(chat.path, `${chat.id}-a2`, parentId, {
-		role: "assistant",
-		content: [{ type: "text", text: "The formatter output is consistent." }],
-		usage,
-		stopReason: "stop",
-		timestamp: BASE_TS + 3_000,
 	});
 	utimesSync(chat.path, new Date(BASE_TS), new Date(BASE_TS));
 
@@ -506,11 +512,7 @@ for (const order of ["oldest-first", "newest-first"] as const) {
 		const trail = page.getByTestId("activity-breadcrumb-trail");
 		await expect(trail).toBeVisible();
 		const parentBreadcrumbHeight = (await trail.boundingBox())?.height ?? 0;
-		const partiallyCoveredOffset = await thinkingToggle.evaluate((element) => {
-			const scroller = element.closest<HTMLElement>("[data-virtuoso-scroller]");
-			if (!scroller) throw new Error("missing Virtuoso scroller");
-			return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-		});
+		const partiallyCoveredOffset = await readOffsetFromScrollerTop(thinkingToggle);
 		expect(partiallyCoveredOffset).toBeGreaterThan(0);
 		expect(partiallyCoveredOffset).toBeLessThan(parentBreadcrumbHeight);
 		await trail
@@ -520,11 +522,7 @@ for (const order of ["oldest-first", "newest-first"] as const) {
 			.click();
 		await expect(thinkingToggle).toHaveAttribute("aria-expanded", "false");
 		await expect(chatScroll).toHaveAttribute("data-scroll-moving", "false");
-		const nestedHeaderOffset = await thinkingToggle.evaluate((element) => {
-			const scroller = element.closest<HTMLElement>("[data-virtuoso-scroller]");
-			if (!scroller) throw new Error("missing Virtuoso scroller");
-			return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-		});
+		const nestedHeaderOffset = await readOffsetFromScrollerTop(thinkingToggle);
 		expect(Math.abs(nestedHeaderOffset - parentBreadcrumbHeight)).toBeLessThanOrEqual(2);
 		await thinkingToggle.evaluate((element: HTMLElement) => element.click());
 		await expect(thinkingToggle).toHaveAttribute("aria-expanded", "true");
@@ -540,11 +538,7 @@ for (const order of ["oldest-first", "newest-first"] as const) {
 			.click();
 		await expect(activityToggle).toHaveAttribute("aria-expanded", "false");
 		await expect(chatScroll).toHaveAttribute("data-scroll-moving", "false");
-		const collapsedHeaderOffset = await activityToggle.evaluate((element) => {
-			const scroller = element.closest<HTMLElement>("[data-virtuoso-scroller]");
-			if (!scroller) throw new Error("missing Virtuoso scroller");
-			return element.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-		});
+		const collapsedHeaderOffset = await readOffsetFromScrollerTop(activityToggle);
 		expect(Math.abs(collapsedHeaderOffset)).toBeLessThanOrEqual(2);
 		await expect(chatScroll).toHaveAttribute("data-follow-state", "detached");
 		await expect(button).toContainText("Latest");
@@ -617,17 +611,7 @@ test("sticky activity breadcrumbs expose the off-screen Activity â†’ Thinking â†
 	await assertFollowingLatest();
 
 	const trail = page.getByTestId("activity-breadcrumb-trail");
-	await expect
-		.poll(async () => {
-			await tool.evaluate((element) => {
-				const scroller = element.closest<HTMLElement>('[data-virtuoso-scroller="true"]');
-				if (!scroller) throw new Error("missing Virtuoso scroller");
-				scroller.scrollTop +=
-					element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 80;
-			});
-			return trail.isVisible();
-		})
-		.toBe(true);
+	await scrollUntilTrailShows(tool, trail);
 	await expect(trail).toBeVisible();
 	await expect(trail.getByTestId("activity-breadcrumb-segment")).toHaveCount(3);
 	await expect(trail.locator('[data-kind="activity"]')).toBeVisible();
@@ -642,50 +626,33 @@ test("sticky activity breadcrumb segments do not overlap when tool metadata is l
 	page,
 }) => {
 	await openFixtureProject(page);
-	const chat = seedWorkspaceSession(repoCwd(), {
-		name: "long breadcrumb overlap",
-		messages: [{ role: "user", text: "Inspect environment and run script.", timestamp: BASE_TS }],
-	});
-	const assistantId = `${chat.id}-a1`;
 	const longCommand =
 		"BW_PASSWORD_FILE=~/ops/mainpasswd.txt python3 - <<'EOF' import os, subprocess, json, pathlib; env = {**os.environ, 'FOO': 'bar_baz_qux_0123456789_abcdefghijklmnopqrstuvwxyz', 'TOKEN': 'long_payload_for_breadcrumb_overflow_reproduction_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz_0123456789_abcdefghijklmnopqrstuvwxyz'}; print(json.dumps(dict(env))) EOF";
-	appendMessage(chat.path, assistantId, `${chat.id}-m0`, {
-		role: "assistant",
-		content: [
-			{ type: "toolCall", id: "read-1", name: "read", arguments: { path: "watch.ts" } },
-			{ type: "thinking", thinking: "Inspecting the environment and script execution." },
-			{ type: "toolCall", id: "read-2", name: "read", arguments: { path: "watch.test.ts" } },
-			{ type: "toolCall", id: "bash-long", name: "bash", arguments: { command: longCommand } },
+	const chat = seedWorkspaceSession(repoCwd(), {
+		name: "long breadcrumb overlap",
+		messages: [
+			{ role: "user", text: "Inspect environment and run script.", timestamp: BASE_TS },
+			{
+				role: "assistant",
+				content: [
+					{ type: "toolCall", id: "read-1", name: "read", arguments: { path: "watch.ts" } },
+					{ type: "thinking", thinking: "Inspecting the environment and script execution." },
+					{ type: "toolCall", id: "read-2", name: "read", arguments: { path: "watch.test.ts" } },
+					{ type: "toolCall", id: "bash-long", name: "bash", arguments: { command: longCommand } },
+				],
+				usage,
+				stopReason: "toolUse",
+				timestamp: BASE_TS + 1_000,
+			},
+			toolResult("read-1", "read", "source"),
+			toolResult("read-2", "read", "test"),
+			toolResult(
+				"bash-long",
+				"bash",
+				Array.from({ length: 120 }, (_, index) => `output line ${index + 1}`).join("\n"),
+			),
+			{ role: "assistant", text: "Done.", usage, stopReason: "stop", timestamp: BASE_TS + 3_000 },
 		],
-		usage,
-		stopReason: "toolUse",
-		timestamp: BASE_TS + 1_000,
-	});
-	let parentId = assistantId;
-	for (const [toolCallId, toolName, output] of [
-		["read-1", "read", "source"],
-		["read-2", "read", "test"],
-		[
-			"bash-long",
-			"bash",
-			Array.from({ length: 120 }, (_, index) => `output line ${index + 1}`).join("\n"),
-		],
-	] as const) {
-		parentId = appendMessage(chat.path, `${chat.id}-${toolCallId}`, parentId, {
-			role: "toolResult",
-			toolCallId,
-			toolName,
-			content: [{ type: "text", text: output }],
-			isError: false,
-			timestamp: BASE_TS + 2_000,
-		});
-	}
-	appendMessage(chat.path, `${chat.id}-a2`, parentId, {
-		role: "assistant",
-		content: [{ type: "text", text: "Done." }],
-		usage,
-		stopReason: "stop",
-		timestamp: BASE_TS + 3_000,
 	});
 	utimesSync(chat.path, new Date(BASE_TS), new Date(BASE_TS));
 
@@ -701,17 +668,7 @@ test("sticky activity breadcrumb segments do not overlap when tool metadata is l
 	await tool.getByTestId("activity-step-toggle").click();
 
 	const trail = page.getByTestId("activity-breadcrumb-trail");
-	await expect
-		.poll(async () => {
-			await tool.evaluate((element) => {
-				const scroller = element.closest<HTMLElement>('[data-virtuoso-scroller="true"]');
-				if (!scroller) throw new Error("missing Virtuoso scroller");
-				scroller.scrollTop +=
-					element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + 80;
-			});
-			return trail.isVisible();
-		})
-		.toBe(true);
+	await scrollUntilTrailShows(tool, trail);
 	await expect(trail.getByTestId("activity-breadcrumb-segment")).toHaveCount(3);
 
 	const geometry = await trail.evaluate((root) => {

@@ -2,14 +2,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, type Page, type Route, test } from "@playwright/test";
-import type { NativeClipboardContent, Workspace } from "@thinkrail/contracts";
+import type { NativeClipboardContent } from "@thinkrail/contracts";
 import {
 	CLIPBOARD_LIMITS,
 	type ClipboardReader,
 	type HelperProcess,
 	readNativeClipboard,
 } from "../apps/desktop/src/nativeClipboard";
-import { createWorkspaceViaDialog, keepComposerFull, openFixtureProject } from "./fixtures/app";
+import { keepComposerFull, openFixtureProject, openWorkspaceChat } from "./fixtures/app";
 import { E2E_DATA_DIR } from "./fixtures/paths";
 import { seedExternalCwdSessions } from "./fixtures/sessions";
 
@@ -26,13 +26,6 @@ const PNG = Buffer.from(
 	"base64",
 );
 const PDF = Buffer.from("%PDF-1.7 attachment fixture\n");
-
-async function openChatComposer(page: Page): Promise<Workspace> {
-	await openFixtureProject(page);
-	const workspace = await createWorkspaceViaDialog(page);
-	await expect(page.getByTestId("chat-input")).toBeVisible();
-	return workspace;
-}
 
 function userMessages(page: Page) {
 	return page.locator('[data-testid="chat-message"][data-role="user"]');
@@ -236,7 +229,7 @@ test("the paperclip attaches an image and a PDF; Send copies only the PDF into t
 	page,
 }) => {
 	await keepComposerFull(page);
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	await input.focus();
 	await page.keyboard.press("Tab");
@@ -280,7 +273,7 @@ test("the chips are one Tab stop between the field and the model picker; arrows 
 	page,
 }) => {
 	await keepComposerFull(page);
-	await openChatComposer(page);
+	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	const picker = page.getByTestId("model-selector");
 	await input.focus();
@@ -322,7 +315,7 @@ test("the chips are one Tab stop between the field and the model picker; arrows 
 test("a file dropped anywhere on the composer attaches, one over 100 MB is refused on its chip, and an emptied drop explains itself", async ({
 	page,
 }) => {
-	await openChatComposer(page);
+	await openWorkspaceChat(page);
 	await page.getByTestId("chat-composer-shell").evaluate((el) => {
 		const dt = new DataTransfer();
 		dt.items.add(new File(["hello"], "notes.md", { type: "text/markdown" }));
@@ -362,7 +355,7 @@ test("a file manager's copy the webview emptied is read natively and copied by t
 	page,
 }) => {
 	const copy = await installSystemClipboard(page);
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const outside = join(E2E_DATA_DIR, "file-manager");
 	mkdirSync(outside, { recursive: true });
 	const source = join(outside, "From Files.pdf");
@@ -406,7 +399,7 @@ test("copied paths paste as text, while a file manager's text-only copy (GNOME's
 }) => {
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
 	const copy = await installSystemClipboard(page);
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const outside = join(E2E_DATA_DIR, "file-manager-text");
 	mkdirSync(outside, { recursive: true });
 	const design = join(outside, "design.pdf");
@@ -566,7 +559,7 @@ test("while Create copies the files, the dialog's chips take no removals or addi
 test("a slow copy holds the draft: text put in meanwhile stays after the send, and only the sent text and chips go", async ({
 	page,
 }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	seedExternalCwdSessions();
 	const uploads = await holdUploads(page);
 	const input = page.getByTestId("chat-input");
@@ -604,7 +597,7 @@ test("a slow copy holds the draft: text put in meanwhile stays after the send, a
 });
 
 test("Esc or × stops a slow copy and leaves the draft as it was", async ({ page }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const uploads = await holdUploads(page);
 	const input = page.getByTestId("chat-input");
 	const uploading = page.getByTestId("composer-files-uploading");
@@ -643,7 +636,7 @@ test("Esc or × stops a slow copy and leaves the draft as it was", async ({ page
 test("after a failed copy the retry skips the files already copied, and the failure names the file", async ({
 	page,
 }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	let failNext = true;
 	await page.route("**/attachments/**", async (route) => {
 		if (failNext && route.request().url().includes("/b.txt")) {
@@ -679,7 +672,7 @@ test("pasted images the desktop could not inline, or the webview cannot decode, 
 	page,
 }) => {
 	const copy = await installSystemClipboard(page);
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const outside = join(E2E_DATA_DIR, "file-manager-images");
 	mkdirSync(outside, { recursive: true });
 	const huge = join(outside, "huge.png");
@@ -716,7 +709,7 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 	page,
 }) => {
 	const answer = await installDeferredClipboard(page);
-	await openChatComposer(page);
+	await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	const pending = page.getByTestId("composer-image-pending");
 	const image = page.getByTestId("composer-image");
@@ -768,7 +761,7 @@ test("a paste the desktop is still reading holds Send, and its late answer lands
 test("@ drills into folders and inserts only the picked path, preserving literal @ signs", async ({
 	page,
 }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const dir = join(workspace.worktreePath, "@docs");
 	mkdirSync(dir);
 	writeFileSync(join(dir, "@plan.md"), "plan");
@@ -784,7 +777,7 @@ test("@ drills into folders and inserts only the picked path, preserving literal
 });
 
 test("@ preserves a picked filename starting with whitespace through send", async ({ page }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	writeFileSync(join(workspace.worktreePath, " plan.md"), "plan");
 	const input = page.getByTestId("chat-input");
 	await input.fill("@");
@@ -797,7 +790,7 @@ test("@ preserves a picked filename starting with whitespace through send", asyn
 test("while a slow copy holds the draft, recall and @-mention keys leave it alone and Esc gives back exactly what was held", async ({
 	page,
 }) => {
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const input = page.getByTestId("chat-input");
 	const uploading = page.getByTestId("composer-files-uploading");
 	const mentions = page.getByTestId("mention-menu");
@@ -858,7 +851,7 @@ test("Esc or × lets go of a pasted file's slow host copy at once; its late answ
 }) => {
 	const copyReply = await holdSocket(page, "attachments.copyLocal", "reply");
 	const copy = await installSystemClipboard(page);
-	const workspace = await openChatComposer(page);
+	const workspace = await openWorkspaceChat(page);
 	const outside = join(E2E_DATA_DIR, "slow-copy");
 	mkdirSync(outside, { recursive: true });
 	const source = join(outside, "slow.pdf");

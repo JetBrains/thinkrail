@@ -73,6 +73,35 @@ export async function moveMouseToChatViewport(page: Page, chatScroll: Locator): 
 	await page.mouse.move(center.x, center.y);
 }
 
+export async function readViewportMiddleRow(
+	chatScroll: Locator,
+): Promise<{ id: string; top: number }> {
+	return chatScroll.evaluate((root) => {
+		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
+		if (!scroller) throw new Error("missing Virtuoso scroller");
+		const viewport = scroller.getBoundingClientRect();
+		const middle = viewport.top + viewport.height / 2;
+		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find((candidate) => {
+			const rect = candidate.getBoundingClientRect();
+			return rect.top <= middle && rect.bottom >= middle;
+		});
+		const id = row?.getAttribute("data-chat-row-id");
+		if (!row || !id) throw new Error("no chat row intersects the viewport middle");
+		return { id, top: row.getBoundingClientRect().top - viewport.top };
+	});
+}
+
+export async function readRowTop(chatScroll: Locator, rowId: string): Promise<number> {
+	return chatScroll.evaluate((root, id) => {
+		const scroller = root.querySelector<HTMLElement>("[data-virtuoso-scroller]");
+		const row = [...root.querySelectorAll<HTMLElement>("[data-chat-row-id]")].find(
+			(candidate) => candidate.getAttribute("data-chat-row-id") === id,
+		);
+		if (!scroller || !row) throw new Error(`chat row ${id} left the rendered transcript`);
+		return row.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+	}, rowId);
+}
+
 export async function readChatViewportIntersection(
 	element: Locator,
 ): Promise<ChatViewportIntersection> {

@@ -58,6 +58,17 @@ async function composeComment(page: Page, line: string, body: string): Promise<v
 	await page.getByTestId("review-composer-input").fill(body);
 }
 
+async function saveComment(page: Page): Promise<void> {
+	await page.getByTestId("review-composer-save").click();
+	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+}
+
+async function unfoldSection(section: Locator): Promise<void> {
+	if ((await section.getAttribute("data-expanded")) !== "true") {
+		await section.getByTestId("review-file-row").click();
+	}
+}
+
 function markSentOnDisk(commentId: string, sessionId = "sess-e2e"): void {
 	const dir = join(E2E_DATA_DIR, "reviews");
 	for (const name of readdirSync(dir).filter((f) => f.endsWith(".json"))) {
@@ -213,9 +224,7 @@ test("sending a file review does not redirect its discussion to another open cha
 	).toContainText("Review script.ts");
 	await revealWorkbenchTool(page, "review");
 	const section = page.locator('[data-testid="review-file-section"][data-path="script.ts"]');
-	if ((await section.getAttribute("data-expanded")) !== "true") {
-		await section.getByTestId("review-file-row").click();
-	}
+	await unfoldSection(section);
 	await page
 		.getByTestId("review-panel-send")
 		.locator("..")
@@ -237,8 +246,7 @@ test("selection → icon → inline composer → draft; the tab wears the violet
 	await expect(addIcon(page)).toHaveCount(0);
 	await composeComment(page, "two = 2", "Rename `two` — unclear.");
 	await expect(page.getByTestId("review-composer")).toContainText("Line 2");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	const thread = page.getByTestId("review-thread-card");
 	await expect(thread).toHaveCount(1);
@@ -312,8 +320,7 @@ test("a region dragged on an SVG is stored as normalized geometry, like a raster
 	await addIcon(page).click();
 	await expect(page.getByTestId("review-composer")).toContainText("region");
 	await page.getByTestId("review-composer-input").fill("Nudge this shape left.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await expect(page.getByTestId("review-thread-card")).toHaveCount(1);
 	await expect(page.getByTestId("region-comment-marker")).toHaveCount(1);
@@ -332,11 +339,9 @@ test("a Pierre annotation keeps its draft card identity across a sibling review 
 }) => {
 	await openDiff(page);
 	await composeComment(page, "two = 2", "First remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	await composeComment(page, "three = 3", "Second remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	await expect(page.getByTestId("review-thread-card")).toHaveCount(2);
 
 	const firstEdit = page.getByTestId("review-thread-edit").nth(0);
@@ -364,11 +369,9 @@ test("sidebar: an accordion — the active reviewed file's section auto-unfolds;
 }) => {
 	await openDiff(page);
 	await composeComment(page, "two = 2", "First remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	await composeComment(page, "three = 3", "Second remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await revealWorkbenchTool(page, "files");
 	await page.getByTestId("file-node").filter({ hasText: "notes.txt" }).click();
@@ -511,15 +514,13 @@ test("the Review panel carries its own send buttons: per-file at the file level,
 	await openDiff(page);
 	for (const body of ["one", "two"]) {
 		await composeComment(page, "two = 2", body);
-		await page.getByTestId("review-composer-save").click();
-		await expect(page.getByTestId("review-composer")).toHaveCount(0);
+		await saveComment(page);
 	}
 	writeFileSync(join(worktree(), "notes.txt"), "a fresh remark target\nsecond line\n");
 	await revealWorkbenchTool(page, "changes");
 	await page.getByTestId("change-item").filter({ hasText: "notes.txt" }).dblclick();
 	await composeComment(page, "fresh remark", "three");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await revealWorkbenchTool(page, "review");
 	const notesSection = page.locator('[data-testid="review-file-section"][data-path="notes.txt"]');
@@ -538,8 +539,7 @@ test("line-anchored comment re-anchors when the file changes (moved → outdated
 }) => {
 	await openDiff(page);
 	await composeComment(page, "two = 2", "Rename `two`.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await revealWorkbenchTool(page, "review");
 	const row = page.getByTestId("review-comment");
@@ -653,8 +653,7 @@ test("cards drawn in the preview reserve their height in the source view — and
 		await preview.getByText(text, { exact: false }).click({ clickCount: 3 });
 		await addIcon(page).click();
 		await page.getByTestId("review-composer-input").fill(body);
-		await page.getByTestId("review-composer-save").click();
-		await expect(page.getByTestId("review-composer")).toHaveCount(0);
+		await saveComment(page);
 	}
 	await expect(preview.getByTestId("review-thread-card")).toHaveCount(2);
 
@@ -777,8 +776,7 @@ test("an in-flow card never halves a code fence — the rest of the document sta
 	await page.keyboard.press("Shift+End");
 	await addIcon(page).click();
 	await page.getByTestId("review-composer-input").fill("Second constant is unused.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await page.getByTestId("view-toggle-markdown").click();
 	const preview = page.getByTestId("markdown-preview");
@@ -795,8 +793,7 @@ test("an in-flow card never halves a code fence — the rest of the document sta
 test("a draft card edits in place; a sent comment can't be edited", async ({ page }) => {
 	await openDiff(page);
 	await composeComment(page, "two = 2", "First wording.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	const edit = page.getByTestId("review-thread-edit");
 	await edit.click();
@@ -831,8 +828,7 @@ test("the diff's ORIGINAL (left) side is its own anchor space — base, never re
 	await selectPierreLine(pierreDeletionsSide(diff), "sample-project", "first");
 	await expect(page.getByTestId("review-composer")).toBeVisible();
 	await page.getByTestId("review-composer-input").fill("Left-side remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await expect(
 		diff.locator('[slot^="annotation-deletions-"]').getByTestId("review-thread-card"),
@@ -873,9 +869,7 @@ test("the diff's ORIGINAL (left) side is its own anchor space — base, never re
 		"notes.txt",
 	);
 	await revealWorkbenchTool(page, "review");
-	if ((await reviewSection.getAttribute("data-expanded")) !== "true") {
-		await reviewSection.getByTestId("review-file-row").click();
-	}
+	await unfoldSection(reviewSection);
 	await expect(reviewSection).toHaveAttribute("data-expanded", "true");
 	await reviewSection.getByTestId("review-comment-open").first().click();
 	await expect(
@@ -894,9 +888,7 @@ test("the diff's ORIGINAL (left) side is its own anchor space — base, never re
 	await revealWorkbenchTool(page, "files");
 	await page.getByTestId("file-node").filter({ hasText: "notes.txt" }).click();
 	await revealWorkbenchTool(page, "review");
-	if ((await reviewSection.getAttribute("data-expanded")) !== "true") {
-		await reviewSection.getByTestId("review-file-row").click();
-	}
+	await unfoldSection(reviewSection);
 	await reviewSection.getByTestId("review-comment-open").first().click();
 	await expect(
 		page.locator('[data-testid="editor-tab"][data-active="true"][data-kind="diff"]'),
@@ -918,11 +910,9 @@ test("the diff's ORIGINAL (left) side is its own anchor space — base, never re
 test("resolved comments sink into a muted Resolved section (TODO Done style)", async ({ page }) => {
 	await openDiff(page);
 	await composeComment(page, "two = 2", "Open remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	await composeComment(page, "three = 3", "This one gets resolved.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	await revealWorkbenchTool(page, "review");
 	await expect(page.getByTestId("review-comment")).toHaveCount(2);
@@ -970,8 +960,7 @@ test("resolved comments sink into a muted Resolved section (TODO Done style)", a
 test("Clear replaces the review for every connected client", async ({ page, browser }) => {
 	await openDiff(page);
 	await composeComment(page, "one = 1", "Discard this draft with the review.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	await revealWorkbenchTool(page, "review");
 
 	const page2 = await openReviewClient(browser);
@@ -996,8 +985,7 @@ test("a draft is server truth: a second client converges by push, and a cold rel
 }) => {
 	await openDiff(page);
 	await composeComment(page, "one = 1", "Persisted remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 
 	const page2 = await openReviewClient(browser);
 	await expect(page2.getByTestId("review-file-row")).toContainText("script.ts");
@@ -1020,8 +1008,7 @@ test("Done is undone by a fresh remark: the file re-lists the moment a new comme
 }) => {
 	await openDiff(page);
 	await composeComment(page, "one = 1", "The only remark.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(page.getByTestId("review-composer")).toHaveCount(0);
+	await saveComment(page);
 	const comments = await persistedComments(page);
 	await overWire(page, [
 		{ method: "review.commentUpdate", params: { id: comments[0]?.id, status: "resolved" } },
@@ -1065,9 +1052,7 @@ test("opening a far-off worktree comment scrolls its card into view in the file 
 	const reviewSection = page
 		.getByTestId("review-file-section")
 		.filter({ has: page.getByTestId("review-file-row").filter({ hasText: "FAR.txt" }) });
-	if ((await reviewSection.getAttribute("data-expanded")) !== "true") {
-		await reviewSection.getByTestId("review-file-row").click();
-	}
+	await unfoldSection(reviewSection);
 	await reviewSection.getByTestId("review-comment-open").first().click();
 	const fileCard = page.getByRole("tabpanel").getByTestId("review-thread-card");
 	await expect(fileCard).toBeInViewport();
@@ -1117,9 +1102,7 @@ test("opening a far-off base-side comment scrolls its card into view in the virt
 	const reviewSection = page
 		.getByTestId("review-file-section")
 		.filter({ has: page.getByTestId("review-file-row").filter({ hasText: "FAR.txt" }) });
-	if ((await reviewSection.getAttribute("data-expanded")) !== "true") {
-		await reviewSection.getByTestId("review-file-row").click();
-	}
+	await unfoldSection(reviewSection);
 	await reviewSection.getByTestId("review-comment-open").first().click();
 	await expect(
 		page.locator('[data-testid="editor-tab"][data-active="true"][data-kind="diff"]'),

@@ -105,9 +105,7 @@ test("folding, hiding, and showing regions keep the center and the other panes m
 });
 
 test("edge tools hide only their pane while terminal sessions stay grouped", async ({ page }) => {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
+	await openDefaultWorkbench(page);
 	await expect(page.getByTestId("left-layout-rail")).toBeVisible();
 	await expect(page.getByTestId("right-layout-rail")).toBeVisible();
 	const bottomRail = page.getByTestId("bottom-tool-rail");
@@ -136,11 +134,7 @@ test("edge tools hide only their pane while terminal sessions stay grouped", asy
 	await terminalRail.click();
 	await waitTerminalReady(page);
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
-	await page
-		.getByTestId("bottom-tab-strip")
-		.getByRole("button", { name: "Add to this group", exact: true })
-		.click();
-	await page.getByRole("menuitem", { name: "New terminal", exact: true }).click();
+	await addTerminal(page, page.getByTestId("bottom-tab-strip"));
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(2);
 	await expect(terminalRail).toHaveCount(1);
 	await page.getByTestId("terminal-tab").first().getByRole("tab").click();
