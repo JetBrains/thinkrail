@@ -69,19 +69,27 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
 - **`MatchHighlight.tsx`** — `highlightRanges(text, ranges)`: the text with its ascending, disjoint
   `[start, end)` match ranges wrapped in `<mark>`, the one rendering of a matcher's or `git grep`'s ranges.
 - **`RunningIcon.tsx`** — the store-free **“ThinkRail is working” badge**: the brand monogram inside a
-  rounded-square frame, drawn in `currentColor` so it sizes with `size-*` and colours with `text-*` like a
-  Remix icon, with the accessible label “Agent working”. While motion is allowed, the frame (two halves
-  leaving a gap on the left and meeting on the right) and the six letter strokes of the monogram draw and
-  erase on one 3.263s cycle (`loader-*` keyframes in `index.css`); a beat with only the frame showing is
-  part of the design. Each letter stroke is a wide line clipped to its region of `BRAND_MARK_SEGMENTS`, the
-  same segments `BRAND_MARK_PATH` is joined from, so the fully drawn badge is the shell's mark rather than a
-  second copy that could drift. Only the stroke centre-lines, the frame, and the small gap between the R's
-  stem and top bar (the stem stroke stops short) are local animation geometry. Reduced motion leaves every
-  stroke at its fully drawn dash: the static, complete badge. This loader replaced a ring with a lapping
-  train and a pulsing monogram; before that the row's own identity glyph breathed, dropped because a
-  dimming folder reads as “disabled” at 14px. Callers pass only size/colour classes and decide from
-  normalized host state whether a top-level session is running; the icon renders no dot, spinner, count,
-  tooltip, or idle state.
+  rounded-square frame, painted in `currentColor`, so callers size it with `size-*` (at most 20px) and
+  colour it with `text-*` like a Remix icon. Its accessible label is “Agent working”. The frame (two halves
+  leaving a gap on the left and meeting on the right) and the six letter strokes draw and erase on one
+  3.263s cycle; a beat with only the frame showing is part of the design.
+  - **It moves a ready-made strip, it never redraws.** The icon stays on screen for as long as an agent
+    runs, once per running row, so its cost is constant background load. Animating the strokes
+    (`stroke-dashoffset`, clip paths) repainted on every screen frame: one 14px icon kept Chrome's main
+    thread about 13% busy with nothing else happening. `running-icon-strip` instead masks a 98-frame strip
+    (30 per second) and steps it with `transform`, which the compositor runs without the main thread.
+    Never animate a paint property here.
+    The old `animate-loader-*` utilities stay in `index.css` for installed extensions only: extension API v1
+    promises utility names ([[module-extension-sdk]]).
+  - **The strip is generated** by `scripts/runningIcon.ts` ([[module-web-scripts]]) into
+    `styles/generated/runningIcon.{svg,css}`. Letter strokes are clipped to `BRAND_MARK_SEGMENTS`, the same
+    segments `BRAND_MARK_PATH` is joined from, so the badge cannot drift from the shell's mark. Cells are
+    20px apart at every icon size: that lands on whole device pixels at common zoom levels, so frames do not
+    shimmer, and the spare space keeps a neighbouring frame from showing at the edge.
+  - Reduced motion shows the last cell, the complete badge, without animation.
+  - Callers decide from normalized host state whether a top-level session is running; the icon renders no
+    dot, spinner, count, tooltip, or idle state. Earlier designs were a ring with a lapping train, a pulsing
+    monogram, and a breathing identity glyph, dropped because a dimming folder reads as “disabled” at 14px.
 - **Also governs (implementation in `@thinkrail/ui/skeleton`, [[module-ui]], so the app and
   [[module-resource-renderers]] share it):** `SkeletonRows`, the one pulsing-rows placeholder every loading surface
   uses, and `LoadingRegion`, the sized-wrapper shape around it that most call sites actually want (a
@@ -106,8 +114,7 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   itself).
 - **Allowed deps:** React, `@remixicon/react`, `@thinkrail/ui/utils` (`cn`), `@thinkrail/ui/button` (the
   error fallback's Reload / Try again are shared buttons), `@thinkrail/locales` (UI strings), `lib` (`shallowEqualArrays` — the reset-keys comparison, shared
-  rather than re-stated — and the `ActionBadge` type), `constants` (`BRAND_MARK_SEGMENTS` — the monogram regions `RunningIcon` clips to,
-  shared with the shell logo rather than copied). Kept dependency-light on purpose, and both are leaves, so *any* region
+  rather than re-stated — and the `ActionBadge` type). Kept dependency-light on purpose, and `lib` is a leaf, so *any* region
   (shell, panels, `main.tsx`) can still wrap in it without creating a cycle.
 - **Forbidden:** `store`/`transport`/`panels`/`shell`/`chat`/`contracts`; `server`/`shared`/`pi`; inline
   `style` objects or raw hex (fallback is themed with token utilities only).

@@ -3,6 +3,7 @@
 @import "./styles/generated/typography.css";
 @import "./styles/generated/colors.css";
 @import "./styles/generated/spacing.css";
+@import "./styles/generated/runningIcon.css";
 @import "./styles/tokens.css";
 @import "./styles/global.css";
 
@@ -92,7 +93,7 @@
 		}
 	}
 
-	/* The "agent working" brand badge (`components/RunningIcon`): the split frame and the six monogram strokes draw and erase on one 3.263s cycle. */
+	/* Kept for installed extensions: API v1 promises these utility names. The app itself uses `running-icon-strip`. */
 	--animate-loader-frame: loader-frame 3.263s infinite;
 	@keyframes loader-frame {
 		0% {

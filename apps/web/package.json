@@ -5,7 +5,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "bun run typography:check && bun run colors:check && bun run spacing:check && bun run provider-glyphs:check && tsc --noEmit && vite build",
+		"build": "bun run typography:check && bun run colors:check && bun run spacing:check && bun run provider-glyphs:check && bun run running-icon:check && tsc --noEmit && vite build",
 		"build:profile": "vite build --mode profile",
 		"build:unbundled": "vite build --mode unbundled",
 		"typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
@@ -20,6 +20,8 @@
 		"spacing:check": "bun scripts/generate-spacing.ts --check && bun test src/styles/spacingUsage.test.ts",
 		"provider-glyphs:generate": "bun scripts/generate-provider-glyphs.ts",
 		"provider-glyphs:check": "bun scripts/generate-provider-glyphs.ts --check",
+		"running-icon:generate": "bun scripts/generate-running-icon.ts",
+		"running-icon:check": "bun scripts/generate-running-icon.ts --check",
 		"favicons:generate": "bun scripts/generate-favicons.ts",
 		"compiler:census": "bun scripts/compiler-census.ts",
 		"compiler:census:generate": "bun scripts/compiler-census.ts --write",

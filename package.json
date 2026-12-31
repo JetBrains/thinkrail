@@ -116,6 +116,7 @@
 		"spacing:generate": "bun --filter @thinkrail/web spacing:generate",
 		"spacing:check": "bun --filter @thinkrail/web spacing:check",
 		"provider-glyphs:check": "bun --filter @thinkrail/web provider-glyphs:check",
+		"running-icon:check": "bun --filter @thinkrail/web running-icon:check",
 		"compiler:census:generate": "bun --filter @thinkrail/web compiler:census:generate"
 	},
 	"devDependencies": {
