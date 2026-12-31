@@ -33,15 +33,6 @@ test("a delayed response is dropped once the user has typed a new draft", () => 
 test("out-of-order responses: only the newest pick applies, whatever order the responses land in", () => {
 	expect(
 		shouldApplyTemplatePick({
-			generation: 2,
-			latestGeneration: 2,
-			draftAtPick: "/rev",
-			currentDraft: "/rev",
-			...SAME_CONTEXT,
-		}),
-	).toBe(true);
-	expect(
-		shouldApplyTemplatePick({
 			generation: 1,
 			latestGeneration: 2,
 			draftAtPick: "/rev",

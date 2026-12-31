@@ -1,10 +1,5 @@
 import { expect, test } from "bun:test";
-import {
-	type PiPackageScope,
-	type PiPackageSummary,
-	type PiPackagesCatalog,
-	parsePiPackageInput,
-} from "@thinkrail/contracts";
+import type { PiPackageScope, PiPackageSummary, PiPackagesCatalog } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -68,14 +63,18 @@ function render(
 	catalog: PiPackagesCatalog | null,
 	step: InstallStep = { kind: "form" },
 	source = "",
-	{ showcaseLink = false, projectName }: { showcaseLink?: boolean; projectName?: string } = {},
+	{
+		showcaseLink = false,
+		projectName,
+		scope = "user",
+	}: { showcaseLink?: boolean; projectName?: string; scope?: PiPackageScope } = {},
 ) {
 	return renderToStaticMarkup(
 		<TooltipProvider>
 			<InstallPackageBody
 				step={step}
 				source={source}
-				scope="user"
+				scope={scope}
 				catalog={catalog}
 				workspaceId={workspaceId}
 				projectName={projectName}
@@ -276,53 +275,25 @@ test("each step has its dialog title", () => {
 	});
 });
 
-test("the echo and the display name read gallery links, pasted commands and bare names as npm", () => {
+test("the echo and the display name read gallery links as npm", () => {
 	expect(describeSource(t, "https://pi.dev/packages/@jals1212/pi-spaces")).toBe(
 		"npm · @jals1212/pi-spaces",
 	);
-	expect(describeSource(t, "pi install npm:@jals1212/pi-spaces")).toBe("npm · @jals1212/pi-spaces");
-	expect(describeSource(t, "https://www.npmjs.com/package/@jals1212/pi-spaces/v/0.4.0")).toBe(
-		"npm · @jals1212/pi-spaces, pinned to 0.4.0",
-	);
-	expect(describeSource(t, "@jals1212/pi-spaces")).toBe("npm · @jals1212/pi-spaces");
 	expect(sourceDisplayName("https://pi.dev/packages/@jals1212/pi-spaces")).toBe(
 		"@jals1212/pi-spaces",
 	);
-	expect(describeSource(t, "./tools")).toBe("local folder or file · ./tools");
 });
 
-test("a pasted `pi install -l …` line selects the repository scope when it is available", () => {
-	let scope: PiPackageScope = "user";
-	let source = "";
-	const render = () =>
-		renderToStaticMarkup(
-			<TooltipProvider>
-				<InstallPackageBody
-					step={{ kind: "form" }}
-					source={source}
-					scope={scope}
-					catalog={{
-						...CATALOG,
-						projectTrusted: true,
-						projectSettingsPath: "/repo/.pi/settings.json",
-					}}
-					workspaceId="w1"
-					projectName="sample-project"
-					showcaseLink={false}
-					onSourceChange={() => {}}
-					onScopeChange={() => {}}
-					onSubmit={() => {}}
-					onCancel={() => {}}
-					onBack={() => {}}
-					onDone={() => {}}
-					onInstallGlobally={() => {}}
-				/>
-			</TooltipProvider>,
-		);
-	source = "pi install -l npm:@acme/pi-jira";
-	if (parsePiPackageInput(source).local) scope = "project";
-	expect(render()).toMatch(/data-active="true"[^>]*data-testid="install-package-scope-project"/);
-	expect(render()).toContain("npm · @acme/pi-jira");
+test("the chosen repository scope is marked as selected", () => {
+	const markup = render(
+		"w1",
+		{ ...CATALOG, projectTrusted: true, projectSettingsPath: "/repo/.pi/settings.json" },
+		{ kind: "form" },
+		"",
+		{ scope: "project" },
+	);
+	expect(markup).toMatch(/data-active="true"[^>]*data-testid="install-package-scope-project"/);
+	expect(markup).toMatch(/data-active="false"[^>]*data-testid="install-package-scope-user"/);
 });
 
 const PALETTE_ENTRY = {

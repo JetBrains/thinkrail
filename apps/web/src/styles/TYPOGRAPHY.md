@@ -326,8 +326,8 @@ simulate it.
 
 ## Permitted exceptions
 
-The allowlist is deliberately tiny, and each entry is enforced by name in
-`styles/typographyUsage.test.ts`:
+The list is deliberately tiny, and `styles/typographyUsage.test.ts` allows each entry by name
+(`TerminalInstance.tsx` passes the scan without one):
 
 | Surface | Why it cannot use a semantic class |
 |---|---|

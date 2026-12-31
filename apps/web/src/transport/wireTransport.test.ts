@@ -33,35 +33,22 @@ import {
 	updateKeybindings,
 } from "./wireTransport";
 
-test("tool responses go to session.respondToTool only from a v93 host; older hosts take the ask answer", () => {
-	expect(supportsToolResponses(TOOL_RESPONSE_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsToolResponses(TOOL_RESPONSE_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsToolResponses(null)).toBe(false);
-});
-
-test("extension queries are sent only to a v130 host", () => {
-	expect(supportsExtensionQuery(EXTENSION_QUERY_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsExtensionQuery(EXTENSION_QUERY_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsExtensionQuery(null)).toBe(false);
-});
-
-test("user theme files are read only from a host at or beyond their capability version", () => {
-	expect(supportsUserThemes(USER_THEMES_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsUserThemes(USER_THEMES_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsUserThemes(null)).toBe(false);
-});
-
-test("keybindings are written only to a host at or beyond their capability version", () => {
-	expect(supportsKeybindings(KEYBINDINGS_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsKeybindings(KEYBINDINGS_PROTOCOL_VERSION + 1)).toBe(true);
-	expect(supportsKeybindings(KEYBINDINGS_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsKeybindings(null)).toBe(false);
-});
-
-test("the pull-request review mode is offered only by a host that lists pull requests", () => {
-	expect(supportsPullRequestReview(PULL_REQUEST_REVIEW_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsPullRequestReview(PULL_REQUEST_REVIEW_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsPullRequestReview(null)).toBe(false);
+test.each([
+	["tool responses", supportsToolResponses, TOOL_RESPONSE_PROTOCOL_VERSION],
+	["extension queries", supportsExtensionQuery, EXTENSION_QUERY_PROTOCOL_VERSION],
+	["user themes", supportsUserThemes, USER_THEMES_PROTOCOL_VERSION],
+	["keybindings", supportsKeybindings, KEYBINDINGS_PROTOCOL_VERSION],
+	["pull-request review", supportsPullRequestReview, PULL_REQUEST_REVIEW_PROTOCOL_VERSION],
+	["host updates", supportsHostUpdateRun, HOST_UPDATE_RUN_PROTOCOL_VERSION],
+	["change mutations", supportsChangeMutations, CHANGE_MUTATIONS_PROTOCOL_VERSION],
+	["rich anchors", supportsRichAnchors, REVIEW_RICH_ANCHORS_PROTOCOL_VERSION],
+	["plan review", supportsPlanReview, PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION],
+	["plan summaries", supportsPlanSummaryGeneration, PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION],
+] as const)("%s need a host at or beyond their capability version", (_name, supports, version) => {
+	expect(supports(version)).toBe(true);
+	expect(supports(version + 1)).toBe(true);
+	expect(supports(version - 1)).toBe(false);
+	expect(supports(null)).toBe(false);
 });
 
 describe("updateKeybindings", () => {
@@ -96,41 +83,6 @@ describe("updateKeybindings", () => {
 		expect(requests).toEqual([["settings.update", { config: { keybindings } }]]);
 		expect(useAppStore.getState().keybindingOverrides).toEqual({});
 	});
-});
-
-test("host update execution is offered only by a host at or beyond the v70 capability", () => {
-	expect(supportsHostUpdateRun(HOST_UPDATE_RUN_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsHostUpdateRun(HOST_UPDATE_RUN_PROTOCOL_VERSION + 1)).toBe(true);
-	expect(supportsHostUpdateRun(HOST_UPDATE_RUN_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsHostUpdateRun(null)).toBe(false);
-});
-
-test("change mutations are offered only by a host at or beyond their capability version", () => {
-	expect(supportsChangeMutations(CHANGE_MUTATIONS_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsChangeMutations(CHANGE_MUTATIONS_PROTOCOL_VERSION + 1)).toBe(true);
-	expect(supportsChangeMutations(CHANGE_MUTATIONS_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsChangeMutations(null)).toBe(false);
-});
-
-test("rich review anchors are authored only against a host that preserves them", () => {
-	expect(supportsRichAnchors(REVIEW_RICH_ANCHORS_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsRichAnchors(REVIEW_RICH_ANCHORS_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsRichAnchors(null)).toBe(false);
-});
-
-test("plan review is offered only by a host at or beyond the v67 capability", () => {
-	expect(supportsPlanReview(PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsPlanReview(PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION + 1)).toBe(true);
-	expect(supportsPlanReview(PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsPlanReview(null)).toBe(false);
-});
-
-test("auto plan-summary is requested only from a host at or beyond the v69 capability", () => {
-	expect(supportsPlanSummaryGeneration(PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION)).toBe(true);
-	expect(supportsPlanSummaryGeneration(PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION + 1)).toBe(true);
-	// A pre-v69 host serves no todo.generateSummary, so a new client must not issue the request.
-	expect(supportsPlanSummaryGeneration(PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION - 1)).toBe(false);
-	expect(supportsPlanSummaryGeneration(null)).toBe(false);
 });
 
 function record(sessionId: string, completionId: string): SessionStateRecord {

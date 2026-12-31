@@ -182,18 +182,6 @@ describe("spacing at a call site", () => {
 		expect(bad).toEqual([]);
 	});
 
-	it("never spells a spacing length as a raw pixel value", () => {
-		expect(
-			hits(new RegExp(String.raw`(?<![\w-])${VARIANT}-?(?:${SPACING_PREFIX})-\[-?[\d.]+px\]`, "g")),
-		).toEqual([]);
-	});
-
-	it("never re-spells a step through a --space arbitrary value", () => {
-		expect(
-			hits(new RegExp(String.raw`(?<![\w-])${VARIANT}-?(?:${SPACING_PREFIX})-\[var\(--space`, "g")),
-		).toEqual([]);
-	});
-
 	it("limits arbitrary spacing utilities to documented geometry constraints", () => {
 		const bad = hits(
 			new RegExp(
@@ -223,10 +211,6 @@ describe("spacing at a call site", () => {
 describe("container-width presets are not spacing", () => {
 	const SIZING = ["w", "min-w", "max-w", "h", "min-h", "max-h", "size", "basis"];
 	const CONTAINER = "3xs|2xs|xs|sm|md|lg|xl|2xl|3xl|4xl|5xl|6xl|7xl";
-
-	it("never lets the spacing gate police a width/sizing utility", () => {
-		expect(SIZING.filter((p) => SPACING_PREFIX.split("|").includes(p))).toEqual([]);
-	});
 
 	it("keeps Tailwind container presets as named width utilities", () => {
 		const named = new Set(

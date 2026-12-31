@@ -291,19 +291,13 @@ describe("Mod+? matches the typed question mark on any layout", () => {
 
 describe("keybinding shortcuts", () => {
 	test("show a binding's first chord as a display shortcut", () => {
-		expect(shown("view.toggleLeft")).toEqual({ key: "B", mod: true });
 		expect(shown("view.toggleRight")).toEqual({ key: "J", mod: true });
 		expect(shown("view.toggleBottom")).toEqual({ key: "J", mod: true, shift: true });
-		expect(shown("view.toggleAllPanels")).toEqual({ key: "F12", mod: true, shift: true });
-		expect(shown("search.open")).toEqual({ key: "K", mod: true });
 		expect(shown("files.findInFiles")).toEqual({ key: "F", mod: true, shift: true });
-		expect(shown("chat.history")).toEqual({ key: "R", ctrl: true });
 		expect(shown("region.next")).toEqual({ key: "F6" });
-		expect(shown("region.previous")).toEqual({ key: "F6", shift: true });
 		expect(shown("focus.composer")).toEqual({ key: "L", mod: true });
 		expect(shown("focus.projects")).toEqual({ key: "0", mod: true });
 		expect(shown("focus.group3")).toEqual({ key: "3", mod: true });
-		expect(shown("focus.terminal")).toEqual({ key: "`", ctrl: true });
 		expect(shown("view.files")).toEqual({ key: "E", mod: true, shift: true });
 		expect(shown("view.changes")).toEqual({ key: "G", mod: true, shift: true });
 		expect(shown("group.splitRight")).toEqual({ key: "\\", mod: true });

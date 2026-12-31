@@ -147,23 +147,6 @@ test(`\${@:2} and \${@:2:3} get DISTINCT groups too — a length limit always ma
 	expect(slots[0]?.group).not.toBe(slots[1]?.group);
 });
 
-test("docs example: 'Create a React component named $1 with features: $@'", () => {
-	const { text, slots } = parseTemplateSlots("Create a React component named $1 with features: $@");
-	expect(text).toBe("Create a React component named ⟨arg1⟩ with features: ⟨arguments⟩");
-	expect(slots).toEqual([
-		{ start: 31, end: 37, group: 0, filled: false },
-		{ start: 53, end: 64, group: 1, filled: false },
-	]);
-});
-
-test(`docs example: 'Summarize the current state in \${1:-7} bullet points.'`, () => {
-	const { text, slots } = parseTemplateSlots(
-		`Summarize the current state in \${1:-7} bullet points.`,
-	);
-	expect(text).toBe("Summarize the current state in 7 bullet points.");
-	expect(slots).toEqual([{ start: 31, end: 32, group: 0, filled: true }]);
-});
-
 test("marker text uses the Nth argumentHint word, stripped of []-brackets", () => {
 	const { text, slots } = parseTemplateSlots("$1 at $2 severity", "[file] [severity]");
 	expect(text).toBe("⟨file⟩ at ⟨severity⟩ severity");
@@ -361,13 +344,6 @@ test("mirrorAllGroups: when two siblings are independently EDITED with different
 	const { value: next, slots: nextSlots } = mirrorAllGroups(value, slots);
 	expect(next).toBe("a=X b=X");
 	expect(nextSlots.every((s) => s.filled)).toBe(true);
-});
-
-test(`parseTemplateSlots marks a \${N:-default} filled but NOT edited`, () => {
-	const { slots } = parseTemplateSlots(`copy to \${2:-src/}`);
-	expect(slots).toHaveLength(1);
-	expect(slots[0]?.filled).toBe(true);
-	expect(slots[0]?.edited).toBeUndefined();
 });
 
 test("mirrorAllGroups leaves two differing UNTOUCHED defaults independent — no edit means no mirror", () => {

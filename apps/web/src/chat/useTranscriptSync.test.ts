@@ -88,7 +88,7 @@ test("synchronizeTranscript compare-and-installs one canonical snapshot", async 
 	expect(installed).toEqual([[hostSummary, hydrated, 9, 6]]);
 });
 
-test("synchronizeTranscript defers a reconnect-only streaming snapshot without hydrating it", async () => {
+test.each(["reconnect", "compaction"] as const)("defers a streaming %s read", async (reason) => {
 	let hydrated = false;
 	let reconciled = false;
 	const outcome = await synchronizeTranscript(
@@ -97,43 +97,7 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 			sessionId: "session-1",
 			expectedEventRevision: 9,
 			connectionGeneration: 6,
-			reason: "reconnect",
-		},
-		{
-			read: async () => ({
-				result: { summary: summary({ isStreaming: true }), messages: [] },
-				syncedTick: 0,
-			}),
-			hydrate: () => {
-				hydrated = true;
-				return { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
-			},
-			state: () => ({
-				status: "connected",
-				connectionGeneration: 6,
-				reconcileSession: () => {
-					reconciled = true;
-					return true;
-				},
-			}),
-		},
-	);
-
-	expect(outcome).toBe("deferred-streaming");
-	expect(hydrated).toBe(false);
-	expect(reconciled).toBe(false);
-});
-
-test("synchronizeTranscript defers a streaming compaction snapshot without hydrating it", async () => {
-	let hydrated = false;
-	let reconciled = false;
-	const outcome = await synchronizeTranscript(
-		{
-			workspaceId: "workspace-1",
-			sessionId: "session-1",
-			expectedEventRevision: 9,
-			connectionGeneration: 6,
-			reason: "compaction",
+			reason,
 		},
 		{
 			read: async () => ({

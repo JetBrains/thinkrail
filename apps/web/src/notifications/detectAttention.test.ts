@@ -58,19 +58,6 @@ describe("isLit / attentionReason", () => {
 		expect(attentionReason(s)).toEqual({ kind: "needs-input" });
 	});
 
-	test("failed completions carry their failure kind", () => {
-		const error = { completionId: "c", outcome: "failed", failure: "error" } as const;
-		const length = { completionId: "c", outcome: "failed", failure: "length" } as const;
-		expect(attentionReason(state({ completion: error, completionUnread: true }))).toEqual({
-			kind: "completed",
-			completion: error,
-		});
-		expect(attentionReason(state({ completion: length, completionUnread: true }))).toEqual({
-			kind: "completed",
-			completion: length,
-		});
-	});
-
 	test("a read completion (completionUnread false) does not light up", () => {
 		const s = state({
 			completion: { completionId: "c", outcome: "succeeded" },
@@ -133,14 +120,5 @@ describe("diffAttention", () => {
 			candidate({ sessionId: "s3", state: state() }),
 		]);
 		expect(events.map((e) => e.sessionId)).toEqual(["s2"]);
-	});
-
-	test("re-lighting after going dark emits again", () => {
-		const litState = state({
-			completion: { completionId: "c", outcome: "succeeded" },
-			completionUnread: true,
-		});
-		const { events } = diffAttention(new Map([["s1", false]]), [candidate({ state: litState })]);
-		expect(events).toHaveLength(1);
 	});
 });

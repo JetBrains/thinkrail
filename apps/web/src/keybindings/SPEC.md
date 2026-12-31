@@ -341,7 +341,7 @@ binding does.
   `session-insights.openSessions`, `Ctrl+Alt+I` / ⌃⌥I) is such a global command: this module resolves,
   lists and rebinds it like any other, and only the shell's binder decides that its press opens the
   panel rather than reaching the overlay ([[submodule-web-shell]] § Extension panels).
-- Tested: every `KeybindingId` belongs to a titled entry, ids are unique, every title is an English key.
+- Tested: every `KeybindingId` belongs to a titled entry, ids are unique.
 
 ## Editor rows and edits
 

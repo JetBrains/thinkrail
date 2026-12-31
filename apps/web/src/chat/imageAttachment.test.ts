@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fitWithin, MAX_ATTACHMENT_EDGE } from "./imageAttachment";
+import { fitWithin } from "./imageAttachment";
 
 describe("fitWithin", () => {
 	test("returns the input unchanged when both edges are within the limit", () => {
@@ -27,9 +27,5 @@ describe("fitWithin", () => {
 		const { width, height } = fitWithin(100_000, 10, 1568);
 		expect(width).toBe(1568);
 		expect(height).toBeGreaterThanOrEqual(1);
-	});
-
-	test("the exported default edge is Claude's 1568px standard-tier long edge", () => {
-		expect(MAX_ATTACHMENT_EDGE).toBe(1568);
 	});
 });

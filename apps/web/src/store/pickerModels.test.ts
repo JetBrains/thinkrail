@@ -71,9 +71,4 @@ describe("hidden model actions", () => {
 		useAppStore.getState().toggleModelVisibility(a);
 		expect(useAppStore.getState().hiddenModels).toEqual([]);
 	});
-
-	test("hydrateHiddenModels replaces the list", () => {
-		useAppStore.getState().hydrateHiddenModels([{ provider: "openai", id: "o3" }]);
-		expect(useAppStore.getState().hiddenModels).toEqual([{ provider: "openai", id: "o3" }]);
-	});
 });

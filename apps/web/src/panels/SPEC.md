@@ -3595,7 +3595,7 @@ menu has closed, because a closing menu returns focus to its row; disabled
   foreground (Vite's `(client)` tag is dim over the *default foreground*, not an ansi colour), and 50%
   over a light canvas caps ≈ 3.3:1. So in **high-contrast themes the dim attribute is stripped from
   terminal output** (`stripAnsiDim`), rendering that text at full foreground contrast (≥ AA). The
-  `terminalContrast.test.ts` gate reproduces xterm's colour maths to hold both HC themes at the threshold. The **12px
+  `themes/schema.test.ts` holds both HC themes' terminal background at the threshold. The **12px
   content inset** lives on the xterm **mount host's own box** (absolutely positioned, `inset-12` on every
   side) rather than as padding on it — FitAddon derives cols/rows from that host's measured size, so
   padding would overcount the grid and clip the last row/column; insetting the box keeps the measured

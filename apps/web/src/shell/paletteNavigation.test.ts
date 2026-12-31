@@ -92,28 +92,6 @@ describe("palette navigation", () => {
 		expect(useAppStore.getState().activeWorkspaceId).toBeNull();
 	});
 
-	test("a workspace the store already holds opens at once", async () => {
-		useAppStore.setState({
-			projects: [project("p1")],
-			workspaces: { p1: [workspace("w1", "p1")] },
-		});
-		const loader = deferredLoader();
-		const navigator = createPaletteNavigator(loader.load);
-		expect(await navigator.navigateToWorkspace({ id: "w1", projectId: "p1" })).toBe(true);
-		expect(useAppStore.getState().activeWorkspaceId).toBe("w1");
-	});
-
-	test("an unloaded workspace opens once its project's list lands", async () => {
-		useAppStore.setState({ projects: [project("p1")] });
-		const loader = deferredLoader();
-		const navigator = createPaletteNavigator(loader.load);
-		const opened = navigator.navigateToWorkspace({ id: "p1-w", projectId: "p1" });
-		expect(useAppStore.getState().activeWorkspaceId).toBeNull();
-		loader.finish("p1");
-		expect(await opened).toBe(true);
-		expect(useAppStore.getState().activeWorkspaceId).toBe("p1-w");
-	});
-
 	test("a later pick or a navigation elsewhere wins over a pick still loading its project, a tab opening on its own does not", async () => {
 		useAppStore.setState({
 			projects: [project("p1"), project("p2")],

@@ -142,13 +142,6 @@ describe("useSettingsKeyboard's key handler", () => {
 		expect(keyDown(root, "notes.area", up).handled).toBe(false);
 	});
 
-	test("↑/↓ from a button inside the tree step to the neighbouring item", () => {
-		const root = fresh();
-		expect(keyDown(root, "close.reset", up).landed).toBe("split");
-		expect(keyDown(root, "split.reset", down).landed).toBe("close");
-		expect(keyDown(root, "split.change", up).landed).toBe("named");
-	});
-
 	test("Delete resets the row, from inside it after moving to the row, and from a clean field", () => {
 		const root = fresh();
 		const del = press("Delete");

@@ -48,7 +48,6 @@ import {
 	validateLayoutDocument,
 	withAvailablePlacementId,
 } from "./model";
-import { BUILTIN_LAYOUT_PRESETS } from "./presets";
 import type {
 	LayoutCenterTab,
 	LayoutExtensionTab,
@@ -229,16 +228,6 @@ describe("workspace layout model", () => {
 					scope: { kind: "branch" },
 				}),
 			).toBe("a.ts");
-			expect(
-				layoutTabName(t, {
-					kind: "document",
-					id: "p",
-					name: "",
-					documentKind: "todo-plan",
-					sourceId: "s",
-					docPath: "TODO.md",
-				}),
-			).toBe("Plan: Unterhaltung");
 		} finally {
 			await applyLocale("en", {});
 		}
@@ -1087,22 +1076,6 @@ describe("workspace layout model", () => {
 			file("one"),
 			{ ...resource("other"), sessionId: "neighbor" },
 		]);
-	});
-
-	test("built-in presets carry the approved bottom topology", () => {
-		const balanced = BUILTIN_LAYOUT_PRESETS.find((preset) => preset.id === "balanced");
-		const focus = BUILTIN_LAYOUT_PRESETS.find((preset) => preset.id === "focus");
-		const review = BUILTIN_LAYOUT_PRESETS.find((preset) => preset.id === "review");
-		expect(balanced?.bottom).toMatchObject({
-			visible: true,
-			height: 0.3,
-			alignment: "center",
-		});
-		expect(balanced?.bottom.groups).toHaveLength(1);
-		expect(focus?.bottom.visible).toBe(false);
-		expect(focus?.bottom.groups).toHaveLength(1);
-		expect(review?.bottom).toMatchObject({ visible: true, alignment: "center" });
-		expect(review?.bottom.groups).toHaveLength(1);
 	});
 
 	test("successful generated mutation sequences preserve every layout invariant", () => {

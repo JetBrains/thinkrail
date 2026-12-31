@@ -372,12 +372,12 @@ themselves.
   same tokens through the `.pierre-code-surface` custom-property bridge in `index.css`; xterm
   (`panels/TerminalInstance.tsx`) reads the code family + the terminal size and owns its row height — both resolve the generated `.tr-code-editor` / `.tr-code-terminal` styles through `@thinkrail/ui/fonts`'s `resolveFont` and re-read them on `onFontsChange`; mermaid
   (`packages/resource-renderers/src/mermaid/mermaid.ts`) reads the code family. These third-party integrations are the exhaustive
-  allowlist in `styles/typographyUsage.test.ts`. Everywhere else a class is required, and
+  list; all but xterm need an allowlist entry in `styles/typographyUsage.test.ts`. Everywhere else a class is required, and
   `<pre>` / `<code>` must carry one even inside a container that has one: preflight targets those elements
   directly, and a directly-matching rule beats an inherited family. Note that the bare arbitrary value
   `font-[var(--font-mono)]` is ambiguous — Tailwind compiles it to an invalid `font-weight`, so it
   silently does nothing; the working form is `font-(family-name:--font-mono)`
-  (`styles/fontClasses.test.ts` fails on the bare form).
+  (`styles/typographyUsage.test.ts` fails on the bare form).
 - **Fonts ship inside the artifact.** `styles/generated/fonts.css` imports self-hosted variable faces
   (fontsource; Geist Variable + JetBrains Mono Variable, both with real italics — shared with
   `apps/website`, so their versions live in the root `workspaces.catalog`). Which packages those are is

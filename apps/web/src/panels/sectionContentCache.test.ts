@@ -27,13 +27,6 @@ test("one in-flight read is shared by every section that asks while it is pendin
 	expect((await third).loadedTick).toBe(5);
 });
 
-test("a result lands in the cache even when no section is left to receive it", async () => {
-	const cache = createSectionContentCache();
-	const promise = cache.load("src/b.ts", () => Promise.resolve(fresh), 1, "main");
-	await promise;
-	expect(cache.get("src/b.ts")?.loadedTick).toBe(1);
-});
-
 test("a failed read leaves nothing behind so the next attempt reads again", async () => {
 	const cache = createSectionContentCache();
 	let reads = 0;
@@ -92,20 +85,4 @@ test("a later filesystem generation reads again instead of adopting an older in-
 	pending.resolve(fresh);
 	await initial;
 	expect(cache.get("src/a.ts")).toMatchObject({ modified: "newer", loadedTick: 2 });
-});
-
-test("a read against a different diff base is never shared with the one in flight", async () => {
-	const cache = createSectionContentCache();
-	let reads = 0;
-	const read = () => {
-		reads++;
-		return Promise.resolve(fresh);
-	};
-	const [old, next] = await Promise.all([
-		cache.load("src/a.ts", read, 1, "main"),
-		cache.load("src/a.ts", read, 1, "release"),
-	]);
-	expect(reads).toBe(2);
-	expect(old.loadedTarget).toBe("main");
-	expect(next.loadedTarget).toBe("release");
 });

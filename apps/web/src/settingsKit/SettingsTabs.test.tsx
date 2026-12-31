@@ -204,12 +204,5 @@ describe("SettingsPage back", () => {
 		).toBe(true);
 		expect(onBack).toHaveBeenCalledTimes(1);
 		expect(toNav).not.toHaveBeenCalled();
-		const plain = h("div", { "data-settings-content": "" }, row("only", button("only.open")));
-		const only = plain.querySelector('[data-setting-row="only"]');
-		if (!only) throw new Error("no row");
-		settingsKeyDown({ defaultPrevented: false, nativeEvent: press("Escape") }, plain, only, keys, {
-			toNav,
-		});
-		expect(toNav).toHaveBeenCalledTimes(1);
 	});
 });

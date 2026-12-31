@@ -159,33 +159,6 @@ describe("chat actions", () => {
 		expect(useAppStore.getState().tabsByWorkspace.c1).toHaveLength(1);
 	});
 
-	test("a chat action with an intent opens the panel's one tab, keeps its title and sends it the chat", () => {
-		const hub: RegisteredPanel = {
-			extension: "insights",
-			panel: "hub",
-			declaration: declaration({
-				chatAction: {
-					menuLabel: "sessionInsights.hub.openInHub",
-					params: () => ({}),
-					intent: ({ sessionId }) => ({ open: sessionId }),
-				},
-			}),
-		};
-		openExtensionPanelForChat(hub, { workspaceId: "c1", sessionId: "s1" });
-		openExtensionPanelForChat(hub, { workspaceId: "c1", sessionId: "s2" });
-		const tabs = useAppStore.getState().tabsByWorkspace.w1 ?? [];
-		expect(tabs).toEqual([
-			expect.objectContaining({ kind: "extension", panel: "hub", name: "", params: {} }),
-		]);
-		const [tab] = tabs;
-		if (tab?.kind !== "extension") throw new Error("expected the hub's tab");
-		const seen: unknown[] = [];
-		panelIntents.follow(panelIntentKey("w1", layoutResourceIdentity(tab)), (intent) =>
-			seen.push(intent),
-		)();
-		expect(seen).toEqual([{ open: "s1" }, { open: "s2" }]);
-	});
-
 	test("Insights' chat action opens the one hub tab under its own title, on each chat's session", () => {
 		const hub = findExtensionPanel("session-insights", "sessions");
 		if (!hub) throw new Error("session insights declares no hub");

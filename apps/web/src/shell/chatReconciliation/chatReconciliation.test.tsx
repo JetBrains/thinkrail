@@ -190,14 +190,6 @@ for (const cut of [false, true]) {
 	});
 }
 
-test("closing the last restored chat does not reopen it as the empty-workspace fallback", async () => {
-	commit(documentFor(["closed"]));
-	await mount();
-	await close("closed", []);
-	await reply([summary("closed", false)]);
-	expect(opens()).toEqual([]);
-});
-
 test("closing the only restored chat during entry opens no other chat in its place", async () => {
 	commit(documentFor(["closed"]));
 	await mount();

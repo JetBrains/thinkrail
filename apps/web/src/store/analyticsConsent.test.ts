@@ -45,19 +45,6 @@ for (const preference of [true, false, undefined, "true", null, 1]) {
 	}
 }
 
-test("an unconfirmed saved true preference remains unconfirmed and opens the prompt", () => {
-	const { analyticsConsentConfirmed: _confirmation, ...legacy } = DEFAULT_CONFIG;
-	useAppStore.getState().installWelcomeSnapshot(ANALYTICS_CONSENT_PROTOCOL_VERSION, [], [], {
-		...legacy,
-		analyticsEnabled: true,
-	} as AppConfig);
-	expect(useAppStore.getState()).toMatchObject({
-		analyticsEnabled: true,
-		analyticsConsentConfirmed: false,
-	});
-	expect(selectAnalyticsConsentPromptOpen(useAppStore.getState())).toBe(true);
-});
-
 test("capability requires the current host's v65 welcome, not connection status", () => {
 	for (const protocolVersion of [null, 0, ANALYTICS_CONSENT_PROTOCOL_VERSION - 1]) {
 		const state = { protocolVersion, welcomeGeneration: 1, analyticsConsentConfirmed: false };

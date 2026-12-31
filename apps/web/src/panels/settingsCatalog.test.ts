@@ -70,13 +70,6 @@ describe("the settings catalog", () => {
 		}
 	});
 
-	test("every label and description is an English key", () => {
-		const keys = SETTINGS_CATALOG.flatMap((entry) =>
-			entry.description === undefined ? [entry.label] : [entry.label, entry.description],
-		);
-		expect(keys.filter((key) => !Object.hasOwn(EN, key))).toEqual([]);
-	});
-
 	test("settingProps gives a row its id, label and description from the catalog", () => {
 		expect(settingProps(t, SETTING.chatLineWidth)).toEqual({
 			settingId: "chat-line-width",

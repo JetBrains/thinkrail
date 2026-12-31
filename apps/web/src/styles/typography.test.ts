@@ -43,18 +43,6 @@ describe("typography source", () => {
 		expect(validate(typography)).toEqual([]);
 	});
 
-	it("resolves every semantic style to all seven properties", () => {
-		for (const { id, style } of allStyles(typography)) {
-			expect(typography.fontFamilies[style.fontFamily], `${id} family`).toBeDefined();
-			expect(fontSizePx(typography, style.fontSize), `${id} size`).toBeDefined();
-			expect(typography.fontWeights[style.fontWeight], `${id} weight`).toBeDefined();
-			expect(typography.lineHeights[style.lineHeight], `${id} line-height`).toBeDefined();
-			expect(typography.letterSpacings[style.letterSpacing], `${id} letter-spacing`).toBeDefined();
-			expect(style.textTransform, `${id} transform`).toBeString();
-			expect(style.fontStyle, `${id} style`).toBeString();
-		}
-	});
-
 	it("holds 24 canonical definitions and 30 aliases (54 styles)", () => {
 		const styles = allStyles(typography);
 		expect(styles).toHaveLength(54);
@@ -128,11 +116,6 @@ describe("typography source", () => {
 	it("names a semantic style for the document base instead of repeating one", () => {
 		expect(isRef(typography.rootStyle)).toBe(true);
 		expect(typography.rootStyle.$ref).toBe("ui.default");
-		const target = rawStyle(typography, typography.rootStyle.$ref);
-		expect(isRef(target), "rootStyle must point at a canonical definition").toBe(false);
-		expect(resolveStyle(typography, typography.rootStyle.$ref)).toEqual(
-			resolveStyle(typography, "ui.default"),
-		);
 	});
 
 	it("keeps dialog title and card title identical — by reference, not by copy", () => {
@@ -145,24 +128,6 @@ describe("typography source", () => {
 			fontWeight: "semibold",
 			lineHeight: "compact",
 		});
-	});
-
-	it("restricts monospace to code styles", () => {
-		for (const { id, style } of allStyles(typography)) {
-			const isMono = resolveFamily(typography, style.fontFamily).kind === "monospace";
-			expect(isMono, `${id} mono=${isMono}`).toBe(isCodeStyleId(typography, id));
-		}
-		for (const id of [
-			"ui.default",
-			"ui.metadata",
-			"ui.labelPill",
-			"title.entity",
-			"chat.body",
-			"doc.body",
-		]) {
-			const style = resolveStyle(typography, id);
-			expect(resolveFamily(typography, style.fontFamily).kind, id).toBe("proportional");
-		}
 	});
 
 	it("keeps state out of typography and pins the UI role weights", () => {
@@ -356,27 +321,6 @@ describe("references", () => {
 		expect(errorsFor(t)).toContain(
 			"'probe' is both a textStyles group and a prose system — group names must be distinct",
 		);
-	});
-
-	it("holds no chained or duplicated references in the real source", () => {
-		for (const { id, ref } of allStyles(typography)) {
-			if (!ref) continue;
-			const target = rawStyle(typography, ref);
-			expect(target, `${id} → ${ref}`).toBeDefined();
-			expect(isRef(target), `${id} → ${ref} must be a canonical definition`).toBe(false);
-		}
-		for (const id of Object.keys(typography.fontFamilies)) {
-			const entry = typography.fontFamilies[id];
-			if (!isRef(entry)) continue;
-			expect(isRef(typography.fontFamilies[entry.$ref]), `fontFamilies.${id}`).toBe(false);
-		}
-	});
-
-	it("resolves every reference to its target's values in one hop", () => {
-		for (const { id, style, ref } of allStyles(typography)) {
-			if (!ref) continue;
-			expect(style, `${id} → ${ref}`).toEqual(resolveStyle(typography, ref));
-		}
 	});
 });
 

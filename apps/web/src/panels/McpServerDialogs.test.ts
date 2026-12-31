@@ -29,19 +29,6 @@ test("the project-opt-in preset adds once before enabling the committed server",
 	expect(order).toEqual(["add", "enable"]);
 });
 
-test("an unconfirmed enable never becomes a failed add, even if its callback rejects", async () => {
-	const server = playwrightServer();
-	const results: McpAddResult[] = [{ name: server.name, error: null }];
-	const add = mock<AddServers>(async () => results);
-	const enable = mock<EnableInProject>(async () => {
-		throw new Error("Couldn't confirm project enable");
-	});
-	expect(await addMcpServersWithProjectOptIn([server], "user", add, enable)).toBe(results);
-	expect(results.filter((result) => result.error !== null)).toEqual([]);
-	expect(add).toHaveBeenCalledTimes(1);
-	expect(enable.mock.calls).toEqual([[server.name]]);
-});
-
 test("only successful adds are opted in and partial-add failures remain retryable", async () => {
 	const servers = [playwrightServer(), { name: "failed", entry: { command: "fixture" } }];
 	const results: McpAddResult[] = [

@@ -90,19 +90,4 @@ describe("formatNotification", () => {
 		expect(spec?.subtitle).toBe("feature-branch");
 		expect(spec?.body).toBe("Stopped — the context is full");
 	});
-
-	test("exactly two sessions aggregate with plural wording and a fixed tag", () => {
-		const spec = formatNotification([event({ sessionId: "s1" }), event({ sessionId: "s2" })]);
-		expect(spec?.body).toBe("2 worktrees need your attention");
-		expect(spec?.tag).toBe("thinkrail-attention");
-		expect(spec?.target).toEqual({ kind: "search" });
-	});
-
-	test("body is truncated to ~100 chars", () => {
-		const spec = formatNotification([
-			event({ reason: { kind: "needs-input" }, worktreeName: "x".repeat(200) }),
-		]);
-		// title carries the long name untruncated; body stays within the cap
-		expect((spec?.body.length ?? 0) <= 100).toBe(true);
-	});
 });

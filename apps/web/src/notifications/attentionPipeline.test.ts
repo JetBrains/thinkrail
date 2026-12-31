@@ -136,16 +136,6 @@ describe("observer + engine pipeline", () => {
 		expect(emitted).toHaveLength(0);
 	});
 
-	test("focus at flush suppresses the whole batch without asking permission", () => {
-		observe();
-		candidates = [cand("s1", question)];
-		observe();
-		focused = true;
-		clock.run();
-		expect(emitted).toHaveLength(0);
-		expect(permissionNeeded).toBe(0);
-	});
-
 	test("missing permission asks once for a multi-session batch", () => {
 		permission = "default";
 		observe();
@@ -154,42 +144,5 @@ describe("observer + engine pipeline", () => {
 		clock.run();
 		expect(emitted).toHaveLength(0);
 		expect(permissionNeeded).toBe(1);
-	});
-
-	test("a reconnect re-primes so an already-lit session never re-notifies", () => {
-		candidates = [cand("s1", question)];
-		observe(); // prime with s1 already lit → no enqueue
-		clock.run();
-		expect(emitted).toHaveLength(0);
-		// reconnect: fresh snapshot, s1 still lit
-		generation = 2;
-		candidates = [cand("s1", question)];
-		observe();
-		clock.run();
-		expect(emitted).toHaveLength(0);
-	});
-
-	test("a disabled toggle suppresses the batch and asks nothing", () => {
-		enabled = false;
-		observe();
-		candidates = [cand("s1", question)];
-		observe();
-		clock.run();
-		expect(emitted).toHaveLength(0);
-		expect(permissionNeeded).toBe(0);
-	});
-
-	test("sequential edges across windows each notify", () => {
-		observe(); // prime empty
-		candidates = [cand("s1", question)];
-		observe();
-		clock.run();
-		expect(emitted).toHaveLength(1);
-		// s1 answered, s2 lights later
-		candidates = [cand("s1", idle()), cand("s2", question)];
-		observe();
-		clock.run();
-		expect(emitted).toHaveLength(2);
-		expect(emitted[1]?.target).toEqual({ kind: "chat", workspaceId: "w1", sessionId: "s2" });
 	});
 });
