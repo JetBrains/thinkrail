@@ -1,29 +1,26 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
-import { DEFAULT_PROJECTS_FOLDER, type Project, type Workspace } from "@thinkrail/contracts";
+import { DEFAULT_PROJECTS_FOLDER, type Project } from "@thinkrail/contracts";
 import {
 	activeWorktreeRow,
 	expandActivityStep,
+	loadPersistedWorkspaces,
 	openAppFresh,
 	openWorkspaceChat,
 	settingsDialog,
 } from "./fixtures/app";
-import { git, gitText } from "./fixtures/git";
+import { git, gitText, initRepo } from "./fixtures/git";
 import { E2E_DATA_DIR } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
-
-function persistedWorkspaces(): Workspace[] {
-	return JSON.parse(readFileSync(join(E2E_DATA_DIR, "workspaces.json"), "utf8")) as Workspace[];
-}
+import { withWireAt } from "./fixtures/wire";
 
 test("a side-workspace request starts a real workspace whose chat runs, and status reports it", {
 	tag: "@agent",
 }, async ({ page }) => {
 	test.setTimeout(300_000);
 	const spawner = await openWorkspaceChat(page);
-	const before = new Set(persistedWorkspaces().map((workspace) => workspace.id));
+	const before = new Set(loadPersistedWorkspaces().map((workspace) => workspace.id));
 
 	await page
 		.getByTestId("chat-input")
@@ -38,11 +35,11 @@ test("a side-workspace request starts a real workspace whose chat runs, and stat
 	await expect(card.getByTestId("tool-start-workspace")).toContainText("SIDE.md");
 
 	await expect
-		.poll(() => persistedWorkspaces().filter((workspace) => !before.has(workspace.id)).length, {
+		.poll(() => loadPersistedWorkspaces().filter((workspace) => !before.has(workspace.id)).length, {
 			timeout: 20_000,
 		})
 		.toBe(1);
-	const child = persistedWorkspaces().find((workspace) => !before.has(workspace.id));
+	const child = loadPersistedWorkspaces().find((workspace) => !before.has(workspace.id));
 	if (!child) throw new Error("start_workspace persisted no new workspace");
 	expect(child.projectId).toBe(spawner.projectId);
 	expect(child.worktreePath).not.toBe(spawner.worktreePath);
@@ -63,7 +60,7 @@ test("a side-workspace request starts a real workspace whose chat runs, and stat
 
 	await card.getByTestId("start-workspace-open").click();
 	await expect(activeWorktreeRow(page).getByTestId("workspace-name")).toHaveText(
-		persistedWorkspaces().find((workspace) => workspace.id === child.id)?.name ?? child.name,
+		loadPersistedWorkspaces().find((workspace) => workspace.id === child.id)?.name ?? child.name,
 		{ timeout: 20_000 },
 	);
 	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
@@ -75,12 +72,7 @@ function persistedProjects(): Project[] {
 }
 
 async function setProjectsFolder(url: string, projectsFolder: string): Promise<void> {
-	const wire = await E2eWire.connect(Number(new URL(url).port));
-	try {
-		await wire.request("settings.update", { config: { projectsFolder } });
-	} finally {
-		wire.close();
-	}
+	await withWireAt(url, (wire) => wire.request("settings.update", { config: { projectsFolder } }));
 }
 
 test.afterEach(async ({ baseURL }) => {
@@ -91,14 +83,7 @@ function seedUpstream(): string {
 	const root = join(E2E_DATA_DIR, "open-project-upstream");
 	rmSync(root, { recursive: true, force: true });
 	const work = join(root, "work");
-	mkdirSync(work, { recursive: true });
-	git(work, "init", "-b", "main");
-	git(work, "config", "user.email", "e2e@thinkrail.test");
-	git(work, "config", "user.name", "ThinkRail E2E");
-	git(work, "config", "commit.gpgsign", "false");
-	writeFileSync(join(work, "README.md"), "# widget\n");
-	git(work, "add", "-A");
-	git(work, "commit", "-m", "seed");
+	initRepo(work, "# widget\n");
 	git(root, "clone", "--quiet", "--bare", work, "widget.git");
 	return join(root, "widget.git");
 }
@@ -146,11 +131,11 @@ test("a chat without a project clones a repository after approval and starts a w
 	const started = page.locator('[data-testid="tool-card"][data-tool="start_workspace"]').first();
 	await expect(started).toHaveAttribute("data-status", "done", { timeout: 120_000 });
 	await expect
-		.poll(() => persistedWorkspaces().some((workspace) => workspace.projectId === project.id), {
+		.poll(() => loadPersistedWorkspaces().some((workspace) => workspace.projectId === project.id), {
 			timeout: 20_000,
 		})
 		.toBe(true);
-	const child = persistedWorkspaces().find((workspace) => workspace.projectId === project.id);
+	const child = loadPersistedWorkspaces().find((workspace) => workspace.projectId === project.id);
 	if (!child) throw new Error("start_workspace made no workspace in the cloned project");
 	await expect
 		.poll(() => existsSync(join(child.worktreePath, "NOTE.md")), { timeout: 150_000 })

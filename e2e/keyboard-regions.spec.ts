@@ -8,6 +8,7 @@ import {
 	visibleTerminal,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { expectFocusInside } from "./fixtures/focus";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -33,12 +34,6 @@ function focusedRegionKind(page: Page): Promise<string | null> {
 		() =>
 			document.activeElement?.closest("[data-region]")?.getAttribute("data-region-kind") ?? null,
 	);
-}
-
-async function expectFocusInside(container: Locator): Promise<void> {
-	await expect
-		.poll(() => container.evaluate((element) => element.contains(document.activeElement)))
-		.toBe(true);
 }
 
 function flashingRegion(page: Page): Locator {

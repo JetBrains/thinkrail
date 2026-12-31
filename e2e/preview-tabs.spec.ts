@@ -5,6 +5,7 @@ import {
 	openFixtureProject,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { settleFrames } from "./fixtures/frames";
 
 const PAST_SETTLE_WINDOW_MS = 300;
 
@@ -155,12 +156,6 @@ async function holdFileReads(page: import("@playwright/test").Page, path: string
 	};
 }
 
-async function nextFrames(page: import("@playwright/test").Page): Promise<void> {
-	await page.evaluate(
-		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
-	);
-}
-
 test("a browse the user has navigated away from is dropped, not activated on arrival", async ({
 	page,
 }) => {
@@ -177,7 +172,7 @@ test("a browse the user has navigated away from is dropped, not activated on arr
 	await tabs.first().getByText("README.md").click();
 	reads.release();
 	await expect.poll(reads.answeredCount).toBe(1);
-	await nextFrames(page);
+	await settleFrames(page);
 
 	await expect(tabs).toHaveCount(1);
 	await expect(tabs.first()).toContainText("README.md");

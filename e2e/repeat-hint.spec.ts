@@ -9,9 +9,9 @@ import {
 	openWorkspaceChat,
 	settingsDialog,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR, E2E_HOME_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
-import { E2eWire } from "./fixtures/wire";
 
 const DAY = 86_400_000;
 const PR_REVIEW =
@@ -40,12 +40,7 @@ function seedRepeats(text: (at: number) => string, count = 3): void {
 }
 
 async function setRepeatHints(page: Page, repeatHints: boolean): Promise<void> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("settings.update", { config: { repeatHints } });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) => wire.request("settings.update", { config: { repeatHints } }));
 }
 
 const createdSkills = ["reviewing-a-pr", "review-pr-check"];
@@ -412,8 +407,7 @@ test("a chat without a project offers no project targets and refuses a project s
 	page,
 }) => {
 	await openFixtureProject(page);
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
+	await withWire(page, async (wire) => {
 		const { workspace } = await wire.request("chat.create", {});
 		const targets = await wire.request("authoring.targets", { workspaceId: workspace.id });
 		expect(targets.skills.project).toBeUndefined();
@@ -427,9 +421,7 @@ test("a chat without a project offers no project targets and refuses a project s
 			}),
 		).rejects.toThrow();
 		expect(existsSync(join(workspace.worktreePath, "AGENTS.md"))).toBe(false);
-	} finally {
-		wire.close();
-	}
+	});
 });
 
 test("a late save leaves a different editor opened meanwhile alone", async ({ page }) => {

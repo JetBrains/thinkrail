@@ -1,17 +1,5 @@
-import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
-import { expandActivityStep, openWorkspaceChat, waitForAgentSettled } from "./fixtures/app";
-
-async function openChatAndSend(page: Page, prompt: string): Promise<void> {
-	await openWorkspaceChat(page);
-	await page.getByTestId("chat-input").fill(prompt);
-	await page.getByTestId("chat-send").click();
-}
-
-async function expandToolStep(page: Page, tool: string): Promise<Locator> {
-	await waitForAgentSettled(page);
-	return expandActivityStep(page, tool);
-}
+import { expandToolStep, openChatAndSend } from "./fixtures/app";
 
 test("bash tool renders as a terminal step body", { tag: "@agent" }, async ({ page }) => {
 	test.setTimeout(120_000);

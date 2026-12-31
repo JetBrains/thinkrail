@@ -19,7 +19,7 @@ import {
 } from "./fixtures/app";
 import { git, gitText } from "./fixtures/git";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
+import { withWireAt } from "./fixtures/wire";
 
 test("opens and safely forgets an existing user-owned worktree", async ({ page }) => {
 	await openAppFresh(page);
@@ -207,7 +207,6 @@ test("a worktree directory set in Settings takes new worktrees as <root>/<slug>/
 	baseURL,
 }) => {
 	if (!baseURL) throw new Error("The worktree directory reset needs the isolated host URL");
-	const port = Number(new URL(baseURL).port);
 	const root = realpathSync(mkdtempSync(join(E2E_DATA_DIR, "worktree-root-")));
 	try {
 		await openFixtureProject(page);
@@ -241,12 +240,9 @@ test("a worktree directory set in Settings takes new worktrees as <root>/<slug>/
 		);
 	} finally {
 		writeFileSync(E2E_PICK_DIR_POINTER, E2E_FIXTURE_REPO);
-		const wire = await E2eWire.connect(port);
-		try {
-			await wire.request("settings.update", { config: { worktreeDirectory: null } });
-		} finally {
-			wire.close();
-		}
+		await withWireAt(baseURL, (wire) =>
+			wire.request("settings.update", { config: { worktreeDirectory: null } }),
+		);
 		rmSync(root, { recursive: true, force: true });
 		git(E2E_FIXTURE_REPO, "worktree", "prune");
 	}

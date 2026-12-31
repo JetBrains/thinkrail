@@ -15,6 +15,7 @@ import {
 	assertOnlyReviewedArgv,
 	centralInvocations,
 	connectCentral,
+	connectFixtureProvider,
 	openProviders,
 	waitForCentralState,
 } from "./fixtures/jbcentral";
@@ -207,10 +208,7 @@ test("a refused removal and a removal that leaves the artifact are both closed f
 	page,
 }) => {
 	await openAppFresh(page);
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 
 	writeFileSync(E2E_CENTRAL_STATE, "remove-error");
 	await page.getByTestId("jetbrains-disconnect").click();
@@ -259,10 +257,7 @@ test("disconnect removes Central from new chats while an existing live chat keep
 }) => {
 	await keepComposerFull(page);
 	await openFixtureProject(page);
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 	await closeSettings(page);
 
 	await createWorkspaceViaDialog(page);

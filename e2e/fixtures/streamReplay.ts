@@ -40,7 +40,7 @@ export const streamedMarkdown = (marker: string, minChars: number) => {
 	return blocks.join("\n\n");
 };
 
-const assistantShell = (timestamp: number): AssistantMessage => ({
+export const assistantShell = (timestamp: number): AssistantMessage => ({
 	role: "assistant",
 	content: [],
 	api: "anthropic-messages",

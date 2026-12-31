@@ -4,8 +4,8 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	closeSettings,
 	defaultWorkspaceRow,
-	enterDefaultWorkspace,
 	openFixtureProject,
+	openPeerPage,
 	openSettingsSection,
 	pressPlatformShortcut,
 	revealFirstProjectWorkspaces,
@@ -15,30 +15,15 @@ import {
 	visibleTerminalScreen,
 	waitTerminalReady,
 } from "./fixtures/app";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR } from "./fixtures/paths";
-
-async function openDefaultWorkbench(page: Page): Promise<void> {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
-	await expect(page.getByTestId("workspace-workbench")).toHaveAttribute(
-		"data-layout-status",
-		"settled",
-	);
-}
-
-async function reloadDefaultWorkbench(page: Page): Promise<void> {
-	await page.reload();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("center-tabs")).toBeVisible();
-}
-
-async function waitForLayoutSettled(page: Page): Promise<void> {
-	await expect(page.getByTestId("workspace-workbench")).toHaveAttribute(
-		"data-layout-status",
-		"settled",
-	);
-}
+import {
+	dragHandle,
+	openDefaultWorkbench,
+	reloadDefaultWorkbench,
+	startDrag,
+	waitForLayoutSettled,
+} from "./fixtures/workbench";
 
 async function size(locator: Locator, axis: "height" | "width"): Promise<number> {
 	const box = await locator.boundingBox();
@@ -46,7 +31,13 @@ async function size(locator: Locator, axis: "height" | "width"): Promise<number>
 	return box[axis];
 }
 
-async function expectHorizontalSpan(surface: Locator, start: Locator, end: Locator): Promise<void> {
+async function expectSpan(
+	axis: "x" | "y",
+	surface: Locator,
+	start: Locator,
+	end: Locator,
+): Promise<void> {
+	const size = axis === "x" ? "width" : "height";
 	await expect
 		.poll(async () => {
 			const [surfaceBox, startBox, endBox] = await Promise.all([
@@ -56,49 +47,26 @@ async function expectHorizontalSpan(surface: Locator, start: Locator, end: Locat
 			]);
 			if (!surfaceBox || !startBox || !endBox) return Number.POSITIVE_INFINITY;
 			return Math.max(
-				Math.abs(surfaceBox.x - startBox.x),
-				Math.abs(surfaceBox.x + surfaceBox.width - (endBox.x + endBox.width)),
+				Math.abs(surfaceBox[axis] - startBox[axis]),
+				Math.abs(surfaceBox[axis] + surfaceBox[size] - (endBox[axis] + endBox[size])),
 			);
 		})
 		.toBeLessThan(4);
 }
 
-async function expectVerticalSpan(surface: Locator, start: Locator, end: Locator): Promise<void> {
-	await expect
-		.poll(async () => {
-			const [surfaceBox, startBox, endBox] = await Promise.all([
-				surface.boundingBox(),
-				start.boundingBox(),
-				end.boundingBox(),
-			]);
-			if (!surfaceBox || !startBox || !endBox) return Number.POSITIVE_INFINITY;
-			return Math.max(
-				Math.abs(surfaceBox.y - startBox.y),
-				Math.abs(surfaceBox.y + surfaceBox.height - (endBox.y + endBox.height)),
-			);
-		})
-		.toBeLessThan(4);
-}
-
-async function dragHandle(page: Page, handle: Locator, x: number, y: number): Promise<void> {
-	const box = await handle.boundingBox();
-	if (!box) throw new Error("resize handle has no bounding box");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(x, y, { steps: 12 });
-	await page.mouse.up();
-}
+const expectHorizontalSpan = (surface: Locator, start: Locator, end: Locator) =>
+	expectSpan("x", surface, start, end);
+const expectVerticalSpan = (surface: Locator, start: Locator, end: Locator) =>
+	expectSpan("y", surface, start, end);
 
 function bottomGroups(page: Page): Locator {
 	return page.getByTestId("bottom-group");
 }
 
-async function startTabDrag(page: Page, tab: Locator): Promise<void> {
-	const box = await tab.boundingBox();
-	if (!box) throw new Error("drag tab has no bounding box");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 4 });
+function readGroupIds(page: Page): Promise<(string | null)[]> {
+	return bottomGroups(page).evaluateAll((groups) =>
+		groups.map((group) => group.getAttribute("data-group-id")),
+	);
 }
 
 async function cancelTabDrag(page: Page): Promise<void> {
@@ -183,38 +151,13 @@ async function readLocalSideWidths(page: Page): Promise<{ left: number; right: n
 }
 
 async function createWorkspaceWithoutOpening(page: Page): Promise<{ id: string; name: string }> {
-	return page.evaluate(async () => {
-		const protocol = location.protocol === "https:" ? "wss:" : "ws:";
-		const socket = new WebSocket(`${protocol}//${location.host}/ws`);
-		await new Promise<void>((resolve) => {
-			socket.onopen = () => resolve();
-		});
-		const request = <T>(method: string, params: unknown) =>
-			new Promise<T>((resolve, reject) => {
-				const id = `bottom_${Math.random()}`;
-				const listener = (event: MessageEvent<string>) => {
-					const message = JSON.parse(event.data) as {
-						id?: string;
-						result?: T;
-						error?: { message?: string };
-					};
-					if (message.id !== id) return;
-					socket.removeEventListener("message", listener);
-					if (message.error) reject(new Error(message.error.message ?? "request failed"));
-					else resolve(message.result as T);
-				};
-				socket.addEventListener("message", listener);
-				socket.send(JSON.stringify({ id, method, params }));
-			});
-		const projects = await request<{ id: string }[]>("project.list", {});
-		const project = projects[0];
+	return withWire(page, async (wire) => {
+		const [project] = await wire.request("project.list", {});
 		if (!project) throw new Error("fixture project is not open");
-		const workspace = await request<{ id: string; name: string }>("workspace.create", {
+		return wire.request("workspace.create", {
 			projectId: project.id,
 			name: `inert-layout-${Date.now()}`,
 		});
-		socket.close();
-		return workspace;
 	});
 }
 
@@ -299,10 +242,7 @@ test("a hidden local frame keeps the host terminal reserved without attaching un
 	);
 	expect(catalog.tabs).toEqual([{ tabKey: "thinkrail-initial", title: "Terminal 1" }]);
 
-	const peer = await context.newPage();
-	await peer.goto("/");
-	await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(peer);
+	const peer = await openPeerPage(context);
 	await peer.getByTestId("workspace-item").filter({ hasText: workspace.name }).click();
 	await expect(peer.getByTestId("bottom-panel")).toBeVisible();
 	await expect(peer.getByTestId("terminal-tab")).toHaveCount(1);
@@ -335,10 +275,7 @@ test("a completed initial-terminal handshake never recreates a terminal after ex
 	const workspaceRow = page.getByTestId("workspace-item").filter({ hasText: workspace.name });
 	await expect(workspaceRow).toBeVisible();
 	await workspaceRow.getByRole("treeitem").click();
-	await expect(page.getByTestId("workspace-workbench")).toHaveAttribute(
-		"data-layout-status",
-		"settled",
-	);
+	await waitForLayoutSettled(page);
 	await expect(page.getByTestId("bottom-new-terminal")).toBeVisible();
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(0);
 	const catalog = await requestOverWire<{ tabs: Array<{ tabKey: string }> }>(
@@ -457,7 +394,7 @@ test("bottom height, all alignments, and keyboard resizing persist across reload
 		.toBeGreaterThan(keyboardBefore);
 
 	await pressPlatformShortcut(page, "Shift+j");
-	await startTabDrag(page, page.getByTestId("tab-files"));
+	await startDrag(page, page.getByTestId("tab-files"));
 	await expect(page.getByTestId("bottom-drop-zone")).toBeVisible();
 	await expectHorizontalSpan(page.getByTestId("bottom-tool-rail"), left, center);
 	const railBox = await page.getByTestId("bottom-tool-rail").boundingBox();
@@ -712,9 +649,7 @@ test("a narrow viewport locally compresses bottom groups without rewriting their
 	await page.getByRole("menuitem", { name: "New bottom group at right", exact: true }).click();
 	await waitForLayoutSettled(page);
 	await expect(bottomGroups(page)).toHaveCount(3);
-	const groupIds = await bottomGroups(page).evaluateAll((groups) =>
-		groups.map((group) => group.getAttribute("data-group-id")),
-	);
+	const groupIds = await readGroupIds(page);
 	await setBottomAlignment(page, "Full width");
 	await waitForLayoutSettled(page);
 
@@ -733,24 +668,12 @@ test("a narrow viewport locally compresses bottom groups without rewriting their
 	expect(
 		await bottomGroups(page).evaluateAll((groups) => groups.map((group) => group.dataset.folded)),
 	).toEqual(["false", "false", "false"]);
-	await expect
-		.poll(() =>
-			bottomGroups(page).evaluateAll((groups) =>
-				groups.map((group) => group.getAttribute("data-group-id")),
-			),
-		)
-		.toEqual(groupIds);
+	await expect.poll(() => readGroupIds(page)).toEqual(groupIds);
 
 	await reloadDefaultWorkbench(page);
 	await expect(bottomGroups(page)).toHaveCount(3);
 	await expect(page.getByTestId("bottom-aligned-row")).toHaveAttribute("data-alignment", "full");
-	await expect
-		.poll(() =>
-			bottomGroups(page).evaluateAll((groups) =>
-				groups.map((group) => group.getAttribute("data-group-id")),
-			),
-		)
-		.toEqual(groupIds);
+	await expect.poll(() => readGroupIds(page)).toEqual(groupIds);
 });
 
 test("bottom visibility and alignment stay local to each window and survive its reload", async ({
@@ -758,10 +681,7 @@ test("bottom visibility and alignment stay local to each window and survive its 
 	context,
 }) => {
 	await openDefaultWorkbench(page);
-	const peer = await context.newPage();
-	await peer.goto("/");
-	await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(peer);
+	const peer = await openPeerPage(context);
 	await defaultWorkspaceRow(peer).getByRole("treeitem").click();
 	await expect(peer.getByTestId("bottom-panel")).toBeVisible();
 

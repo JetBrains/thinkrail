@@ -12,6 +12,7 @@ import {
 	assertOnlyReviewedArgv,
 	centralInvocationCount,
 	connectCentral,
+	connectFixtureProvider,
 	openProviders,
 	reprobeCentralStatus,
 	runCentralOnHost,
@@ -183,10 +184,7 @@ test("Central is uninstalled while connected: models are withdrawn, the artifact
 	page,
 }) => {
 	await openFixtureProject(page);
-	await openProviders(page);
-	await waitForCentralState(page, "supported");
-	await connectCentral(page);
-	await waitForCentralState(page, "configured");
+	await connectFixtureProvider(page);
 
 	await closeSettings(page);
 	expect(await centralModelsOfferedToNewChats(page)).toBe(1);

@@ -9,19 +9,14 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { git } from "./fixtures/git";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_FIXTURE_REPO, E2E_PLAIN_DIR } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
 
 const FIXTURE_SPECS = ["SPEC.md", join("module-a", "SPEC.md")];
 
 async function hostReportsConnectedProvider(page: Page): Promise<boolean> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		const report = await wire.request("provider.status", {});
-		return report.providers.some((provider) => provider.configured);
-	} finally {
-		wire.close();
-	}
+	const report = await withWire(page, (wire) => wire.request("provider.status", {}));
+	return report.providers.some((provider) => provider.configured);
 }
 
 test("opens a clean ThinkRail with no projects imported", async ({ page }) => {

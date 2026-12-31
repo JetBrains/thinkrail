@@ -8,7 +8,7 @@ import {
 	openFixtureProject,
 	worktreeRows,
 } from "./fixtures/app";
-import { git, gitAs, gitText } from "./fixtures/git";
+import { git, gitAs, gitText, initRepo } from "./fixtures/git";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PICK_DIR_POINTER } from "./fixtures/paths";
 
 function seedRemoteProject(name: string, withUpstream = false) {
@@ -16,14 +16,7 @@ function seedRemoteProject(name: string, withUpstream = false) {
 	const repo = join(root, "repo");
 	const origin = join(root, "origin.git");
 	rmSync(root, { recursive: true, force: true });
-	mkdirSync(repo, { recursive: true });
-	git(repo, "init", "-b", "main");
-	git(repo, "config", "user.email", "e2e@thinkrail.test");
-	git(repo, "config", "user.name", "ThinkRail E2E");
-	git(repo, "config", "commit.gpgsign", "false");
-	writeFileSync(join(repo, "README.md"), "base\n");
-	git(repo, "add", "README.md");
-	git(repo, "commit", "-m", "base");
+	initRepo(repo, "base\n");
 	git(root, "init", "--bare", "-b", "main", origin);
 	git(repo, "remote", "add", "origin", origin);
 	git(repo, "push", "origin", "main");
@@ -377,14 +370,7 @@ test("a base whose fetch fails reports git's error, not a request timeout", asyn
 
 	try {
 		await openAppFresh(page);
-		writeFileSync(E2E_PICK_DIR_POINTER, repo);
-		await page.getByTestId("add-project-menu").click();
-		await page.getByTestId("menu-open-project").click();
-		await expect(page.getByTestId("project-item").first()).toBeVisible();
-
-		await page.getByTestId("add-workspace").first().click();
-		const dialog = page.getByTestId("new-workspace-dialog");
-		await expect(dialog).toBeVisible();
+		const dialog = await openPickedProjectWorkspaceDialog(page, repo);
 		await expect(dialog.getByTestId("ws-branch-picker")).toContainText("origin/main");
 
 		await page.getByTestId("create-workspace").click();

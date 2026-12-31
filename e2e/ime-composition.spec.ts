@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import {
 	enterDefaultWorkspace,
 	openFixtureProject,
@@ -6,6 +6,7 @@ import {
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { recordSentFrames } from "./fixtures/sentFrames";
 
 const KEYCODES = { Enter: 13, Escape: 27 } as const;
 const IME_SENTINEL_KEYCODE = 229;
@@ -17,28 +18,6 @@ const composing = (key: Key): KeyState => ({ isComposing: true, keyCode: KEYCODE
 const sentinel: KeyState = { isComposing: false, keyCode: IME_SENTINEL_KEYCODE };
 const ordinary = (key: Key): KeyState => ({ isComposing: false, keyCode: KEYCODES[key] });
 const imeOwned = (key: Key): KeyState[] => [composing(key), sentinel];
-
-interface ClientFrame {
-	method?: string;
-	params?: { text?: unknown };
-}
-
-function capturePromptTexts(page: Page): string[] {
-	const prompts: string[] = [];
-	page.on("websocket", (socket) => {
-		socket.on("framesent", ({ payload }) => {
-			try {
-				const frame = JSON.parse(
-					typeof payload === "string" ? payload : payload.toString(),
-				) as ClientFrame;
-				if (frame.method === "session.prompt" && typeof frame.params?.text === "string") {
-					prompts.push(frame.params.text);
-				}
-			} catch {}
-		});
-	});
-	return prompts;
-}
 
 async function dispatchKey(
 	input: Locator,
@@ -67,7 +46,7 @@ async function dispatchKey(
 }
 
 test("composer yields IME Enter events before applying send shortcuts", async ({ page }) => {
-	const sentPromptTexts = capturePromptTexts(page);
+	const sentPrompts = recordSentFrames<{ text?: unknown }>(page, "session.prompt");
 	await openWorkspaceChat(page);
 
 	const input = page.getByTestId("chat-input");
@@ -86,7 +65,7 @@ test("composer yields IME Enter events before applying send shortcuts", async ({
 		...ordinary("Enter"),
 	});
 	await expect(input).toHaveValue("");
-	await expect.poll(() => sentPromptTexts).toEqual(["你好吗"]);
+	await expect.poll(() => sentPrompts.map((frame) => frame.params?.text)).toEqual(["你好吗"]);
 });
 
 test("the TODO add field adds a step only on an ordinary Enter", async ({ page }) => {

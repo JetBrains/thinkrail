@@ -1,15 +1,13 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import {
 	activeWorktreeRow,
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
+	loadPersistedWorkspaces,
 	openFixtureProject,
 	revealWorkbenchTool,
 	worktreeRows,
 } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
 
 const chatTabs = (page: Page) => page.locator('[data-testid="editor-tab"][data-kind="chat"]');
 const activeTab = (page: Page) => page.locator('[data-testid="editor-tab"][data-active="true"]');
@@ -19,15 +17,6 @@ function chatIdFromHash(hash: string): string {
 	const encoded = hash.split("/chats/")[1]?.split("/")[0];
 	if (!encoded) throw new Error(`hash carries no chat id: ${hash}`);
 	return decodeURIComponent(encoded);
-}
-
-function fixtureProjectId(): string {
-	const projects = JSON.parse(readFileSync(join(E2E_DATA_DIR, "projects.json"), "utf8")) as {
-		id: string;
-	}[];
-	const id = projects[0]?.id;
-	if (!id) throw new Error("no fixture project persisted");
-	return id;
 }
 
 async function coldOpen(page: Page, fragment: string): Promise<void> {
@@ -128,7 +117,7 @@ test("missing chat, workspace, and project fall back to the nearest valid locati
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	await expect(chatTabs(page)).toHaveCount(1);
-	const projectId = fixtureProjectId();
+	const { projectId } = workspace;
 
 	await coldOpen(page, `#/v1/projects/${projectId}/workspaces/${workspace.id}/chats/gone`);
 	await expect(activeWorktreeRow(page)).toHaveCount(1);
@@ -253,9 +242,8 @@ test("user navigation while the restore read is delayed wins over the late respo
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
+	const { projectId } = await createWorkspaceViaDialog(page);
 	await expect(chatTabs(page)).toHaveCount(1);
-	const projectId = fixtureProjectId();
 
 	let heldFrame: string | null = null;
 	let releaseHeld: (() => void) | null = null;
@@ -306,7 +294,7 @@ test("reload from a file tab restores its shared placement under the workspace r
 }) => {
 	await openFixtureProject(page);
 	await enterDefaultWorkspace(page);
-	const projectId = fixtureProjectId();
+	const projectId = loadPersistedWorkspaces()[0]?.projectId;
 
 	await revealWorkbenchTool(page, "files");
 	await page.getByTestId("file-node").filter({ hasText: "README.md" }).click();

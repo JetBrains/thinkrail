@@ -5,6 +5,7 @@ import { enterDefaultWorkspace, openFixtureProject, openPersistedChat } from "./
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { writePiPackageFixture } from "./fixtures/piPackage";
 import { shot } from "./fixtures/screenshots";
+import { recordSentFrames } from "./fixtures/sentFrames";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
@@ -66,19 +67,7 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 	page,
 }) => {
 	test.setTimeout(90_000);
-	const sentPrompts: string[] = [];
-	page.on("websocket", (socket) => {
-		socket.on("framesent", ({ payload }) => {
-			try {
-				const frame = JSON.parse(String(payload)) as {
-					method?: unknown;
-					params?: { text?: unknown };
-				};
-				if (frame.method === "session.prompt" && typeof frame.params?.text === "string")
-					sentPrompts.push(frame.params.text);
-			} catch {}
-		});
-	});
+	const sentPrompts = recordSentFrames<{ text?: unknown }>(page, "session.prompt");
 	rmSync(MARKER, { force: true });
 	await openFixtureProject(page);
 	const source = writePiPackageFixture(join(E2E_DATA_DIR, "editor-extension"), {
@@ -185,7 +174,7 @@ test("an installed extension replaces and pastes into its own chat's composer", 
 			await expect(page.getByTestId("slot-hint")).toHaveCount(0);
 			await expect(page.getByTestId("slot-backdrop")).toHaveCount(0);
 			await page.getByTestId("chat-send").click();
-			await expect.poll(() => sentPrompts.at(-1)).toBe("Extension draft");
+			await expect.poll(() => sentPrompts.at(-1)?.params?.text).toBe("Extension draft");
 		});
 	} finally {
 		if (installed) await wire.request("packages.remove", { source, scope: "user" }, 30_000);

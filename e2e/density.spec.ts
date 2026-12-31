@@ -12,6 +12,8 @@ import {
 	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { boxOf } from "./fixtures/box";
+import { settleFrames } from "./fixtures/frames";
 import { commitFile } from "./fixtures/git";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { shot } from "./fixtures/screenshots";
@@ -175,8 +177,7 @@ test("in a narrow window the track keeps its place and width while a drag change
 	const slider = dialog.getByTestId("density-input");
 	const value = dialog.getByTestId("density-value");
 	await slider.scrollIntoViewIfNeeded();
-	const before = await slider.boundingBox();
-	if (!before) throw new Error("the Density slider has no box");
+	const before = await boxOf(slider);
 	const left = before.x + 2;
 	const y = before.y + before.height / 2;
 	await page.mouse.move(left, y);
@@ -206,8 +207,7 @@ test("at phone width in a language with long captions both sliders keep a usable
 		const density = dialog.getByTestId("density-input");
 		await density.scrollIntoViewIfNeeded();
 		expect((await density.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(96);
-		const box = await density.boundingBox();
-		if (!box) throw new Error("the Density slider has no box");
+		const box = await boxOf(density);
 		await page.mouse.click(box.x + box.width - 2, box.y + box.height / 2);
 		await expect(dialog.getByTestId("density-value")).toHaveText("+2");
 		await openSettingsSection(page, "text");
@@ -298,12 +298,8 @@ test("a pointer drag moves only the thumb and the value; the density applies on 
 		scroller.scrollTop = 0;
 	});
 	const settledBox = async () => {
-		await page.evaluate(
-			() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-		);
-		const box = await slider.boundingBox();
-		if (!box) throw new Error("the Density slider has no box");
-		return box;
+		await settleFrames(page);
+		return boxOf(slider);
 	};
 	const start = await settledBox();
 	const y = start.y + start.height / 2;
@@ -333,8 +329,7 @@ test("a drag is committed only by its own release: Tab mid-drag waits, a cancell
 	const value = dialog.getByTestId("density-value");
 	const html = page.locator("html");
 	await slider.scrollIntoViewIfNeeded();
-	const box = await slider.boundingBox();
-	if (!box) throw new Error("the Density slider has no box");
+	const box = await boxOf(slider);
 	const y = box.y + box.height / 2;
 
 	await page.mouse.move(box.x + box.width - 2, y);
@@ -349,8 +344,7 @@ test("a drag is committed only by its own release: Tab mid-drag waits, a cancell
 	await dialog.getByTestId("settings-reset-density").click();
 	await expect(value).toHaveText("Default");
 	await slider.scrollIntoViewIfNeeded();
-	const again = await slider.boundingBox();
-	if (!again) throw new Error("the Density slider has no box");
+	const again = await boxOf(slider);
 	await page.evaluate(() => {
 		window.addEventListener(
 			"pointerdown",
@@ -381,8 +375,7 @@ test("only the pointer that started a drag ends it; a right press released elsew
 	const value = dialog.getByTestId("density-value");
 	const html = page.locator("html");
 	await slider.scrollIntoViewIfNeeded();
-	const box = await slider.boundingBox();
-	if (!box) throw new Error("the Density slider has no box");
+	const box = await boxOf(slider);
 	const y = box.y + box.height / 2;
 
 	await page.mouse.move(box.x + box.width - 2, y);
@@ -399,8 +392,7 @@ test("only the pointer that started a drag ends it; a right press released elsew
 	await dialog.getByTestId("settings-reset-density").click();
 	await expect(html).not.toHaveAttribute("data-density", /./);
 	await slider.scrollIntoViewIfNeeded();
-	const range = await slider.boundingBox();
-	if (!range) throw new Error("the Density slider has no box");
+	const range = await boxOf(slider);
 	const middle = { x: range.x + range.width / 2, y: range.y + range.height / 2 };
 	expect(
 		await page.evaluate(
@@ -433,13 +425,11 @@ test("a second finger's touch edits and commits on its own release while another
 	const slider = dialog.getByTestId("density-input");
 	const html = page.locator("html");
 	await slider.scrollIntoViewIfNeeded();
-	const box = await slider.boundingBox();
-	if (!box) throw new Error("the Density slider has no box");
+	const box = await boxOf(slider);
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
 	const y = box.y + box.height / 2;
-	const panel = await dialog.boundingBox();
-	if (!panel) throw new Error("the Settings dialog has no box");
+	const panel = await boxOf(dialog);
 	const resting = { x: panel.x + panel.width - 40, y: panel.y + panel.height - 20, id: 0 };
 	await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [resting] });
 	await cdp.send("Input.dispatchTouchEvent", {
@@ -476,8 +466,7 @@ test("a Text weight drag abandoned by leaving the window restores the saved weig
 		);
 	const saved = await offset();
 	await slider.scrollIntoViewIfNeeded();
-	const box = await slider.boundingBox();
-	if (!box) throw new Error("the Text weight slider has no box");
+	const box = await boxOf(slider);
 	const y = box.y + box.height / 2;
 	await page.mouse.move(box.x + box.width / 2, y);
 	await page.mouse.down();
@@ -499,9 +488,8 @@ test("a mouse chord that starts outside the slider applies when its last button 
 	const slider = dialog.getByTestId("density-input");
 	const html = page.locator("html");
 	await slider.scrollIntoViewIfNeeded();
-	const box = await slider.boundingBox();
-	const heading = await dialog.getByRole("heading", { name: "Appearance" }).boundingBox();
-	if (!box || !heading) throw new Error("the Density slider or the page heading has no box");
+	const box = await boxOf(slider);
+	const heading = await boxOf(dialog.getByRole("heading", { name: "Appearance" }));
 	const y = box.y + box.height / 2;
 	await page.mouse.move(heading.x + heading.width + 40, heading.y + heading.height / 2);
 	await page.mouse.down({ button: "middle" });
@@ -520,8 +508,7 @@ test("a mouse chord that starts outside the slider applies when its last button 
 			{ capture: true, once: true },
 		);
 	});
-	const panel = await dialog.boundingBox();
-	if (!panel) throw new Error("the Settings dialog has no box");
+	const panel = await boxOf(dialog);
 	const tap = { x: panel.x + panel.width - 40, y: panel.y + panel.height - 20 };
 	await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [tap] });
 	await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -592,29 +579,22 @@ test("a two-line menu item keeps its inset at every stop, while one-line items f
 	const single = page.getByTestId("changes-scope-uncommitted");
 	await expect(commit).toBeVisible();
 	for (const density of [null, "-2", "2"]) {
-		const geometry = await commit.evaluate((item, stop) => {
-			const root = document.documentElement;
-			if (stop === null) delete root.dataset.density;
-			else root.dataset.density = stop;
+		await setStop(page, density);
+		const geometry = await commit.evaluate((item) => {
 			const text = item.querySelector("span.flex-col");
 			const lines = [...(text?.children ?? [])].reduce(
 				(sum, line) => sum + line.getBoundingClientRect().height,
 				0,
 			);
 			return Math.round((item.getBoundingClientRect().height - lines) * 10) / 10;
-		}, density);
-		expect(geometry, `stop ${density ?? 0}`).toBe(8);
-		const { height, role } = await single.evaluate((item) => {
-			const probe = document.createElement("div");
-			probe.style.height = "var(--menu-row-height)";
-			document.body.append(probe);
-			const menuRow = probe.getBoundingClientRect().height;
-			probe.remove();
-			return { height: item.getBoundingClientRect().height, role: menuRow };
 		});
-		expect(height, `one-line item at stop ${density ?? 0}`).toBe(role);
+		expect(geometry, `stop ${density ?? 0}`).toBe(8);
+		const height = await single.evaluate((item) => item.getBoundingClientRect().height);
+		expect(height, `one-line item at stop ${density ?? 0}`).toBe(
+			await roleHeight(page, "--menu-row-height"),
+		);
 	}
-	await page.evaluate(() => delete document.documentElement.dataset.density);
+	await setStop(page, null);
 	await page.keyboard.press("Escape");
 });
 
@@ -629,20 +609,18 @@ test("a text button in a header strip leaves room for its outside focus ring at 
 	const viewed = page.getByTestId("changes-section-viewed").first();
 	await expect(viewed).toBeVisible();
 	for (const density of [null, "-2", "2"]) {
-		const room = await viewed.evaluate((button, stop) => {
-			const root = document.documentElement;
-			if (stop === null) delete root.dataset.density;
-			else root.dataset.density = stop;
+		await setStop(page, density);
+		const room = await viewed.evaluate((button) => {
 			const strip = button.parentElement?.closest(".h-panel-header-row");
 			if (!strip) throw new Error("the Viewed button is not in a header strip");
 			const inner = strip.getBoundingClientRect();
 			const own = button.getBoundingClientRect();
 			const border = Number.parseFloat(getComputedStyle(strip).borderBottomWidth);
 			return Math.min(own.top - inner.top, inner.bottom - border - own.bottom);
-		}, density);
+		});
 		expect(room, `stop ${density ?? 0}`).toBeGreaterThanOrEqual(2);
 	}
-	await page.evaluate(() => delete document.documentElement.dataset.density);
+	await setStop(page, null);
 });
 
 async function roleHeight(page: Page, role: string): Promise<number> {

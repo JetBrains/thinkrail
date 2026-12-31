@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function git(cwd: string, ...args: string[]): void {
@@ -20,6 +20,17 @@ export function gitAs(cwd: string, ...args: string[]): string {
 		["-C", cwd, "-c", "user.email=e2e@thinkrail.test", "-c", "user.name=e2e", ...args],
 		{ encoding: "utf8" },
 	).trim();
+}
+
+export function initRepo(dir: string, readme: string): void {
+	mkdirSync(dir, { recursive: true });
+	git(dir, "init", "-b", "main");
+	git(dir, "config", "user.email", "e2e@thinkrail.test");
+	git(dir, "config", "user.name", "ThinkRail E2E");
+	git(dir, "config", "commit.gpgsign", "false");
+	writeFileSync(join(dir, "README.md"), readme);
+	git(dir, "add", "-A");
+	git(dir, "commit", "-m", "seed");
 }
 
 export function commitFile(

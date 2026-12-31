@@ -7,7 +7,6 @@ import {
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 } from "./fixtures/app";
-import { E2E_DATA_DIR } from "./fixtures/paths";
 import { pierreLines, selectPierreLine } from "./fixtures/pierre";
 
 const section = (page: Page, path: string) =>
@@ -25,8 +24,7 @@ async function seedChanges(page: Page) {
 		}),
 	);
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	for (let index = 0; index < 24; index += 1) {
 		writeFileSync(
 			join(worktree, `draft-${String(index).padStart(2, "0")}.ts`),
@@ -223,8 +221,7 @@ test("a diff composer stays shown while a scroll-up shrinks the virtual window t
 	page,
 }) => {
 	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const worktree = join(E2E_DATA_DIR, "worktrees", "sample-project", "workspace-1");
+	const { worktreePath: worktree } = await createWorkspaceViaDialog(page);
 	writeFileSync(
 		join(worktree, "draft-long.ts"),
 		`${Array.from({ length: 1500 }, (_, line) => `export const value${line} = ${line};`).join("\n")}\n`,

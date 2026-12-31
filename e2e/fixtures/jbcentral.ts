@@ -79,6 +79,13 @@ export async function connectCentral(page: Page): Promise<void> {
 	await connect.click();
 }
 
+export async function connectFixtureProvider(page: Page): Promise<void> {
+	await openProviders(page);
+	await waitForCentralState(page, "supported");
+	await connectCentral(page);
+	await waitForCentralState(page, "configured");
+}
+
 export async function waitForVersionProbe(after: number): Promise<void> {
 	await expect
 		.poll(() => centralInvocationCount("--version"), { timeout: 15_000 })

@@ -19,6 +19,7 @@ import {
 	openWorkspaceChat,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { parseFrame } from "./fixtures/channelHold";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -51,16 +52,6 @@ async function showArtifacts(page: Page, view: "list" | "remembered" = "list"): 
 	await page.getByTestId("artifacts-filter-all").click();
 	await expect(page.getByTestId("artifacts-filter-all")).toHaveAttribute("data-active", "true");
 	if (view === "list") await chooseView(page, "list");
-}
-
-function parseFrame(message: string | Buffer): Record<string, unknown> | null {
-	if (typeof message !== "string") return null;
-	try {
-		const frame: unknown = JSON.parse(message);
-		return frame !== null && typeof frame === "object" ? (frame as Record<string, unknown>) : null;
-	} catch {
-		return null;
-	}
 }
 
 async function publishOnWire(page: Page, published: ReadonlySet<string>): Promise<void> {
@@ -97,6 +88,10 @@ function writeArtifactAt(root: string, path: string, minutesAgo: number): void {
 	writeArtifact(root, path, `${path}\n`);
 	const time = new Date(Date.now() - minutesAgo * 60_000);
 	utimesSync(join(root, CONTEXT, path), time, time);
+}
+
+function fileTab(page: Page, name: string) {
+	return page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: name });
 }
 
 function folder(page: Page, path: string) {
@@ -160,9 +155,7 @@ test("the Artifacts tab keeps what the agent left: a deleted file stays restorab
 	expect(existsSync(join(root, CONTEXT, "mockups", "a.html"))).toBe(false);
 
 	await artifact(page, "summary.md").getByTestId("artifact-open").click();
-	await expect(
-		page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: "summary.md" }),
-	).toBeVisible();
+	await expect(fileTab(page, "summary.md")).toBeVisible();
 });
 
 test("the Tree view groups artifacts into folders, marks new and deleted ones on them, and is remembered across a reload", async ({
@@ -197,9 +190,7 @@ test("the Tree view groups artifacts into folders, marks new and deleted ones on
 	await folderRow(page, "mockups/features").click();
 	await expect(artifact(page, "mockups/features/new.png")).toHaveAttribute("data-fresh", "true");
 	await artifact(page, "mockups/features/a.html").getByTestId("artifact-open").click();
-	await expect(
-		page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: "a.html" }),
-	).toBeVisible();
+	await expect(fileTab(page, "a.html")).toBeVisible();
 	await expect(
 		artifact(page, "mockups/features/a.html").getByTestId("artifact-open"),
 	).toHaveAttribute("data-active", "true");
@@ -339,11 +330,7 @@ test("Outputs opens by default and lists only what the agent published, newest f
 		.locator(`[data-testid="artifact-output-file"][data-path="${CONTEXT}/mockups/checkout.html"]`)
 		.getByTestId("artifact-open")
 		.click();
-	await expect(
-		page
-			.locator('[data-testid="editor-tab"][data-kind="file"]')
-			.filter({ hasText: "checkout.html" }),
-	).toBeVisible();
+	await expect(fileTab(page, "checkout.html")).toBeVisible();
 });
 
 test("a present_files call shows the published files as cards in chat that open the file", async ({
@@ -390,11 +377,7 @@ test("a present_files call shows the published files as cards in chat that open 
 	await expect(cards).toHaveCount(2);
 	await expect(cards).toHaveText(["checkoutHTML", "BUG REPORT subsetMD"]);
 	await cards.first().click();
-	await expect(
-		page
-			.locator('[data-testid="editor-tab"][data-kind="file"]')
-			.filter({ hasText: "checkout.html" }),
-	).toBeVisible();
+	await expect(fileTab(page, "checkout.html")).toBeVisible();
 });
 
 test("Smart keeps what was shown, linked, picked or published; an unmarked document is a working file", async ({
@@ -527,9 +510,7 @@ test("deleting an artifact from the keyboard focuses the next artifact", async (
 	await openFixtureProject(page);
 	const workspace = await createWorkspaceViaDialog(page);
 	for (const [index, name] of ["a.md", "b.md", "c.md"].entries()) {
-		writeArtifact(workspace.worktreePath, name, `${name}\n`);
-		const time = new Date(Date.now() - (3 - index) * 60_000);
-		utimesSync(join(workspace.worktreePath, CONTEXT, name), time, time);
+		writeArtifactAt(workspace.worktreePath, name, 3 - index);
 	}
 	await showArtifacts(page);
 	const open = (name: string) => artifact(page, name).getByTestId("artifact-open");
@@ -566,23 +547,20 @@ test("opening a deleted artifact restores it, once on a double click or Mod+Ente
 			timeout: 10_000,
 		});
 	}
-	const fileTab = (name: string) =>
-		page.locator('[data-testid="editor-tab"][data-kind="file"]').filter({ hasText: name });
-
 	await artifact(page, "report.md").getByTestId("artifact-open").dblclick();
 	await expect(artifact(page, "report.md")).toHaveAttribute("data-state", "live");
-	await expect(fileTab("report.md")).toHaveAttribute("data-preview", "false");
+	await expect(fileTab(page, "report.md")).toHaveAttribute("data-preview", "false");
 	expect(readFileSync(join(root, CONTEXT, "report.md"), "utf8")).toBe("# Report\n");
 	await expect(page.getByTestId("toast")).toHaveCount(0);
 
 	await artifact(page, "plan.md").getByTestId("artifact-open").focus();
 	await page.keyboard.press("ControlOrMeta+Enter");
 	await expect(artifact(page, "plan.md")).toHaveAttribute("data-state", "live");
-	await expect(fileTab("plan.md")).toHaveAttribute("data-preview", "false");
+	await expect(fileTab(page, "plan.md")).toHaveAttribute("data-preview", "false");
 
 	rmSync(join(E2E_DATA_DIR, "artifacts", workspace.id, "kept"), { recursive: true });
 	await artifact(page, "notes.md").getByTestId("artifact-open").click();
 	await expect(page.getByTestId("toast").filter({ hasText: "Couldn't restore" })).toBeVisible();
-	await expect(fileTab("notes.md")).toHaveCount(0);
+	await expect(fileTab(page, "notes.md")).toHaveCount(0);
 	expect(existsSync(join(root, CONTEXT, "notes.md"))).toBe(false);
 });

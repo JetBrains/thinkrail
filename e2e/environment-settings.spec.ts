@@ -1,20 +1,14 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { closeSettings, openFixtureProject, openSettingsSection } from "./fixtures/app";
-import { E2E_PI_AGENT_DIR, E2E_SCREENSHOT_DIR } from "./fixtures/paths";
-import { E2eWire } from "./fixtures/wire";
-
-const SCREENSHOT_PATH = join(E2E_SCREENSHOT_DIR, "environment-settings", "environment.png");
+import { withWire } from "./fixtures/installedExtensions";
+import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
+import { shot } from "./fixtures/screenshots";
 
 async function clearStoredEnvironment(page: Page): Promise<void> {
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("environment.update", { environment: { vars: [] } });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) => wire.request("environment.update", { environment: { vars: [] } }));
 }
 
 async function openEnvironmentSettings(page: Page) {
@@ -83,8 +77,7 @@ test("Settings → Environment validates, saves and asks for a restart", async (
 		E2E_PI_AGENT_DIR,
 	);
 	await expect(section.getByTestId("settings-environment-save")).toBeDisabled();
-	mkdirSync(join(E2E_SCREENSHOT_DIR, "environment-settings"), { recursive: true });
-	await page.getByTestId("settings-dialog").screenshot({ path: SCREENSHOT_PATH });
+	await shot(page.getByTestId("settings-dialog"), "environment-settings", "environment");
 
 	await closeSettings(page);
 	await page.reload();

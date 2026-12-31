@@ -1,0 +1,21 @@
+import type { Page } from "@playwright/test";
+
+interface SentFrame<Params> {
+	params?: Params;
+}
+
+export function recordSentFrames<Params = Record<string, unknown>>(
+	page: Page,
+	method: string,
+): SentFrame<Params>[] {
+	const frames: SentFrame<Params>[] = [];
+	page.on("websocket", (socket) => {
+		socket.on("framesent", ({ payload }) => {
+			try {
+				const frame = JSON.parse(String(payload)) as SentFrame<Params> & { method?: string };
+				if (frame.method === method) frames.push(frame);
+			} catch {}
+		});
+	});
+	return frames;
+}

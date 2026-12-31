@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
@@ -9,11 +9,10 @@ import {
 	worktreeRows,
 } from "./fixtures/app";
 import { openInstallFromLink } from "./fixtures/extensionsPage";
-import { E2E_DATA_DIR, E2E_PI_AGENT_DIR } from "./fixtures/paths";
-import { writePiPackageFixture } from "./fixtures/piPackage";
+import { E2E_DATA_DIR } from "./fixtures/paths";
+import { clearPackageSettings, writePiPackageFixture } from "./fixtures/piPackage";
 
 const FIXTURE_PACKAGE = join(E2E_DATA_DIR, "pi-package-live-fixture");
-const SETTINGS_PATH = join(E2E_PI_AGENT_DIR, "settings.json");
 
 function writeFixturePackage(): void {
 	writePiPackageFixture(FIXTURE_PACKAGE, {
@@ -34,13 +33,6 @@ function writeFixturePackage(): void {
 			].join("\n"),
 		},
 	});
-}
-
-function clearPackageSettings(): void {
-	if (!existsSync(SETTINGS_PATH)) return;
-	const settings = JSON.parse(readFileSync(SETTINGS_PATH, "utf8")) as Record<string, unknown>;
-	delete settings.packages;
-	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 test.afterEach(() => {

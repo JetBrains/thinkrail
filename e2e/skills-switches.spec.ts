@@ -8,19 +8,12 @@ import {
 	PHONE_VIEWPORT,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
+import { recordSentFrames } from "./fixtures/sentFrames";
 
 test("Skills renders existing controls as explicit switches without making rows interactive", async ({
 	page,
 }) => {
-	const requests: Array<{ method?: string; params?: Record<string, unknown> }> = [];
-	page.on("websocket", (socket) => {
-		socket.on("framesent", ({ payload }) => {
-			if (typeof payload !== "string") return;
-			try {
-				requests.push(JSON.parse(payload) as { method?: string; params?: Record<string, unknown> });
-			} catch {}
-		});
-	});
+	const requests = recordSentFrames(page, "workspace.setSkillOverride");
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
 	await openChatMenu(page);
@@ -49,11 +42,7 @@ test("Skills renders existing controls as explicit switches without making rows 
 	await expect(skillSwitch).toHaveAttribute("aria-checked", before === "true" ? "false" : "true");
 	await expect
 		.poll(
-			() =>
-				requests.findLast(
-					(request) =>
-						request.method === "workspace.setSkillOverride" && request.params?.name === skillName,
-				)?.params?.override,
+			() => requests.findLast((request) => request.params?.name === skillName)?.params?.override,
 		)
 		.toBe(before === "true" ? "off" : "on");
 
@@ -79,20 +68,7 @@ test("Skills renders existing controls as explicit switches without making rows 
 test("a chat's Skills dialog names the project's Pi resources and grants them with its trust", async ({
 	page,
 }) => {
-	const trustRequests: Array<Record<string, unknown>> = [];
-	page.on("websocket", (socket) => {
-		socket.on("framesent", ({ payload }) => {
-			if (typeof payload !== "string") return;
-			try {
-				const request = JSON.parse(payload) as {
-					method?: string;
-					params?: Record<string, unknown>;
-				};
-				if (request.method === "project.setTrust" && request.params)
-					trustRequests.push(request.params);
-			} catch {}
-		});
-	});
+	const trustRequests = recordSentFrames(page, "project.setTrust");
 	const prompts = join(E2E_FIXTURE_REPO, ".pi", "prompts");
 	mkdirSync(prompts, { recursive: true });
 	writeFileSync(join(prompts, "e2e-kickoff.md"), "---\ndescription: Kick off\n---\nGo\n");
@@ -107,7 +83,7 @@ test("a chat's Skills dialog names the project's Pi resources and grants them wi
 		await expect(banner).toContainText("Trust loads its prompts.");
 		await banner.getByRole("button", { name: "Trust project" }).click();
 		await expect(banner).toHaveCount(0);
-		expect(trustRequests.at(-1)).toMatchObject({ trusted: true, resources: true });
+		expect(trustRequests.at(-1)?.params).toMatchObject({ trusted: true, resources: true });
 	} finally {
 		rmSync(join(E2E_FIXTURE_REPO, ".pi"), { recursive: true, force: true });
 	}

@@ -1,6 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { enterDefaultWorkspace, openFixtureProject, openSettingsSection } from "./fixtures/app";
 import { resolveBunExecutable } from "./fixtures/executables";
@@ -11,13 +9,8 @@ import {
 	openExtensionDetails,
 	openExtensionsSettings,
 } from "./fixtures/extensionsPage";
-import { E2E_PI_AGENT_DIR } from "./fixtures/paths";
+import { MCP_STDIO_SERVER, USER_MCP_CONFIG, writeUserMcpServers } from "./fixtures/mcp";
 import { unreachedInSection } from "./fixtures/settingsTree";
-
-const USER_MCP_CONFIG = join(E2E_PI_AGENT_DIR, "mcp.json");
-const STDIO_SERVER = fileURLToPath(
-	new URL("../packages/server/src/agent/mcp/fixtures/stdioServer.ts", import.meta.url),
-);
 
 test("every button, link and field in every section is reachable with the arrows and Enter", async ({
 	page,
@@ -41,11 +34,8 @@ test("every button, link and field in every section is reachable with the arrows
 test("a section's list rows and their buttons are reachable too: MCP with servers, without a workspace", async ({
 	page,
 }) => {
-	const entry = { command: resolveBunExecutable(), args: [STDIO_SERVER], enabled: false };
-	writeFileSync(
-		USER_MCP_CONFIG,
-		JSON.stringify({ mcpServers: { "tree-alpha": entry, "tree-beta": entry } }),
-	);
+	const entry = { command: resolveBunExecutable(), args: [MCP_STDIO_SERVER], enabled: false };
+	writeUserMcpServers({ "tree-alpha": entry, "tree-beta": entry });
 	try {
 		await openFixtureProject(page);
 		await openSettingsSection(page, "mcp");

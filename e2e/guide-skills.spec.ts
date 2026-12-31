@@ -1,29 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { openAppFresh, openFixtureProject, pressPlatformShortcut } from "./fixtures/app";
-
-interface ClientFrame {
-	method?: string;
-	params?: { text?: string };
-}
-
-async function observeClientFrames(page: Page, frames: ClientFrame[]): Promise<void> {
-	await page.routeWebSocket(/\/ws(\?|$)/, (socket) => {
-		const server = socket.connectToServer();
-		socket.onMessage((message) => {
-			try {
-				frames.push(JSON.parse(String(message)) as ClientFrame);
-			} catch {}
-			server.send(message);
-		});
-		server.onMessage((message) => socket.send(message));
-	});
-}
-
-function promptTexts(frames: readonly ClientFrame[]): string[] {
-	return frames
-		.filter((frame) => frame.method === "session.prompt" && typeof frame.params?.text === "string")
-		.map((frame) => frame.params?.text ?? "");
-}
+import { type ClientFrame, observeClientFrames, promptTexts } from "./fixtures/clientFrames";
 
 test("no-project Welcome help links start projectless chats for setup and about skills", async ({
 	page,

@@ -55,6 +55,28 @@ async function waitForPrime(updates: AppConfigUpdate[]): Promise<void> {
 		});
 }
 
+async function openPrimedDialog(page: Page, baseURL: string | undefined) {
+	await seedAnalyticsConsent(baseURL, false, false);
+	const updates = trackSettingsUpdates(page);
+	await page.goto("/");
+	const dialog = page.getByTestId("analytics-consent-dialog");
+	await expect(dialog).toBeVisible();
+	await waitForPrime(updates);
+	return { dialog, updates };
+}
+
+async function withUnwritableConfig(run: () => Promise<void>): Promise<void> {
+	const original = readFileSync(configPath, "utf8");
+	rmSync(configPath);
+	mkdirSync(configPath);
+	try {
+		await run();
+	} finally {
+		rmSync(configPath, { recursive: true, force: true });
+		writeFileSync(configPath, original);
+	}
+}
+
 test.afterEach(async ({ baseURL }) => {
 	await seedAnalyticsConsent(baseURL, false, true);
 });
@@ -98,12 +120,7 @@ for (const enabled of [true, false]) {
 
 for (const dismissal of ["close", "escape", "backdrop"] as const) {
 	test(`first-dialog ${dismissal} accepts the primed on choice`, async ({ page, baseURL }) => {
-		await seedAnalyticsConsent(baseURL, false, false);
-		const updates = trackSettingsUpdates(page);
-		await page.goto("/");
-		const dialog = page.getByTestId("analytics-consent-dialog");
-		await expect(dialog).toBeVisible();
-		await waitForPrime(updates);
+		const { dialog, updates } = await openPrimedDialog(page, baseURL);
 		if (dismissal === "close") await dialog.getByRole("button", { name: "Close" }).click();
 		else if (dismissal === "escape") await page.keyboard.press("Escape");
 		else await page.getByTestId("dialog-overlay").click({ position: { x: 4, y: 4 } });
@@ -123,13 +140,8 @@ test("switching off immediately persists refusal and closes from the broadcast",
 	page,
 	baseURL,
 }) => {
-	await seedAnalyticsConsent(baseURL, false, false);
-	const updates = trackSettingsUpdates(page);
-	await page.goto("/");
-	const dialog = page.getByTestId("analytics-consent-dialog");
+	const { dialog, updates } = await openPrimedDialog(page, baseURL);
 	const toggle = dialog.getByTestId("analytics-toggle");
-	await expect(dialog).toBeVisible();
-	await waitForPrime(updates);
 	await toggle.click();
 	await expect(dialog).toBeHidden();
 	expect(updates).toEqual([
@@ -147,28 +159,17 @@ for (const action of ["done", "close"] as const) {
 		page,
 		baseURL,
 	}) => {
-		await seedAnalyticsConsent(baseURL, false, false);
-		const updates = trackSettingsUpdates(page);
-		await page.goto("/");
-		const dialog = page.getByTestId("analytics-consent-dialog");
-		await expect(dialog).toBeVisible();
-		await waitForPrime(updates);
-		const original = readFileSync(configPath, "utf8");
-		rmSync(configPath);
-		mkdirSync(configPath);
+		const { dialog } = await openPrimedDialog(page, baseURL);
 		const actionControl =
 			action === "done"
 				? dialog.getByTestId("analytics-consent-confirm")
 				: dialog.getByRole("button", { name: "Close" });
-		try {
+		await withUnwritableConfig(async () => {
 			await actionControl.click();
 			await expect(dialog.getByRole("alert")).toContainText("Couldn't save your choice");
 			await expect(dialog.getByRole("switch")).toBeChecked();
 			await expect(actionControl).toBeEnabled();
-		} finally {
-			rmSync(configPath, { recursive: true, force: true });
-			writeFileSync(configPath, original);
-		}
+		});
 		await actionControl.click();
 		await expect(dialog).toBeHidden();
 		expect(savedConfig()).toMatchObject({
@@ -179,23 +180,12 @@ for (const action of ["done", "close"] as const) {
 }
 
 test("failed immediate refusal stays off and Done retries it", async ({ page, baseURL }) => {
-	await seedAnalyticsConsent(baseURL, false, false);
-	const updates = trackSettingsUpdates(page);
-	await page.goto("/");
-	const dialog = page.getByTestId("analytics-consent-dialog");
-	await expect(dialog).toBeVisible();
-	await waitForPrime(updates);
-	const original = readFileSync(configPath, "utf8");
-	rmSync(configPath);
-	mkdirSync(configPath);
-	try {
+	const { dialog } = await openPrimedDialog(page, baseURL);
+	await withUnwritableConfig(async () => {
 		await dialog.getByTestId("analytics-toggle").click();
 		await expect(dialog.getByRole("alert")).toContainText("Couldn't save your choice");
 		await expect(dialog.getByTestId("analytics-toggle")).not.toBeChecked();
-	} finally {
-		rmSync(configPath, { recursive: true, force: true });
-		writeFileSync(configPath, original);
-	}
+	});
 	await dialog.getByTestId("analytics-consent-confirm").click();
 	await expect(dialog).toBeHidden();
 	expect(savedConfig()).toMatchObject({
@@ -209,19 +199,13 @@ test("failed priming remains visible and Done can persist the on choice", async 
 	baseURL,
 }) => {
 	await seedAnalyticsConsent(baseURL, false, false);
-	const original = readFileSync(configPath, "utf8");
-	rmSync(configPath);
-	mkdirSync(configPath);
-	try {
+	await withUnwritableConfig(async () => {
 		await page.goto("/");
 		const dialog = page.getByTestId("analytics-consent-dialog");
 		await expect(dialog).toBeVisible();
 		await expect(dialog.getByRole("alert")).toContainText("Couldn't save your choice");
 		await expect(dialog.getByTestId("analytics-toggle")).toBeChecked();
-	} finally {
-		rmSync(configPath, { recursive: true, force: true });
-		writeFileSync(configPath, original);
-	}
+	});
 	await page.getByTestId("analytics-consent-confirm").click();
 	await expect(page.getByTestId("analytics-consent-dialog")).toBeHidden();
 	expect(savedConfig()).toMatchObject({

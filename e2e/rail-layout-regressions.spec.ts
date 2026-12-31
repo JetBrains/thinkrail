@@ -2,43 +2,16 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	defaultWorkspaceRow,
-	enterDefaultWorkspace,
-	openFixtureProject,
 	pressPlatformShortcut,
 	revealWorkbenchTool,
 	waitTerminalReady,
 	worktreeRow,
 } from "./fixtures/app";
+import { drag, finishDrag, openDefaultWorkbench, startDrag } from "./fixtures/workbench";
 
 async function openDefault(page: Page): Promise<void> {
 	await page.setViewportSize({ width: 1440, height: 900 });
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
-}
-
-async function startDrag(page: Page, source: Locator): Promise<void> {
-	const start = await source.boundingBox();
-	if (!start) throw new Error("Missing drag source");
-	await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(start.x + start.width / 2 + 12, start.y + start.height / 2 + 8, {
-		steps: 4,
-	});
-}
-
-async function finishDrag(page: Page, target: Locator): Promise<void> {
-	await expect(target).toBeVisible();
-	const end = await target.boundingBox();
-	if (!end) throw new Error("Missing drop target");
-	await page.mouse.move(end.x + end.width / 2, end.y + end.height / 2, { steps: 8 });
-	await expect(target).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
-}
-
-async function drag(page: Page, source: Locator, target: Locator): Promise<void> {
-	await startDrag(page, source);
-	await finishDrag(page, target);
+	await openDefaultWorkbench(page);
 }
 
 test("bottom measurement reconnects after a frame transition and viewport resize", async ({

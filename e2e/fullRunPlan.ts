@@ -2,7 +2,7 @@ export type FullRunPhase = "no-agent" | "agent";
 
 type JsonRecord = Record<string, unknown>;
 
-function record(value: unknown): JsonRecord | null {
+export function record(value: unknown): JsonRecord | null {
 	return value !== null && typeof value === "object" ? (value as JsonRecord) : null;
 }
 
@@ -22,17 +22,25 @@ function countSuiteTests(value: unknown): number {
 	return count;
 }
 
-export function countSelectedPlaywrightTests(output: string): number {
+export function readPlaywrightReport(
+	output: string,
+	label: string,
+): { suites: unknown[]; errors: unknown[] } {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(output);
 	} catch {
-		throw new Error("Playwright selection preflight did not return JSON");
+		throw new Error(`Playwright ${label} did not return JSON`);
 	}
 	const report = record(parsed);
 	if (!report || !Array.isArray(report.suites) || !Array.isArray(report.errors)) {
-		throw new Error("Playwright selection preflight returned an invalid report");
+		throw new Error(`Playwright ${label} returned an invalid report`);
 	}
+	return { suites: report.suites, errors: report.errors };
+}
+
+export function countSelectedPlaywrightTests(output: string): number {
+	const report = readPlaywrightReport(output, "selection preflight");
 	let count = 0;
 	for (const suite of report.suites) count += countSuiteTests(suite);
 	for (const value of report.errors) {

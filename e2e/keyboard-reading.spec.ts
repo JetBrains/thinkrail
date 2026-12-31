@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { KeybindingOverrides } from "@thinkrail/contracts";
 import {
@@ -95,6 +96,9 @@ async function openReadingFolder(page: Page, keybindings?: KeybindingOverrides):
 async function scrollTop(scroller: Locator): Promise<number> {
 	return scroller.evaluate((element) => element.scrollTop);
 }
+
+const distanceFromEnd = (scroller: Locator) =>
+	scroller.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 
 async function openByKeyboard(page: Page, name: string): Promise<void> {
 	await fileRow(page, name).focus();
@@ -254,13 +258,7 @@ test("j/k, Space and g/G read a Markdown file, and ↓ scrolls a tall block befo
 	await expect.poll(() => scrollTop(preview)).toBe(paged);
 
 	await page.keyboard.press("Shift+G");
-	await expect
-		.poll(() =>
-			preview.evaluate(
-				(element) => element.scrollHeight - element.clientHeight - element.scrollTop,
-			),
-		)
-		.toBeLessThanOrEqual(1);
+	await expect.poll(() => distanceFromEnd(preview)).toBeLessThanOrEqual(1);
 	await expect(block).toHaveText("The last block.");
 	await page.keyboard.press("g");
 	await expect.poll(() => scrollTop(preview)).toBe(0);
@@ -363,13 +361,7 @@ test.describe("rebound reading keys", () => {
 		await expect(block).toHaveText("Reading keys");
 
 		await page.keyboard.press("Shift+J");
-		await expect
-			.poll(() =>
-				preview.evaluate(
-					(element) => element.scrollHeight - element.clientHeight - element.scrollTop,
-				),
-			)
-			.toBeLessThanOrEqual(1);
+		await expect.poll(() => distanceFromEnd(preview)).toBeLessThanOrEqual(1);
 		await expect(block).toHaveText("The last block.");
 		await expect(range).toHaveCount(0);
 
@@ -403,11 +395,7 @@ test("a table scrolls by line, page and sideways, then Esc goes back to its row"
 	await page.keyboard.press("h");
 	await expect.poll(() => table.evaluate((element) => element.scrollLeft)).toBe(0);
 	await page.keyboard.press("Shift+G");
-	await expect
-		.poll(() =>
-			table.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop),
-		)
-		.toBeLessThanOrEqual(1);
+	await expect.poll(() => distanceFromEnd(table)).toBeLessThanOrEqual(1);
 	await page.keyboard.press("Escape");
 	await expect(fileRow(page, "data.csv")).toBeFocused();
 });
@@ -434,11 +422,9 @@ test("Shift+G in a long table whose last rows are taller than the rest reaches t
 	const table = pane(page).locator('[data-testid="csv-view"] [data-virtuoso-scroller]');
 	await expect(table).toBeFocused();
 	await expect(table.getByText("row 1 cell 1", { exact: true })).toBeVisible();
-	const distanceFromEnd = () =>
-		table.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 
 	await page.keyboard.press("Shift+G");
-	await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1);
+	await expect.poll(() => distanceFromEnd(table)).toBeLessThanOrEqual(1);
 	expect(await settledDistanceFromEnd(table)).toBeLessThanOrEqual(1);
 	await expect(table.getByText("line 12 of row 300")).toBeInViewport();
 	await expect(table).toBeFocused();
@@ -465,14 +451,30 @@ async function editorState(editor: Locator) {
 	});
 }
 
+async function openCode(page: Page, name: string): Promise<Locator> {
+	await openByKeyboard(page, name);
+	const editor = pane(page).locator(".monaco-editor");
+	await expect.poll(async () => (await editorState(editor)).focused).toBe(true);
+	await expect.poll(async () => (await editorState(editor)).line).toBe(1);
+	return editor;
+}
+
+async function settled<T>(page: Page, read: () => Promise<T>): Promise<T> {
+	let last = await read();
+	for (let round = 0; round < 20; round += 1) {
+		await page.waitForTimeout(150);
+		const now = await read();
+		if (isDeepStrictEqual(now, last)) break;
+		last = now;
+	}
+	return last;
+}
+
 test("read-only code reads with j/k, Space and g/G, F labels the page, and Esc returns to the tree", async ({
 	page,
 }) => {
 	await openReadingFolder(page);
-	await openByKeyboard(page, "app.ts");
-	const editor = pane(page).locator(".monaco-editor");
-	await expect.poll(async () => (await editorState(editor)).focused).toBe(true);
-	await expect.poll(async () => (await editorState(editor)).line).toBe(1);
+	const editor = await openCode(page, "app.ts");
 
 	const lineHeight = await editor.evaluate(
 		(root) => root.querySelector<HTMLElement>(".view-line")?.getBoundingClientRect().height ?? 0,
@@ -529,14 +531,7 @@ async function wheelAndSettle(page: Page, editor: Locator, notches: number) {
 	const before = await shownLines(editor);
 	for (let notch = 0; notch < notches; notch += 1) await page.mouse.wheel(0, 100);
 	await expect.poll(async () => (await shownLines(editor)).first).not.toBe(before.first);
-	let settled = await shownLines(editor);
-	for (let round = 0; round < 20; round += 1) {
-		await page.waitForTimeout(150);
-		const now = await shownLines(editor);
-		if (now.first === settled.first && now.last === settled.last) break;
-		settled = now;
-	}
-	return settled;
+	return settled(page, () => shownLines(editor));
 }
 
 test("in read-only code scrolled away from its caret, j and ↑ step from the visible lines and Shift+Mod+M comments there", async ({
@@ -544,10 +539,7 @@ test("in read-only code scrolled away from its caret, j and ↑ step from the vi
 }) => {
 	await useLinuxKeyboard(page);
 	await openReadingFolder(page);
-	await openByKeyboard(page, "app.ts");
-	const editor = pane(page).locator(".monaco-editor");
-	await expect.poll(async () => (await editorState(editor)).focused).toBe(true);
-	await expect.poll(async () => (await editorState(editor)).line).toBe(1);
+	const editor = await openCode(page, "app.ts");
 	await editor.locator(".margin").hover();
 
 	const below = await wheelAndSettle(page, editor, 6);
@@ -587,28 +579,22 @@ async function wrappedView(editor: Locator) {
 	});
 }
 
+const settledScroll = (page: Page, editor: Locator) =>
+	settled(page, async () => (await wrappedView(editor)).scrolled);
+
 async function wheelWrapped(page: Page, editor: Locator, notches: number) {
 	const before = (await wrappedView(editor)).scrolled;
 	for (let notch = 0; notch < notches; notch += 1) await page.mouse.wheel(0, 100);
 	await expect.poll(async () => (await wrappedView(editor)).scrolled).toBeGreaterThan(before);
-	let settled = await wrappedView(editor);
-	for (let round = 0; round < 20; round += 1) {
-		await page.waitForTimeout(150);
-		const now = await wrappedView(editor);
-		if (now.scrolled === settled.scrolled) break;
-		settled = now;
-	}
-	return settled;
+	await settledScroll(page, editor);
+	return wrappedView(editor);
 }
 
 test("in read-only code scrolled down a long wrapped line, j and ↑ step from its visible rows", async ({
 	page,
 }) => {
 	await openReadingFolder(page);
-	await openByKeyboard(page, "wrapped.ts");
-	const editor = pane(page).locator(".monaco-editor");
-	await expect.poll(async () => (await editorState(editor)).focused).toBe(true);
-	await expect.poll(async () => (await editorState(editor)).line).toBe(1);
+	const editor = await openCode(page, "wrapped.ts");
 	await expect.poll(async () => (await wrappedView(editor)).caretTop).not.toBeNull();
 	const lineHeight = await editor.evaluate(
 		(root) => root.querySelector<HTMLElement>(".view-line")?.getBoundingClientRect().height ?? 0,
@@ -641,25 +627,11 @@ test("in read-only code scrolled down a long wrapped line, j and ↑ step from i
 	expect(back.caretTop ?? 0).toBeGreaterThan(back.height - 3 * lineHeight);
 });
 
-async function settledScroll(page: Page, editor: Locator): Promise<number> {
-	let settled = (await wrappedView(editor)).scrolled;
-	for (let round = 0; round < 20; round += 1) {
-		await page.waitForTimeout(150);
-		const now = (await wrappedView(editor)).scrolled;
-		if (now === settled) break;
-		settled = now;
-	}
-	return settled;
-}
-
 test("Space and Shift+Space page read-only code from the lines in view, also after a wheel, and bring the caret onto them", async ({
 	page,
 }) => {
 	await openReadingFolder(page);
-	await openByKeyboard(page, "pages.ts");
-	const editor = pane(page).locator(".monaco-editor");
-	await expect.poll(async () => (await editorState(editor)).focused).toBe(true);
-	await expect.poll(async () => (await editorState(editor)).line).toBe(1);
+	const editor = await openCode(page, "pages.ts");
 	const caretLine = async () => (await editorState(editor)).line;
 	const offBy = (target: number) => async () =>
 		Math.abs((await wrappedView(editor)).scrolled - target);

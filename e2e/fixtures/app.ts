@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import type { SessionSummary, Workspace } from "@thinkrail/contracts";
 import { removeTree } from "@thinkrail/shared/removeTree";
@@ -339,6 +339,18 @@ export async function revealFirstProjectWorkspaces(page: Page): Promise<void> {
 	if ((await expand.getAttribute("data-expanded")) !== "true") await expand.click();
 }
 
+export async function openPeerApp(page: Page): Promise<void> {
+	await page.goto("/");
+	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
+	await revealFirstProjectWorkspaces(page);
+}
+
+export async function openPeerPage(context: BrowserContext): Promise<Page> {
+	const page = await context.newPage();
+	await openPeerApp(page);
+	return page;
+}
+
 export function defaultWorkspaceRow(page: Page): Locator {
 	return page.locator('[data-testid="workspace-item"][data-kind="default"]');
 }
@@ -432,6 +444,12 @@ export async function waitForAgentSettled(page: Page, timeout = 90_000): Promise
 	await expect(chatScroll).toHaveAttribute("data-streaming", "false", { timeout });
 }
 
+export async function openChatAndSend(page: Page, prompt: string): Promise<void> {
+	await openWorkspaceChat(page);
+	await page.getByTestId("chat-input").fill(prompt);
+	await page.getByTestId("chat-send").click();
+}
+
 export function routineActivityRows(page: Page): Locator {
 	return page.locator(
 		'[data-testid="thinking-group"], [data-testid="activity-group"], [data-testid="activity-step"]',
@@ -456,6 +474,11 @@ export async function expandActivityStep(page: Page, tool: string): Promise<Loca
 		await expect(step).toHaveAttribute("data-expanded", "true");
 	}
 	return step;
+}
+
+export async function expandToolStep(page: Page, tool: string): Promise<Locator> {
+	await waitForAgentSettled(page);
+	return expandActivityStep(page, tool);
 }
 
 export function settingsDialog(page: Page): Locator {

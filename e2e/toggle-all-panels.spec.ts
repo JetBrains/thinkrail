@@ -1,25 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
-import {
-	enterDefaultWorkspace,
-	openFixtureProject,
-	pressPlatformShortcut,
-	revealWorkbenchTool,
-	visibleTerminal,
-	waitTerminalReady,
-} from "./fixtures/app";
+import { pressPlatformShortcut, revealWorkbenchTool, visibleTerminal } from "./fixtures/app";
+import { openDefaultWorkbench } from "./fixtures/workbench";
 
 const PANES = ["left-stack", "right-stack", "bottom-panel"] as const;
 type Pane = (typeof PANES)[number];
-
-async function openDefaultWorkbench(page: Page): Promise<void> {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
-	await expect(page.getByTestId("workspace-workbench")).toHaveAttribute(
-		"data-layout-status",
-		"settled",
-	);
-}
 
 async function expectShown(page: Page, shown: readonly Pane[]): Promise<void> {
 	for (const pane of PANES) {

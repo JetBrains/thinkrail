@@ -17,8 +17,13 @@ import {
 	openInstallFromLink,
 	packageRows,
 } from "./fixtures/extensionsPage";
+import { withWire } from "./fixtures/installedExtensions";
 import { E2E_DATA_DIR, E2E_FIXTURE_REPO, E2E_PI_AGENT_DIR } from "./fixtures/paths";
-import { piExtensionSource, writePiPackageFixture } from "./fixtures/piPackage";
+import {
+	clearPackageSettings,
+	piExtensionSource,
+	writePiPackageFixture,
+} from "./fixtures/piPackage";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 import { E2eWire } from "./fixtures/wire";
 
@@ -37,14 +42,6 @@ function writeFixturePackage(): void {
 function readSettings(): Record<string, unknown> {
 	if (!existsSync(SETTINGS_PATH)) return {};
 	return JSON.parse(readFileSync(SETTINGS_PATH, "utf8")) as Record<string, unknown>;
-}
-
-function clearPackageSettings(): void {
-	if (!existsSync(SETTINGS_PATH)) return;
-	const settings = readSettings();
-	delete settings.packages;
-	delete settings.extensions;
-	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
 const FIXTURE_NAME = "@e2e/pi-fixture-tools";
@@ -93,9 +90,9 @@ async function holdRequests(page: Page, methods: readonly string[]) {
 	};
 }
 
-function declareFixturePackage(): void {
+function declarePackage(source: string): void {
 	const settings = readSettings();
-	settings.packages = [FIXTURE_PACKAGE];
+	settings.packages = [source];
 	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
 }
 
@@ -115,12 +112,9 @@ test.afterEach(async ({ page }) => {
 	clearPackageSettings();
 	rmSync(FIXTURE_PACKAGE, { recursive: true, force: true });
 	if (page.isClosed()) return;
-	const wire = await E2eWire.connect(Number(new URL(page.url()).port));
-	try {
-		await wire.request("settings.update", { config: { disabledPackages: [] } });
-	} finally {
-		wire.close();
-	}
+	await withWire(page, (wire) =>
+		wire.request("settings.update", { config: { disabledPackages: [] } }),
+	);
 });
 
 test("a pi package installed from Settings reaches a chat, switches off and on, and is removed", async ({
@@ -280,9 +274,7 @@ test("a hand-dropped extension file is listed as a local file with its tools and
 test("a package declared in settings but missing on disk is listed as Not installed and can be removed", async ({
 	page,
 }) => {
-	const settings = readSettings();
-	settings.packages = ["npm:@e2e/never-published"];
-	writeFileSync(SETTINGS_PATH, `${JSON.stringify(settings, null, 2)}\n`);
+	declarePackage("npm:@e2e/never-published");
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
 	const row = packageRows(page);
@@ -307,7 +299,7 @@ test("a package declared in settings but missing on disk is listed as Not instal
 test("a focused package row that an update check moves to Needs attention keeps the focus", async ({
 	page,
 }) => {
-	declareFixturePackage();
+	declarePackage(FIXTURE_PACKAGE);
 	const hold = await holdRequests(page, ["packages.checkUpdates"]);
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);
@@ -326,7 +318,7 @@ test("a focused package row that an update check moves to Needs attention keeps 
 test("Update all waits for the package list it updates, and a narrow toolbar keeps the filter usable", async ({
 	page,
 }) => {
-	declareFixturePackage();
+	declarePackage(FIXTURE_PACKAGE);
 	const hold = await holdRequests(page, ["packages.list", "packages.checkUpdates"]);
 	await openFixtureProject(page);
 	const section = await openExtensionsSettings(page);

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	openFixtureProject,
-	revealFirstProjectWorkspaces,
+	openPeerPage,
 	worktreeRows,
 } from "./fixtures/app";
 
@@ -25,10 +25,7 @@ test("a second tab reopens the same workspace chat and then sees live updates", 
 		timeout: 80_000,
 	});
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await worktreeRows(page2).first().getByRole("treeitem").click();
 	await expect(page2.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
 	await expect(page2.getByTestId("chat-history")).toHaveCount(0);

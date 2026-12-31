@@ -1,36 +1,13 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { createWorkspaceViaDialog, openFixtureProject, revealWorkbenchTool } from "../fixtures/app";
-import {
-	assertProfilingReady,
-	attachRenderProfiler,
-	detachRenderProfiler,
-	type RenderProfile,
-	readRenderProfile,
-	resetRenderProfile,
-} from "./renderProfiler";
+import { nextFrames, profileEveryTest, renders } from "./profiling";
+import { assertProfilingReady, readRenderProfile, resetRenderProfile } from "./renderProfiler";
 
 // Pins shell/layout/SPEC.md's GroupTabBody contract against editor-tab cache writes.
 
-function renders(profile: RenderProfile, component: string): number {
-	return profile.components[component]?.renders ?? 0;
-}
-
-async function nextFrames(page: Page, count = 2): Promise<void> {
-	await page.evaluate(async (frames) => {
-		for (let frame = 0; frame < frames; frame += 1) await new Promise(requestAnimationFrame);
-	}, count);
-}
-
-test.beforeEach(async ({ page, baseURL }) => {
-	if (!baseURL) throw new Error("isolation proof needs a baseURL");
-	await attachRenderProfiler(page, baseURL, {});
-});
-
-test.afterEach(async ({ page }) => {
-	await detachRenderProfiler(page);
-});
+profileEveryTest();
 
 test("a review tab's own write re-renders only its body, never sibling bodies or the Changes list", async ({
 	page,

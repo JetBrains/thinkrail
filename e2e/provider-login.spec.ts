@@ -22,17 +22,8 @@ async function startLogin(page: Page, option: "subscription" | "api") {
 test("signs in through the OAuth dialog (select → open-URL + paste → success), then signs out", {
 	tag: "@dev-seam",
 }, async ({ page }) => {
-	await openAppFresh(page);
-	await page.getByTestId("open-settings").click();
-	await expect(page.getByTestId("settings-providers")).toBeVisible();
-
-	await page.locator(SIGNIN).click();
-	const dialog = page.getByTestId("login-dialog");
-	await expect(dialog).toBeVisible();
+	const dialog = await startLogin(page, "subscription");
 	await expect(dialog).toHaveAttribute("data-provider", "e2e-oauth");
-
-	await expect(page.getByTestId("login-option").first()).toBeVisible();
-	await page.locator('[data-testid="login-option"][data-option="subscription"]').click();
 
 	await expect(page.getByRole("link", { name: "Open sign-in page" })).toHaveAttribute(
 		"href",

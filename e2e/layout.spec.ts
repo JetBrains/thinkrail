@@ -7,24 +7,29 @@ import {
 	enterDefaultWorkspace,
 	expandDisclosure,
 	openFixtureProject,
+	openPeerApp,
+	openPeerPage,
 	openPersistedChat,
 	openSettingsSection,
 	pressPlatformShortcut,
 	pseudoBackgroundColor,
-	revealFirstProjectWorkspaces,
 	revealWorkbenchTool,
 	waitTerminalReady,
 } from "./fixtures/app";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
+import {
+	drag,
+	dragHandle,
+	finishDrag,
+	openDefaultWorkbench,
+	openKeptFiles,
+	reloadDefaultWorkbench,
+	startDrag,
+	waitForLayoutSettled,
+} from "./fixtures/workbench";
 
 test.use({ viewport: { width: 1440, height: 900 } });
-
-async function openDefaultWorkbench(page: Page): Promise<void> {
-	await openFixtureProject(page);
-	await enterDefaultWorkspace(page);
-	await waitTerminalReady(page);
-}
 
 /** A preset row by its exact name; descriptions may mention other presets' names ("review panels"). */
 function layoutPreset(page: Page, name: string): Locator {
@@ -41,21 +46,6 @@ async function saveGroupLimit(page: Page, name: string, value: number): Promise<
 	await expect(input).toHaveValue(String(value));
 }
 
-async function waitForLayoutSettled(page: Page): Promise<void> {
-	await expect(page.getByTestId("workspace-workbench")).toHaveAttribute(
-		"data-layout-status",
-		"settled",
-	);
-}
-
-async function openKeptFiles(page: Page, names: string[]): Promise<void> {
-	await revealWorkbenchTool(page, "files");
-	for (const name of names) {
-		await page.getByTestId("file-node").filter({ hasText: name }).dblclick();
-	}
-	await expect(page.getByTestId("editor-tab")).toHaveCount(names.length);
-}
-
 async function width(locator: Locator): Promise<number> {
 	const box = await locator.boundingBox();
 	if (!box) throw new Error("element has no bounding box");
@@ -66,15 +56,6 @@ async function height(locator: Locator): Promise<number> {
 	const box = await locator.boundingBox();
 	if (!box) throw new Error("element has no bounding box");
 	return box.height;
-}
-
-async function dragHandle(page: Page, handle: Locator, x: number, y: number): Promise<void> {
-	const box = await handle.boundingBox();
-	if (!box) throw new Error("resize handle has no bounding box");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(x, y, { steps: 12 });
-	await page.mouse.up();
 }
 
 async function dragSideClosed(page: Page, side: "left" | "right"): Promise<void> {
@@ -90,28 +71,8 @@ async function dragSideClosed(page: Page, side: "left" | "right"): Promise<void>
 }
 
 async function dragTabToTarget(page: Page, tab: Locator, target: Locator): Promise<number> {
-	const tabBox = await tab.boundingBox();
-	if (!tabBox) throw new Error("dragged tab has no bounding box");
-	await page.mouse.move(tabBox.x + tabBox.width / 2, tabBox.y + tabBox.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(tabBox.x + tabBox.width / 2 + 12, tabBox.y + tabBox.height / 2 + 8, {
-		steps: 4,
-	});
-	await expect(target).toBeVisible();
-	const targetBox = await target.boundingBox();
-	if (!targetBox) throw new Error("drop target has no bounding box");
-	await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
-		steps: 8,
-	});
-	await expect(target).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
-	return targetBox.height;
-}
-
-async function reloadDefaultWorkbench(page: Page): Promise<void> {
-	await page.reload();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await expect(page.getByTestId("center-tabs")).toBeVisible();
+	await startDrag(page, tab);
+	return (await finishDrag(page, target)).height;
 }
 
 function sideGroups(page: Page, side: "left" | "right"): Locator {
@@ -424,9 +385,7 @@ test("a duplicated tab remints copied surface storage and preserves both layouts
 		sessionStorage.setItem("thinkrail:e2e-clone-seeded", "true");
 		sessionStorage.setItem("thinkrail:layout-surface-id", copiedId);
 	}, originalSurfaceId);
-	await clone.goto("/");
-	await expect(clone.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(clone);
+	await openPeerApp(clone);
 	await defaultWorkspaceRow(clone).getByRole("treeitem").click();
 	await expect(clone.getByTestId("left-nav")).toBeVisible();
 	const cloneSurfaceId = await clone.evaluate(() =>
@@ -529,29 +488,11 @@ test("a terminal can move to its own side group; resize, fold, and visibility ga
 	await expect(page.getByTestId("left-layout-rail")).toBeVisible();
 	const terminalTab = page.getByTestId("terminal-tab");
 	await terminalTab.scrollIntoViewIfNeeded();
-	const terminalBox = await terminalTab.boundingBox();
-	if (!terminalBox) throw new Error("terminal tab has no box");
-	await page.mouse.move(
-		terminalBox.x + terminalBox.width / 2,
-		terminalBox.y + terminalBox.height / 2,
+	await drag(
+		page,
+		terminalTab,
+		page.locator('[data-drop-label="Create left group in hidden side"]'),
 	);
-	await page.mouse.down();
-	await page.mouse.move(
-		terminalBox.x + terminalBox.width / 2 - 12,
-		terminalBox.y + terminalBox.height / 2 + 8,
-		{ steps: 4 },
-	);
-	const sideTarget = page.locator('[data-drop-label="Create left group in hidden side"]');
-	await expect(sideTarget).toBeVisible();
-	const sideTargetBox = await sideTarget.boundingBox();
-	if (!sideTargetBox) throw new Error("left side drop target has no box");
-	await page.mouse.move(
-		sideTargetBox.x + sideTargetBox.width / 2,
-		sideTargetBox.y + sideTargetBox.height / 2,
-		{ steps: 8 },
-	);
-	await expect(sideTarget).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
 
 	await expect(sideGroups(page, "left")).toHaveCount(2);
 	await expect(sideGroups(page, "right")).toHaveCount(2);
@@ -935,39 +876,12 @@ test("pointer drag exposes deterministic split targets and moves one tab", async
 	await collapseToOneCenterGroup(page);
 	await openKeptFiles(page, ["README.md", "notes.txt"]);
 	const readme = page.getByTestId("editor-tab").filter({ hasText: "README.md" });
-	const readmeBox = await readme.boundingBox();
-	if (!readmeBox) throw new Error("README tab has no box");
-	await page.mouse.move(readmeBox.x + readmeBox.width / 2, readmeBox.y + readmeBox.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(readmeBox.x + readmeBox.width / 2 + 12, readmeBox.y + 8, { steps: 4 });
-	const reorderTarget = page.locator('[data-drop-label="Insert after notes.txt"]');
-	await expect(reorderTarget).toBeVisible();
-	const reorderBox = await reorderTarget.boundingBox();
-	if (!reorderBox) throw new Error("tab reorder target has no box");
-	await page.mouse.move(reorderBox.x + reorderBox.width / 2, reorderBox.y + reorderBox.height / 2, {
-		steps: 8,
-	});
-	await expect(reorderTarget).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
+	await drag(page, readme, page.locator('[data-drop-label="Insert after notes.txt"]'));
 	await expect(page.getByTestId("editor-tab").nth(0)).toContainText("notes.txt");
 	await expect(page.getByTestId("editor-tab").nth(1)).toContainText("README.md");
 
 	const dragged = page.getByTestId("editor-tab").filter({ hasText: "notes.txt" });
-	const box = await dragged.boundingBox();
-	if (!box) throw new Error("drag tab has no box");
-
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 4 });
-	const splitTarget = page.locator('[data-drop-label="Split right"]');
-	await expect(splitTarget).toBeVisible();
-	const targetBox = await splitTarget.boundingBox();
-	if (!targetBox) throw new Error("split target has no box");
-	await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2, {
-		steps: 8,
-	});
-	await expect(splitTarget).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
+	await drag(page, dragged, page.locator('[data-drop-label="Split right"]'));
 
 	await expect(page.getByTestId("center-group")).toHaveCount(2);
 	await expect(page.getByTestId("editor-tab")).toHaveCount(2);
@@ -1200,10 +1114,7 @@ test("frontend windows keep chat and file placement independent", async ({ page,
 	const chat = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
 	await expect(chat).toHaveCount(1);
 
-	const peer = await context.newPage();
-	await peer.goto("/");
-	await expect(peer.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(peer);
+	const peer = await openPeerPage(context);
 	await defaultWorkspaceRow(peer).click();
 	await expect(page.getByTestId("terminal-tab")).toHaveCount(1);
 	await expect(peer.getByTestId("terminal-tab")).toHaveCount(1);
@@ -1269,18 +1180,11 @@ test("another window cannot cancel or rearrange an active tab drag", async ({ pa
 	await collapseToOneCenterGroup(page);
 	await openKeptFiles(page, ["README.md", "notes.txt"]);
 
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await defaultWorkspaceRow(page2).getByRole("treeitem").click();
 
 	const dragged = page.getByTestId("editor-tab").filter({ hasText: "notes.txt" });
-	const box = await dragged.boundingBox();
-	if (!box) throw new Error("drag tab has no box");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 4 });
+	await startDrag(page, dragged);
 	const splitTarget = page.locator('[data-drop-label="Split right"]');
 	await expect(splitTarget).toBeVisible();
 
@@ -1288,21 +1192,14 @@ test("another window cannot cancel or rearrange an active tab drag", async ({ pa
 	await expect(page2.getByTestId("left-layout-rail")).toBeVisible();
 	await expect(page.getByTestId("left-nav")).toBeVisible();
 	await expect(page.getByTestId("toast")).toHaveCount(0);
-	const target = await splitTarget.boundingBox();
-	if (!target) throw new Error("split target has no box");
-	await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 6 });
-	await expect(splitTarget).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
+	await finishDrag(page, splitTarget);
 	await expect(page.getByTestId("center-group")).toHaveCount(2);
 	await page2.close();
 });
 
 test("another window cannot cancel or adopt an active side resize", async ({ page, context }) => {
 	await openDefaultWorkbench(page);
-	const page2 = await context.newPage();
-	await page2.goto("/");
-	await expect(page2.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await revealFirstProjectWorkspaces(page2);
+	const page2 = await openPeerPage(context);
 	await defaultWorkspaceRow(page2).getByRole("treeitem").click();
 
 	const before = await width(page.getByTestId("right-stack"));
@@ -1371,15 +1268,11 @@ test("a tab drag reveals every valid destination subtly, then emphasizes the one
 	const centerStrip = page.getByTestId("center-tab-strip");
 	const rightStrip = page.getByTestId("right-panel").getByTestId("auxiliary-pane-header");
 	const dragged = page.getByTestId("editor-tab").filter({ hasText: "README.md" });
-	const box = await dragged.boundingBox();
-	if (!box) throw new Error("drag tab has no box");
 
 	await expect(centerStrip).not.toHaveAttribute("data-drop-hint", "true");
 	await expect(page.locator('[data-drop-label="Split right"]')).toHaveCount(0);
 
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 4 });
+	await startDrag(page, dragged);
 	const pane = await page.getByTestId("editor-pane").first().boundingBox();
 	if (!pane) throw new Error("editor pane has no box");
 	await page.mouse.move(pane.x + pane.width / 2, pane.y + pane.height / 2, { steps: 6 });
@@ -1419,11 +1312,7 @@ test("the hidden bottom drop zone wins overlapping terminal targets and reveals 
 
 	await pressPlatformShortcut(page, "Shift+j");
 	await expect(page.getByTestId("bottom-panel")).toHaveCount(0);
-	const box = await terminal.boundingBox();
-	if (!box) throw new Error("terminal tab has no box");
-	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(box.x + box.width / 2 + 12, box.y + box.height / 2 + 8, { steps: 4 });
+	await startDrag(page, terminal);
 
 	const dropZone = page.getByTestId("bottom-drop-zone");
 	await expect(dropZone).toBeVisible();
@@ -1434,13 +1323,7 @@ test("the hidden bottom drop zone wins overlapping terminal targets and reveals 
 		expect(Math.round(zoneBox.height)).toBe(24);
 	}).toPass();
 
-	const zoneBox = await dropZone.boundingBox();
-	if (!zoneBox) throw new Error("bottom drop zone has no box");
-	await page.mouse.move(zoneBox.x + zoneBox.width / 2, zoneBox.y + zoneBox.height / 2, {
-		steps: 8,
-	});
-	await expect(dropZone).toHaveAttribute("data-drop-active", "true");
-	await page.mouse.up();
+	await finishDrag(page, dropZone);
 	await waitForLayoutSettled(page);
 	await expect(page.getByTestId("bottom-panel")).toBeVisible();
 	await expect(page.getByTestId("bottom-group").getByTestId("terminal-tab")).toHaveCount(1);

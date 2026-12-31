@@ -6,6 +6,7 @@ import {
 	openFixtureProject,
 	revealWorkbenchTool,
 } from "./fixtures/app";
+import { containsFocus } from "./fixtures/focus";
 import { E2E_FIXTURE_REPO } from "./fixtures/paths";
 import { seedWorkspaceSession } from "./fixtures/sessions";
 
@@ -13,10 +14,6 @@ const BASE_TS = 1_701_500_000_000;
 
 const filesToolbar = (page: Page) => page.getByRole("toolbar", { name: "Files view" });
 const feed = (page: Page) => page.locator("[data-transcript-feed]");
-
-function containsFocus(container: Locator): Promise<boolean> {
-	return container.evaluate((element) => element.contains(document.activeElement));
-}
 
 function isFocused(locator: Locator): Promise<boolean> {
 	return locator.evaluate((element) => element === document.activeElement);
