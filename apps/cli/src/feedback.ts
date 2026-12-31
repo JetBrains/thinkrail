@@ -1,16 +1,16 @@
 import { type BuildKind, sendAgentFeedback } from "@thinkrail/server";
 import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 
-export const FEEDBACK_USAGE = `Usage: thinkrail feedback <message>
-       thinkrail feedback < message.txt
+export const FEEDBACK_USAGE = `Usage: thinkrail feedback [--] <message>
+       thinkrail feedback --stdin < message.txt
 
 Send feedback about ThinkRail to its team. It carries your message, a random installation ID,
 the app version, release channel and build type, and your OS and CPU type.
-Please don't include secrets, code, or personal data.`;
+Please don't include secrets, code, or personal data. Put -- before a message that starts with a hyphen.`;
 
 export function feedbackCommand(build: BuildKind, execPath: string): string | undefined {
 	if (build !== "binary") return undefined;
-	return `cd / && '${execPath.replaceAll("'", `'\\''`)}' feedback`;
+	return `cd / && '${execPath.replaceAll("'", `'\\''`)}' feedback --stdin`;
 }
 
 const STDIN_LIMIT_BYTES = 64 * 1024;
@@ -30,7 +30,6 @@ export async function readMessage(input: AsyncIterable<Uint8Array>): Promise<str
 export interface FeedbackIo {
 	send: (message: string) => Promise<void>;
 	readStdin: () => Promise<string>;
-	isTty: boolean;
 }
 
 const defaultIo = (build: BuildKind): FeedbackIo => ({
@@ -43,7 +42,6 @@ const defaultIo = (build: BuildKind): FeedbackIo => ({
 			build,
 		}),
 	readStdin: () => readMessage(Bun.stdin.stream()),
-	isTty: process.stdin.isTTY === true,
 });
 
 export async function runFeedback(
@@ -56,12 +54,14 @@ export async function runFeedback(
 		console.log(FEEDBACK_USAGE);
 		return 0;
 	}
-	if (first?.startsWith("-") || (first === undefined && io.isTty)) {
+	const fromStdin = first === "--stdin" && argv.length === 1;
+	const words = first === "--" ? argv.slice(1) : argv;
+	if (!fromStdin && (words.length === 0 || (first !== "--" && first?.startsWith("-")))) {
 		console.error(FEEDBACK_USAGE);
 		return 1;
 	}
 	try {
-		await io.send(first === undefined ? await io.readStdin() : argv.join(" "));
+		await io.send(fromStdin ? await io.readStdin() : words.join(" "));
 	} catch (err) {
 		console.error(err instanceof Error ? err.message : String(err));
 		return 1;

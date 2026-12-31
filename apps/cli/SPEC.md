@@ -109,9 +109,10 @@ override the installer URLs (testing / forks). See `module-ci-release` for the i
 
 ## Feedback (`thinkrail feedback`)
 
-`src/feedback.ts` sends one message (arguments, else stdin, so an agent's heredoc needs no shell escaping)
+`src/feedback.ts` sends one message (arguments, or stdin with `--stdin`, so an agent's heredoc needs no shell escaping)
 through the server's `sendAgentFeedback` ([[submodule-server-analytics]]) without booting a host, and exits
-non-zero unless PostHog accepted it. Stdin is read up to 64 KiB. A binary passes the command to
+non-zero unless PostHog accepted it. Stdin is read up to 64 KiB, and never without `--stdin`: a
+script's inherited stdin is not a submission. A binary passes the command to
 `bootHost` as `feedbackCommand`, which is how chat agents learn it; the host advertises it only when this run
 can send. The command runs from `/`, because Bun loads `.env` from the working directory and a project's
 `CI`, `NODE_ENV` or `THINKRAIL_DATA_DIR` must not decide whether or as whom feedback is sent.

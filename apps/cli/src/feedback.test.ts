@@ -2,11 +2,13 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { feedbackCommand, readMessage, runFeedback } from "./feedback";
 
 let sent: string[];
+let stdinReads: number;
 let log: ReturnType<typeof spyOn>;
 let error: ReturnType<typeof spyOn>;
 
 beforeEach(() => {
 	sent = [];
+	stdinReads = 0;
 	log = spyOn(console, "log").mockImplementation(() => {});
 	error = spyOn(console, "error").mockImplementation(() => {});
 });
@@ -16,26 +18,33 @@ afterEach(() => {
 	error.mockRestore();
 });
 
-const run = (argv: string[], isTty = false) =>
+const run = (argv: string[]) =>
 	runFeedback(argv, "binary", {
 		send: async (message) => {
 			sent.push(message);
 		},
-		readStdin: async () => "from `stdin`",
-		isTty,
+		readStdin: async () => {
+			stdinReads += 1;
+			return "from `stdin`";
+		},
 	});
 
-test("takes the message from arguments, else from stdin", async () => {
+test("takes the message from arguments, or from stdin when asked", async () => {
 	expect(await run(["the", "diff is empty"])).toBe(0);
-	expect(await run([])).toBe(0);
-	expect(sent).toEqual(["the diff is empty", "from `stdin`"]);
+	expect(await run(["--", "--no-open", "opens a browser"])).toBe(0);
+	expect(stdinReads).toBe(0);
+	expect(await run(["--stdin"])).toBe(0);
+	expect(sent).toEqual(["the diff is empty", "--no-open opens a browser", "from `stdin`"]);
 });
 
-test("help, unknown flags and an empty terminal call send nothing", async () => {
+test("help, unknown flags and a bare call send nothing and leave stdin alone", async () => {
 	expect(await run(["--help"])).toBe(0);
 	expect(await run(["--mesage", "x"])).toBe(1);
-	expect(await run([], true)).toBe(1);
+	expect(await run(["--stdin", "x"])).toBe(1);
+	expect(await run(["--"])).toBe(1);
+	expect(await run([])).toBe(1);
 	expect(sent).toEqual([]);
+	expect(stdinReads).toBe(0);
 });
 
 test("a failed send is reported with a non-zero exit", async () => {
@@ -44,7 +53,6 @@ test("a failed send is reported with a non-zero exit", async () => {
 			throw new Error("Could not confirm");
 		},
 		readStdin: async () => "",
-		isTty: false,
 	});
 	expect(code).toBe(1);
 	expect(error).toHaveBeenCalledWith("Could not confirm");
@@ -71,7 +79,7 @@ test("stdin is read whole, and an endless one is refused early", async () => {
 
 test("only a binary offers its own quoted path, run away from the project's .env", () => {
 	expect(feedbackCommand("binary", "/it's here/thinkrail")).toBe(
-		`cd / && '/it'\\''s here/thinkrail' feedback`,
+		`cd / && '/it'\\''s here/thinkrail' feedback --stdin`,
 	);
 	expect(feedbackCommand("source", "/usr/bin/bun")).toBeUndefined();
 });
