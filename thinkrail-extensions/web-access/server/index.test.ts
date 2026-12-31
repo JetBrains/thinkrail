@@ -14,7 +14,7 @@ const piWebAccess = (() => {
 const agentDir = mkdtempSync(join(tmpdir(), "web-access-agent-"));
 writeFileSync(
 	join(agentDir, "web-search.json"),
-	JSON.stringify({ ssrf: { allowRanges: ["127.0.0.1/32"] } }),
+	JSON.stringify({ ssrf: { allowRanges: ["127.0.0.1/32"] }, autoOpenBrowser: false }),
 );
 process.env.PI_CODING_AGENT_DIR = agentDir;
 afterAll(() => rmSync(agentDir, { recursive: true, force: true }));
@@ -32,7 +32,7 @@ type Tool = {
 };
 type Handler = (event: { type: string }, ctx: unknown) => unknown;
 
-async function startSession() {
+async function startSession(hasUI = false) {
 	const tools = new Map<string, Tool>();
 	const handlers = new Map<string, Handler[]>();
 	const branch: unknown[] = [];
@@ -70,10 +70,11 @@ async function startSession() {
 		}) as unknown as ExtensionAPI,
 	);
 	const ctx = {
-		hasUI: false,
+		hasUI,
 		cwd: agentDir,
 		ui: new Proxy({}, { get: () => () => {} }),
 		sessionManager: { getBranch: () => branch },
+		modelRegistry: { getAvailable: () => [], find: () => undefined },
 	};
 	const emit = async (type: string) => {
 		for (const handler of handlers.get(type) ?? []) await handler({ type }, ctx);
@@ -144,6 +145,40 @@ try {
 		);
 		await piWebAccess(recording as unknown as ExtensionAPI);
 		expect(tools).toEqual(["web_search", "source_check", "fetch_content", "get_search_content"]);
+	});
+
+	test("one session starting or ending leaves another's search review open", async () => {
+		const searched = Promise.withResolvers<void>();
+		const server = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: () => {
+				searched.resolve();
+				return Response.json({ results: [] });
+			},
+		});
+		const searxng = process.env.SEARXNG_BASE_URL;
+		process.env.SEARXNG_BASE_URL = server.url.origin;
+		try {
+			const reviewing = await startSession(true);
+			let settled = false;
+			const review = reviewing
+				.call("web_search", { query: "q", provider: "searxng", workflow: "summary-review" })
+				.finally(() => {
+					settled = true;
+				});
+			await searched.promise;
+			const other = await startSession();
+			await other.shutdown();
+			await Bun.sleep(20);
+			expect(settled).toBe(false);
+			await reviewing.shutdown();
+			expect(text(await review)).toContain("cancelled (stale)");
+		} finally {
+			if (searxng === undefined) delete process.env.SEARXNG_BASE_URL;
+			else process.env.SEARXNG_BASE_URL = searxng;
+			await server.stop(true);
+		}
 	});
 
 	test("one session ending or starting leaves another's stored results and background fetch alive", async () => {

@@ -89,8 +89,8 @@ creation after source-chat disposal, unchanged parent behavior, and zero-worker 
   model refs and nested configuration are detached before admission can await; records and their
   `info` values are frozen copies.
 - Release closes all admission synchronously, signals every child before awaiting any teardown,
-  settles in-flight assembly, emits/awaits each resource child's `session_shutdown`, disposes
-  sessions, then removes registration/context/pacing references. Concurrent release/disposal
+  settles in-flight assembly, shuts each child session down, then removes registration/context/pacing
+  references. Concurrent release/disposal
   share their existing settlement promises; borrowed runtimes are never disposed.
 - Capture serializes one v3 header and exactly the selected ancestor path. `null` is an explicit
   empty branch (`[]`, not `getBranch(null)`). Validation checks identity, shape, ancestry, cuts,
@@ -252,7 +252,7 @@ stateDiagram-v2
 | Result collection | Registry snapshot via `findChild(id)`: terminal → final output + details, marks `collected`; running → status snapshot (not an error); unknown id → error naming the restart-loss case + the derived transcript path. The subagent layer treats `collected` as "the parent already has it" and drops the pending completion message. |
 | Join / wait-all | **Not core.** Engine control flow over `run-terminal` events / run promises: join = `Promise.all` over run outcomes; fan-out = spawns sharing a dependency (the semaphore paces them); fail-fast = one shared `AbortController` across sibling `RunOptions.signal`s. |
 | Turn cap | `RunOptions.maxTurns`: on cap, `steer()` a wrap-up instruction, then `abort()`. No wall-clock timeout (provider retries are pi's job). |
-| Abort / dispose | `signal` in `RunOptions` (tool abort, engine fail-fast) and `ChildHandle.abort()` both cancel the active run through one run-scoped signal. The handle path must cancel a run that is still **queued**, not merely call `abort()` on its idle pi session: queued cancellation resolves immediately while the eventual slot grant is handed straight back, and no provider work starts (PR #302 review finding, regression-pinned). A running cancellation aborts the pi session. `ChildHandle.dispose()` first marks the child disposed, cancels through that same signal, and awaits the run's terminal settlement before disposing the pi session and removing the child; a queued run therefore cannot hang behind a sibling or emit terminal lifecycle work after `child-disposed` (follow-up PR #302 review finding, regression-pinned). Every child owns one shared teardown promise: concurrent handle disposal and parent disposal both await it, so `disposed` means admission is closed rather than teardown is already complete. Parent dispose → `disposeChildrenOf` cascade, which includes already-disposing children still registered to that parent, then **marks every captured child disposed and signals every active run synchronously before awaiting any shared teardown**; it cannot return while child work is still settling (second follow-up PR #302 review finding, regression-pinned). Aborting a running child frees its semaphore slot, and an unmarked or uncancelled queued sibling could otherwise issue provider work or remain pending during the cascade. A mid-turn parent abort kills only awaited (foreground) runs via their signals; detached runs survive turn aborts. |
+| Abort / dispose | `signal` in `RunOptions` (tool abort, engine fail-fast) and `ChildHandle.abort()` both cancel the active run through one run-scoped signal. The handle path must cancel a run that is still **queued**, not merely call `abort()` on its idle pi session: queued cancellation resolves immediately while the eventual slot grant is handed straight back, and no provider work starts (PR #302 review finding, regression-pinned). A running cancellation aborts the pi session. `ChildHandle.dispose()` first marks the child disposed, cancels through that same signal, and awaits the run's terminal settlement before disposing the pi session and removing the child; a queued run therefore cannot hang behind a sibling or emit terminal lifecycle work after `child-disposed` (follow-up PR #302 review finding, regression-pinned). Every child owns one shared teardown promise: concurrent handle disposal and parent disposal both await it, so `disposed` means admission is closed rather than teardown is already complete. Parent dispose → `disposeChildrenOf` cascade, which includes already-disposing children still registered to that parent, then **marks every captured child disposed and signals every active run synchronously before awaiting any shared teardown**; it cannot return while child work is still settling (second follow-up PR #302 review finding, regression-pinned). **Shutdown:** every child session, parent- or resource-owned, registered or abandoned during preparation, gets exactly one `session_shutdown` before disposal, so extensions release the timers and connections they hold per session. Its handlers share a 2 s budget, inside the embedder's own shutdown budget; a handler that never settles loses its context and cannot hold the cascade. Aborting a running child frees its semaphore slot, and an unmarked or uncancelled queued sibling could otherwise issue provider work or remain pending during the cascade. A mid-turn parent abort kills only awaited (foreground) runs via their signals; detached runs survive turn aborts. |
 | Restart | Foreground dangling toolCalls → healed by the embedder's generic transcript repair (ThinkRail: `repairDanglingToolCalls`). Registry is in-memory: detached runs are lost (accepted); transcripts remain on disk and stay openable. |
 
 A parent id has a replaceable in-memory lifetime. `disposeChildrenOf(parent)` rotates that lifetime
@@ -542,14 +542,15 @@ run-scoped signal. Non-user paths retain their behavior.
     narrow child on its model. A child therefore also loads, by path, what its parent projects through
     `ParentContext.providerExtensionPaths(model.provider)`, whether or not it opted into `extensions`:
     that extension makes the model work rather than adding a capability. It loads for its hooks, not
-    its provider: the child drops the registrations its owners queue at load, so the borrowed runtime
-    keeps the parent's instead of switching the parent to the child's closures. The child loads nothing
-    its parent does not, and explicit paths are not trust-gated, so the projection honours the child's
-    trust; provenance is the embedder's, because pi exposes none once a runner binds
-    ([[submodule-server-agent]]). Rejected: inheriting the parent's extensions (#25's reasons stand), a
-    user-curated package list (the failure stays until configured), changing such an extension (it
-    cannot learn an unobserved session's cwd), reaching into its private state, and a child-scoped
-    runtime for the owner's own registration (it would lose the parent's runtime-only provider state).
-    Not covered: owners keeping per-instance session state (children reach the parent's instance), an
-    owner re-registering after binding, `session_shutdown` for parent-owned children (unchanged, so
-    owners keep per-child state), pure pi (its `ctx` carries no provenance) and resource contexts.
+    its provider: `src/parentExtensions.ts` drops the registrations its owners queue at load and
+    ignores their provider changes after binding, so the borrowed runtime keeps the parent's instead
+    of switching the parent to the child's closures, or losing the provider when an owner unregisters
+    it on `session_shutdown`. The child loads nothing its parent does not, and explicit paths are not
+    trust-gated, so the projection honours the child's trust; provenance is the embedder's, because pi
+    exposes none once a runner binds ([[submodule-server-agent]]). Rejected: inheriting the parent's
+    extensions (#25's reasons stand), a user-curated package list (the failure stays until
+    configured), changing such an extension (it cannot learn an unobserved session's cwd), reaching
+    into its private state, and a child-scoped runtime for the owner's own registration (it would lose
+    the parent's runtime-only provider state). Not covered: owners keeping per-instance session state
+    (children reach the parent's instance), pure pi (its `ctx` carries no provenance) and resource
+    contexts.
