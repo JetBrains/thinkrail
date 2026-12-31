@@ -644,8 +644,7 @@ each arrow, Esc returns to the row keeping it and → then reaches Reset without
 an expensive one keeps a pending pick until Enter applies it (back on the row) and Esc cancels it (back on
 the row), and Delete resets either; walking ↓ and ↑ through Appearance lands on whole rows and never
 changes the theme; Space on a switch row toggles it and stays; every section opens scrolled to the
-top; and, with the Windows native bridge injected, `Ctrl+,` toggles Settings from inside it (reopening the
-remembered section) while `Ctrl+W` closes it at once from a field, keeping the edit.
+top.
 `settings-search.spec.ts` pins search over individual settings: `S` and `/` start it from the section
 list, other letters do nothing and `F` starts hint mode; results name their section, ↓ walks in, Enter
 jumps to the row — focused itself — and flashes it with the query kept, and Esc walks back out (to the results, then clearing);
@@ -929,9 +928,8 @@ lands in the sandbox and a new detection source is pinned everywhere at once.
 
 ## Verification policy
 
-`e2e/tsconfig.json` type-checks every `e2e/` TypeScript file as part of root `typecheck:root`. Its
-`exclude` list is a shrinking to-do of files with known type errors; fix a file and drop it from the list
-rather than adding new entries.
+`e2e/tsconfig.json` type-checks every `e2e/` TypeScript file as part of root `typecheck:root`, with no
+exclusions: fix a type error rather than excluding a file.
 
 During iteration, run the affected specs and use Playwright's last-failed mode. Flake repairs replace
 irrelevant expensive setup with equivalent fixture state and wait for observable readiness; blanket retries,

@@ -15,7 +15,6 @@ import {
 	includeInFixtureSnapshot,
 	maskFixtureMarkdown,
 	parseJudgeReply,
-	parseOnTrackReply,
 	parsePersonaReply,
 	parseSimReply,
 	pickRecommended,
@@ -148,7 +147,7 @@ test("dialog: pickRecommended, skipAll, persona reply parsing", () => {
 	expect(parsePersonaReply("not json at all", QUESTIONS)).toBeNull();
 });
 
-test("watchdog: budget tripwires + on-track parsing", () => {
+test("watchdog: budget tripwires", () => {
 	const log = routedLog();
 	const now = Date.now();
 	expect(checkBudget(log, now, DEFAULT_BUDGET, now)).toBeNull();
@@ -159,12 +158,6 @@ test("watchdog: budget tripwires + on-track parsing", () => {
 	expect(checkBudget(log, now - 10_000, { ...DEFAULT_BUDGET, maxMs: 5_000 }, now)).toContain(
 		"wall time",
 	);
-
-	expect(parseOnTrackReply('{"onTrack": false, "reason": "looping"}')).toEqual({
-		onTrack: false,
-		reason: "looping",
-	});
-	expect(parseOnTrackReply("garbage").onTrack).toBe(true);
 });
 
 test("userSim + judge reply parsing", () => {

@@ -789,18 +789,10 @@ const TOOL_DECLARATIONS = ["read", "edit", "write", "bash"].map((name) => ({
 }));
 
 function cached(
-	split: { input: number; cacheRead?: number; cacheWrite?: number; output?: number },
+	split: { input: number; cacheRead?: number; cacheWrite?: number },
 	cost: number,
 ): Usage {
-	return spend(
-		{
-			input: split.input,
-			output: split.output ?? 300,
-			cacheRead: split.cacheRead ?? 0,
-			cacheWrite: split.cacheWrite ?? 0,
-		},
-		cost,
-	);
+	return spend({ ...split, output: 300 }, cost);
 }
 
 function editPatch(path: string, added: number, removed: number): string {

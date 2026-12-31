@@ -8,7 +8,7 @@ import { appendRunRecord } from "./runlog";
 import { endSession, promptTurn, startSession, stopTurn } from "./session";
 import { type Signal, type SignalHit, watchSignals } from "./signals";
 import { nextUserMessage, openingMessage, type UserSimConfig } from "./userSim";
-import { assessOnTrack, checkBudget, DEFAULT_BUDGET, type WatchdogConfig } from "./watchdog";
+import { checkBudget, DEFAULT_BUDGET, type WatchdogConfig } from "./watchdog";
 import { seedWorkspace, type WorkspaceSeed } from "./workspace";
 
 export interface ScenarioDef {
@@ -114,13 +114,6 @@ export async function runScenario(def: ScenarioDef): Promise<ScenarioResult> {
 		for (;;) {
 			await promptTurn(id, text, abortRequested);
 			if (activeWatcher.peek() || watchdogReason) break;
-			if (def.watchdog?.intent) {
-				const assessment = await assessOnTrack(log, def.watchdog.intent);
-				if (!assessment.onTrack) {
-					watchdogReason = `watchdog: ${assessment.reason}`;
-					break;
-				}
-			}
 			if (!def.user || userTurns >= maxUserTurns) break;
 			const next = await nextUserMessage(log.renderTranscript(), def.user.brief);
 			if (!next) break;

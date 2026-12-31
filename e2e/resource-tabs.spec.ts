@@ -27,7 +27,6 @@ async function mockTranscript(page: Page) {
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => browser.send(message));
 	});
 	return requests;
 }

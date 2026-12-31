@@ -45,10 +45,8 @@ export {
 	type UserSimConfig,
 } from "./userSim";
 export {
-	assessOnTrack,
 	checkBudget,
 	DEFAULT_BUDGET,
-	parseOnTrackReply,
 	type WatchdogBudget,
 	type WatchdogConfig,
 } from "./watchdog";

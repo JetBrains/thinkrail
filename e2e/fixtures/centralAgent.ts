@@ -105,12 +105,9 @@ export function restoreStagedCentralArtifact(
 	copyRestricted(seed, destination);
 }
 
-export function preserveStagedCentralArtifact(
-	destination: string = E2E_CENTRAL_ARTIFACT,
-	seed: string = E2E_CENTRAL_ARTIFACT_SEED,
-): void {
-	if (existsSync(destination)) chmodSync(destination, 0o600);
-	else restoreStagedCentralArtifact(destination, seed);
+export function preserveStagedCentralArtifact(): void {
+	if (existsSync(E2E_CENTRAL_ARTIFACT)) chmodSync(E2E_CENTRAL_ARTIFACT, 0o600);
+	else restoreStagedCentralArtifact();
 }
 
 export function isExactE2eModel(

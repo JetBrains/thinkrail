@@ -182,7 +182,6 @@ test("a transient workspace read failure preserves the URL and restores after re
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => ws.send(message));
 	});
 
 	await page.reload();
@@ -235,7 +234,6 @@ test("a failed exact-chat transcript waits for reconnect instead of duplicating 
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => ws.send(message));
 	});
 
 	await page.reload();
@@ -258,10 +256,10 @@ test("user navigation while the restore read is delayed wins over the late respo
 	const projectId = fixtureProjectId();
 
 	let heldFrame: string | null = null;
-	let releaseHeld: (() => void) | null = null;
+	const held: { release: (() => void) | null } = { release: null };
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
 		const server = ws.connectToServer();
-		releaseHeld = () => {
+		held.release = () => {
 			if (heldFrame) server.send(heldFrame);
 			heldFrame = null;
 		};
@@ -276,7 +274,7 @@ test("user navigation while the restore read is delayed wins over the late respo
 			}
 			if (
 				heldFrame === null &&
-				releaseHeld !== null &&
+				held.release !== null &&
 				frame.method === "workspace.list" &&
 				frame.params?.includeDiffStats === false
 			) {
@@ -285,7 +283,6 @@ test("user navigation while the restore read is delayed wins over the late respo
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => ws.send(message));
 	});
 
 	await page.reload();
@@ -294,7 +291,7 @@ test("user navigation while the restore read is delayed wins over the late respo
 	await expect(page.getByTestId("welcome")).toBeVisible();
 	await expect.poll(() => currentHash(page)).toBe(`#/v1/projects/${projectId}`);
 
-	releaseHeld?.();
+	held.release?.();
 	await page.waitForTimeout(500);
 	await expect(page.getByTestId("welcome")).toBeVisible();
 	await expect(activeWorktreeRow(page)).toHaveCount(0);
@@ -347,22 +344,21 @@ test("a restored chat reveals as soon as its transcript arrives, with no Suspens
 	await expect(chatTabs(page)).toHaveCount(1);
 	const sessionId = chatIdFromHash(await currentHash(page));
 
-	let release: (() => void) | null = null;
+	const transcript: { release: (() => void) | null } = { release: null };
 	await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
 		const server = ws.connectToServer();
 		ws.onMessage((message) => {
 			const raw = typeof message === "string" ? message : message.toString();
 			if (
-				release === null &&
+				transcript.release === null &&
 				raw.includes('"method":"session.getMessages"') &&
 				raw.includes(sessionId)
 			) {
-				release = () => server.send(raw);
+				transcript.release = () => server.send(raw);
 				return;
 			}
 			server.send(message);
 		});
-		server.onMessage((message) => ws.send(message));
 	});
 
 	let chatChunkUrl: string | undefined;
@@ -373,7 +369,7 @@ test("a restored chat reveals as soon as its transcript arrives, with no Suspens
 	});
 
 	await page.reload();
-	await expect.poll(() => release !== null).toBe(true);
+	await expect.poll(() => transcript.release !== null).toBe(true);
 	await expect(page.getByLabel("Restoring chat")).toBeVisible();
 	await expect
 		.poll(() => chatChunkUrl, { message: "the ChatView chunk loads while the transcript is held" })
@@ -397,7 +393,7 @@ test("a restored chat reveals as soon as its transcript arrives, with no Suspens
 		}).observe(document.body, { childList: true, subtree: true });
 		return counter;
 	});
-	release?.();
+	transcript.release?.();
 	await expect(page.getByTestId("chat-input")).toBeVisible();
 	expect(await seen.evaluate((counter) => counter.skeletons)).toBe(0);
 });

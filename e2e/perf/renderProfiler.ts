@@ -315,13 +315,6 @@ export interface MainThreadCost {
 	heapDeltaMb: number;
 }
 
-const MAIN_THREAD_METRICS = {
-	taskMs: "TaskDuration",
-	scriptMs: "ScriptDuration",
-	layoutMs: "LayoutDuration",
-	styleMs: "RecalcStyleDuration",
-} as const;
-
 export async function startMainThreadProbe(page: Page, cpuRate: number) {
 	const session = await page.context().newCDPSession(page);
 	await session.send("Performance.enable");
@@ -337,10 +330,10 @@ export async function startMainThreadProbe(page: Page, cpuRate: number) {
 		await session.detach();
 		const delta = (name: string) => (after.get(name) ?? 0) - (before.get(name) ?? 0);
 		return {
-			taskMs: delta(MAIN_THREAD_METRICS.taskMs) * 1000,
-			scriptMs: delta(MAIN_THREAD_METRICS.scriptMs) * 1000,
-			layoutMs: delta(MAIN_THREAD_METRICS.layoutMs) * 1000,
-			styleMs: delta(MAIN_THREAD_METRICS.styleMs) * 1000,
+			taskMs: delta("TaskDuration") * 1000,
+			scriptMs: delta("ScriptDuration") * 1000,
+			layoutMs: delta("LayoutDuration") * 1000,
+			styleMs: delta("RecalcStyleDuration") * 1000,
 			heapDeltaMb: delta("JSHeapUsedSize") / 1024 / 1024,
 		};
 	};
