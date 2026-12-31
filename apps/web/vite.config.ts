@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { diffsStub } from "./diffsStub";
+import { hashedAssets } from "./hashedAssets";
 import { posthogSourceMapUpload, sourceMapRelease } from "./sourceMapUpload";
 import { unbundledExtensions } from "./unbundledExtensions";
 
@@ -23,6 +24,7 @@ export default defineConfig(({ mode }) => {
 	const profile = mode === "profile";
 	const unbundled = mode === "unbundled";
 	const release = profile || unbundled ? null : sourceMapRelease();
+	const hashed = hashedAssets();
 	return {
 		plugins: [
 			diffsStub(),
@@ -30,6 +32,7 @@ export default defineConfig(({ mode }) => {
 			react(),
 			babel({ presets: [reactCompilerPreset()] }),
 			tailwindcss(),
+			hashed.app,
 			...(release ? [posthogSourceMapUpload(release)] : []),
 		],
 		resolve: {
@@ -65,7 +68,7 @@ export default defineConfig(({ mode }) => {
 				"/view": { target: `http://localhost:${hostPort}` },
 			},
 		},
-		worker: { format: "es", plugins: () => [diffsStub()] },
+		worker: { format: "es", plugins: () => [diffsStub(), hashed.worker()] },
 		build: profile
 			? { outDir: "dist-profile", minify: false }
 			: unbundled
