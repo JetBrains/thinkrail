@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { Workspace } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
@@ -163,7 +163,6 @@ describe("the mounted detail", () => {
 		document: globals.document,
 	};
 	const dom = parseHTML("<!doctype html><html><body></body></html>");
-	const initial = useAppStore.getState();
 	const workspace = { id: "w-mcp", projectId: "p-mcp", name: "mcp" } as Workspace;
 
 	const outputReads: unknown[] = [];
@@ -185,11 +184,12 @@ describe("the mounted detail", () => {
 			}),
 		}));
 	});
+	beforeEach(() => useAppStore.setState(useAppStore.getInitialState(), true));
 	afterAll(() => {
 		globals.IS_REACT_ACT_ENVIRONMENT = saved.act;
 		globals.window = saved.window;
 		globals.document = saved.document;
-		useAppStore.setState(initial, true);
+		useAppStore.setState(useAppStore.getInitialState(), true);
 		mock.module("../transport", () => actualTransport);
 	});
 
