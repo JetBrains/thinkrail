@@ -49,6 +49,10 @@ upgrade.
    `bunx bun@<pin> install`. Then confirm `bun install --frozen-lockfile` is a no-op.
 3. Read the `bun.lock` diff. Expect the pi packages plus any new or moved transitive dependencies
    (pi 1.5.0 brought `pi-schema`, `minimatch`, `undici`). Name them in the PR.
+4. Check for a second pi-ai: `ls -d node_modules/.bun/@earendil-works+pi-ai@*` after a clean install must
+   print one folder. Two appear when another package, such as `pi-web-access`, locks a different version of
+   something pi pins (`undici`), and both copies then ship in every build. Delete that package's nested
+   `bun.lock` entry and install again.
 
 ## The SSE framing patch
 
