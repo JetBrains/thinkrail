@@ -16,6 +16,7 @@ export interface BootHostOptions {
 	appVersion?: string;
 	analytics?: CreateServerOptions["analytics"];
 	hostUpdate?: CreateServerOptions["hostUpdate"];
+	feedbackCommand?: string;
 	verbose?: boolean;
 	resolveShellEnv?: boolean;
 }
@@ -81,6 +82,7 @@ export async function bootHost(options: BootHostOptions): Promise<BootedHost> {
 		...(options.appVersion ? { appVersion: options.appVersion } : {}),
 		...(options.analytics ? { analytics: options.analytics } : {}),
 		...(options.hostUpdate ? { hostUpdate: options.hostUpdate } : {}),
+		...(options.feedbackCommand ? { feedbackCommand: options.feedbackCommand } : {}),
 	});
 	const server = attachProcessSignals(running);
 	log.info(`listening on port ${server.port}`);

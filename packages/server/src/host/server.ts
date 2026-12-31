@@ -74,6 +74,7 @@ import {
 	setDisabledPackagesResolver,
 	setExtensionSettingsResolver,
 	setExtUiPublisher,
+	setFeedbackCommand,
 	setMcpLoginPublisher,
 	setMcpPolicyResolver,
 	setMcpStatusPublisher,
@@ -307,6 +308,7 @@ export interface CreateServerOptions {
 		check(): Promise<HostUpdateNotice | null>;
 		run(): Promise<void>;
 	};
+	feedbackCommand?: string;
 	outboundBufferLimitBytes?: number;
 }
 
@@ -1092,6 +1094,7 @@ export async function createServer(options: CreateServerOptions = {}): Promise<R
 	});
 	installRequestReviewSeam();
 	setTitleToolHost(titleToolHost);
+	setFeedbackCommand(options.feedbackCommand ?? null);
 	setContinueToolHost(continueToolHost);
 	setContinuationPublisher((continuation) =>
 		publishScoped(WS_CHANNELS.chatContinuation, continuation, {
@@ -1412,6 +1415,7 @@ function restoreSeamDefaults(): void {
 	setReviewCommentHandler(null);
 	setRequestReviewHandler(null);
 	setTitleToolHost(null);
+	setFeedbackCommand(null);
 	setProjectToolsHost(null);
 	setSettingsPublisher(null);
 	setSessionCreatedPublisher(() => {});

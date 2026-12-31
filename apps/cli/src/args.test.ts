@@ -5,6 +5,7 @@ describe("parseSubcommand", () => {
 	test("only a leading, exact subcommand counts", () => {
 		expect(parseSubcommand(["update"])).toBe("update");
 		expect(parseSubcommand(["uninstall", "--yes"])).toBe("uninstall");
+		expect(parseSubcommand(["feedback", "text"])).toBe("feedback");
 		expect(parseSubcommand([])).toBeUndefined();
 		expect(parseSubcommand(["--no-open"])).toBeUndefined();
 		expect(parseSubcommand(["./update"])).toBeUndefined();

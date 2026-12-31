@@ -42,6 +42,7 @@ import {
 import { type BundledTrashHelpers, setBundledTrashHelpers } from "../trash";
 import { artifactsGuard } from "./artifactsGuard";
 import { continueInWorkspaceExtension } from "./continueTool";
+import { feedbackNote } from "./feedbackNote";
 import { headlessSearchPolicy } from "./headlessSearch";
 import { oversizedImageGuard } from "./imageGuard";
 import {
@@ -650,6 +651,7 @@ export const HOST_INLINE_FACTORIES: readonly ExtensionFactory[] = [
 	projectToolsExtension,
 	oversizedImageGuard,
 	artifactsGuard,
+	feedbackNote,
 	skillCatalog,
 	skillCarryover,
 ];

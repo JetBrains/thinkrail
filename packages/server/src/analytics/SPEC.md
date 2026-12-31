@@ -15,14 +15,14 @@ PostHog EU. The module owns the closed event vocabulary, catalog bucketing, inst
 exception sanitization, delivery, consent gates and bounded shutdown. Host alone observes feature outcomes and captures events; feature
 modules remain analytics-free. Sibling dependency edges belong to [[module-server]].
 
-- **Public surface:** initialization, basic capture, consent-scoped additional capture, the survey endpoint
+- **Public surface:** agent feedback (`sendAgentFeedback`, `AgentFeedback`), initialization, basic capture, consent-scoped additional capture, the survey endpoint
   and response capture (`surveyEndpoint`, `SurveyEndpoint`, `captureSurveyResponse`), additional-data
   enablement, error reports (`reportError`, `reportFatalError`, `reportClientError`, `ErrorReport`, `ErrorSource`),
   shutdown/test reset, event types, bucket helpers and `BuildKind`.
 - **Allowed deps:** persistence, log, contracts types and `EXTENSION_ASSETS_ROUTE`, pi-ai's built-in catalog, Node, and `posthog-node`
   inside the sink only (`errors.ts` is SDK-free; the sink adapts it into `before_send`).
 - **Forbidden:** importing host/feature siblings; being imported outside host; exposing the installation
-  UUID on the wire; copying rich feature payloads into telemetry except the survey response documented
+  UUID on the wire; copying rich feature payloads into telemetry except the survey response and agent feedback documented
   below; browser autocapture or a native-only sink.
 
 ## Events
@@ -74,11 +74,18 @@ runs (no client exists). It is personless (`$process_person_profile: false`), ke
 carries the standard environment properties plus `$survey_id`, `$survey_iteration`, `$survey_submission_id`,
 `$survey_completed`, `$survey_language` (the PostHog translation shown, when one was), `$survey_questions`
 (`id` and original question text) and `$survey_response_<question id>` — the
-answer text, rating or choice. It is the one payload allowed to contain what the user wrote; the survey
+answer text, rating or choice. It and `agent_feedback_sent` are the only payloads allowed to contain written text; the survey
 window says so before the first question. It returns whether the client accepted the event (queued, not
 delivered), so the host records completion only then. No `survey shown` or `survey dismissed` is sent.
 `surveyEndpoint()` exposes the key, host (`THINKRAIL_POSTHOG_HOST` wins) and fetch the survey list must use,
 or null whenever no client exists; the host is the only caller of both.
+
+`agent_feedback_sent { message }` is `sendAgentFeedback`, called by the CLI's one-shot `feedback` command
+outside a host. Like the survey it is an explicit submission: personless, keyed by the installation ID, with
+the standard environment properties, sent whatever the additional preference and never from unkeyed, CI or
+test runs. It posts to PostHog directly instead of through the sink, which swallows delivery failures the
+caller must see. The user's approval is an instruction to the agent ([[submodule-server-agent]]
+`feedbackNote`), not enforced here.
 
 The review-comment funnel is host-observed off existing wire/tool actions: `review_comment_added`
 off the `review.commentAdd` handler (human, `author:user`) and each plan-review finding the host files

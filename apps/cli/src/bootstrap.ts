@@ -7,6 +7,7 @@ import { channel, posthogProjectKey, version } from "@thinkrail/shared/version";
 import { type CliOptions, parseArgs, parseSubcommand, USAGE } from "./args";
 import { openUiThenStartAttribution } from "./attributionReadiness";
 import { BINARY_SOURCE_MAP_BASE } from "./binarySourceMap";
+import { feedbackCommand, runFeedback } from "./feedback";
 import { runUninstall } from "./uninstall";
 import { createCliHostUpdate, runUpdate } from "./update";
 
@@ -26,11 +27,13 @@ async function bootstrap(build: BuildKind): Promise<void> {
 	const argv = Bun.argv.slice(2);
 	const subcommand = parseSubcommand(argv);
 	if (subcommand) {
-		const exitCode =
-			subcommand === "update"
-				? await runUpdate(argv.slice(1), process.env, build)
-				: await runUninstall(argv.slice(1), process.env);
-		process.exit(exitCode);
+		const args = argv.slice(1);
+		const run = {
+			update: () => runUpdate(args, process.env, build),
+			uninstall: () => runUninstall(args, process.env),
+			feedback: () => runFeedback(args, build),
+		}[subcommand];
+		process.exit(await run());
 	}
 
 	let options: CliOptions;
@@ -61,6 +64,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 		platform: process.platform,
 		execPath: process.execPath,
 	});
+	const agentFeedbackCommand = feedbackCommand(build, process.execPath, posthogProjectKey);
 	const { server, port, requested } = await bootHost({
 		port: options.port,
 		host: options.host,
@@ -78,6 +82,7 @@ async function bootstrap(build: BuildKind): Promise<void> {
 			...(options.open ? { openExternal: openBrowser } : {}),
 		},
 		...(hostUpdate ? { hostUpdate } : {}),
+		...(agentFeedbackCommand ? { feedbackCommand: agentFeedbackCommand } : {}),
 		...(options.projectDir ? { projectPath: resolve(process.cwd(), options.projectDir) } : {}),
 	});
 	if (port !== requested) {

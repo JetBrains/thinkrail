@@ -106,6 +106,14 @@ Every update address in the binary is on `install.thinkrail.ai`, so a repository
 CLI ([[module-ci-release]] § CLI installation). `THINKRAIL_INSTALL_SCRIPT_URL` / `THINKRAIL_INSTALL_PS1_URL`
 override the installer URLs (testing / forks). See `module-ci-release` for the installers themselves.
 
+## Feedback (`thinkrail feedback`)
+
+`src/feedback.ts` sends one message (arguments, else stdin, so an agent's heredoc needs no shell escaping)
+through the server's `sendAgentFeedback` ([[submodule-server-analytics]]) without booting a host, and exits
+non-zero unless PostHog accepted it. A keyed binary passes its own quoted path to `bootHost` as
+`feedbackCommand`, which is how chat agents learn the command; source and unkeyed builds cannot send, so
+they do not advertise it.
+
 ## Uninstall (`thinkrail uninstall`)
 
 `src/uninstall.ts` is the inverse of the installers, and only of them: it removes **the executable, the

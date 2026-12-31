@@ -15,7 +15,7 @@ export interface CliOptions {
 
 export type ParseEnv = Record<string, string | undefined>;
 
-const SUBCOMMANDS = ["update", "uninstall"] as const;
+const SUBCOMMANDS = ["update", "uninstall", "feedback"] as const;
 
 export type Subcommand = (typeof SUBCOMMANDS)[number];
 
@@ -26,11 +26,13 @@ export function parseSubcommand(argv: readonly string[]): Subcommand | undefined
 export const USAGE = `Usage: thinkrail [options] [project-dir]
        thinkrail update [--channel stable|nightly] [--version X.Y.Z|X.Y.Z-nightly.N|latest]
        thinkrail uninstall [--remove-data|--keep-data] [-y]
+       thinkrail feedback <message>
 
 Boots the ThinkRail engine host in-process and opens the browser to the app.
 The \`update\` subcommand re-downloads + installs the latest build for your channel;
 \`uninstall\` removes ThinkRail from this machine (your app state, ~/.thinkrail or
-THINKRAIL_DATA_DIR, is kept unless you ask for it to go). Both take \`--help\`.
+THINKRAIL_DATA_DIR, is kept unless you ask for it to go).
+\`feedback\` sends a message to the ThinkRail team. All take \`--help\`.
 
 Options:
   --port <n>     Listen port (default ${DEFAULT_PORT}; falls back to a free port if taken).
