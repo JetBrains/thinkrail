@@ -22,7 +22,6 @@ import { NotificationPermissionPrompt, useAttentionNotifications } from "../noti
 import { AnalyticsConsentDialog } from "../panels/AnalyticsConsentDialog";
 import { canStartProjectlessChat } from "../panels/chatActions";
 import { NewWorkspaceDialog } from "../panels/NewWorkspaceDialog";
-import { SettingsDialog } from "../panels/SettingsDialog";
 import { SettledRemovalDialog } from "../panels/SettledRemovalDialog";
 import { SurveyInvitationDialog } from "../panels/SurveyInvitationDialog";
 import { SurveyWindow } from "../panels/SurveyWindow";
@@ -56,7 +55,7 @@ import {
 	supportsHostUpdateRun,
 	supportsUserThemes,
 } from "../transport";
-import { UpdateInstallSurfaces, UpdateReadyButton, UpdateSettings, useUpdates } from "../updates";
+import { UpdateInstallSurfaces, UpdateReadyButton, useUpdates } from "../updates";
 import { AppShortcuts } from "./AppShortcuts";
 import { BrandLogo } from "./BrandLogo";
 import {
@@ -76,9 +75,7 @@ import { installEscapeLeavesField } from "./escapeLeavesField";
 import { FindInFilesHost } from "./FindInFilesHost";
 import { installFocusRecovery } from "./focusRecovery";
 import { JbcentralQuotaTopbar } from "./JbcentralQuotaTopbar";
-import { KeyboardSettings, useShortcutSearchEntries } from "./KeyboardSettings";
 import { useKeybindingLabel, useLocalKeymap } from "./keybindingState";
-import { LayoutSettings } from "./LayoutSettings";
 import { useLocalLayoutState } from "./layoutState";
 import { LocationBar } from "./locationBar";
 import { NativeWindowControls } from "./NativeWindowControls";
@@ -87,6 +84,7 @@ import { installPageZoomToast } from "./pageZoomToast";
 import { RecentSwitcherHost, recentSwitcher } from "./RecentSwitcherHost";
 import { installRegionTracker, pressRegionKey } from "./regions";
 import { SearchPaletteHost } from "./SearchPaletteHost";
+import { SettingsHost } from "./SettingsHost";
 import { ShortcutsDialogHost } from "./ShortcutsDialog";
 import { hasNativeShortcuts, readSettingsShortcutLabel } from "./useAppShortcuts";
 import { useCollapsibleRegion } from "./useCollapsibleRegion";
@@ -167,7 +165,6 @@ function ShellLayout() {
 	const searchShortcut = useKeybindingLabel("search.open");
 	const [nativeShortcuts] = useState(hasNativeShortcuts);
 	const newWorkspaceShortcut = useKeybindingLabel("workspace.new", { browser: !nativeShortcuts });
-	const shortcutEntries = useShortcutSearchEntries(nativeShortcuts);
 
 	const [themeHint] = useState(readThemeHint);
 	const [settingsShortcut] = useState(readSettingsShortcutLabel);
@@ -364,12 +361,7 @@ function ShellLayout() {
 						onClose={windowControls.close}
 					/>
 				) : null}
-				<SettingsDialog
-					layoutSettings={<LayoutSettings />}
-					keyboardSettings={<KeyboardSettings />}
-					searchEntries={shortcutEntries}
-					updateSettings={updates ? <UpdateSettings updates={updates} /> : undefined}
-				/>
+				<SettingsHost nativeShortcuts={nativeShortcuts} updates={updates} />
 				{newWorkspace !== null ? (
 					<NewWorkspaceDialog
 						open

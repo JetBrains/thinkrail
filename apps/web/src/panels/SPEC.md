@@ -2075,6 +2075,12 @@ a project picker, the prompt hero, and the reused
   `WorkspacesSettings`/`PrivacySettings`/`ModelsSettings`/`FeedbackSettings`/`ExtensionsSettings`/`SkillsSettings`/`EnvironmentSettings`, the onboarding
   `ConnectProviderDialog`/`CreateProjectDialog`/`OnboardingWizard`, and the app-wide **`SurveyInvitationDialog`** /
   **`SurveyWindow`** are the panels-owned **integration pieces** (store + transport).
+  `SettingsDialog` is only the dialog, its screen-reader name (outside the error boundary, so a failed
+  load still has one) and its close button. The nav, search and every section live in
+  `SettingsFrame`, a split chunk behind `preloadedLazy` (`preloadSettings`), so nothing outside `SettingsDialog`
+  imports `SettingsFrame` or a section page only Settings shows. Until the chunk arrives the dialog shows a
+  skeleton and holds focus itself; the frame then moves focus to the selected tab. `settingsCatalog` and
+  `settingsSearch` stay in the entry chunk: the search palette uses them.
   `SettingsDialog` receives the Layout and Keyboard sections, the optional Updates section and the
   shortcuts' search entries from the shell composition root so no panel reaches sideways into shell, and the `LoginDialog` stays presentational
   (`auth` module).

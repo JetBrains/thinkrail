@@ -23,6 +23,8 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   - classifies failed dynamic `import()`s via the pure, unit-tested **`isChunkLoadError`** (stale Vite
     chunk / 504 / Safari "module script failed") and steers those to a page **reload** (re-fetches the
     chunk) rather than an in-place retry;
+  - lets a caller place the fallback with `wrapFallback` (Settings makes it a row, so its keyboard walk reaches
+    Reload);
   - logs the crash to the console (`componentDidCatch`) — the UI already degrades gracefully — and hands
     it with the boundary's untranslated `reportId` (never the displayed, translated `label`) to the one
     reporter installed via `setErrorBoundaryReporter` (wired by
@@ -92,7 +94,7 @@ vocabulary of the two search surfaces, and the shared loading-skeleton primitive
   its first render even when the chunk is cached; under a sync store update React then holds the
   fallback ~300ms. A mount that finds the chunk loaded renders it directly; a mount never swaps component
   type. Call `preload()` when the owning screen mounts, not at boot, so other screens never fetch the
-  chunk. A failed load reaches the `ErrorBoundary` as with plain `lazy`; renders never retry it, only the
+  chunk; a surface reachable from every screen (Settings) preloads once the page is idle. A failed load reaches the `ErrorBoundary` as with plain `lazy`; renders never retry it, only the
   next `preload()` does. Known limit: on a slow link, or when the revealing data is already in the store
   at mount, the first mount still takes the `lazy` path.
 - **Public surface:** `ErrorBoundary`, `isChunkLoadError`, `setErrorBoundaryReporter`, `reportBoundaryError` — imported directly via

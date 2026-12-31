@@ -32,7 +32,7 @@ their label and id from `panels/settingsCatalog`, and resets from `panels/settin
   `SETTINGS_ROW_FOCUS`, `SETTINGS_ROW_INSET`, `SettingsRowCursorContext`, `useSettingsRowStop`,
   `SettingsDialogContainer`, `useSettingsDialogContainer`, `SETTING_ATTR`, `SETTINGS_KEY_SCOPE`,
   `holdSettingsEscape`, `useSettingsKeyboard`, `focusSettingRow`, `focusUnitStop`, `rowIdOf`,
-  `jumpToSetting`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
+  `jumpToSetting`, `isSettingsSectionLoading`, `settingsSectionLoaded`, `revealSetting`, `SETTING_FLASH_MS`, `SettingsJump`, `SettingsJumpContext`,
   `useSettingsJump`, `useSettingsJumpTarget`, `walkKey`, `walkAction`, `WalkAction`, `navAction`,
   `NavAction`, `navIndex`, `escapeStep`, `EscapeStep`.
 - **Allowed deps:** `@thinkrail/ui/*` (`Button`, `input`, `local-keys`, `keyboard`, `focus`, `context-menu`),
@@ -302,6 +302,8 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 ## Jump and flash
 
 `jumpToSetting(root, id, signal?)` waits up to 60 frames for `[data-setting-id=id]` (a section behind a skeleton),
+and does not count frames while the section's own code still loads (`data-setting-section-loading`, set by
+the loading placeholder; a failed load removes it, so the wait still ends),
 then `revealSetting` focuses its stop (the row itself, a list's first row, a tree item itself), scrolls that focused
 element to the center (so a tall list or tree shows its landing, not its middle) and sets
 `data-setting-flash` on the target for `SETTING_FLASH_MS` (1.6 s). When nothing took focus (an empty list,
@@ -317,3 +319,8 @@ the user collapsed meanwhile; `useSettingsJumpTarget()` is the id alone. The fla
 background keyframe in `index.css` (no ring, so `focusUsage.test.ts` holds), held static under
 `prefers-reduced-motion`: one step above the focused row's `primary-subtle` fill, so it shows on the row
 the jump focused and fades into that fill ([COLOR.md](../styles/COLOR.md), *Active region*).
+
+Entering a section from its tab waits for the section's code the same way (`isSettingsSectionLoading`,
+`settingsSectionLoaded`). It lands only if that tab still has focus, and a jump or a section change cancels it. Either wait
+ends when focus moves to Search, Close or anything else outside the tabs and the section, so a late landing never
+takes focus from where the user went.

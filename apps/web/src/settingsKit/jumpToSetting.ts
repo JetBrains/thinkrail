@@ -70,16 +70,34 @@ export function showSetting<E extends JumpElement<E>>(root: E, id: string): E | 
 
 const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
+export function isSettingsSectionLoading(root: ParentNode): boolean {
+	return root.querySelector(SETTING_SELECTOR.sectionLoading) !== null;
+}
+
+export async function settingsSectionLoaded(
+	root: HTMLElement,
+	signal: AbortSignal,
+): Promise<boolean> {
+	while (root.isConnected && !signal.aborted) {
+		if (!isSettingsSectionLoading(root)) return true;
+		await nextFrame();
+	}
+	return false;
+}
+
 export async function jumpToSetting(
 	root: HTMLElement,
 	id: string,
 	signal?: AbortSignal,
 ): Promise<boolean> {
 	let shown = false;
-	for (let frame = 0; frame < JUMP_FRAMES; frame += 1) {
+	for (let frame = 0; frame < JUMP_FRAMES; ) {
 		if (!root.isConnected || signal?.aborted) return false;
-		if (revealSetting(root, id)) return true;
-		if (!shown) shown = showSetting(root, id) !== null;
+		if (!isSettingsSectionLoading(root)) {
+			if (revealSetting(root, id)) return true;
+			if (!shown) shown = showSetting(root, id) !== null;
+			frame += 1;
+		}
 		await nextFrame();
 	}
 	return false;

@@ -1,30 +1,11 @@
 import { useT } from "@thinkrail/locales/react";
 import { Switch } from "@thinkrail/ui/switch";
-import { useWebExtensions } from "../extensions";
 import { useClientPreferenceReset } from "../panels/settingDefaults";
 import { SETTING, settingProps } from "../panels/settingsCatalog";
-import type { SettingsSearchEntry } from "../panels/settingsSearch";
 import { SettingsGroup, SettingsPage, SettingsRow } from "../settingsKit";
 import { useAppStore } from "../store";
-import { areaTitle, KeybindingEditor } from "./KeybindingEditor";
-import { keybindingAreas, shortcutSearchEntries } from "./keybindingAreas";
-import { entryTitle, useKeybindingLabel, useKeybindingList } from "./keybindingState";
-
-export function useShortcutSearchEntries(desktop: boolean): SettingsSearchEntry[] {
-	const t = useT();
-	const list = useKeybindingList(desktop);
-	return shortcutSearchEntries(
-		keybindingAreas(
-			list,
-			useWebExtensions().map(({ name }) => name),
-		),
-		{
-			title: (entry) => entryTitle(t, entry),
-			area: (area) => areaTitle(t, area),
-			unbound: t("settings.keyboard.editor.unbound"),
-		},
-	);
-}
+import { KeybindingEditor } from "./KeybindingEditor";
+import { useKeybindingLabel } from "./keybindingState";
 
 export function KeyboardSettings() {
 	const t = useT();

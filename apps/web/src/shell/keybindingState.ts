@@ -23,10 +23,12 @@ import {
 	type ResolvedKeybindings,
 	resolveKeybindings,
 	SHORTCUT_CATALOG,
+	SHORTCUT_SURFACE_TITLES,
 } from "../keybindings";
 import { isTextEntryTarget } from "../lib";
 import { useAppStore } from "../store";
 import { supportsKeybindings } from "../transport";
+import type { KeybindingArea } from "./keybindingAreas";
 
 type KeybindingSource = Pick<
 	ReturnType<typeof useAppStore.getState>,
@@ -174,4 +176,10 @@ export function scopeText(t: Translator, scope: string, kind: "where" | "inside"
 			: "settings.keyboard.editor.extensionInside",
 		{ name },
 	);
+}
+
+export function areaTitle(t: Translator, area: KeybindingArea): string {
+	if (area.surface !== null) return t(SHORTCUT_SURFACE_TITLES[area.surface]);
+	const title = webExtensionTitle(area.id);
+	return title ? t(title) : area.id;
 }

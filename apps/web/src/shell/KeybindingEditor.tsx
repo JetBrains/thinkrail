@@ -12,7 +12,7 @@ import {
 import { inputClass } from "@thinkrail/ui/input";
 import { isImeComposing } from "@thinkrail/ui/keyboard";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { useWebExtensions, webExtensionTitle } from "../extensions";
+import { useWebExtensions } from "../extensions";
 import {
 	actsIn,
 	assignChord,
@@ -49,15 +49,14 @@ import { toast, useAppStore } from "../store";
 import { errorText, supportsKeybindings, updateKeybindings } from "../transport";
 import { claimKeyboard } from "./extensionCommands";
 import { KeybindingAreaRow, KeybindingScopeCaption, KeybindingShortcutRow } from "./KeybindingTree";
+import { areaOfSetting, chordName, keybindingAreas, resetArea, scopeRuns } from "./keybindingAreas";
 import {
-	areaOfSetting,
-	chordName,
-	type KeybindingArea,
-	keybindingAreas,
-	resetArea,
-	scopeRuns,
-} from "./keybindingAreas";
-import { commandTitle, entryTitle, scopeText, useKeybindingList } from "./keybindingState";
+	areaTitle,
+	commandTitle,
+	entryTitle,
+	scopeText,
+	useKeybindingList,
+} from "./keybindingState";
 import { isDesktopShortcut } from "./shortcutCommands";
 import { hasNativeShortcuts } from "./useAppShortcuts";
 
@@ -65,12 +64,6 @@ const CLAIM = "settings.keyboard";
 const FILE_NAME = "thinkrail-keybindings.json";
 const PRIMARY = "[data-focus-row-primary]";
 const NO_AREAS: ReadonlySet<string> = new Set();
-
-export function areaTitle(t: Translator, area: KeybindingArea): string {
-	if (area.surface !== null) return t(SHORTCUT_SURFACE_TITLES[area.surface]);
-	const title = webExtensionTitle(area.id);
-	return title ? t(title) : area.id;
-}
 
 type Pending =
 	| { readonly row: string; readonly kind: "plain" }
