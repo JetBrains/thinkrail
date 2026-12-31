@@ -127,8 +127,8 @@ export function chatWorkspaces(): Workspace[] {
 		.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
 }
 
-export function getChatWorkspace(id: string): Workspace {
-	const workspace = loadWorkspaces().find((candidate) => candidate.id === id);
+export function getChatWorkspace(id: string, all: Workspace[] = loadWorkspaces()): Workspace {
+	const workspace = all.find((candidate) => candidate.id === id);
 	if (!workspace || !isChatWorkspace(workspace)) {
 		throw new CodedError("NOT_A_CHAT", `Not a chat without a project: ${id}`);
 	}
@@ -163,10 +163,7 @@ export function resetChatIdCache(): void {
 export function markChatDeletionPending(id: string): Workspace {
 	assertChatsWritable();
 	const all = loadWorkspaces();
-	const workspace = all.find((candidate) => candidate.id === id);
-	if (!workspace || !isChatWorkspace(workspace)) {
-		throw new CodedError("NOT_A_CHAT", `Not a chat without a project: ${id}`);
-	}
+	const workspace = getChatWorkspace(id, all);
 	if (workspace.deletionPending) return workspace;
 	workspace.deletionPending = true;
 	saveWorkspaces(all);
@@ -178,10 +175,7 @@ export function markChatDeletionPending(id: string): Workspace {
 export function recordChatContinuation(id: string, link: ChatContinuationLink): Workspace {
 	assertChatsWritable();
 	const all = loadWorkspaces();
-	const workspace = all.find((candidate) => candidate.id === id);
-	if (!workspace || !isChatWorkspace(workspace)) {
-		throw new CodedError("NOT_A_CHAT", `Not a chat without a project: ${id}`);
-	}
+	const workspace = getChatWorkspace(id, all);
 	const links = workspace.continuedTo ?? [];
 	if (links.some((candidate) => candidate.workspaceId === link.workspaceId)) return workspace;
 	workspace.continuedTo = [...links, link];

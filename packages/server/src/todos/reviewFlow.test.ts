@@ -7,16 +7,19 @@ import { TodoStore } from "pi-todos/core";
 import { gitCommitPaths } from "../git";
 import { reconcileChangeArtifacts } from "./artifacts";
 import {
+	AUTO_CYCLES_TERMINAL,
 	clearAllPendingReviews,
 	dropReviewRecord,
 	putReviewRecord,
 	readAutoCycles,
 	readReviewRecords,
+	restoreReviewRecord,
 	setAutoCycles,
 } from "./reviews";
 import {
 	approveTodoReview,
 	listTodos,
+	recordAgentChangesRequested,
 	removeTodo,
 	renderFixPackage,
 	requestTodoFix,
@@ -24,6 +27,7 @@ import {
 	rollbackTodoFix,
 	startTodoReview,
 	todoReviewAutoCycles,
+	todoReviewRecord,
 } from "./todos";
 
 // --- The TODO review workflow: the review sidecar, the listTodos review decoration, approve /
@@ -115,14 +119,14 @@ test("review sidecar: put/read round-trip, rollback restore, corrupt file reads 
 	};
 	expect(putReviewRecord(repo, SESSION, "t_1", record)).toBeUndefined();
 	expect(readReviewRecords(repo, SESSION)).toEqual({ t_1: record });
-	// Replace returns the previous record; rollback (drop with previous) restores it.
+	// Replace returns the previous record; a rollback puts it back.
 	const next = {
 		state: "reviewed" as const,
 		reviewedShas: ["abc", "def"],
 		at: "2026-01-02T00:00:00Z",
 	};
 	expect(putReviewRecord(repo, SESSION, "t_1", next)).toEqual(record);
-	dropReviewRecord(repo, SESSION, "t_1", record);
+	expect(restoreReviewRecord(repo, SESSION, "t_1", next, record)).toBe(true);
 	expect(readReviewRecords(repo, SESSION)).toEqual({ t_1: record });
 	// Plain drop removes; a corrupt file reads as none.
 	dropReviewRecord(repo, SESSION, "t_1");
@@ -333,7 +337,6 @@ test("renderFixPackage names changed paths for the fallback change set", () => {
 test("review sidecar meta: pending marks; decoration ships reviewing/reviewedBy", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id } = committedItem(store, "step", "impl.ts");
-	const { startTodoReview } = await import("./todos");
 
 	// Start review marks the item in flight (the `reviewing` decoration) and renders the package: a
 	// change-set REFERENCE only — the reviewer role and output contract belong to host/reviewerRole.
@@ -356,8 +359,6 @@ test("review sidecar meta: pending marks; decoration ships reviewing/reviewedBy"
 test("recordAgentChangesRequested stores the verdict note + autoCycles (fix rounds delivered)", async () => {
 	const store = new TodoStore(repo, SESSION);
 	const { id } = committedItem(store, "step", "impl.ts");
-	const { recordAgentChangesRequested, todoReviewAutoCycles, todoReviewRecord, startTodoReview } =
-		await import("./todos");
 	startTodoReview({ workspaceId: "w1", sessionId: SESSION, id });
 	recordAgentChangesRequested({
 		workspaceId: "w1",
@@ -375,8 +376,6 @@ test("recordAgentChangesRequested stores the verdict note + autoCycles (fix roun
 });
 
 test("a version-1 sidecar's terminal autoCycles (2) reads as terminal; a mid-cycle 1 stays 1", async () => {
-	const { AUTO_CYCLES_TERMINAL } = await import("./reviews");
-	const { todoReviewAutoCycles } = await import("./todos");
 	mkdirSync(join(repo, ".thinkrail/context/todos"), { recursive: true });
 	writeFileSync(
 		join(repo, ".thinkrail/context/todos", `${SESSION}.reviews.json`),
@@ -391,8 +390,6 @@ test("recordAgentChangesRequested writes record + cycle + pending-clear as one s
 	const store = new TodoStore(repo, SESSION);
 	const { id } = committedItem(store, "step", "impl.ts");
 	const ref = { workspaceId: "w1", sessionId: SESSION, id };
-	const { recordAgentChangesRequested, todoReviewAutoCycles, todoReviewRecord, startTodoReview } =
-		await import("./todos");
 	startTodoReview(ref);
 
 	// Fail the SECOND sidecar rename. A three-write recorder would already have the record + autoCycles on

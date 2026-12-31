@@ -281,14 +281,8 @@ describe("disableSessionServerFallback", () => {
 		if (!other) throw new Error("Missing fixture model");
 		const sessionId = await failedChat(fallbackModel(runtime));
 		const checkAuth = runtime.checkAuth.bind(runtime);
-		let release = () => {};
-		const held = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		let reached = () => {};
-		const authAsked = new Promise<void>((resolve) => {
-			reached = resolve;
-		});
+		const { promise: held, resolve: release } = Promise.withResolvers<void>();
+		const { promise: authAsked, resolve: reached } = Promise.withResolvers<void>();
 		runtime.checkAuth = async (provider: string) => {
 			if (provider === "anthropic") {
 				reached();

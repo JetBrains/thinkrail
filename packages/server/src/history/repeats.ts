@@ -112,16 +112,6 @@ function blockRanges(text: string): Range[] {
 	return merged;
 }
 
-function stripBlocks(text: string): string {
-	let out = "";
-	let at = 0;
-	for (const block of blockRanges(text)) {
-		out += `${text.slice(at, block.start)} `;
-		at = block.end;
-	}
-	return out + text.slice(at);
-}
-
 function variableKind(groups: Record<string, string | undefined>): VariableKind {
 	if (groups.url) return "url";
 	if (groups.file) return "file";
@@ -153,7 +143,7 @@ function variableSpans(text: string): Span[] {
 	return spans;
 }
 
-function maskSpans(text: string, spans: readonly Span[]): string {
+function maskSpans(text: string, spans: readonly Range[]): string {
 	let out = "";
 	let at = 0;
 	for (const span of spans) {
@@ -190,7 +180,7 @@ export function instructionOf(text: string): Instruction {
 }
 
 function parseInstruction(text: string): Instruction {
-	const prose = stripBlocks(text);
+	const prose = maskSpans(text, blockRanges(text));
 	const spans = variableSpans(prose);
 	const words = wordsOf(maskSpans(prose, spans));
 	const variables: string[] = [];

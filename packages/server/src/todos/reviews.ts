@@ -194,7 +194,6 @@ export function commitReviewTransition(
 		record: TodoReviewRecord;
 		autoCycles: number | "clear";
 		autoCycleRequest?: string;
-		clearPending?: boolean;
 	},
 ): void {
 	const file = readFile(root, sessionId);
@@ -208,7 +207,7 @@ export function commitReviewTransition(
 		file.autoCycleRequests ??= {};
 		file.autoCycleRequests[id] = opts.autoCycleRequest;
 	} else delete file.autoCycleRequests?.[id];
-	if (opts.clearPending && file.pending?.[id]) delete file.pending[id];
+	if (file.pending?.[id]) delete file.pending[id];
 	writeFile(root, sessionId, file);
 }
 
@@ -235,16 +234,10 @@ export function clearAutoCycles(root: string, sessionId: string, id: string): vo
 	writeFile(root, sessionId, file);
 }
 
-export function dropReviewRecord(
-	root: string,
-	sessionId: string,
-	id: string,
-	previous?: TodoReviewRecord,
-): void {
+export function dropReviewRecord(root: string, sessionId: string, id: string): void {
 	const file = readFile(root, sessionId);
-	if (previous) file.items[id] = previous;
-	else if (file.items[id] === undefined) return;
-	else delete file.items[id];
+	if (file.items[id] === undefined) return;
+	delete file.items[id];
 	writeFile(root, sessionId, file);
 }
 

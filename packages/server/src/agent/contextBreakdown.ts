@@ -226,18 +226,13 @@ function oneLine(text: string): string {
 	return flat.length > LABEL_LENGTH ? `${flat.slice(0, LABEL_LENGTH - 1)}…` : flat;
 }
 
-interface ToolResultEntry {
-	label: string;
-	tokens: number;
-}
-
 function tallyMessages(
 	tallies: Record<ContextCategoryId, Tally>,
 	messages: readonly AgentMessage[],
 	cwd: string,
-): ToolResultEntry[] {
+): ContextBreakdownItem[] {
 	const callLabels = new Map<string, string>();
-	const results: ToolResultEntry[] = [];
+	const results: ContextBreakdownItem[] = [];
 	for (const message of messages) {
 		switch (message.role) {
 			case "system":

@@ -14,7 +14,7 @@ compiled artifact. The one way anything in the host destroys a user's file.
 
 ## Boundary
 
-- **Owns:** `trashFile(path, implementation?)` — one path, globbing disabled, **allowed to throw**: a
+- **Owns:** `trashFile(path)` — one path, globbing disabled, **allowed to throw**: a
   caller that cannot recover the file must learn that the move failed instead of inheriting a silent
   permanent delete. `setBundledTrashHelpers` is the launcher seam (staged `macos-trash` /
   `windows-trash.exe` executables, because the `trash` package's own `new URL(…, import.meta.url)`

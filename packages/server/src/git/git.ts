@@ -20,6 +20,7 @@ import type {
 	ResourceMeta,
 	Workspace,
 } from "@thinkrail/contracts";
+import { errorCode } from "@thinkrail/shared/errorCode";
 import {
 	CONTENT_SNIFF_BYTES,
 	classifyBytes,
@@ -610,14 +611,7 @@ export async function readBlobStreamAtAsync(
 		chunks.push(next.value);
 		length += next.value.byteLength;
 	}
-	const head = new Uint8Array(Math.min(length, CONTENT_SNIFF_BYTES));
-	let offset = 0;
-	for (const chunk of chunks) {
-		const part = chunk.subarray(0, head.byteLength - offset);
-		head.set(part, offset);
-		offset += part.byteLength;
-		if (offset >= head.byteLength) break;
-	}
+	const head = Buffer.concat(chunks, Math.min(length, CONTENT_SNIFF_BYTES));
 	const body = new ReadableStream<Uint8Array>({
 		start(controller) {
 			for (const chunk of chunks) controller.enqueue(chunk);
@@ -701,9 +695,7 @@ export function readWorktreeEntryBytes(workspaceId: string, path: string): Uint8
 			? readlinkSync(abs, { encoding: "buffer" })
 			: readFileSync(resolveWorktreeFile(workspaceId, path));
 	} catch (error) {
-		const code =
-			typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
-		if (code === "ENOENT") return null;
+		if (errorCode(error) === "ENOENT") return null;
 		throw error;
 	}
 }

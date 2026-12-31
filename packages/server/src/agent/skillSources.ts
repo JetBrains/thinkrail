@@ -30,7 +30,6 @@ export interface CompatibilitySkillSource {
 }
 
 interface DiscoverCompatibilitySkillSourcesOptions {
-	homeDir?: string;
 	env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -78,7 +77,7 @@ export function candidateCompatibilitySkillRoots(
 	options: DiscoverCompatibilitySkillSourcesOptions = {},
 ): CompatibilitySkillSource[] {
 	const env = options.env ?? process.env;
-	const configuredHome = options.homeDir?.trim() || env.HOME?.trim() || homedir();
+	const configuredHome = env.HOME?.trim() || homedir();
 	const homeDir = resolveConfiguredPath(configuredHome, homedir());
 	const projectRoot = resolve(cwd);
 	const claudeConfigDir = resolveConfiguredPath(

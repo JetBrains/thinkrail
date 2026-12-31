@@ -936,14 +936,8 @@ describe("status file", () => {
 		const { root, dataDir, declare } = setup();
 		const template = writeExtension(join(root, "template"), { name: "slow-ext" });
 		const stub = stubInstaller({ "npm:slow-ext": template });
-		let release = () => {};
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		let started = () => {};
-		const installing = new Promise<void>((resolve) => {
-			started = resolve;
-		});
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+		const { promise: installing, resolve: started } = Promise.withResolvers<void>();
 		const runtime = new InstalledExtensions({
 			...baseOptions(dataDir),
 			installer: {

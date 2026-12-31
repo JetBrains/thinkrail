@@ -9,20 +9,10 @@ import {
 	RequestReplayUnretainedError,
 } from "./requestReplayCache";
 
-function deferred<T>() {
-	let resolve: (value: T) => void = () => {};
-	let reject: (error: Error) => void = () => {};
-	const promise = new Promise<T>((onResolve, onReject) => {
-		resolve = onResolve;
-		reject = onReject;
-	});
-	return { promise, resolve, reject };
-}
-
 describe("request replay cache", () => {
 	test("concurrent and settled replays execute once and share the result", async () => {
 		const cache = new RequestReplayCache<string>();
-		const run = deferred<string>();
+		const run = Promise.withResolvers<string>();
 		let executions = 0;
 		const execute = () => {
 			executions += 1;
@@ -86,7 +76,7 @@ describe("request replay cache", () => {
 
 	test("an overflow is coded and names what the namespace holds once per episode", async () => {
 		const cache = new RequestReplayCache<string>(10);
-		const hung = deferred<string>();
+		const hung = Promise.withResolvers<string>();
 		void cache.run("page", "h1", "h1", () => hung.promise, "git.status");
 		void cache.run("page", "h2", "h2", () => hung.promise, "git.status");
 		for (let i = 0; i < 8; i++)
@@ -149,7 +139,7 @@ describe("request replay cache", () => {
 
 	test("in-flight work is never evicted to make room, and counts against admission", async () => {
 		const cache = new RequestReplayCache<string>(1);
-		const run = deferred<string>();
+		const run = Promise.withResolvers<string>();
 		let longExecutions = 0;
 		const longRun = () => {
 			longExecutions += 1;
@@ -169,7 +159,7 @@ describe("request replay cache", () => {
 
 	test("the byte budget holds even when every response is admitted before any settles", async () => {
 		const cache = new RequestReplayCache<string>(100, 8);
-		const gates = ["a", "b", "c"].map(() => deferred<string>());
+		const gates = ["a", "b", "c"].map(() => Promise.withResolvers<string>());
 
 		const flights = gates.map((gate, i) =>
 			cache.run("page", `read-${i}`, `f${i}`, () => gate.promise),
@@ -231,7 +221,7 @@ describe("request replay cache", () => {
 
 	test("a receipt for work still in flight abandons it: joined while running, dropped once settled", async () => {
 		const cache = new RequestReplayCache<string>();
-		const run = deferred<string>();
+		const run = Promise.withResolvers<string>();
 		let executions = 0;
 		const execute = () => {
 			executions += 1;
@@ -252,7 +242,7 @@ describe("request replay cache", () => {
 
 	test("abandoned work frees live slots, still counts toward the tracked ceiling, and leaves both when it settles", async () => {
 		const cache = new RequestReplayCache<string>(2, undefined, 4);
-		const hung = deferred<string>();
+		const hung = Promise.withResolvers<string>();
 		const a = cache.run("page", "a", "a", () => hung.promise, "git.status");
 		const b = cache.run("page", "b", "b", () => hung.promise, "git.status");
 		expect(() => cache.run("page", "c", "c", () => "no room")).toThrow(RequestReplayOverflowError);
@@ -270,7 +260,7 @@ describe("request replay cache", () => {
 		expect(() => cache.run("page", "e", "e", () => "x")).toThrow(RequestReplayOverflowError);
 
 		for (const cycle of [1, 2]) {
-			const again = deferred<string>();
+			const again = Promise.withResolvers<string>();
 			cache.acknowledge("page", cycle === 1 ? ["c", "d"] : ["f", "g"]);
 			const first = cache.run("page", `h${cycle}`, `h${cycle}`, () => again.promise);
 			const second = cache.run("page", `i${cycle}`, `i${cycle}`, () => again.promise);
@@ -312,7 +302,7 @@ describe("request replay cache", () => {
 
 	test("abandoned work still running declines client retirement, so reap cleanup never races it", async () => {
 		const cache = new RequestReplayCache<string>();
-		const hung = deferred<string>();
+		const hung = Promise.withResolvers<string>();
 		const run = cache.run("page", "probe", "probe", () => hung.promise, "mcp.testConnection");
 		cache.acknowledge("page", ["probe"]);
 		expect(cache.clearClient("page")).toBe(false);
@@ -333,11 +323,11 @@ describe("request replay cache", () => {
 
 	test("a replaced namespace is never charged by the old one's late settlement", async () => {
 		const cache = new RequestReplayCache<string>(1);
-		const old = deferred<string>();
+		const old = Promise.withResolvers<string>();
 		const first = cache.run("page", "a", "a", () => old.promise);
 		cache.acknowledge("page", ["a"]);
 		cache.clear();
-		const replacement = deferred<string>();
+		const replacement = Promise.withResolvers<string>();
 		const second = cache.run("page", "a", "a", () => replacement.promise);
 
 		old.resolve("old");
@@ -372,7 +362,7 @@ describe("request replay cache", () => {
 
 	test("reconnect reconciliation abandons in-flight work the page did not name", async () => {
 		const cache = new RequestReplayCache<string>();
-		const run = deferred<string>();
+		const run = Promise.withResolvers<string>();
 		let executions = 0;
 		const execute = () => {
 			executions += 1;
@@ -408,7 +398,7 @@ describe("request replay cache", () => {
 
 	test("client retirement is declined, and retains everything, while a request is in flight", async () => {
 		const cache = new RequestReplayCache<string>();
-		const run = deferred<string>();
+		const run = Promise.withResolvers<string>();
 		let executions = 0;
 		const execute = () => {
 			executions += 1;

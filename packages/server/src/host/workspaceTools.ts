@@ -1,5 +1,5 @@
 import { readFileSync, statSync } from "node:fs";
-import { extname, isAbsolute, resolve } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import type {
 	ImageContent,
 	Project,
@@ -9,7 +9,7 @@ import type {
 	Workspace,
 	WorkspaceKickoff,
 } from "@thinkrail/contracts";
-import { withAttachedFiles } from "@thinkrail/contracts";
+import { ACCEPTED_IMAGE_TYPES, attachmentImageType, withAttachedFiles } from "@thinkrail/contracts";
 import {
 	getSessionWorkspaceId,
 	listSessions,
@@ -39,14 +39,6 @@ import { nudgeBaseRefWorkspaces } from "./fsNudge";
 const log = logger("host");
 
 export const FINAL_MESSAGE_LIMIT = 4000;
-
-const IMAGE_MIME_TYPES: Record<string, string> = {
-	".png": "image/png",
-	".jpg": "image/jpeg",
-	".jpeg": "image/jpeg",
-	".gif": "image/gif",
-	".webp": "image/webp",
-};
 
 export const workspaceToolsHost: WorkspaceToolsHost = {
 	start: (callerSessionId, params, signal) =>
@@ -132,8 +124,8 @@ export function prepareAttachments(paths: readonly string[], cwd: string): Prepa
 			isFile = false;
 		}
 		if (!isFile) throw new Error(`Attachment not found or not a file: ${path}`);
-		const mimeType = IMAGE_MIME_TYPES[extname(path).toLowerCase()];
-		if (mimeType) {
+		const mimeType = attachmentImageType({ name: basename(path), type: "" });
+		if (mimeType && ACCEPTED_IMAGE_TYPES.includes(mimeType)) {
 			prepared.images.push({
 				type: "image",
 				data: readFileSync(path).toString("base64"),

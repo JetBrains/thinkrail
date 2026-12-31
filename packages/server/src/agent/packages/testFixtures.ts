@@ -9,7 +9,6 @@ export interface FixtureExtension {
 
 export interface FixturePackageOptions {
 	name?: string;
-	version?: string;
 	description?: string;
 	extensions?: readonly FixtureExtension[];
 	skills?: readonly { name: string; description: string }[];
@@ -85,7 +84,7 @@ export function writeFixturePiPackage(dir: string, options: FixturePackageOption
 		join(dir, "package.json"),
 		JSON.stringify({
 			name: options.name ?? "@fixture/pi-tools",
-			version: options.version ?? "0.1.0",
+			version: "0.1.0",
 			...(options.description === undefined ? {} : { description: options.description }),
 			pi: {
 				extensions: ["./extensions/*.ts"],

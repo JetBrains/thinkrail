@@ -13,8 +13,8 @@ export interface FixtureOptions {
 	name?: string;
 	api?: string;
 	server?: string | false;
-	web?: string | false;
-	styles?: string | false;
+	web?: string;
+	styles?: string;
 	files?: Record<string, string>;
 	manifest?: Record<string, unknown>;
 	version?: string;
@@ -49,8 +49,7 @@ export default defineServerExtension({
 export function writeExtension(root: string, options: FixtureOptions = {}): string {
 	const name = options.name ?? `fixture-ext-${++counter}`;
 	const server = options.server === false ? undefined : (options.server ?? "server/index.ts");
-	const web = options.web === false ? undefined : options.web;
-	const styles = options.styles === false ? undefined : options.styles;
+	const { web, styles } = options;
 	mkdirSync(root, { recursive: true });
 	writeFileSync(
 		join(root, "package.json"),

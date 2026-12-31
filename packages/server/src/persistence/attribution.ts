@@ -39,11 +39,8 @@ function replaceRecordIn(
 	}
 }
 
-export function replaceAcquisitionWithTerminalMarkerIn(
-	directory: string,
-	replace: typeof renameSync = renameSync,
-): void {
-	replaceRecordIn(directory, ATTEMPT_RECORD, replace);
+export function replaceAcquisitionWithTerminalMarkerIn(directory: string): void {
+	replaceRecordIn(directory, ATTEMPT_RECORD);
 }
 
 export function readAcquisitionIn(

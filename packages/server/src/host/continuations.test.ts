@@ -523,10 +523,7 @@ test("two gestures at once on a chat whose session is only on disk bind one oper
 	const other = openProject(gitRepo(join(root, "repo-detached-other")));
 	const chat = await promptedChat();
 	disposeAllSessions();
-	let release: () => void = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const { promise: held, resolve: release } = Promise.withResolvers<void>();
 	faux.setResponses([
 		async () => {
 			await held;

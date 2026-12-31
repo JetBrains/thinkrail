@@ -9,7 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { errorCodeOf } from "@thinkrail/shared/codedError";
 import {
 	deleteTemplate,
@@ -384,16 +384,10 @@ describe("symlink containment", () => {
 				mkdirSync(elsewherePrompts, { recursive: true });
 				writeFileSync(join(elsewherePrompts, "secret.md"), "outside content");
 				const worktree = join(evilRoot, "worktree");
-				let promptsDir: string;
-				if (level === ".pi") {
-					mkdirSync(worktree, { recursive: true });
-					symlinkSync(elsewhere, join(worktree, ".pi"));
-					promptsDir = join(worktree, ".pi", "prompts");
-				} else {
-					mkdirSync(join(worktree, ".pi"), { recursive: true });
-					symlinkSync(elsewhere, join(worktree, ".pi", "prompts"));
-					promptsDir = join(worktree, ".pi", "prompts");
-				}
+				const promptsDir = join(worktree, ".pi", "prompts");
+				const link = level === ".pi" ? dirname(promptsDir) : promptsDir;
+				mkdirSync(dirname(link), { recursive: true });
+				symlinkSync(elsewhere, link);
 				const evilDirs: TemplateDirs = { globalDir, projectDir: promptsDir };
 
 				expect(() => saveTemplate(evilDirs, "project", "x", "body")).toThrow(/symlinked directory/);

@@ -4,6 +4,7 @@ import {
 	type SurveyAnswerValue,
 	type SurveyQuestion,
 	type SurveyRatingScale,
+	type SurveySubmitParams,
 	surveyRatingValues,
 } from "@thinkrail/contracts";
 
@@ -29,14 +30,9 @@ export interface SurveySource {
 	fetchImpl?: typeof fetch;
 }
 
-export interface ParsedSurveySubmission {
-	submissionId: string;
-	surveyId: string;
-	iteration: number;
-	language?: string;
-	answers: Record<string, SurveyAnswerValue>;
+export type ParsedSurveySubmission = Omit<SurveySubmitParams, "others"> & {
 	others: Record<string, string> | null;
-}
+};
 
 interface QuestionTranslation {
 	question?: string;
@@ -111,12 +107,7 @@ export function setSurveyClockForTests(next: (() => number) | null): void {
 }
 
 export function resetSurveyForTests(): void {
-	generation += 1;
-	source = null;
-	cached = null;
-	attemptedAt = 0;
-	succeededAt = 0;
-	inFlight = null;
+	configureSurveySource(null);
 	clock = () => Date.now();
 }
 

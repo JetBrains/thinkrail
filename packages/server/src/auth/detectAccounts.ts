@@ -304,8 +304,7 @@ async function detectOnce(options: DetectAccountsOptions): Promise<DetectedAccou
 	);
 }
 
-export function detectAccounts(options?: DetectAccountsOptions): Promise<DetectedAccount[]> {
-	if (options) return detectOnce(options);
+export function detectAccounts(): Promise<DetectedAccount[]> {
 	pendingDetection ??= detectOnce({}).finally(() => {
 		pendingDetection = null;
 	});

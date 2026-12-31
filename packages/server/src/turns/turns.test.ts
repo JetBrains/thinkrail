@@ -156,16 +156,8 @@ function snapshotNow(cwd: string): string {
 	}
 }
 
-function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
-	let resolve!: (value: T) => void;
-	const promise = new Promise<T>((done) => {
-		resolve = done;
-	});
-	return { promise, resolve };
-}
-
 test("the head is captured the moment the run settles, not after a slow base snapshot", async () => {
-	const base = deferred<string | null>();
+	const base = Promise.withResolvers<string | null>();
 	const seen: string[] = [];
 	const tracker = new TurnTracker(resolve, Date.now, (cwd) => {
 		const tree = snapshotNow(cwd);
@@ -190,7 +182,7 @@ test.each(["before", "after"] as const)(
 		const published: TurnChangeSet[] = [];
 		setTurnPublisher((turn) => published.push(turn));
 		let attached = true;
-		const head = deferred<string | null>();
+		const head = Promise.withResolvers<string | null>();
 		let calls = 0;
 		const tracker = new TurnTracker(
 			() => (attached ? resolve() : null),
@@ -216,8 +208,8 @@ test.each(["before", "after"] as const)(
 test("a workspace removed while its run is settling records and publishes nothing", async () => {
 	const published: TurnChangeSet[] = [];
 	setTurnPublisher((turn) => published.push(turn));
-	const statusReady = deferred<void>();
-	const releaseStatus = deferred<void>();
+	const statusReady = Promise.withResolvers<void>();
+	const releaseStatus = Promise.withResolvers<void>();
 	const realStatus = gitStatus;
 	const statusSpy = spyOn(gitModule, "gitStatus").mockImplementation(async (...args) => {
 		const status = await realStatus(...args);
@@ -339,7 +331,7 @@ test("a settle without a matching start, or a session the host cannot place, is 
 });
 
 test("shutdown's drain waits for a recording only up to its bound", async () => {
-	const head = deferred<string | null>();
+	const head = Promise.withResolvers<string | null>();
 	let calls = 0;
 	const tracker = new TurnTracker(resolve, Date.now, (cwd) =>
 		++calls === 1 ? snapshotWorktree(cwd) : head.promise,

@@ -117,10 +117,7 @@ function idleDeadline(ms: number | undefined): {
 	if (ms === undefined)
 		return { promise: new Promise(() => {}), touch: () => {}, cancel: () => {} };
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let fire: () => void = () => {};
-	const promise = new Promise<void>((resolve) => {
-		fire = resolve;
-	});
+	const { promise, resolve: fire } = Promise.withResolvers<void>();
 	const touch = () => {
 		clearTimeout(timer);
 		timer = setTimeout(fire, boundedTimeout(ms));

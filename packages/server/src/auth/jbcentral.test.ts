@@ -473,19 +473,13 @@ describe("watched native Central runtime", () => {
 	test("rejects a stale candidate when the watched artifact changes again", async () => {
 		const stale = await emptyRuntime();
 		const newest = await emptyRuntime();
-		let releaseFirst: (() => void) | undefined;
-		const firstRelease = new Promise<void>((resolve) => {
-			releaseFirst = resolve;
-		});
-		let reportFirst: (() => void) | undefined;
-		const firstStarted = new Promise<void>((resolve) => {
-			reportFirst = resolve;
-		});
+		const { promise: firstRelease, resolve: releaseFirst } = Promise.withResolvers<void>();
+		const { promise: firstStarted, resolve: reportFirst } = Promise.withResolvers<void>();
 		let calls = 0;
 		configurePiRuntimeFactory(async () => {
 			calls += 1;
 			if (calls === 1) {
-				reportFirst?.();
+				reportFirst();
 				await firstRelease;
 				return stale;
 			}
@@ -497,7 +491,7 @@ describe("watched native Central runtime", () => {
 		await firstStarted;
 		expect((await getJbcentralStatus()).state).toBe("configuring");
 		writeFileSync(artifactPath, syntheticExtension("newest"));
-		releaseFirst?.();
+		releaseFirst();
 		await waitFor(() => usePiRuntime((runtime) => runtime === newest));
 		expect((await getJbcentralStatus()).state).toBe("configured");
 		expect(await usePiRuntime((runtime) => runtime === stale)).toBe(false);

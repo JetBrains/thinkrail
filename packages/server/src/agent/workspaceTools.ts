@@ -148,11 +148,7 @@ export function createStartWorkspaceTool(): ToolDefinition<
 		promptGuidelines: START_GUIDELINES,
 		parameters: StartWorkspaceSchema,
 		async execute(_toolCallId, params, signal, _onUpdate, ctx) {
-			const started = await host.start(
-				ctx.sessionManager.getSessionId(),
-				params as StartWorkspaceParams,
-				signal,
-			);
+			const started = await host.start(ctx.sessionManager.getSessionId(), params, signal);
 			return { content: [{ type: "text", text: startedText(started) }], details: started };
 		},
 	};
@@ -171,10 +167,7 @@ export function createWorkspaceStatusTool(): ToolDefinition<
 		promptGuidelines: STATUS_GUIDELINES,
 		parameters: WorkspaceStatusSchema,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-			const text = await host.status(
-				ctx.sessionManager.getSessionId(),
-				params as WorkspaceStatusParams,
-			);
+			const text = await host.status(ctx.sessionManager.getSessionId(), params);
 			return { content: [{ type: "text", text: boundedStatus(text) }], details: undefined };
 		},
 	};

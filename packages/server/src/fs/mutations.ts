@@ -20,6 +20,7 @@ import { basename, dirname, extname, join, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { CodedError } from "@thinkrail/shared/codedError";
+import { errorCode } from "@thinkrail/shared/errorCode";
 import { DELETE_CLAIM_PREFIX } from "@thinkrail/shared/paths";
 import { claimAndTrashFile } from "../trash";
 import { isWorktreeContent, posixRelative, resolveInWorktree } from "./files";
@@ -59,10 +60,6 @@ interface CopyWorktreeEntryParams {
 	sourcePath: string;
 	destinationWorkspaceId: string;
 	destinationDirectory: string;
-}
-
-function errorCode(error: unknown): unknown {
-	return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
 }
 
 function entryKind(entry: BigIntStats): EntryKind | null {

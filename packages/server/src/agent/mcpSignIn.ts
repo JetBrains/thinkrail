@@ -238,10 +238,7 @@ export function startMcpProbe(options: {
 		const where = lock.heldBy === "chat" ? " in a chat" : "";
 		throw new Error(`A sign-in for "${serverName}" is already running${where}.`);
 	}
-	let finish: (last: LoginFrame) => void = () => {};
-	const done = new Promise<LoginFrame>((resolve) => {
-		finish = resolve;
-	});
+	const { promise: done, resolve: finish } = Promise.withResolvers<LoginFrame>();
 	const probe: Probe = {
 		loginId: `mcplogin_${++seq}`,
 		ownerClientKey: options.ownerClientKey,

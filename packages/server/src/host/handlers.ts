@@ -753,8 +753,7 @@ function sessionStateWorkspace(workspace: Workspace) {
 }
 
 function repositoryProject(projectId: string) {
-	const project = listProjects().find((candidate) => candidate.id === projectId);
-	if (!project) throw new Error(`Unknown project: ${projectId}`);
+	const project = knownProject(projectId);
 	assertNotChatsContainer(project);
 	return project;
 }
@@ -1525,14 +1524,12 @@ const handlers: WsHandlers = {
 	},
 	"project.aliasSkills": (params) => {
 		const { projectId } = params;
-		const project = listProjects().find((p) => p.id === projectId);
-		if (!project) throw new Error(`Unknown project: ${projectId}`);
+		const project = knownProject(projectId);
 		return listProjectAliasSkillNames(project.path);
 	},
 	"project.trustSummary": (params) => {
 		const { projectId } = params;
-		const project = listProjects().find((p) => p.id === projectId);
-		if (!project) throw new Error(`Unknown project: ${projectId}`);
+		const project = knownProject(projectId);
 		return projectTrustSummary(project.path);
 	},
 	"project.setGroupEnabled": (p) => {
@@ -1541,8 +1538,7 @@ const handlers: WsHandlers = {
 	},
 	"project.skills": (params) => {
 		const { projectId } = params;
-		const project = listProjects().find((p) => p.id === projectId);
-		if (!project) throw new Error(`Unknown project: ${projectId}`);
+		const project = knownProject(projectId);
 		return listSkillCatalog(
 			project.path,
 			admissionContextFor(project, {}, getConfig().otherAgentSkills),

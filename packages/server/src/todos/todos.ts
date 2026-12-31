@@ -395,7 +395,6 @@ export function approveTodoReview(
 			...(by ? { reviewedBy: by } : {}),
 		},
 		autoCycles: "clear",
-		clearPending: true,
 	});
 	return { ok: true } as const;
 }
@@ -463,7 +462,6 @@ export function recordAgentChangesRequested(params: {
 		},
 		autoCycles: params.autoCycles,
 		autoCycleRequest: requestId,
-		clearPending: true,
 	});
 	return {
 		item,

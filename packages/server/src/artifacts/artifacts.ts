@@ -351,10 +351,6 @@ function skippedName(name: string, directory: boolean): boolean {
 	);
 }
 
-function skippedEntry(entry: Dirent): boolean {
-	return skippedName(entry.name, entry.isDirectory());
-}
-
 export type ArtifactFileCheck = { path: string } | { error: string };
 
 function artifactPathProblem(root: string, rel: string): string | null {
@@ -410,7 +406,7 @@ function scanContext(root: string): { files: Map<string, ScannedFile>; complete:
 			return { files, complete: false };
 		}
 		for (const entry of entries) {
-			if (skippedEntry(entry)) continue;
+			if (skippedName(entry.name, entry.isDirectory())) continue;
 			if (++seen > MAX_ARTIFACT_SCAN_ENTRIES) return { files, complete: false };
 			const path = `${dir}/${entry.name}`;
 			if (!isArtifactPath(path)) continue;
