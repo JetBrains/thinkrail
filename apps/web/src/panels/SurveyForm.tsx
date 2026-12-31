@@ -3,6 +3,7 @@ import {
 	SURVEY_OPEN_TEXT_LIMIT,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	type SurveyQuestion,
+	surveyRatingValues,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
@@ -17,7 +18,6 @@ import {
 	inlineOthers,
 	presentSurvey,
 	ratingMark,
-	ratingPoints,
 	type SurveyDraft,
 	selectSingleChoice,
 	selectSingleOther,
@@ -163,7 +163,7 @@ function SurveyAnswer({
 					className="flex flex-wrap gap-4"
 					data-testid="survey-rating"
 				>
-					{ratingPoints(question).map((point) => {
+					{surveyRatingValues(question.scale).map((point) => {
 						const value = String(point);
 						const checked = selected === value;
 						return (

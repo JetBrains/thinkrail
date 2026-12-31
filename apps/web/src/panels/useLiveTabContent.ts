@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fsChangedPaths, selectWorkspaceTick, useAppStore } from "../store";
-import { createLatestOperation, type LatestOperation } from "./latestOperation";
+import { createLatestOperation } from "./latestOperation";
 
 export function useLiveTabContent<T>(
 	tab: LiveTab,
@@ -62,9 +62,6 @@ export function useLiveTabContent<T>(
 	return { reload };
 }
 
-export type ReadSequencer = LatestOperation;
-export const createReadSequencer = createLatestOperation;
-
 interface LiveTab {
 	workspaceId: string;
 	path: string;
@@ -86,7 +83,7 @@ export function createTabReader<T>(deps: {
 	mounted: () => boolean;
 	recheck: () => void;
 }) {
-	const sequencer = createReadSequencer();
+	const sequencer = createLatestOperation();
 	let inFlight: { path: string } | null = null;
 	const start = (started: number, manual: boolean) => {
 		const mine = { path: deps.tab().path };

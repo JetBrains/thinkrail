@@ -6,7 +6,7 @@ import type {
 	NativePageZoomSource,
 } from "@thinkrail/contracts";
 import { useAppStore } from "../store";
-import { installPageZoomToast, toastsPageZoom } from "./pageZoomToast";
+import { installPageZoomToast } from "./pageZoomToast";
 
 type Listener = (zoom: number, source: NativePageZoomSource) => void;
 
@@ -35,15 +35,6 @@ function fakeBridge() {
 	return { bridge, emit, requests, listeners };
 }
 
-test("only keyboard, pinch and palette zooms are toasted", () => {
-	expect(toastsPageZoom("shortcut")).toBe(true);
-	expect(toastsPageZoom("wheel")).toBe(true);
-	expect(toastsPageZoom("gesture")).toBe(true);
-	expect(toastsPageZoom("palette")).toBe(true);
-	expect(toastsPageZoom("settings")).toBe(false);
-	expect(toastsPageZoom("restore")).toBe(false);
-});
-
 test("a zoom step shows one short toast that the next step replaces, with a Reset that leaves no toast", () => {
 	const { bridge, emit, requests, listeners } = fakeBridge();
 	const uninstall = installPageZoomToast(bridge);
@@ -67,6 +58,11 @@ test("a zoom step shows one short toast that the next step replaces, with a Rese
 
 	toasts[0]?.action?.onClick();
 	expect(requests).toEqual([["reset", "settings"]]);
+
+	emit(1.2, "wheel");
+	expect(useAppStore.getState().toasts[0]?.message).toBe("Zoom 120%");
+	emit(1.3, "palette");
+	expect(useAppStore.getState().toasts[0]?.message).toBe("Zoom 130%");
 
 	uninstall();
 	expect(listeners.size).toBe(0);

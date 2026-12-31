@@ -6,15 +6,10 @@ export type NavigationLocation =
 
 export const MAIN_LOCATION: NavigationLocation = { kind: "main" };
 
-function encodeSegment(id: string): string {
-	return encodeURIComponent(id);
-}
-
 function decodeSegment(segment: string | undefined): string | null {
 	if (!segment) return null;
 	try {
-		const decoded = decodeURIComponent(segment);
-		return decoded === "" ? null : decoded;
+		return decodeURIComponent(segment);
 	} catch {
 		return null;
 	}
@@ -25,11 +20,11 @@ export function serializeLocation(location: NavigationLocation): string {
 		case "main":
 			return "#/v1";
 		case "project":
-			return `#/v1/projects/${encodeSegment(location.projectId)}`;
+			return `#/v1/projects/${encodeURIComponent(location.projectId)}`;
 		case "workspace":
-			return `#/v1/projects/${encodeSegment(location.projectId)}/workspaces/${encodeSegment(location.workspaceId)}`;
+			return `#/v1/projects/${encodeURIComponent(location.projectId)}/workspaces/${encodeURIComponent(location.workspaceId)}`;
 		case "chat":
-			return `#/v1/projects/${encodeSegment(location.projectId)}/workspaces/${encodeSegment(location.workspaceId)}/chats/${encodeSegment(location.sessionId)}`;
+			return `#/v1/projects/${encodeURIComponent(location.projectId)}/workspaces/${encodeURIComponent(location.workspaceId)}/chats/${encodeURIComponent(location.sessionId)}`;
 	}
 }
 

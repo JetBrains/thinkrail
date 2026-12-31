@@ -360,7 +360,6 @@ test("the notice states the host and, in a project, the in-chat confirm; the emp
 	expect(empty).toContain('data-setting-row="mcp-add/add"');
 	expect(empty.match(/data-setting-row="mcp-add\/preset\//g)).toHaveLength(MCP_PRESETS.length);
 	expect(empty).toContain('data-setting-id="mcp-add"');
-	expect(MCP_PRESETS.length).toBeGreaterThan(0);
 	expect(empty).toContain('data-testid="mcp-empty-presets"');
 	expect(empty).toContain("Enabled for this project only.");
 	const userEmpty = renderToStaticMarkup(

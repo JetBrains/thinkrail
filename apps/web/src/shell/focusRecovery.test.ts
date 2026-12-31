@@ -175,14 +175,10 @@ describe("focus loss", () => {
 
 describe("nearest enabled sibling", () => {
 	test("prefers the control just before the disabled one", () => {
-		expect(nearestControl(2, 3)).toBe(1);
+		expect(nearestControl(2)).toBe(1);
 	});
 
 	test("takes the control just after it at the start", () => {
-		expect(nearestControl(0, 2)).toBe(0);
-	});
-
-	test("has nothing to offer in an empty container", () => {
-		expect(nearestControl(0, 0)).toBeNull();
+		expect(nearestControl(0)).toBe(0);
 	});
 });

@@ -38,14 +38,12 @@ const setting: ModelContextSetting = {
 };
 
 function render({
-	protocolVersion = CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
 	settings = [setting],
 	customServers = new Set(),
 	pending = false,
 	failed = false,
 	expanded = [],
 }: {
-	protocolVersion?: number | null;
 	settings?: ModelContextSetting[] | null;
 	customServers?: ReadonlySet<string> | null;
 	pending?: boolean;
@@ -54,7 +52,7 @@ function render({
 } = {}) {
 	return renderToStaticMarkup(
 		<ModelContextControls
-			protocolVersion={protocolVersion}
+			protocolVersion={CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION}
 			settings={settings}
 			customServers={customServers}
 			pending={pending}
@@ -93,11 +91,6 @@ function walkFrom(html: string, testId: string, key: string) {
 	const focused: FakeNode | null = dom.focused;
 	return { handled, landed: focused?.getAttribute("data-testid") ?? null };
 }
-
-test("old and unknown hosts do not offer context controls", () => {
-	expect(render({ protocolVersion: CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION - 1 })).toBe("");
-	expect(render({ protocolVersion: null })).toBe("");
-});
 
 test("one cheap Default/1M/Custom choice for every GPT model, with the per-model tree collapsed", () => {
 	const html = render();

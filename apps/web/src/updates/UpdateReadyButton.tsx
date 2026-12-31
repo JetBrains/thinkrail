@@ -34,25 +34,20 @@ export function UpdateReadyButton({
 	let ariaLabel = availableVersion
 		? t("updates.button.attentionVersionLabel", { version: availableVersion })
 		: t("updates.button.attentionLabel");
-	if (hostUpdate) {
+	if (updates.source === "host") {
+		const hostVersion = updates.state.availableVersion;
 		if (hostRequestFailed || hostStatus === "failed") {
 			label = t("updates.button.failed");
 			ariaLabel = t("updates.button.failedLabel");
 		} else if (hostStatus === "running") {
 			label = t("updates.button.updatingHost");
-			ariaLabel = availableVersion
-				? t("updates.button.updatingHostVersionLabel", { version: availableVersion })
-				: t("updates.button.updatingHostLabel");
+			ariaLabel = t("updates.button.updatingHostVersionLabel", { version: hostVersion });
 		} else if (hostStatus === "succeeded") {
 			label = t("updates.button.restartHost");
-			ariaLabel = availableVersion
-				? t("updates.button.restartHostVersionLabel", { version: availableVersion })
-				: t("updates.button.restartHostLabel");
+			ariaLabel = t("updates.button.restartHostVersionLabel", { version: hostVersion });
 		} else {
 			label = t("updates.button.available");
-			ariaLabel = availableVersion
-				? t("updates.button.hostAvailableVersionLabel", { version: availableVersion })
-				: t("updates.button.hostAvailableLabel");
+			ariaLabel = t("updates.button.hostAvailableVersionLabel", { version: hostVersion });
 		}
 	} else if (installFailed) {
 		label = t("updates.button.installFailed");

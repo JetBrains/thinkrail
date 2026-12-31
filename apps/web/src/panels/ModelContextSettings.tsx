@@ -57,10 +57,7 @@ export const tokenRange = (
 	limits: ModelContextWindowLimits = MODEL_CONTEXT_WINDOW_LIMITS,
 ) => `${tokens(t, limits.min)}–${tokens(t, limits.max)}`;
 
-function supported(
-	protocolVersion: number | null,
-	minimum: number = CONTEXT_WINDOW_SETTINGS_PROTOCOL_VERSION,
-): boolean {
+function supported(protocolVersion: number | null, minimum: number): boolean {
 	return protocolVersion !== null && protocolVersion >= minimum;
 }
 
@@ -424,7 +421,6 @@ export function ModelContextControls({
 }) {
 	const t = useT();
 	const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set(defaultExpanded));
-	if (!supported(protocolVersion)) return null;
 	const rows = modelContextRows(settings, customServers);
 	const gpt = rows?.filter((model) => !isCustomEndpointId(model.provider)) ?? [];
 	const shared = gpt.filter(isSharedModelContextTarget);

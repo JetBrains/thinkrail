@@ -483,7 +483,6 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		/role="option"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
 	expect(openingTag(html, "resources-fold")).not.toMatch(/\bborder\b/);
-	const glyph = (Icon: RemixiconComponentType) => iconPath(Icon);
 	for (const [id, state, Icon] of [
 		["stopping", "stopping", RiLoader4Line],
 		["done", "done", RiCheckboxCircleFill],
@@ -495,7 +494,7 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		const row = rowHtml(html, id);
 		expect(row).toContain(`data-state="${state}"`);
 		expect(row).toMatch(
-			new RegExp(`class="remixicon size-14 text-text-subtle[^"]*"><path d="${glyph(Icon)}"`),
+			new RegExp(`class="remixicon size-14 text-text-subtle[^"]*"><path d="${iconPath(Icon)}"`),
 		);
 		expect(row).not.toContain("bg-primary");
 		expect(row).not.toMatch(/<span class="[^"]*text-primary/);
@@ -510,10 +509,10 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		html.indexOf('data-testid="resources-subagents"'),
 		html.indexOf('data-testid="resources-commands"'),
 	);
-	expect(subagents.split('role="none"')[0]).toContain(glyph(RiRobot2Line));
+	expect(subagents.split('role="none"')[0]).toContain(iconPath(RiRobot2Line));
 	expect(
 		html.slice(html.indexOf('data-testid="resources-commands"')).split('role="none"')[0],
-	).toContain(glyph(RiTerminalBoxLine));
+	).toContain(iconPath(RiTerminalBoxLine));
 	expect(html).toMatch(/<span class="shrink-0 tr-text-emphasis">Subagents<\/span>/);
 	expect(html).not.toContain("tr-text-eyebrow");
 	expect(visibleText(html.slice(html.indexOf('data-testid="resources-commands"')))).not.toMatch(

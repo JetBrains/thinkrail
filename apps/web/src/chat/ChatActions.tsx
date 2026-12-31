@@ -16,8 +16,6 @@ export interface ChatRevealOptions {
 	topInset?: number;
 }
 
-export type ResultTarget = ResourceTarget;
-
 export interface WorkspaceChatTarget {
 	workspaceId: string;
 	projectId: string;
@@ -32,7 +30,7 @@ export interface ChatActions {
 	landingChord: string;
 	openSubagentTranscript: (childSessionId: string, roleName?: string) => void;
 	respondToTool: (toolCallId: string, response: unknown) => Promise<void>;
-	resultOpener: (target: ResultTarget) => (() => void) | undefined;
+	resultOpener: (target: ResourceTarget) => (() => void) | undefined;
 	revealChatElement: (element: HTMLElement, options: ChatRevealOptions) => void;
 	readMcpOutput?: ((toolCallId: string) => Promise<McpReadOutputResult>) | undefined;
 	openMcpSettings?: (() => void) | undefined;

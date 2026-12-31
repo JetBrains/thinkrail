@@ -67,9 +67,8 @@ export function focusOutcome(
 	return disrupted ? "restore" : "forget";
 }
 
-export function nearestControl(before: number, total: number): number | null {
-	if (before > 0) return before - 1;
-	return before < total ? before : null;
+export function nearestControl(before: number): number {
+	return Math.max(before - 1, 0);
 }
 
 export function resolveFocus<T>(
@@ -239,8 +238,7 @@ function nearestSibling(element: HTMLElement, boundary: HTMLElement | null): HTM
 			const before = controls.filter(
 				(control) => control.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING,
 			).length;
-			const index = nearestControl(before, controls.length);
-			return index === null ? null : (controls[index] ?? null);
+			return controls[nearestControl(before)] ?? null;
 		}
 		container = container.parentElement;
 	}

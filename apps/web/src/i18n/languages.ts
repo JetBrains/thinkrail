@@ -47,17 +47,15 @@ export function languageOptions(
 	snapshot: LocalLocalesSnapshot | null,
 ): LanguageOption[] {
 	const local = new Set(localTags(snapshot));
-	const languages: LanguageOption[] = availableLocales(snapshot)
-		.map((tag): LanguageOption => {
+	const languages = availableLocales(snapshot)
+		.map((tag) => {
 			const bundled = BUNDLED_LOCALES.includes(tag);
 			const source: LanguageSource =
 				bundled && local.has(tag) ? "builtin+local" : bundled ? "builtin" : "local";
-			return { kind: "language", tag, name: languageName(tag), source };
+			return { kind: "language" as const, tag, name: languageName(tag), source };
 		})
-		.sort((a, b) =>
-			a.kind === "language" && b.kind === "language" ? a.name.localeCompare(b.name) : 0,
-		);
-	const broken: LanguageOption[] = (snapshot?.files ?? []).flatMap((file) =>
+		.sort((a, b) => a.name.localeCompare(b.name));
+	const broken = (snapshot?.files ?? []).flatMap((file) =>
 		file.ok
 			? []
 			: [
@@ -72,9 +70,7 @@ export function languageOptions(
 	);
 	const known = new Set([
 		...availableLocales(snapshot).map((tag) => tag.toLowerCase()),
-		...broken.flatMap((option) =>
-			option.kind === "broken" && option.tag ? [option.tag.toLowerCase()] : [],
-		),
+		...broken.flatMap((option) => (option.tag ? [option.tag.toLowerCase()] : [])),
 	]);
 	const missing: LanguageOption[] =
 		preference !== SYSTEM_LOCALE && !known.has(preference.toLowerCase())

@@ -674,8 +674,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
 			.then((settled) => {
 				release();
 				settle(settled);
-			})
-			.finally(release);
+			});
 	};
 
 	const holdText = (text: string) => onChange(withRestoredDraft(text, readDraft()));

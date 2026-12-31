@@ -525,10 +525,7 @@ export function openCenterTab(
 	if (existing && existingTab) {
 		const replacement: LayoutCenterTab = { ...tab, id: existingTab.id };
 		const nextDocument =
-			existingTab.id === tab.id &&
-			existingTab.kind === replacement.kind &&
-			layoutResourceIdentity(existingTab) === layoutResourceIdentity(replacement) &&
-			JSON.stringify(existingTab) !== JSON.stringify(replacement)
+			existingTab.id === tab.id && JSON.stringify(existingTab) !== JSON.stringify(replacement)
 				? replacePlacedCenterTab(document, existingTab.id, replacement)
 				: document;
 		return effectiveIntent === "keep" && existing.area === "center"
@@ -810,16 +807,6 @@ export function canCreateAuxiliaryGroup(
 	return insertAt === undefined || (insertAt >= 0 && insertAt <= currentCount);
 }
 
-export function canCreateSideGroup(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	tab: LayoutTab,
-	maxGroups: number,
-	insertAt?: number,
-): boolean {
-	return canCreateAuxiliaryGroup(document, side, tab, maxGroups, insertAt);
-}
-
 export function createAuxiliaryGroup(
 	document: WorkspaceLayoutDocument,
 	region: LayoutAuxiliaryRegion,
@@ -859,16 +846,6 @@ export function createAuxiliaryGroup(
 	};
 }
 
-export function createSideGroup(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	tab: LayoutSideTab,
-	insertAt: number,
-	maxGroups: number,
-): LayoutOperationResult {
-	return createAuxiliaryGroup(document, side, tab, insertAt, maxGroups);
-}
-
 export function setAuxiliaryGroupFolded(
 	document: WorkspaceLayoutDocument,
 	region: LayoutAuxiliaryRegion,
@@ -889,15 +866,6 @@ export function setAuxiliaryGroupFolded(
 			},
 		},
 	};
-}
-
-export function setSideGroupFolded(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	groupId: string,
-	folded: boolean,
-): LayoutOperationResult {
-	return setAuxiliaryGroupFolded(document, side, groupId, folded);
 }
 
 export function setSideVisibility(
@@ -1312,14 +1280,6 @@ export function resizeAuxiliaryGroups(
 			groups: nextGroups,
 		},
 	};
-}
-
-export function resizeSideGroups(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	weights: readonly number[],
-): WorkspaceLayoutDocument {
-	return resizeAuxiliaryGroups(document, side, weights);
 }
 
 export function closePlacedResource(

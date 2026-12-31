@@ -7,11 +7,10 @@ export function assembleSkill(name: string, description: string, body: string): 
 
 /** The command a saved skill or template runs as, with the draft's variable parts as its arguments. */
 export function savedCommand(
-	kind: RepeatPick,
+	kind: Exclude<RepeatPick, "rule">,
 	name: string,
 	variables: readonly string[],
-): string | null {
-	if (kind === "rule") return null;
+): string {
 	const head = kind === "skill" ? `/skill:${name}` : `/${name}`;
 	return variables.length > 0 ? `${head} ${variables.join(" ")}` : head;
 }

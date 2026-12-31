@@ -42,7 +42,6 @@ function fakeWorker(options: { throws?: boolean } = {}) {
 	function answer(index: number) {
 		const request = requestsOf(posted)[index];
 		if (!request || !events) throw new Error(`no request ${index}`);
-		if (request.kind !== "highlight") throw new Error("not a highlight request");
 		events.reply({ id: request.id, result: { html: render(request.code, request.lang) } });
 	}
 	return {

@@ -58,7 +58,6 @@ import {
 	wsErrorCode,
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
-import type { ResultTarget } from "./ChatActions";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
@@ -98,6 +97,7 @@ import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
 import { deriveRecentPrompts } from "./recentPrompts";
+import type { ResourceTarget } from "./resources";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
@@ -337,7 +337,7 @@ export default function ChatView({
 					])
 				: [],
 		);
-		return (target: ResultTarget): (() => void) | undefined => {
+		return (target: ResourceTarget): (() => void) | undefined => {
 			if (target.kind === "command") {
 				const name = commandNames.get(target.id);
 				return name === undefined

@@ -40,7 +40,7 @@ const transcriptSyncDependencies: TranscriptSyncDependencies = {
 export async function synchronizeTranscript(
 	input: TranscriptSyncInput,
 	deps: TranscriptSyncDependencies = transcriptSyncDependencies,
-): Promise<"applied" | "crossed-idle" | "crossed-streaming" | "deferred-streaming" | "stale"> {
+): Promise<"applied" | "crossed-idle" | "deferred-streaming" | "stale"> {
 	const { result } = await deps.read({
 		workspaceId: input.workspaceId,
 		sessionId: input.sessionId,
@@ -56,8 +56,7 @@ export async function synchronizeTranscript(
 		input.expectedEventRevision,
 		input.connectionGeneration,
 	);
-	if (applied) return "applied";
-	return result.summary.isStreaming ? "crossed-streaming" : "crossed-idle";
+	return applied ? "applied" : "crossed-idle";
 }
 
 type TranscriptSyncOutcome = Awaited<ReturnType<typeof synchronizeTranscript>>;
@@ -160,11 +159,7 @@ export function useTranscriptSync({
 					waitingForIdle.current = { key: needKey, eventRevision: latest.eventRevision };
 					return;
 				}
-				if (outcome === "crossed-idle" || !latest.isStreaming) {
-					setRetry((value) => value + 1);
-					return;
-				}
-				waitingForIdle.current = { key: needKey, eventRevision: latest.eventRevision };
+				setRetry((value) => value + 1);
 			})
 			.catch((error: unknown) => {
 				if (!current) return;

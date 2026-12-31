@@ -406,8 +406,6 @@ function CommentRow({
 					<span className="w-16 shrink-0 text-center tr-code-text text-text-subtle">
 						{ordinal}.
 					</span>
-				) : isDraft ? (
-					<PlanStatusIcon kind="pending" />
 				) : (
 					<GlanceGlyph glance={glance} />
 				)}

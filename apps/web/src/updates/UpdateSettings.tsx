@@ -24,9 +24,9 @@ type Translate = ReturnType<typeof useT>;
 
 function nativeStatusCopy(
 	t: Translate,
-	state: NativeUpdateState | null,
+	state: NativeUpdateState,
 ): { title: string; detail: string } {
-	switch (state?.status) {
+	switch (state.status) {
 		case "disabled":
 			return {
 				title: t("updates.native.disabled.title"),
@@ -77,11 +77,6 @@ function nativeStatusCopy(
 			return {
 				title: t("updates.native.error.title"),
 				detail: t("updates.native.error.detail"),
-			};
-		default:
-			return {
-				title: t("updates.native.loading.title"),
-				detail: t("updates.native.loading.detail"),
 			};
 	}
 }
@@ -138,7 +133,6 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 	const hostNotice = updates.source === "host" ? updates.state : null;
 	const nativeRequestError = updates.source === "native" ? updates.requestError : null;
 	const hostRequestFailed = updates.source === "host" && updates.requestFailed;
-	const nativeStatus = nativeState?.status ?? "loading";
 	const hostStatus = hostNotice?.status;
 	const error = nativeRequestError?.message ?? nativeState?.error ?? null;
 	const lastInstall = nativeState?.lastInstall ?? null;
@@ -146,9 +140,10 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 		lastInstall && lastInstall.outcome !== "installed" ? installFailureCopy(t, lastInstall) : null;
 	const failedAction: NativeUpdateAction | null =
 		nativeRequestError?.action ?? nativeState?.failedPhase ?? null;
-	const copy = hostNotice
-		? hostNoticeCopy(t, hostNotice, hostRequestFailed)
-		: nativeStatusCopy(t, nativeState);
+	const copy =
+		updates.source === "host"
+			? hostNoticeCopy(t, updates.state, hostRequestFailed)
+			: nativeStatusCopy(t, updates.state);
 	const ready = nativeState?.status === "ready";
 	const nativeAvailable = nativeState?.status === "available";
 	const hostAvailable =
@@ -273,7 +268,9 @@ export function UpdateSettings({ updates }: UpdateSettingsProps) {
 				<div
 					data-testid="update-status"
 					data-source={updates.source}
-					data-status={updates.source === "native" ? nativeStatus : (hostStatus ?? "legacy")}
+					data-status={
+						updates.source === "native" ? updates.state.status : (hostStatus ?? "legacy")
+					}
 					className={SETTINGS_ROWS}
 				>
 					<SettingsRow

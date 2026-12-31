@@ -4,7 +4,6 @@ import {
 	type SurveyAnswerValue,
 	type SurveyQuestion,
 	type SurveyRatingQuestion,
-	surveyRatingValues,
 } from "@thinkrail/contracts";
 
 const RATING_EMOJI = {
@@ -42,10 +41,6 @@ export function ratingMark(question: SurveyRatingQuestion, value: number): strin
 		return RATING_EMOJI[question.scale][value - 1] ?? String(value);
 	}
 	return String(value);
-}
-
-export function ratingPoints(question: SurveyRatingQuestion): number[] {
-	return surveyRatingValues(question.scale);
 }
 
 export function thankYouText(survey: AppSurvey, fallback: string): string {

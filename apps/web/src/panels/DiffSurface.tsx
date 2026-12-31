@@ -175,13 +175,7 @@ export function useDiffSurface({
 	);
 	const revertBlock = useCallback<HunkActions["revert"]>(
 		async (block) => {
-			if (!mutationExpect) {
-				handleMutationError(
-					new Error(i18n.t("panels.diffSurface.metadataNotReady")),
-					i18n.t("panels.diffSurface.revertHunkFailed"),
-				);
-				return;
-			}
+			if (!mutationExpect) return;
 			try {
 				const { receipt } = await getTransport().request("change.revert", {
 					workspaceId,
@@ -198,13 +192,7 @@ export function useDiffSurface({
 		[base, handleMutationError, mutationExpect, showUndoToast, path, scope, workspaceId],
 	);
 	const revertFile = useCallback(async () => {
-		if (!mutationExpect) {
-			handleMutationError(
-				new Error(i18n.t("panels.diffSurface.metadataNotReady")),
-				i18n.t("panels.diffSurface.revertFileFailed"),
-			);
-			return;
-		}
+		if (!mutationExpect) return;
 		try {
 			const { receipt } = await getTransport().request("change.revert", {
 				workspaceId,

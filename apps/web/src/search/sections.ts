@@ -247,11 +247,7 @@ export function startRow(t: Translator, input: StartInput): PaletteItem {
 
 /** The one rule for the Start work row and the `Mod+↵` shortcut: a typed query in the All or Work scope. */
 export function startEligible(parsed: ParsedQuery): boolean {
-	return (
-		parsed.terms.length > 0 &&
-		parsed.text.trim().length > 0 &&
-		(parsed.scope === "all" || parsed.scope === "work")
-	);
+	return parsed.terms.length > 0 && (parsed.scope === "all" || parsed.scope === "work");
 }
 
 /** The prompt is the text as typed — only a scope prefix stripped, whitespace and tokens untouched. */
