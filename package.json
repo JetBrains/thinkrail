@@ -139,8 +139,7 @@
 		"typescript": "catalog:"
 	},
 	"trustedDependencies": [
-		"@biomejs/biome",
-		"esbuild"
+		"@biomejs/biome"
 	],
 	"patchedDependencies": {
 		"@pierre/diffs@1.6.4": "patches/@pierre%2Fdiffs@1.6.4.patch",

@@ -1,2 +1,3 @@
 .build/
-data/verification/buttons/*.png
+buttons.html
+data/verification/

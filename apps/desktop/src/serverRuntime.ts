@@ -9,13 +9,11 @@ export interface DesktopHostOptions {
 
 export interface DesktopHost {
 	server: {
-		readonly port: number;
 		startAttributionClaim(): void;
 		stop(): void;
 		shutdown(): Promise<void>;
 	};
 	port: number;
-	requested: number;
 	reportError(error: unknown, scope: string): void;
 }
 
