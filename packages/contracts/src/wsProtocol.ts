@@ -11,8 +11,10 @@ import type {
 	BackgroundCommandOutputResult,
 	BranchList,
 	BranchStatus,
+	BreakdownEdit,
 	ChangeReceipt,
 	CompletionDelivery,
+	DelegateParallelArgs,
 	DelegationRunStatus,
 	DetectedAccount,
 	DiffStats,
@@ -50,9 +52,15 @@ import type {
 	OpenBranchReview,
 	OpenPrResult,
 	PackageInstallResult,
+	ParallelBreakdown,
+	PeerLink,
+	PeerNotify,
+	PeerOutcome,
 	PiPackageResourceType,
 	PiPackageScope,
 	PiPackagesCatalog,
+	PlanDecision,
+	PlanDecisionDetails,
 	PrBodySource,
 	Project,
 	ProjectPathStatus,
@@ -77,6 +85,7 @@ import type {
 	ReviewCommentKind,
 	ReviewCommentStatus,
 	ReviewFixDetails,
+	ReviewOverrideAction,
 	ReviewSnapshot,
 	SearchContext,
 	SearchKind,
@@ -87,9 +96,21 @@ import type {
 	SessionStateRecord,
 	SettledRemovalResult,
 	SpecGraphSnapshot,
+	SubagentBatch,
+	SubagentBatchResultDetails,
 	SubagentCatalogEntry,
+	SubagentCeilingPatch,
 	SubagentCompletionDetails,
+	SubagentDefinitionFile,
+	SubagentDefinitions,
+	SubagentDraft,
+	SubagentFileScope,
+	SubagentInspection,
+	SubagentIsolatedSummary,
 	SubagentOverride,
+	SubagentProblem,
+	SubagentStarters,
+	SubagentUserRunDetails,
 	SurveyInvitationResponse,
 	SurveySubmitParams,
 	Template,
@@ -106,7 +127,7 @@ import type {
 	WorkspacePathMatch,
 	WorkspaceRemovalCheck,
 } from "./domain";
-import { isControlMessage, isDelegationRunDetails } from "./domain";
+import { isControlMessage, isDelegationRunDetails, isPlanDecision } from "./domain";
 import type {
 	ContextBreakdown,
 	ExtUiResponse,
@@ -173,7 +194,19 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 160;
+export const SUBAGENT_PARALLEL_PROTOCOL_VERSION = 160;
+export const SUBAGENT_BATCH_PROTOCOL_VERSION = 159;
+export const SUBAGENT_ISOLATED_PROTOCOL_VERSION = 158;
+export const SUBAGENT_EDITOR_PROTOCOL_VERSION = 157;
+export const PEER_CHATS_PROTOCOL_VERSION = 156;
+export const SUBAGENT_QUESTIONS_PROTOCOL_VERSION = 155;
+export const REVIEW_LOOP_PROTOCOL_VERSION = 154;
+export const PLAN_DECISION_PROTOCOL_VERSION = 153;
+export const SUBAGENT_USER_RUN_PROTOCOL_VERSION = 152;
+export const SUBAGENT_PRESETS_PROTOCOL_VERSION = 151;
+export const SUBAGENT_NESTING_PROTOCOL_VERSION = 150;
+export const SUBAGENT_CAPABILITIES_PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
@@ -472,6 +505,9 @@ export const WS_METHODS = {
 	projectTrustSummary: "project.trustSummary",
 	projectSetGroupEnabled: "project.setGroupEnabled",
 	projectSkills: "project.skills",
+	projectSetCheckCommands: "project.setCheckCommands",
+	projectSetIsolatedCopyPaths: "project.setIsolatedCopyPaths",
+	projectSetSetupCommand: "project.setSetupCommand",
 	workspaceCreate: "workspace.create",
 	workspaceStartCreate: "workspace.startCreate",
 	workspaceListCreations: "workspace.listCreations",
@@ -491,6 +527,7 @@ export const WS_METHODS = {
 	workspaceSetSkillOverride: "workspace.setSkillOverride",
 	workspaceSetSubagentsOverride: "workspace.setSubagentsOverride",
 	workspaceSetSubagentMaxConcurrent: "workspace.setSubagentMaxConcurrent",
+	workspaceSetSubagentCeiling: "workspace.setSubagentCeiling",
 	workspaceSetDiffBase: "workspace.setDiffBase",
 	chatCreate: "chat.create",
 	chatDelete: "chat.delete",
@@ -610,6 +647,14 @@ export const WS_METHODS = {
 	sessionActivityList: "session.activityList",
 	sessionGetMessages: "session.getMessages",
 	subagentList: "subagent.list",
+	subagentDefinitions: "subagent.definitions",
+	subagentGet: "subagent.get",
+	subagentInspect: "subagent.inspect",
+	subagentSave: "subagent.save",
+	subagentDelete: "subagent.delete",
+	subagentGenerate: "subagent.generate",
+	subagentStarters: "subagent.starters",
+	subagentReveal: "subagent.reveal",
 	subagentSetEnabled: "subagent.setEnabled",
 	subagentGetTranscript: "subagent.getTranscript",
 	sessionResources: "session.resources",
@@ -618,6 +663,22 @@ export const WS_METHODS = {
 	backgroundCommandStop: "backgroundCommand.stop",
 	subagentStop: "subagent.stop",
 	subagentStopAll: "subagent.stopAll",
+	subagentStart: "subagent.start",
+	subagentDecidePlan: "subagent.decidePlan",
+	subagentApplyChanges: "subagent.applyChanges",
+	subagentDiscardChanges: "subagent.discardChanges",
+	subagentRespond: "subagent.respond",
+	subagentBatchStartBestOf: "subagentBatch.startBestOf",
+	subagentBatchGet: "subagentBatch.get",
+	subagentBatchList: "subagentBatch.list",
+	subagentBatchRunChecks: "subagentBatch.runChecks",
+	subagentBatchReviewNotes: "subagentBatch.reviewNotes",
+	subagentBatchReveal: "subagentBatch.reveal",
+	subagentBatchApply: "subagentBatch.apply",
+	subagentBatchDiscard: "subagentBatch.discard",
+	subagentBatchStop: "subagentBatch.stop",
+	subagentBatchCheckBreakdown: "subagentBatch.checkBreakdown",
+	sessionSetPeerNotify: "session.setPeerNotify",
 	modelList: "model.list",
 	modelRefresh: "model.refresh",
 	modelDefault: "model.default",
@@ -664,6 +725,7 @@ export const WS_METHODS = {
 	reviewCommentAdd: "review.commentAdd",
 	reviewCommentUpdate: "review.commentUpdate",
 	reviewCommentDelete: "review.commentDelete",
+	reviewCommentOverride: "review.commentOverride",
 	reviewFileDone: "review.fileDone",
 	reviewSendComment: "review.sendComment",
 	reviewSendBatch: "review.sendBatch",
@@ -698,6 +760,7 @@ export const WS_CHANNELS = {
 	sessionCreated: "session.created",
 	sessionDeleted: "session.deleted",
 	sessionResourcesChanged: "session.resourcesChanged",
+	subagentBatchChanged: "subagentBatch.changed",
 	sessionState: "session.state",
 	providerLogin: "provider.login",
 	providerChanged: "provider.changed",
@@ -785,6 +848,148 @@ export function isSubagentCompletionMessage(
 	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
 	if (m.role !== "custom" || m.customType !== SUBAGENT_COMPLETION_CUSTOM_TYPE) return false;
 	return isDelegationRunDetails(m.details);
+}
+
+export const SUBAGENT_QUESTION_CUSTOM_TYPE = "subagent-question";
+
+export const PEER_TASK_CUSTOM_TYPE = "peer-task";
+
+/** v156: a task the spawner sent its peer chat; it opens the peer's run like a user prompt. */
+export interface PeerTaskDetails {
+	spawnerSessionId: string;
+	spawnerTitle?: string;
+	roleName: string;
+	task: string;
+}
+
+export interface PeerTaskMessage extends WireCustomMessage<PeerTaskDetails> {
+	customType: typeof PEER_TASK_CUSTOM_TYPE;
+	details: PeerTaskDetails;
+}
+
+export function isPeerTaskMessage(message: unknown): message is PeerTaskMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PEER_TASK_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PeerTaskDetails> | undefined;
+	return (
+		typeof details?.spawnerSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.task === "string"
+	);
+}
+
+export const PEER_REPORT_CUSTOM_TYPE = "peer-report";
+
+/** v156: what a peer chat reported to its spawner under its Notify policy. */
+export interface PeerReportDetails {
+	peerSessionId: string;
+	roleName: string;
+	title: string;
+	outcome: PeerOutcome;
+	delivery?: CompletionDelivery;
+}
+
+export interface PeerReportMessage extends WireCustomMessage<PeerReportDetails> {
+	customType: typeof PEER_REPORT_CUSTOM_TYPE;
+	details: PeerReportDetails;
+}
+
+const PEER_OUTCOMES: readonly PeerOutcome[] = [
+	"completed",
+	"failed",
+	"length",
+	"interrupted",
+	"stopped",
+	"needs-user",
+];
+
+export function isPeerReportMessage(message: unknown): message is PeerReportMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PEER_REPORT_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PeerReportDetails> | undefined;
+	return (
+		typeof details?.peerSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.title === "string" &&
+		PEER_OUTCOMES.some((outcome) => outcome === details.outcome)
+	);
+}
+
+export const SUBAGENT_USER_RUN_CUSTOM_TYPE = "subagent-user-run";
+
+export interface SubagentUserRunMessage extends WireCustomMessage<SubagentUserRunDetails> {
+	customType: typeof SUBAGENT_USER_RUN_CUSTOM_TYPE;
+	details: SubagentUserRunDetails;
+}
+
+export function isSubagentUserRunMessage(message: unknown): message is SubagentUserRunMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== SUBAGENT_USER_RUN_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<SubagentUserRunDetails> | undefined;
+	return (
+		typeof details?.childSessionId === "string" &&
+		typeof details.roleName === "string" &&
+		typeof details.task === "string"
+	);
+}
+
+export const SUBAGENT_BATCH_CUSTOM_TYPE = "subagent-batch";
+
+export interface SubagentBatchMessage extends WireCustomMessage<SubagentBatchResultDetails> {
+	customType: typeof SUBAGENT_BATCH_CUSTOM_TYPE;
+	details: SubagentBatchResultDetails;
+}
+
+export function isSubagentBatchMessage(message: unknown): message is SubagentBatchMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== SUBAGENT_BATCH_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<SubagentBatchResultDetails> | undefined;
+	return (
+		typeof details?.batchId === "string" &&
+		((details.kind === "best-of" && typeof details.winner === "string") ||
+			(details.kind === "parallel" && Array.isArray(details.applied))) &&
+		typeof details.task === "string" &&
+		Array.isArray(details.members) &&
+		details.members.every(
+			(member) =>
+				typeof member?.label === "string" &&
+				typeof member.roleName === "string" &&
+				typeof member.checksPassed === "number" &&
+				typeof member.checksRun === "number",
+		)
+	);
+}
+
+export const PLAN_DECISION_CUSTOM_TYPE = "plan-decision";
+
+export interface PlanDecisionMessage extends WireCustomMessage<PlanDecisionDetails> {
+	customType: typeof PLAN_DECISION_CUSTOM_TYPE;
+	details: PlanDecisionDetails;
+}
+
+export function isPlanDecisionMessage(message: unknown): message is PlanDecisionMessage {
+	if (!message || typeof message !== "object") return false;
+	const m = message as { role?: unknown; customType?: unknown; details?: unknown };
+	if (m.role !== "custom" || m.customType !== PLAN_DECISION_CUSTOM_TYPE) return false;
+	const details = m.details as Partial<PlanDecisionDetails> | undefined;
+	return (
+		typeof details?.childSessionId === "string" &&
+		typeof details.planPath === "string" &&
+		typeof details.writtenAt === "number" &&
+		isPlanDecision(details.decision) &&
+		(details.workerSessionId === undefined || typeof details.workerSessionId === "string") &&
+		(details.model === undefined || typeof details.model === "string") &&
+		(details.batchId === undefined || typeof details.batchId === "string")
+	);
+}
+
+/** One plan as written: the same file rewritten later is another plan with its own decision. */
+export function planDecisionKey(path: string, writtenAt: number): string {
+	return `${writtenAt}:${path}`;
 }
 
 export const TODO_REVIEW_FIX_CUSTOM_TYPE = "todo-review-fix";
@@ -875,6 +1080,8 @@ export function opensChatRound(message: unknown): boolean {
 	if (role === "user") return !isControlMessage(plainText(content));
 	if (isBackgroundCommandCompletionMessage(message) || isSubagentCompletionMessage(message))
 		return completionDelivery(message.details) !== "run";
+	if (isPlanDecisionMessage(message)) return message.details.decision === "here";
+	if (isSubagentBatchMessage(message)) return message.details.kind === "parallel";
 	return (
 		isTodoReviewFixMessage(message) ||
 		isContinueInWorkspaceRequestMessage(message) ||
@@ -1101,6 +1308,21 @@ export interface WsMethodMap {
 		result: Project;
 	};
 	"project.skills": { params: { projectId: string }; result: SkillCatalogEntry[] };
+	/** v151: `null` re-seeds the list from the project's `package.json` scripts (empty while untrusted). */
+	"project.setCheckCommands": {
+		params: { id: string; commands: string[] | null };
+		result: Project;
+	};
+	/** v158: `null` re-seeds the list at the next isolated subagent's start. */
+	"project.setIsolatedCopyPaths": {
+		params: { id: string; paths: string[] | null };
+		result: Project;
+	};
+	/** v158: `null` re-seeds the command from the lockfile (once trusted); `""` = none. */
+	"project.setSetupCommand": {
+		params: { id: string; command: string | null };
+		result: Project;
+	};
 	"workspace.create": {
 		params: { projectId: string; name?: string; baseRef?: string };
 		result: Workspace;
@@ -1168,6 +1390,10 @@ export interface WsMethodMap {
 	};
 	"workspace.setSubagentMaxConcurrent": {
 		params: { id: string; value: number | null };
+		result: Workspace;
+	};
+	"workspace.setSubagentCeiling": {
+		params: { id: string; patch: SubagentCeilingPatch };
 		result: Workspace;
 	};
 	"workspace.setDiffBase": { params: { id: string; ref: string | null }; result: Workspace };
@@ -1524,6 +1750,137 @@ export interface WsMethodMap {
 		params: { workspaceId: string; parentSessionId: string };
 		result: Ack & { targeted: number };
 	};
+	"subagent.start": {
+		params: { workspaceId: string; sessionId: string; agent: string; task: string };
+		result: { childSessionId: string };
+	};
+	"subagent.respond": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			questionId: string;
+			/** A plain answer, `null` to decline, or the result the dock's card produced. */
+			response: unknown;
+			/** Replace an answer the subagent's parent already gave. */
+			override?: true;
+		};
+		result: Ack;
+	};
+	"session.setPeerNotify": {
+		params: { workspaceId: string; sessionId: string; notify: PeerNotify };
+		result: { peerOf: PeerLink };
+	};
+	"subagent.decidePlan": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			childSessionId: string;
+			planPath: string;
+			decision: PlanDecision;
+			/** `worker` only: a `provider/id` for the worker; absent = its default. */
+			model?: string;
+		};
+		result: PlanDecisionDetails;
+	};
+	/**
+	 * v158: bring an isolated subagent's changes into the chat's workspace. `apply` (default) writes only
+	 * a clean merge and otherwise answers `conflict` with the files; `markers` writes the merge with
+	 * conflict markers; `undo` reverses an earlier apply.
+	 */
+	"subagent.applyChanges": {
+		params: {
+			workspaceId: string;
+			parentSessionId: string;
+			childSessionId: string;
+			mode?: "apply" | "markers" | "undo";
+		};
+		result: SubagentIsolatedSummary;
+	};
+	/** v158: drop an isolated subagent's worktree and its changes. */
+	"subagent.discardChanges": {
+		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
+		result: Ack;
+	};
+	/**
+	 * v159: run one task as 2–4 blind isolated candidates of one agent from one base. `task` or `plan` (a
+	 * plan of this chat, read fresh and recorded as its `best-of` decision); one `candidates` entry per
+	 * candidate, its `model` a `provider/id` (absent = the agent's default); `checks` are project check
+	 * commands run in each candidate's worktree when it settles.
+	 */
+	"subagentBatch.startBestOf": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			agent: string;
+			task?: string;
+			plan?: { childSessionId: string; planPath: string };
+			candidates: { model?: string }[];
+			checks: string[];
+		};
+		result: SubagentBatch;
+	};
+	"subagentBatch.get": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.list": {
+		params: { workspaceId: string; sessionId: string };
+		result: SubagentBatch[];
+	};
+	/** v159: run the batch's checks again, in one member's worktree or every settled one's. */
+	"subagentBatch.runChecks": {
+		params: { workspaceId: string; sessionId: string; batchId: string; label?: string };
+		result: SubagentBatch;
+	};
+	/** v159: one reviewer per settled member writes notes on its change alone. */
+	"subagentBatch.reviewNotes": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.reveal": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	/**
+	 * v159: apply one member's changes (revealing the batch), then discard the rest; a conflict writes
+	 * nothing and discards nothing (the member's `isolated.state` is `conflict`), `markers` writes it anyway.
+	 * v160 parallel: `labels` (or `"all"`) applies those parts in order onto the workspace, stopping at the
+	 * first conflict; a part with out-of-bounds files needs `confirmOutOfBounds`. Once nothing is left to
+	 * apply, the integration checks run and the chat is woken to integrate the parts.
+	 */
+	"subagentBatch.apply": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			batchId: string;
+			label?: string;
+			labels?: string[] | "all";
+			mode?: "apply" | "markers";
+			confirmOutOfBounds?: boolean;
+		};
+		result: SubagentBatch;
+	};
+	/**
+	 * v160: evaluate a `delegate_parallel` breakdown as the tool would before approval — each part's agent,
+	 * model, turns and owned files, the overlaps and the budget — with the user's `edits` applied.
+	 */
+	"subagentBatch.checkBreakdown": {
+		params: {
+			workspaceId: string;
+			sessionId: string;
+			args: DelegateParallelArgs;
+			edits?: BreakdownEdit[];
+		};
+		result: ParallelBreakdown;
+	};
+	"subagentBatch.discard": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
+	"subagentBatch.stop": {
+		params: { workspaceId: string; sessionId: string; batchId: string };
+		result: SubagentBatch;
+	};
 	"subagent.setEnabled": {
 		params: { name: string; enabled: boolean };
 		result: Ack;
@@ -1531,6 +1888,49 @@ export interface WsMethodMap {
 	"subagent.list": {
 		params: { workspaceId?: string };
 		result: SubagentCatalogEntry[];
+	};
+	"subagent.definitions": {
+		params: { workspaceId?: string };
+		result: SubagentDefinitions;
+	};
+	"subagent.get": {
+		/** A built-in by `name`, a file by `path`. */
+		params: { workspaceId?: string; name?: string; path?: string };
+		result: SubagentDefinitionFile;
+	};
+	"subagent.inspect": {
+		/** `path`: the file the draft will replace, whose other keys a save keeps. */
+		params: { workspaceId?: string; draft: SubagentDraft; path?: string };
+		result: SubagentInspection;
+	};
+	"subagent.save": {
+		params: {
+			workspaceId?: string;
+			scope: SubagentFileScope;
+			draft: SubagentDraft;
+			/** The file being edited; absent creates `<name>.md` and refuses an existing one. */
+			path?: string;
+			/** The version the editor read; a different file on disk fails with `AGENT_CHANGED_ON_DISK`. */
+			expectedVersion?: string;
+		};
+		result: { path: string; version: string; problems: SubagentProblem[] };
+	};
+	"subagent.delete": {
+		params: { workspaceId?: string; path: string; expectedVersion?: string };
+		result: Ack;
+	};
+	"subagent.generate": {
+		params: { workspaceId?: string; description: string };
+		result: { draft?: SubagentDraft; problems: SubagentProblem[] };
+	};
+	"subagent.starters": {
+		params: { workspaceId?: string };
+		result: SubagentStarters;
+	};
+	"subagent.reveal": {
+		/** A personal agent's file; absent = the personal agents folder. */
+		params: { path?: string };
+		result: Ack;
 	};
 	"subagent.getTranscript": {
 		params: { workspaceId: string; parentSessionId: string; childSessionId: string };
@@ -1665,6 +2065,15 @@ export interface WsMethodMap {
 		result: { sessions: ReviewSendResult[] };
 	};
 	"review.commentDelete": { params: { workspaceId: string; id: string }; result: Ack };
+	"review.commentOverride": {
+		params: {
+			workspaceId: string;
+			commentId: string;
+			action: ReviewOverrideAction;
+			note?: string;
+		};
+		result: ReviewComment;
+	};
 	"review.fileDone": { params: { workspaceId: string; path: string }; result: Ack };
 	"review.close": { params: { workspaceId: string }; result: Ack };
 	"template.list": {
@@ -1791,6 +2200,23 @@ export type WsErrorCode =
 	| "PROJECT_CLONE_FAILED"
 	| "PROJECT_CLONE_CLEANUP_FAILED"
 	| "SUBAGENT_TRANSCRIPT_NOT_FOUND"
+	| "SUBAGENT_REFUSED"
+	| "SUBAGENT_NOT_READY"
+	| "QUESTION_CLOSED"
+	| "PEER_ORPHANED"
+	| "AGENT_EXISTS"
+	| "AGENT_CHANGED_ON_DISK"
+	| "AGENT_INVALID"
+	| "AGENT_PATH_UNSAFE"
+	| "PLAN_DECIDED"
+	| "PLAN_NOT_FOUND"
+	| "ISOLATED_UNAVAILABLE"
+	| "ISOLATED_TARGET_CHANGED"
+	| "ISOLATED_GIT_TOO_OLD"
+	| "ISOLATED_SETTLE_FAILED"
+	| "BATCH_LIMIT"
+	| "BATCH_NOT_FOUND"
+	| "BATCH_OWNERSHIP_UNCHECKED"
 	| "RESOURCE_UNAVAILABLE"
 	| "STALE_VIEW"
 	| "SCOPE_IMMUTABLE"

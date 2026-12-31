@@ -58,6 +58,27 @@ describe("isLit / attentionReason", () => {
 		expect(attentionReason(s)).toEqual({ kind: "needs-input" });
 	});
 
+	test("a subagent's question to the user lights up and names who asks what", () => {
+		const s = state({
+			backgroundWork: true,
+			needsInput: {
+				interactionId: "subq:q_1",
+				kind: "subagent-question",
+				childSessionId: "c",
+				questionId: "q_1",
+				path: ["worker", "scout"],
+				question: "Which database?",
+				toolName: "ask_user_question",
+				args: {},
+			},
+		});
+		expect(isLit(s)).toBe(true);
+		expect(attentionReason(s)).toEqual({
+			kind: "needs-input",
+			question: { path: ["worker", "scout"], text: "Which database?" },
+		});
+	});
+
 	test("failed completions carry their failure kind", () => {
 		const error = { completionId: "c", outcome: "failed", failure: "error" } as const;
 		const length = { completionId: "c", outcome: "failed", failure: "length" } as const;

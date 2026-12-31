@@ -62,6 +62,28 @@ test("the More trigger carries a dot only when something inside needs attention"
 	expect(header({ items: stale })).toContain('data-attention="true"');
 });
 
+test("a subagent waiting for the user marks the Resources row and the More trigger", () => {
+	const t = currentTranslator();
+	const items = chatHeaderItems(t, {
+		resources: {
+			activeCount: 1,
+			working: true,
+			needsYou: true,
+			mcpAttention: 0,
+			onOpen: () => {},
+			onOpenMcpSettings: () => {},
+		},
+		skills: null,
+	});
+	expect(items[0]).toMatchObject({
+		testId: "resources-trigger",
+		attention: true,
+		ariaLabel: "Resources, 1 active, a subagent asks you a question",
+	});
+	expect(items[0]?.data).toMatchObject({ "data-needs-you": "true" });
+	expect(headerNeedsAttention(items, [])).toBe(true);
+});
+
 test("the Resources row says the live count, unknown while not authoritative, and breathes only while work runs", () => {
 	const t = currentTranslator();
 	const row = (activeCount: number | null, working: boolean, mcpAttention = 0) =>

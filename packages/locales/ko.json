@@ -1597,7 +1597,6 @@
 	"resources.log.unavailable": "로그를 더 이상 사용할 수 없습니다. 명령 출력은 이 호스트의 최근 작업에 대해서만 보관됩니다.",
 	"resources.mcp.disable": "이 채팅에서 비활성화",
 	"resources.mcp.disableHint": "비활성화는 채팅이 유휴 상태일 때 적용되며, 이 채팅의 다른 서버가 다시 시작됩니다.",
-	"resources.mcp.empty": "이 채팅에 MCP 서버가 없습니다.",
 	"resources.mcp.enable": "이 채팅에서 활성화",
 	"resources.mcp.pendingReload": "채팅이 유휴 상태일 때 적용됨",
 	"resources.mcp.reconnect": "다시 연결",

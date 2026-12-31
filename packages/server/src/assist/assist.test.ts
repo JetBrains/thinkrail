@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+	draftAgentDefinition,
 	type OneShotRunner,
 	setOneShotRunner,
 	suggestPlanSummary,
 	suggestPrDescription,
+	toAgentDefinitionText,
 	toPrDescription,
 } from "./assist";
 
@@ -152,4 +154,51 @@ test("suggestPrDescription is best-effort: nothing to describe, a throw, or empt
 	expect(calls).toBe(1);
 	expect(toPrDescription("```\n\n```")).toBeNull();
 	expect(toPrDescription("  ## Summary\n\nDone. ")).toBe("## Summary\n\nDone.");
+});
+
+const AGENT_INPUT = {
+	description: "Find flaky tests and explain why they flake",
+	schema: "SCHEMA TEXT",
+	allowance: "access up to edit",
+	agents: [{ name: "scout", description: "Fast recon" }],
+	tools: ["read", "grep"],
+	examples: ["---\nname: debugger\n---\nExample."],
+};
+
+test("draftAgentDefinition asks the default model once with the schema, allowance, agents, tools and examples", async () => {
+	const seen: { prompt: string; tier?: string; maxTokens?: number; signal?: AbortSignal }[] = [];
+	fakeRunner(async (req) => {
+		seen.push(req);
+		return {
+			text: "```markdown\n---\nname: flaky-hunter\ndescription: Hunts flakes\n---\nYou hunt flakes.\n```",
+			model: { provider: "p", id: "m" },
+		};
+	});
+	expect(await draftAgentDefinition(AGENT_INPUT)).toBe(
+		"---\nname: flaky-hunter\ndescription: Hunts flakes\n---\nYou hunt flakes.\n",
+	);
+	expect(seen).toHaveLength(1);
+	expect(seen[0]?.tier).toBe("default");
+	expect(seen[0]?.maxTokens).toBe(3000);
+	expect(seen[0]?.signal).toBeDefined();
+	for (const part of [
+		"Find flaky tests",
+		"SCHEMA TEXT",
+		"access up to edit",
+		"- scout: Fast recon",
+		"read, grep",
+		"name: debugger",
+	])
+		expect(seen[0]?.prompt).toContain(part);
+});
+
+test("draftAgentDefinition degrades to null on a failure, no frontmatter or an empty request", async () => {
+	fakeRunner(async () => {
+		throw new Error("no-model");
+	});
+	expect(await draftAgentDefinition(AGENT_INPUT)).toBeNull();
+	fakeRunner(async () => ({ text: "Sure! Here you go.", model: { provider: "p", id: "m" } }));
+	expect(await draftAgentDefinition(AGENT_INPUT)).toBeNull();
+	expect(await draftAgentDefinition({ ...AGENT_INPUT, description: "  " })).toBeNull();
+	expect(toAgentDefinitionText("Here:\n---\nname: a\n---\nbody")).toBe("---\nname: a\n---\nbody\n");
 });

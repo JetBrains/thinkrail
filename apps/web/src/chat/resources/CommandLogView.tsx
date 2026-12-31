@@ -1,6 +1,7 @@
 import type { BackgroundCommandOutputResult } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
 import { Button } from "@thinkrail/ui/button";
+import { localUrlParts } from "./localUrls";
 
 export function CommandLogView({
 	result,
@@ -61,7 +62,22 @@ export function CommandLogView({
 						data-testid="command-log-output"
 						className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded-sm bg-container-content-bg p-12 text-text-default tr-code-terminal"
 					>
-						{result.output.text}
+						{localUrlParts(result.output.text).map((part) =>
+							part.href ? (
+								<a
+									key={part.start}
+									href={part.href}
+									target="_blank"
+									rel="noopener noreferrer"
+									tabIndex={0}
+									className="text-feedback-info underline underline-offset-2 focus-visible:focus-ring"
+								>
+									{part.text}
+								</a>
+							) : (
+								part.text
+							),
+						)}
 					</pre>
 				</>
 			)}

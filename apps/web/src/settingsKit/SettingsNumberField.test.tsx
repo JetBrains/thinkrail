@@ -98,3 +98,26 @@ describe("SettingsNumberField", () => {
 		expect(field.commits).toEqual([]);
 	});
 });
+
+test("decimals admit that many fraction digits and keep whole numbers the default", async () => {
+	const money = await mountField({ value: null, min: 0.01, max: 100, decimals: 2 });
+	await money.type("2.5");
+	await money.type("2.555");
+	await money.type("0.001");
+	expect(money.commits).toEqual([2.5]);
+	const whole = await mountField({ value: 3, min: 1, max: 10 });
+	await whole.type("2.5");
+	expect(whole.commits).toEqual([]);
+	expect(
+		renderToStaticMarkup(
+			<SettingsNumberField
+				label="Cap"
+				value={1}
+				min={0.01}
+				max={100}
+				decimals={2}
+				onCommit={() => undefined}
+			/>,
+		),
+	).toContain('inputMode="decimal"');
+});

@@ -3,15 +3,17 @@ import {
 	RiCheckboxCircleLine as CheckCircle2,
 	RiArrowDownSLine as ChevronDown,
 	RiArrowRightSLine as ChevronRight,
+	RiCloseCircleLine as Dismissed,
 	RiFileTextLine as FileText,
 	RiChat1Line as MessageSquare,
+	RiArrowGoBackLine as Reopen,
 	RiSendPlaneLine as Send,
 	RiDeleteBin6Line as Trash2,
 } from "@remixicon/react";
-import type { ReviewComment } from "@thinkrail/contracts";
-import { useT } from "@thinkrail/locales/react";
+import type { ReviewComment, ReviewOverrideAction } from "@thinkrail/contracts";
+import { type Translator, useT } from "@thinkrail/locales/react";
 import { outdatedReason } from "@thinkrail/resource-renderers";
-import { IconButton } from "@thinkrail/ui/button";
+import { IconButton, InlineButton } from "@thinkrail/ui/button";
 import { PopoverTrigger } from "@thinkrail/ui/popover";
 import { LoadingRegion } from "@thinkrail/ui/skeleton";
 import { IconTooltip } from "@thinkrail/ui/tooltip";
@@ -20,8 +22,16 @@ import { useState } from "react";
 import { QuietScrollArea } from "@/components/QuietScrollArea";
 import { PlanStatusIcon, SectionLabel } from "../chat/planKit";
 import { sessionGlance } from "../chat/planView";
+import { reviewTallyText } from "../chat/ReviewLoopStrip";
 import { glanceIcon } from "../chat/TodoList";
 import { useToolRegistry } from "../chat/toolRegistry";
+import {
+	type ReviewFindingState,
+	type ReviewLoopRound,
+	reviewFindingState,
+	reviewLoopRounds,
+	reviewLoopTally,
+} from "../lib";
 import { type ReviewFocusSurface, selectDiffScope, toast, useAppStore } from "../store";
 import { errorText, getTransport } from "../transport";
 import { ConfirmPopover } from "./ConfirmPopover";
@@ -99,7 +109,9 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 		return <LoadingRegion rows={5} className="px-8 py-4" />;
 	}
 
-	const files = fileSummaries(snapshot.comments, snapshot.review.doneFiles);
+	const fileComments = snapshot.comments.filter((comment) => !comment.loop);
+	const files = fileSummaries(fileComments, snapshot.review.doneFiles);
+	const loopRounds = reviewLoopRounds(snapshot.comments);
 	const finishFile = async (path: string | null) => {
 		const params = { workspaceId, path: path ?? "" };
 		try {
@@ -160,7 +172,18 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 				</div>
 			)}
 			<QuietScrollArea className="min-h-0 flex-1" viewportClassName="p-panel-inset">
-				{files.length === 0 ? (
+				{loopRounds.map((group) => (
+					<LoopSection
+						key={`${group.loopId}:${group.round}`}
+						workspaceId={workspaceId}
+						group={group}
+						sending={sending}
+						onSend={sendOne}
+						onOpenChat={openChat}
+						onNavigate={navigateTo}
+					/>
+				))}
+				{files.length === 0 && loopRounds.length > 0 ? null : files.length === 0 ? (
 					<p data-testid="review-empty" className="px-8 py-4 tr-text-metadata text-text-subtle">
 						{hasComments ? t("review.panel.allFinished") : t("review.panel.empty")}
 					</p>
@@ -223,7 +246,7 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 										<FileSection
 											workspaceId={workspaceId}
 											path={file.path}
-											comments={snapshot.comments}
+											comments={fileComments}
 											sending={sending}
 											onSend={sendOne}
 											onOpenChat={openChat}
@@ -238,6 +261,93 @@ export function ReviewPanel({ workspaceId, failed }: { workspaceId: string; fail
 			</QuietScrollArea>
 		</div>
 	);
+}
+
+function LoopSection({
+	workspaceId,
+	group,
+	sending,
+	onSend,
+	onOpenChat,
+	onNavigate,
+}: {
+	workspaceId: string;
+	group: ReviewLoopRound;
+	sending: boolean;
+	onSend: (comment: ReviewComment) => Promise<void>;
+	onOpenChat: (sessionId: string) => void;
+	onNavigate: (comment: ReviewComment) => void;
+}) {
+	const t = useT();
+	const tally = reviewLoopTally(group.comments);
+	const tallyText = reviewTallyText(t, tally);
+	return (
+		<section
+			data-testid="review-loop-section"
+			data-loop={group.loopId}
+			data-round={group.round}
+			data-escalated={tally.escalated > 0 || undefined}
+			className="pb-4"
+		>
+			<div className="flex min-h-panel-row items-center gap-8 px-4">
+				<Bot aria-hidden className="size-16 shrink-0 text-text-subtle" />
+				<span className="shrink-0 tr-text-ui text-text-muted">
+					{t("review.panel.loopRound", { round: group.round })}
+				</span>
+				<span
+					data-testid="review-loop-section-tally"
+					title={tallyText}
+					className="ml-auto min-w-0 truncate tr-text-metadata text-text-subtle"
+				>
+					{tallyText}
+				</span>
+			</div>
+			<div data-focus-list={`review-loop:${group.loopId}:${group.round}`} className="px-4 pl-12">
+				{group.comments.map((comment) => (
+					<CommentRow
+						key={comment.id}
+						workspaceId={workspaceId}
+						comment={comment}
+						sending={sending}
+						onSend={() => void onSend(comment)}
+						onOpenChat={onOpenChat}
+						onNavigate={() => onNavigate(comment)}
+					/>
+				))}
+			</div>
+		</section>
+	);
+}
+
+function triageLabel(t: Translator, state: ReviewFindingState): string {
+	switch (state) {
+		case "fixed":
+			return t("review.panel.triage.fixed");
+		case "dismissed":
+			return t("review.panel.triage.dismissed");
+		case "escalated":
+			return t("review.panel.triage.escalated");
+		case "open":
+			return t("review.panel.triage.open");
+		case "draft":
+			return t("review.panel.triage.draft");
+	}
+}
+
+const TRIAGE_TONE: Record<ReviewFindingState, string> = {
+	fixed: "text-feedback-success",
+	dismissed: "text-text-subtle",
+	escalated: "text-feedback-warning",
+	open: "text-primary",
+	draft: "text-text-subtle",
+};
+
+function triageReason(t: Translator, comment: ReviewComment, state: ReviewFindingState): string {
+	const reason = comment.resolveNote ?? comment.triage?.reason;
+	if (!reason) return "";
+	if (state === "dismissed") return t("review.panel.dismissedReason", { reason });
+	if (state === "escalated") return t("review.panel.escalatedReason", { reason });
+	return state === "fixed" ? reason : "";
 }
 
 function FileSection({
@@ -365,6 +475,18 @@ function CommentRow({
 		const runtime = comment.sessionId ? s.sessions[comment.sessionId] : undefined;
 		return runtime ? sessionGlance(runtime, toolRegistry) : "waiting";
 	});
+	const [overriding, setOverriding] = useState(false);
+	const state = comment.loop ? reviewFindingState(comment) : undefined;
+	const reason = state ? triageReason(t, comment, state) : "";
+	const closed = state === "fixed" || state === "dismissed";
+
+	const override = async (action: ReviewOverrideAction) => {
+		setOverriding(true);
+		await getTransport()
+			.request("review.commentOverride", { workspaceId, commentId: comment.id, action })
+			.catch((err: unknown) => toast.error(errorText(err), t("review.panel.overrideFailed")));
+		setOverriding(false);
+	};
 
 	const update = async (patch: { status?: ReviewComment["status"] }) => {
 		try {
@@ -392,6 +514,7 @@ function CommentRow({
 			data-focus-row={comment.id}
 			data-status={statusLabel(comment)}
 			data-anchor={comment.anchorState}
+			data-triage={state}
 			className="group relative"
 		>
 			<button
@@ -406,15 +529,38 @@ function CommentRow({
 					<span className="w-16 shrink-0 text-center tr-code-text text-text-subtle">
 						{ordinal}.
 					</span>
+				) : state === "fixed" ? (
+					<PlanStatusIcon kind="done" />
+				) : state === "dismissed" ? (
+					<Dismissed aria-hidden className="size-12 shrink-0 text-text-subtle" />
 				) : isDraft ? (
 					<PlanStatusIcon kind="pending" />
 				) : (
 					<GlanceGlyph glance={glance} />
 				)}
 				<span className="min-w-0 flex-1">
-					<span className="line-clamp-2 block tr-text-ui text-text-default">{comment.body}</span>
+					<span
+						className={cn(
+							"line-clamp-2 block tr-text-ui",
+							closed ? "text-text-subtle" : "text-text-default",
+						)}
+					>
+						{comment.body}
+					</span>
 					<span className="flex items-center gap-4">
-						{comment.author === "agent" && (
+						{state && (
+							<span
+								data-testid="review-comment-triage"
+								data-state={state}
+								data-by={comment.triage?.by}
+								className={cn("tr-text-eyebrow", TRIAGE_TONE[state])}
+							>
+								{comment.triage?.by === "user"
+									? `${triageLabel(t, state)} · ${t("review.panel.triageByYou")}`
+									: triageLabel(t, state)}
+							</span>
+						)}
+						{comment.author === "agent" && !state && (
 							<span
 								data-testid="review-comment-agent"
 								title={t("review.panel.agentFiled")}
@@ -424,7 +570,7 @@ function CommentRow({
 							</span>
 						)}
 						{ref && <span className="tr-code-text text-text-subtle">{ref}</span>}
-						{comment.stale ? (
+						{closed ? null : comment.stale ? (
 							<span
 								data-testid="review-comment-stale"
 								title={t("review.panel.staleTitle")}
@@ -443,8 +589,36 @@ function CommentRow({
 							)
 						)}
 					</span>
+					{reason && (
+						<span
+							data-testid="review-comment-reason"
+							className="line-clamp-2 block tr-text-metadata text-text-muted"
+						>
+							{reason}
+						</span>
+					)}
 				</span>
 			</button>
+			{state === "escalated" && (
+				<span className="flex items-center gap-4 pb-4 pl-24">
+					<InlineButton
+						iconLeft={CheckCircle2}
+						data-testid="review-comment-override-fix"
+						disabled={overriding}
+						onClick={() => void override("fix")}
+					>
+						{t("review.panel.fix")}
+					</InlineButton>
+					<InlineButton
+						iconLeft={Dismissed}
+						data-testid="review-comment-override-dismiss"
+						disabled={overriding}
+						onClick={() => void override("dismiss")}
+					>
+						{t("review.panel.dismiss")}
+					</InlineButton>
+				</span>
+			)}
 			<span
 				data-hint-reveal
 				className="absolute top-4 right-8 flex items-center gap-4 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100 has-[[data-state=open]]:opacity-100"
@@ -494,6 +668,18 @@ function CommentRow({
 						label={t("review.panel.showInFile")}
 						data-testid="review-comment-file"
 						onClick={onNavigate}
+					/>
+				)}
+				{closed && comment.sessionId && (
+					<IconButton
+						variant="ghost"
+						size="s"
+						icon={Reopen}
+						label={t("review.panel.fixAnyway")}
+						wrapTrigger
+						data-testid="review-comment-fix-anyway"
+						disabled={overriding}
+						onClick={() => void override("fix")}
 					/>
 				)}
 				{comment.status === "sent" && (

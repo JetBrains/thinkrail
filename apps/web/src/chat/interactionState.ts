@@ -1,6 +1,7 @@
 import {
 	assistantToolCallsAreExecutable,
 	isToolResponsePending,
+	type SessionInputState,
 	type SessionState,
 } from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
@@ -116,6 +117,16 @@ export function dockedInteraction(
 	return awaitingToolCallId === undefined || awaitingToolCallId === pending.toolCallId
 		? pending
 		: undefined;
+}
+
+export type SubagentQuestionInput = Extract<SessionInputState, { kind: "subagent-question" }>;
+
+export function dockedSubagentQuestion(
+	hostState: SessionState | null,
+	dockedCall: PendingInteraction | undefined,
+): SubagentQuestionInput | undefined {
+	const input = hostState?.needsInput;
+	return !dockedCall && input?.kind === "subagent-question" ? input : undefined;
 }
 
 export interface InteractionContextValue {

@@ -5,8 +5,13 @@ import type {
 	ContinueInWorkspaceRequestDetails,
 	ExtUiRequest,
 	ImageContent,
+	PeerReportDetails,
+	PeerTaskDetails,
+	PlanDecisionDetails,
 	ReviewFixDetails,
+	SubagentBatchResultDetails,
 	SubagentCompletionDetails,
+	SubagentUserRunDetails,
 	WireUserMessage,
 } from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
@@ -49,6 +54,15 @@ export type ChatTurn =
 			text: string;
 			timestamp: number;
 	  }
+	| {
+			kind: "userAgentRun";
+			id: string;
+			details: SubagentUserRunDetails;
+			timestamp: number;
+			pending?: true;
+	  }
+	| { kind: "planDecision"; id: string; details: PlanDecisionDetails; timestamp: number }
+	| { kind: "batchResult"; id: string; details: SubagentBatchResultDetails; timestamp: number }
 	| { kind: "reviewFix"; id: string; details: ReviewFixDetails; text: string; timestamp: number }
 	| {
 			kind: "continuationRequest";
@@ -57,6 +71,14 @@ export type ChatTurn =
 			timestamp: number;
 	  }
 	| { kind: "handoff"; id: string; details: ChatHandoffDetails; timestamp: number }
+	| { kind: "peerTask"; id: string; details: PeerTaskDetails; timestamp: number }
+	| {
+			kind: "peerReport";
+			id: string;
+			details: PeerReportDetails;
+			text: string;
+			timestamp: number;
+	  }
 	| {
 			kind: "retry";
 			id: string;

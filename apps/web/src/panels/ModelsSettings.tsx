@@ -4,6 +4,7 @@ import {
 	type ModelDefault,
 	REVIEW_AUTO_FIX_ROUNDS,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_LOOP_PROTOCOL_VERSION,
 	type ThinkingLevel,
 	type WireModel,
 } from "@thinkrail/contracts";
@@ -272,7 +273,7 @@ export function ModelsSettings() {
 								value={autoFixRounds}
 								min={REVIEW_AUTO_FIX_ROUNDS.min}
 								max={REVIEW_AUTO_FIX_ROUNDS.max}
-								disabled={!autoFix}
+								disabled={!autoFix && protocolVersion < REVIEW_LOOP_PROTOCOL_VERSION}
 								testId="review-autofix-rounds-input"
 								onCommit={(reviewAutoFixRounds) =>
 									saveSettings({ reviewAutoFixRounds }, t("settings.models.autoFixRoundsFailed"))

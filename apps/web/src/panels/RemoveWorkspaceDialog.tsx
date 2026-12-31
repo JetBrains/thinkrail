@@ -1,6 +1,8 @@
 import type { Workspace } from "@thinkrail/contracts";
 import { T, useT } from "@thinkrail/locales/react";
-import { isExternalWorkspace, useAppStore, workspaceName } from "../store";
+import { useEffect, useState } from "react";
+import { getTransport } from "@/transport";
+import { isExternalWorkspace, selectSupportsIsolated, useAppStore, workspaceName } from "../store";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { removeWorkspace } from "./workspaceActions";
 
@@ -18,6 +20,22 @@ export function RemoveWorkspaceDialog({
 	const artifactCount = useAppStore(
 		(s) => s.artifactsByWorkspace[workspace.id]?.artifacts.length ?? 0,
 	);
+	const isolatedSupported = useAppStore(selectSupportsIsolated);
+	const [isolated, setIsolated] = useState(0);
+	useEffect(() => {
+		setIsolated(0);
+		if (!open || !isolatedSupported) return;
+		let current = true;
+		void getTransport()
+			.request("workspace.removalCheck", { ids: [workspace.id] })
+			.then(([check]) => {
+				if (current) setIsolated(check?.isolatedUnapplied ?? 0);
+			})
+			.catch(() => {});
+		return () => {
+			current = false;
+		};
+	}, [open, isolatedSupported, workspace.id]);
 	const branch = <span key="branch" className="tr-text-emphasis text-text-default" />;
 	return (
 		<ConfirmDialog
@@ -42,6 +60,11 @@ export function RemoveWorkspaceDialog({
 					{!isExternal && artifactCount > 0 ? (
 						<span data-testid="remove-workspace-artifacts" className="mt-4 block">
 							{t("panels.removeWorkspace.artifacts", { count: artifactCount })}
+						</span>
+					) : null}
+					{isolated > 0 ? (
+						<span data-testid="remove-workspace-isolated" className="mt-4 block">
+							{t("panels.removeWorkspace.isolated", { count: isolated })}
 						</span>
 					) : null}
 				</>

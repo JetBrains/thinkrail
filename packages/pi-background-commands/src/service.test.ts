@@ -408,3 +408,27 @@ test("a completion claim only suppresses the report of a command that has finish
 	expect(delivered).toEqual([early.id]);
 	await service.dispose();
 });
+
+test("a printed local address joins the snapshot with one change event and leaves when the command settles", async () => {
+	const { executor, service } = fixture();
+	let changes = 0;
+	const unsubscribe = service.onChange(() => {
+		changes++;
+	});
+	const handle = service.start({ command: "serve" });
+	const emit = executor.call().options.onData;
+	emit(Buffer.from("  VITE ready\n  ➜  Local:   http://localhost:51"));
+	expect(handle.snapshot.addresses).toBeUndefined();
+	emit(Buffer.from("73/\n  ➜  Network: use --host\n"));
+	expect(handle.snapshot.addresses).toEqual(["http://localhost:5173/"]);
+	expect(changes).toBe(2);
+	emit(Buffer.from("hmr update http://localhost:5173/src/a.ts\n"));
+	expect(changes).toBe(2);
+	expect(service.list()[0]?.addresses).toEqual(["http://localhost:5173/"]);
+	executor.call().resolve({ exitCode: 0 });
+	await waitFor(() => handle.snapshot.status === "completed");
+	expect(handle.snapshot.addresses).toBeUndefined();
+	expect(changes).toBe(3);
+	unsubscribe();
+	await service.dispose();
+});

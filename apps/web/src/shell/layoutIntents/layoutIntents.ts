@@ -50,6 +50,18 @@ import {
 } from "../layout";
 import { terminalLayoutId } from "../terminalReconciliation";
 
+function centerChatTab(
+	document: WorkspaceLayoutDocument,
+	sessionId: string,
+): { groupId: string; tabId: string } | null {
+	for (const group of collectAllGroups(document)) {
+		if (group.location.area !== "center") continue;
+		const tab = group.tabs.find((tab) => tab.kind === "chat" && tab.sessionId === sessionId);
+		if (tab) return { groupId: group.location.groupId, tabId: tab.id };
+	}
+	return null;
+}
+
 function preservePassiveAuxiliaryPlacement(
 	original: WorkspaceLayoutDocument,
 	moved: { document: WorkspaceLayoutDocument },
@@ -288,7 +300,11 @@ export function useLayoutIntentProcessing(
 				const cacheTab = toLayoutTab(layoutIntent.tab);
 				if (!cacheTab) break;
 				const tab = withAvailablePlacementId(document, cacheTab);
-				const requestedGroupId = currentRouting?.targetGroupId ?? layoutIntent.targetGroupId;
+				const anchor = layoutIntent.afterChat
+					? centerChatTab(document, layoutIntent.afterChat)
+					: null;
+				const requestedGroupId =
+					anchor?.groupId ?? currentRouting?.targetGroupId ?? layoutIntent.targetGroupId;
 				const groupId =
 					requestedGroupId && findCenterGroup(document.center, requestedGroupId)
 						? requestedGroupId
@@ -301,6 +317,7 @@ export function useLayoutIntentProcessing(
 					groupId,
 					layoutIntent.intent,
 					layoutIntent.claimPreview,
+					anchor?.tabId,
 				);
 				if (!isLayoutUnavailable(opened)) result = opened;
 				break;

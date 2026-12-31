@@ -515,6 +515,7 @@ export function openCenterTab(
 	groupId: string,
 	intent: "preview" | "keep",
 	claimPreview = false,
+	afterTabId?: string,
 ): LayoutOperationResult {
 	const resolved = resolvePlacedResource(document, tab);
 	if (resolved.conflictingId) return { reason: t("workbench.layout.tabIdConflict") };
@@ -545,7 +546,9 @@ export function openCenterTab(
 		if (slot >= 0) tabs = tabs.map((candidate, index) => (index === slot ? tab : candidate));
 		else tabs = [...tabs, tab];
 	} else {
-		tabs = [...tabs, tab];
+		const anchor = afterTabId === undefined ? -1 : tabs.findIndex((t) => t.id === afterTabId);
+		tabs =
+			anchor < 0 ? [...tabs, tab] : [...tabs.slice(0, anchor + 1), tab, ...tabs.slice(anchor + 1)];
 	}
 	if (effectiveIntent === "preview") previewTabId = tab.id;
 	else if (previewCompatible && claimPreview) previewTabId = undefined;

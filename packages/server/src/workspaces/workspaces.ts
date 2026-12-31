@@ -6,9 +6,13 @@ import {
 	DEFAULT_WORKSPACE_NAME,
 	type DiffStats,
 	type ExistingWorktreeCandidate,
+	isSubagentCeilingValue,
 	isSubagentMaxConcurrent,
 	type OpenBranchReview,
 	type Project,
+	SUBAGENT_CEILING_OVERRIDE_KEYS,
+	type SubagentCeilingOverride,
+	type SubagentCeilingPatch,
 	type SubagentOverride,
 	type Workspace,
 	type WorkspaceRemovalCheck,
@@ -49,6 +53,7 @@ import {
 	isChatWorkspace,
 } from "./chats";
 import { creationBranchReserved, creationRecords, repointCreationBases } from "./creationRecords";
+import { isUnderIsolatedRoot } from "./subagentWorktrees";
 import { gitWorktreeEntries, samePath } from "./worktreeRegistry";
 
 const log = logger("workspaces");
@@ -196,7 +201,7 @@ export async function listExistingWorktrees(
 	return entries.flatMap((entry): ExistingWorktreeCandidate[] => {
 		const path = canonicalPath(entry.path);
 		if (entry.prunable || path === projectPath || representedPaths.has(path)) return [];
-		if (landsInChatsRoot(entry.path)) return [];
+		if (landsInChatsRoot(entry.path) || isUnderIsolatedRoot(entry.path)) return [];
 		return entry.branch
 			? [{ path: entry.path, branch: entry.branch, status: "available" }]
 			: [{ path: entry.path, status: "detached" }];
@@ -210,6 +215,8 @@ export async function openExistingWorktree(
 	const project = openProjectById(projectId);
 	if (!requestedPath) throw new Error("An existing worktree path is required");
 	assertOutsideChatsRoot(requestedPath, "attached as a workspace");
+	if (isUnderIsolatedRoot(requestedPath))
+		throw new Error("This worktree belongs to an isolated subagent");
 	const wantedPath = canonicalPath(requestedPath);
 	const projectPath = canonicalPath(project.path);
 	if (wantedPath === projectPath) return ensureDefaultWorkspace(project);
@@ -754,6 +761,32 @@ export function setWorkspaceSubagentMaxConcurrent(id: string, value: number | nu
 	}
 	if (value === null) delete ws.subagentMaxConcurrentOverride;
 	else ws.subagentMaxConcurrentOverride = value;
+	saveWorkspaces(all);
+	emit({ kind: "updated", workspace: ws });
+	return ws;
+}
+
+export function setWorkspaceSubagentCeiling(id: string, patch: SubagentCeilingPatch): Workspace {
+	if (typeof patch !== "object" || patch === null || Array.isArray(patch))
+		throw new Error("Subagent ceiling patch must be an object");
+	const unknown = Object.keys(patch).find(
+		(key) => !SUBAGENT_CEILING_OVERRIDE_KEYS.some((known) => known === key),
+	);
+	if (unknown !== undefined) throw new Error(`Unknown subagent ceiling field: ${unknown}`);
+	const all = loadWorkspaces();
+	const ws = all.find((workspace) => workspace.id === id);
+	if (!ws) throw new Error(`Unknown workspace: ${id}`);
+	const next: SubagentCeilingOverride = { ...ws.subagentCeilingOverride };
+	for (const key of SUBAGENT_CEILING_OVERRIDE_KEYS) {
+		const value = patch[key];
+		if (value === undefined) continue;
+		if (value === null) delete next[key];
+		else if (!isSubagentCeilingValue(key, value))
+			throw new Error(`Invalid subagent ceiling value for ${key}`);
+		else Object.assign(next, { [key]: value });
+	}
+	if (Object.keys(next).length > 0) ws.subagentCeilingOverride = next;
+	else delete ws.subagentCeilingOverride;
 	saveWorkspaces(all);
 	emit({ kind: "updated", workspace: ws });
 	return ws;

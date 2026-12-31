@@ -1,12 +1,15 @@
 import { type BigIntStats, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { PeerLinkRecord } from "./peerChats";
 
 export interface DiskSessionSnapshot {
 	readonly entries: readonly SessionEntry[];
 	readonly title: string;
 	readonly firstPrompt?: string;
 	readonly lastActivityAt: number;
+	/** Read from the whole transcript at load, never from the projected `entries`. */
+	readonly peer?: PeerLinkRecord;
 }
 
 interface CachedSnapshot {

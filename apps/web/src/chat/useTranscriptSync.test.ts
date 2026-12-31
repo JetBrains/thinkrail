@@ -60,7 +60,13 @@ test("transcriptSyncNeed recognizes only successful live compactions without a d
 
 test("synchronizeTranscript compare-and-installs one canonical snapshot", async () => {
 	const hostSummary = summary();
-	const hydrated = { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
+	const hydrated = {
+		turns: [],
+		toolResults: {},
+		toolResponses: {},
+		planDecisions: {},
+		turnIdByMessageIndex: [],
+	};
 	const installed: unknown[][] = [];
 	const outcome = await synchronizeTranscript(
 		{
@@ -106,7 +112,13 @@ test("synchronizeTranscript defers a reconnect-only streaming snapshot without h
 			}),
 			hydrate: () => {
 				hydrated = true;
-				return { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
+				return {
+					turns: [],
+					toolResults: {},
+					toolResponses: {},
+					planDecisions: {},
+					turnIdByMessageIndex: [],
+				};
 			},
 			state: () => ({
 				status: "connected",
@@ -142,7 +154,13 @@ test("synchronizeTranscript defers a streaming compaction snapshot without hydra
 			}),
 			hydrate: () => {
 				hydrated = true;
-				return { turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] };
+				return {
+					turns: [],
+					toolResults: {},
+					toolResponses: {},
+					planDecisions: {},
+					turnIdByMessageIndex: [],
+				};
 			},
 			state: () => ({
 				status: "connected",
@@ -178,7 +196,13 @@ test("synchronizeTranscript rejects a response from an overtaken connection gene
 		},
 		{
 			read: async () => ({ result: { summary: summary(), messages: [] }, syncedTick: 0 }),
-			hydrate: () => ({ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] }),
+			hydrate: () => ({
+				turns: [],
+				toolResults: {},
+				toolResponses: {},
+				planDecisions: {},
+				turnIdByMessageIndex: [],
+			}),
 			state: () => ({
 				status: "connected",
 				connectionGeneration: 5,
@@ -205,7 +229,13 @@ test("synchronizeTranscript distinguishes an idle crossed snapshot so a stale st
 		},
 		{
 			read: async () => ({ result: { summary: summary(), messages: [] }, syncedTick: 0 }),
-			hydrate: () => ({ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] }),
+			hydrate: () => ({
+				turns: [],
+				toolResults: {},
+				toolResponses: {},
+				planDecisions: {},
+				turnIdByMessageIndex: [],
+			}),
 			state: () => ({
 				status: "connected",
 				connectionGeneration: 4,
@@ -242,7 +272,13 @@ test("concurrent syncs of one session, generation and revision share a single tr
 			await gate;
 			return { result: { summary: summary(), messages: [] }, syncedTick: 0 };
 		},
-		hydrate: () => ({ turns: [], toolResults: {}, toolResponses: {}, turnIdByMessageIndex: [] }),
+		hydrate: () => ({
+			turns: [],
+			toolResults: {},
+			toolResponses: {},
+			planDecisions: {},
+			turnIdByMessageIndex: [],
+		}),
 		state: () => ({
 			status: "connected" as const,
 			connectionGeneration: 6,

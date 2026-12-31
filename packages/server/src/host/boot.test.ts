@@ -16,7 +16,11 @@ import {
 	configurePiRuntimeFactory,
 	refreshSubagentConcurrency,
 } from "../agent";
-import { delegationServiceFor, removeWorkspaceDelegation } from "../agent/delegation";
+import {
+	delegationServiceFor,
+	removeWorkspaceDelegation,
+	subagentHostLimiter,
+} from "../agent/delegation";
 import { disabledPackages } from "../agent/packages";
 import {
 	getAdditionalAnalyticsCapture,
@@ -532,6 +536,21 @@ test("stop() returns the resolvers createServer installed to their defaults", as
 	} finally {
 		removeWorkspaceDelegation(workspaceId);
 	}
+});
+
+test("the host-wide subagent cap follows the setting live and returns to its default on stop", async () => {
+	const dir = process.env.THINKRAIL_DATA_DIR;
+	if (!dir) throw new Error("missing fixture data directory");
+	writeFileSync(join(dir, "config.json"), JSON.stringify({ subagentHostMaxConcurrent: 3 }));
+	const b = await boot({ port: 0, host: "127.0.0.1", portMode: "exact" });
+	try {
+		expect(subagentHostLimiter().slots).toBe(3);
+		updateConfig({ subagentHostMaxConcurrent: 5 });
+		expect(subagentHostLimiter().slots).toBe(5);
+	} finally {
+		b.server.stop();
+	}
+	expect(subagentHostLimiter().slots).toBe(16);
 });
 
 test("boot permits two hosts for the same data directory", async () => {

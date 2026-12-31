@@ -1,5 +1,6 @@
 import {
 	type BackgroundCommandOutputResult,
+	RESOURCE_HISTORY_MAX_PAGE_LIMIT,
 	type ResourceHistoryCursor,
 	type ResourceHistoryPage,
 	type ResourceKind,
@@ -16,9 +17,11 @@ import {
 	isActiveBackgroundCommand,
 	isActiveSubagent,
 	isChatResourceConnectionCurrent,
+	isChatResourceReadCurrent,
 	isChatResourceScopeAlive,
 	selectChatResourceAuthority,
 	selectChatResourceGroups,
+	selectChatResourceIsolatedRefresh,
 	selectChatResourceOldest,
 	selectChatResourceProjection,
 	selectChatResourcesLoading,
@@ -27,6 +30,7 @@ import {
 	selectSupportsMcp,
 	supportsChatResources,
 	supportsResourceHistory,
+	supportsSubagentBatches,
 	useAppStore,
 } from "@/store";
 import { errorText, getTransport, wsErrorCode } from "@/transport";
@@ -38,14 +42,29 @@ import {
 } from "./detailPolling";
 
 type ResourceStore = ReturnType<typeof useAppStore.getState>;
+type ResourceRead = Parameters<ResourceStore["installChatResources"]>[0];
 
 const FOREIGN_SNAPSHOT = "Resource snapshot belongs to another chat.";
+
+function historyPageRecords(page: ResourceHistoryPage): ResourceRecord[] {
+	return page.kind === "command"
+		? page.items.map((summary) => ({ kind: "command", summary }))
+		: [
+				...page.items.map((summary): ResourceRecord => ({ kind: "subagent", summary })),
+				...(page.commands ?? []).map((summary): ResourceRecord => ({ kind: "command", summary })),
+			];
+}
 
 export function startChatResourceSync(
 	scope: ChatResourceScope,
 	deps: {
 		state: () => ResourceStore;
 		read: () => Promise<SessionResources>;
+		readHistory?: (
+			kind: ResourceKind,
+			before: ResourceHistoryCursor,
+			limit: number,
+		) => Promise<ResourceHistoryPage>;
 		subscribe: (invalidate: (scope: ChatResourceScope) => void) => () => void;
 		scheduler?: DetailPollScheduler;
 	},
@@ -63,6 +82,26 @@ export function startChatResourceSync(
 		if (retryTimer !== undefined) scheduler.clear(retryTimer);
 		retryTimer = undefined;
 	};
+	const refreshIsolated = async (read: ResourceRead) => {
+		const readHistory = deps.readHistory;
+		if (!readHistory) return;
+		const refreshed = new Set<string>();
+		for (;;) {
+			if (!current() || !isChatResourceReadCurrent(deps.state(), read)) return;
+			const next = selectChatResourceIsolatedRefresh(deps.state(), scope, refreshed);
+			if (!next) return;
+			const page = await readHistory(
+				"subagent",
+				resourceHistoryCursor(next.before),
+				Math.min(next.runs, RESOURCE_HISTORY_MAX_PAGE_LIMIT),
+			);
+			if (page.kind !== "subagent" || !current()) return;
+			const known = refreshed.size;
+			for (const item of page.items) refreshed.add(item.childSessionId);
+			deps.state().refreshChatResourceHistory(read, historyPageRecords(page));
+			if (refreshed.size === known || !page.hasMore) return;
+		}
+	};
 	const run = async () => {
 		if (inFlight || !current()) return;
 		cancelRetry();
@@ -77,6 +116,7 @@ export function startChatResourceSync(
 				return;
 			}
 			if (current()) deps.state().installChatResources(read, snapshot);
+			await refreshIsolated(read);
 			failures = 0;
 		} catch (error) {
 			if (current()) {
@@ -168,6 +208,7 @@ export function createChatResourceControls(
 		state: () => ResourceStore;
 		stopCommand: (id: string) => Promise<unknown>;
 		stopSubagent: (id: string) => Promise<unknown>;
+		stopBatch?: (batchId: string) => Promise<unknown>;
 		stopAll: () => Promise<unknown>;
 		setMcpEnabled: (name: string, enabled: boolean) => Promise<unknown>;
 		reconnectMcp: (name: string) => Promise<unknown>;
@@ -218,6 +259,14 @@ export function createChatResourceControls(
 			if (child && isActiveSubagent(child) && !actions.all?.pending)
 				void run(`subagent:${id}`, () => deps.stopSubagent(id));
 		},
+		stopBatch: (batchId: string) => {
+			const stopBatch = deps.stopBatch;
+			const live = selectChatResourceProjection(deps.state(), scope)?.snapshot?.subagents.some(
+				(item) => item.batch?.id === batchId && isActiveSubagent(item),
+			);
+			if (stopBatch && live && !actions.all?.pending)
+				void run(`batch:${batchId}`, () => stopBatch(batchId));
+		},
 		stopAll: () => {
 			if (
 				Object.entries(actions).some(([key, value]) => key.startsWith("subagent:") && value.pending)
@@ -238,10 +287,7 @@ export function createChatResourceControls(
 			void run(`history:${kind}`, async () => {
 				const page = await readHistory(kind, resourceHistoryCursor(oldest));
 				if (page.kind !== kind) throw new Error("Resource history page belongs to another kind.");
-				const records: ResourceRecord[] =
-					page.kind === "command"
-						? page.items.map((summary) => ({ kind: "command", summary }))
-						: page.items.map((summary) => ({ kind: "subagent", summary }));
+				const records = historyPageRecords(page);
 				if (current())
 					deps
 						.state()
@@ -298,6 +344,12 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		const reader = acquireChatResourceSync(scope, {
 			state: useAppStore.getState,
 			read: () => transport.request("session.resources", scope),
+			...(supportsResourceHistory(protocol)
+				? {
+						readHistory: (kind: ResourceKind, before: ResourceHistoryCursor, limit: number) =>
+							transport.request("session.resourceHistory", { ...scope, kind, before, limit }),
+					}
+				: {}),
 			subscribe: (invalidate) =>
 				transport.subscribe(WS_CHANNELS.sessionResourcesChanged, (payload) =>
 					invalidate(payload as ChatResourceScope),
@@ -313,6 +365,12 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 					parentSessionId: sessionId,
 					childSessionId,
 				}),
+			...(supportsSubagentBatches(protocol)
+				? {
+						stopBatch: (batchId: string) =>
+							transport.request("subagentBatch.stop", { ...scope, batchId }),
+					}
+				: {}),
 			stopAll: () =>
 				transport.request("subagent.stopAll", { workspaceId, parentSessionId: sessionId }),
 			setMcpEnabled: (name, enabled) =>
@@ -349,6 +407,7 @@ export function useChatResources(workspaceId: string, sessionId: string) {
 		retry: useCallback(() => sync.current?.refresh(), []),
 		stopCommand: useCallback((id: string) => controls.current?.stopCommand(id), []),
 		stopSubagent: useCallback((id: string) => controls.current?.stopSubagent(id), []),
+		stopBatch: useCallback((batchId: string) => controls.current?.stopBatch(batchId), []),
 		stopAll: useCallback(() => controls.current?.stopAll(), []),
 		setMcpEnabled: useCallback(
 			(name: string, enabled: boolean) => controls.current?.setMcpEnabled(name, enabled),

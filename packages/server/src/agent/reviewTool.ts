@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ReviewAgentOutcome } from "@thinkrail/contracts";
 import { Type } from "typebox";
 
 export const RESOLVE_COMMENT_TOOL_NAME = "resolve_comment";
@@ -9,12 +10,19 @@ export const ResolveCommentSchema = Type.Object({
 	}),
 	note: Type.Optional(
 		Type.String({
-			description: "One short line: what you did about the comment (shown in the review sidebar).",
+			description:
+				"One short line: what you did about the comment (shown in the review sidebar). Required to dismiss (the reason) or escalate (the question for the user).",
+		}),
+	),
+	outcome: Type.Optional(
+		Type.Union([Type.Literal("resolved"), Type.Literal("dismissed"), Type.Literal("escalated")], {
+			description:
+				'Reviewer findings only: "dismissed" when you judge the finding wrong, "escalated" when the user must decide. Leave out once you have addressed the comment.',
 		}),
 	),
 });
 
-const DESCRIPTION = `Mark a review comment as resolved, after you have actually addressed it (by editing the file, or by answering when no change is needed). Only valid for comment ids you received in a review package in this conversation. If a comment is unclear or you disagree with it, reply in the conversation instead — do NOT resolve it.`;
+const DESCRIPTION = `Mark a review comment as resolved, after you have actually addressed it (by editing the file, or by answering when no change is needed). Only valid for comment ids you received in a review package or a reviewer's findings in this conversation. If a comment is unclear or you disagree with it, reply in the conversation instead — do NOT resolve it. A reviewer's finding is triaged instead: resolve it once fixed, dismiss it with outcome "dismissed" and the reason in note, or escalate it with outcome "escalated" and the question in note, then ask the user.`;
 
 export interface ResolveCommentOutcome {
 	resolvedBody: string;
@@ -23,7 +31,8 @@ export interface ResolveCommentOutcome {
 type ResolveCommentHandler = (
 	sessionId: string,
 	commentId: string,
-	note?: string,
+	note: string | undefined,
+	outcome: ReviewAgentOutcome,
 ) => ResolveCommentOutcome;
 
 const unavailableHandler: ResolveCommentHandler = () => {
@@ -36,6 +45,14 @@ export function setReviewCommentHandler(fn: ResolveCommentHandler | null): void 
 	handler = fn ?? unavailableHandler;
 }
 
+function resultText(commentId: string, body: string, outcome: ReviewAgentOutcome, note?: string) {
+	const quoted = `"${truncate(body, 80)}"`;
+	if (outcome === "dismissed") return `Dismissed review comment ${commentId} (${quoted}).`;
+	if (outcome === "escalated")
+		return `Escalated review comment ${commentId} (${quoted}): it stays open in Review, marked for the user. Ask the user now with ask_user_question: ${note ?? ""}`;
+	return `Resolved review comment ${commentId} (${quoted}).`;
+}
+
 export function createResolveCommentTool(): ToolDefinition<typeof ResolveCommentSchema> {
 	return {
 		name: RESOLVE_COMMENT_TOOL_NAME,
@@ -44,15 +61,17 @@ export function createResolveCommentTool(): ToolDefinition<typeof ResolveComment
 		parameters: ResolveCommentSchema,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			const { commentId, note } = params;
-			const outcome = handler(ctx.sessionManager.getSessionId(), commentId, note);
+			const outcome = params.outcome ?? "resolved";
+			const result = handler(ctx.sessionManager.getSessionId(), commentId, note, outcome);
 			return {
 				content: [
-					{
-						type: "text",
-						text: `Resolved review comment ${commentId} ("${truncate(outcome.resolvedBody, 80)}").`,
-					},
+					{ type: "text", text: resultText(commentId, result.resolvedBody, outcome, note) },
 				],
-				details: { commentId, ...(note ? { note } : {}) },
+				details: {
+					commentId,
+					...(note ? { note } : {}),
+					...(params.outcome ? { outcome } : {}),
+				},
 			};
 		},
 	};

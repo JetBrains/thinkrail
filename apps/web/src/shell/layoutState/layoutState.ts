@@ -320,6 +320,15 @@ function isResourceFreeFrame(value: unknown): value is WorkbenchFrame {
 	});
 }
 
+function validCandidate(value: unknown): boolean {
+	return (
+		isRecord(value) &&
+		hasOnlyKeys(value, ["label", "against"]) &&
+		typeof value.label === "string" &&
+		(value.against === undefined || typeof value.against === "string")
+	);
+}
+
 function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 	if (!isRecord(value) || !hasOnlyKeys(value, ["groups"]) || !isRecord(value.groups)) {
 		return false;
@@ -341,6 +350,14 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 					typeof scope.baseTree === "string" &&
 					typeof scope.headTree === "string" &&
 					typeof scope.startedAt === "number"
+				);
+			case "isolated":
+				return (
+					hasOnlyKeys(scope, ["kind", "childSessionId", "baseTree", "headTree", "candidate"]) &&
+					typeof scope.childSessionId === "string" &&
+					typeof scope.baseTree === "string" &&
+					typeof scope.headTree === "string" &&
+					(scope.candidate === undefined || validCandidate(scope.candidate))
 				);
 			default:
 				return false;
@@ -385,7 +402,10 @@ function isWorkspaceView(value: unknown): value is WorkspaceViewState {
 				return (
 					hasOnlyKeys(tab, ["kind", "id", "name", "sessionId", "resource", "resourceId"]) &&
 					typeof tab.sessionId === "string" &&
-					(tab.resource === "command" || tab.resource === "subagent" || tab.resource === "mcp") &&
+					(tab.resource === "command" ||
+						tab.resource === "subagent" ||
+						tab.resource === "mcp" ||
+						tab.resource === "batch") &&
 					typeof tab.resourceId === "string"
 				);
 			case "extension":

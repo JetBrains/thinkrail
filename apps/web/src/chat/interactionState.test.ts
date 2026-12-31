@@ -4,6 +4,7 @@ import {
 	awaitingToolCallIdOf,
 	deriveInteractionStates,
 	dockedInteraction,
+	dockedSubagentQuestion,
 	latestPendingInteraction,
 	type PendingInteraction,
 } from "./interactionState";
@@ -175,6 +176,35 @@ test("only a complete call of a docked tool the host awaits is docked", () => {
 	expect(dockedInteraction({ ...pending, streaming: true }, "tc1")).toBeUndefined();
 	expect(dockedInteraction({ ...pending, toolName: "ask_user_question" }, "tc1")).toBeUndefined();
 	expect(dockedInteraction(undefined, "tc1")).toBeUndefined();
+});
+
+test("a child's question docks only while the chat's own call does not, and never names a tool call", () => {
+	const question = {
+		interactionId: "subq:q_1",
+		kind: "subagent-question" as const,
+		childSessionId: "child",
+		questionId: "q_1",
+		path: ["worker", "scout"],
+		question: "Which database?",
+		toolName: "docked_question",
+		args: {},
+	};
+	const state = { needsInput: question } as unknown as SessionState;
+	expect(dockedSubagentQuestion(state, undefined)).toBe(question);
+	expect(awaitingToolCallIdOf(state)).toBeNull();
+	const own: PendingInteraction = {
+		toolCallId: "tc1",
+		toolName: "docked_question",
+		args: {},
+		result: undefined,
+		status: "running",
+		streaming: false,
+	};
+	expect(dockedSubagentQuestion(state, own)).toBeUndefined();
+	expect(dockedSubagentQuestion({ needsInput: null } as unknown as SessionState, undefined)).toBe(
+		undefined,
+	);
+	expect(dockedSubagentQuestion(null, undefined)).toBeUndefined();
 });
 
 test("a pre-v93 host's question state still names the awaiting call", () => {

@@ -17,7 +17,8 @@ a collection window, browser permission, format, and the master toggle.
 The trigger is a single signal: the **green attention dot lighting up**
 (`needsInput !== null || completionUnread` rising from false to true, the same predicate
 [[submodule-web-store]] uses). Every reason is covered uniformly — `ask_user_question`, ext-UI dialogs,
-and an unread completion (`succeeded` / `failed` / `interrupted`). A user-cancelled run never sets
+a subagent's question for the user (its `subagent-question` needs-input; the body names who asks what:
+"worker › scout asks: …", `AttentionReason.question`), and an unread completion (`succeeded` / `failed` / `interrupted`). A user-cancelled run never sets
 `completionUnread` on the host, so it never lights the dot and never notifies. Likewise the host holds
 `completionUnread` false while an idle chat still runs background commands or subagents, so the edge fires
 only once that work ends (the session shows as running meanwhile). The host already

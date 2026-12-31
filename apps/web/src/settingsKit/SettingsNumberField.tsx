@@ -4,8 +4,14 @@ import { cn } from "@thinkrail/ui/utils";
 import { useId } from "react";
 import { useSettingsDraft } from "./settingsDraft";
 
-export function parseSettingsNumber(draft: string, min: number, max: number): number | null {
-	if (!/^\d+$/.test(draft.trim())) return null;
+export function parseSettingsNumber(
+	draft: string,
+	min: number,
+	max: number,
+	decimals = 0,
+): number | null {
+	const pattern = decimals > 0 ? new RegExp(`^\\d+(\\.\\d{1,${decimals}})?$`) : /^\d+$/;
+	if (!pattern.test(draft.trim())) return null;
 	const value = Number(draft.trim());
 	return value >= min && value <= max ? value : null;
 }
@@ -19,6 +25,8 @@ export interface SettingsNumberFieldProps {
 	max: number;
 	unit?: string | undefined;
 	placeholder?: string | undefined;
+	/** Fraction digits a draft may carry; 0 (the default) accepts whole numbers only. */
+	decimals?: number;
 	disabled?: boolean;
 	className?: string;
 	testId?: string;
@@ -33,6 +41,7 @@ export function SettingsNumberField({
 	max,
 	unit,
 	placeholder,
+	decimals = 0,
 	disabled = false,
 	className,
 	testId,
@@ -44,10 +53,10 @@ export function SettingsNumberField({
 	const empty = (draft: string) => onClear !== undefined && draft.trim() === "";
 	const { invalid, dirty, inputProps } = useSettingsDraft({
 		saved: value === null ? "" : String(value),
-		isValid: (draft) => empty(draft) || parseSettingsNumber(draft, min, max) !== null,
+		isValid: (draft) => empty(draft) || parseSettingsNumber(draft, min, max, decimals) !== null,
 		commit: (draft) => {
 			if (empty(draft)) return value === null ? undefined : onClear?.();
-			const parsed = parseSettingsNumber(draft, min, max);
+			const parsed = parseSettingsNumber(draft, min, max, decimals);
 			return parsed === null || parsed === value ? undefined : onCommit(parsed);
 		},
 	});
@@ -56,7 +65,7 @@ export function SettingsNumberField({
 			<span className="flex items-center gap-4 text-text-muted tr-text-ui">
 				<input
 					type="text"
-					inputMode="numeric"
+					inputMode={decimals > 0 ? "decimal" : "numeric"}
 					tabIndex={0}
 					{...inputProps}
 					placeholder={placeholder}

@@ -6,6 +6,14 @@ import {
 	readToolResponseMessage,
 	TOOL_RESPONSE_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
+import {
+	type BreakdownApprover,
+	type BreakdownResponse,
+	DELEGATE_PARALLEL_TOOL,
+	PARALLEL_LABELS,
+	readBreakdownResponse,
+	readParallelInput,
+} from "pi-subagents";
 import type { ExtensionSessionServices, InteractiveTools } from "../extensions";
 
 export const TOOL_RESPONSE_PENDING_TEXT =
@@ -383,5 +391,41 @@ export function toolResponseSessionServices(
 			const outcome = await waiters.wait(toolCallId, signal);
 			return outcome.kind === "superseded" ? { kind: "deferred" } : outcome;
 		},
+	};
+}
+
+function describeBreakdownResponse(args: unknown, value: unknown): string | undefined {
+	const response = readBreakdownResponse(value);
+	if (!response) return undefined;
+	if (response.decision === "reject")
+		return `The user rejected the ${DELEGATE_PARALLEL_TOOL} breakdown${response.reason ? `: ${response.reason}` : "."} Nothing was started. Do not propose the same parts again.`;
+	const input = readParallelInput(args);
+	const parts =
+		typeof input === "string"
+			? []
+			: (response.parts ??
+				input.parts.map((part, index) => ({
+					label: PARALLEL_LABELS[index] ?? "",
+					owns: part.owns,
+				})));
+	const kept = parts.map((part) => `- ${part.label}: owns ${part.owns.join(", ")}`).join("\n");
+	return `The user approved the ${DELEGATE_PARALLEL_TOOL} breakdown, but the host restarted before its parts could start, so nothing is running. Call ${DELEGATE_PARALLEL_TOOL} again with the same goal and contract and only these parts, owning these files${response.raiseTo ? ` (they also raised the request's turn budget to ${response.raiseTo}: raise it again with tree_budget_turns if needed)` : ""}; the user confirms it once more:\n${kept}`;
+}
+
+/** Host-owned interactive tools, beside the registry extensions' ones. */
+export const HOST_INTERACTIVE_TOOLS: InteractiveTools = new Map([
+	[DELEGATE_PARALLEL_TOOL, { describeResponse: describeBreakdownResponse }],
+]);
+
+/** `delegate_parallel`'s approval through this session's mailbox: the breakdown card answers it. */
+export function breakdownApprover(waiters: ToolResponseWaiters): BreakdownApprover {
+	return async (_ctx, toolCallId, _breakdown, signal) => {
+		waiters.expect(toolCallId);
+		const outcome = await waiters.wait(toolCallId, signal);
+		if (outcome.kind === "superseded") return { kind: "deferred" };
+		if (outcome.kind === "abandoned") return { kind: "abandoned" };
+		const response: BreakdownResponse | undefined = readBreakdownResponse(outcome.value);
+		if (!response) throw new Error(`Malformed ${DELEGATE_PARALLEL_TOOL} response`);
+		return { kind: "response", response };
 	};
 }

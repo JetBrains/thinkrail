@@ -1,5 +1,6 @@
 import { createBackgroundCommandsExtension } from "./src/extension";
 
+export { addressPort } from "./src/addresses";
 export {
 	BACKGROUND_COMMAND_COMPLETION_MESSAGE,
 	type BackgroundCommandInput,

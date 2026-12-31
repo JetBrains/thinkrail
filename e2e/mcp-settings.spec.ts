@@ -379,14 +379,22 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		await openChatMenu(page);
 		await page.getByTestId("resources-trigger").click();
 		const pane = page.getByTestId("resources-pane");
-		await openMcpSection(pane);
-		const chatRow = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
-		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
-			timeout: 30_000,
-		});
-		await expect(chatRow.getByTestId("resource-mcp-disable")).toHaveCount(0);
-		await chatRow.getByRole("option").click();
-		await expect(chatRow).toHaveAttribute("data-selected", "true");
+		await expect(pane.getByTestId("resources-section-toggle")).toHaveCount(0);
+		const chatRow = mcpPopoverRow(page, "fixture");
+		await openMcpPopover(page);
+		await expect(chatRow).toHaveAttribute("data-state", "connected", { timeout: 30_000 });
+		await expect(chatRow.getByTestId("resources-mcp-popover-state")).toHaveText("4 tools · 1 call");
+		await expect(chatRow.getByTestId("resources-mcp-use")).toHaveAttribute("aria-checked", "true");
+		await expect(pane.getByTestId("resources-mcp-summary")).toHaveText(
+			"· 1 connected · 1 used in this chat",
+		);
+		await expect(pane.getByTestId("resources-mcp-chips")).toHaveCount(0);
+		await shot(page.getByTestId("resources-mcp-popover"), "chat-resources", "mcp-popover");
+		await chatRow.getByTestId("resources-mcp-popover-open").click();
+		await expect(page.getByTestId("resources-mcp-popover")).toBeHidden();
+		const chip = mcpChip(pane, "fixture");
+		await expect(chip).toHaveAttribute("data-selected", "true");
+		await shot(pane.getByTestId("resources-mcp-bar"), "chat-resources", "mcp-bar");
 		const tab = page.getByTestId("resource-tab");
 		await expect(tab).toHaveAttribute("data-resource", "mcp");
 		await expect(tab).toHaveAttribute("data-preview", "true");
@@ -401,9 +409,16 @@ test("a stdio server added through the form connects in a chat, is disabled ther
 		await expect(call).toContainText("ECHO_PING");
 		await shot(tab, "chat-resources", "mcp-detail");
 		await detail.getByTestId("resource-mcp-disable").click();
-		await expect(chatRow).toHaveAttribute("data-state", "disabled-in-chat", { timeout: 30_000 });
-		await expect(chatRow.getByTestId("resource-mcp-state")).toHaveText("Disabled in this chat");
+		await expect(chip).toHaveAttribute("data-state", "disabled-in-chat", { timeout: 30_000 });
 		await expect(detail.getByTestId("resource-mcp-enable")).toBeVisible();
+		await openMcpPopover(page);
+		await expect(chatRow).toHaveAttribute("data-state", "disabled-in-chat");
+		await expect(chatRow.getByTestId("resources-mcp-popover-state")).toHaveText(
+			"Disabled in this chat",
+		);
+		await expect(chatRow.getByTestId("resources-mcp-use")).toHaveAttribute("aria-checked", "false");
+		await page.keyboard.press("Escape");
+		await expect(page.getByTestId("resources-mcp-popover")).toBeHidden();
 
 		await openMcpSettings(page);
 		await row.getByTestId("mcp-server-menu").click();
@@ -466,22 +481,36 @@ function seedMcpCallHistory(name: string) {
 	});
 }
 
-/** The MCP section opens on its own only while a server needs attention; a connected one waits behind the header. */
-async function openMcpSection(pane: Locator) {
-	const toggle = pane.locator('[data-testid="resources-section-toggle"][data-section="mcp"]');
-	if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+/** The Resources tool's MCP bar lists every server of the chat in its popover. */
+async function openMcpPopover(page: Page) {
+	const trigger = page.getByTestId("resources-pane").getByTestId("resources-mcp-trigger");
+	await expect(trigger).toBeVisible({ timeout: 30_000 });
+	await trigger.click();
+	await expect(page.getByTestId("resources-mcp-popover")).toBeVisible();
 }
 
+function mcpPopoverRow(page: Page, name: string) {
+	return page
+		.getByTestId("resources-mcp-popover")
+		.locator(`[data-testid="resources-mcp-popover-row"][data-name="${name}"]`);
+}
+
+function mcpChip(pane: Locator, name: string) {
+	return pane.locator(`[data-testid="resources-mcp-chip"][data-name="${name}"]`);
+}
+
+/** Opens the connected fixture's tab as a preview from its popover row; its chip then shows selected. */
 async function revealConnectedFixture(page: Page) {
 	await revealWorkbenchTool(page, "resources");
 	const pane = page.getByTestId("resources-pane");
-	await openMcpSection(pane);
-	const serverOption = pane.locator('[data-testid="resource-mcp"][data-name="fixture"]');
-	await expect(serverOption.getByTestId("resource-mcp-state")).toHaveText("Connected · 4 tools", {
-		timeout: 30_000,
-	});
-	return { pane, serverOption };
+	await openMcpPopover(page);
+	const row = mcpPopoverRow(page, "fixture");
+	await expect(row).toHaveAttribute("data-state", "connected", { timeout: 30_000 });
+	await expect(row.getByTestId("resources-mcp-popover-state")).toHaveText("4 tools · 2 calls");
+	await row.getByTestId("resources-mcp-popover-open").click();
+	const chip = mcpChip(pane, "fixture");
+	await expect(chip).toHaveAttribute("data-selected", "true");
+	return { pane, chip };
 }
 
 test("a server's tab summarizes this chat's calls to it and Show in chat reveals one in the transcript", async ({
@@ -496,8 +525,7 @@ test("a server's tab summarizes this chat's calls to it and Show in chat reveals
 		seedMcpCallHistory("MCP history chat");
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "MCP history chat");
-		const { serverOption } = await revealConnectedFixture(page);
-		await serverOption.getByRole("option").click();
+		await revealConnectedFixture(page);
 
 		const tab = page.getByTestId("resource-tab");
 		await expect(tab).toHaveAttribute("data-resource", "mcp");
@@ -564,10 +592,10 @@ test("a kept server tab whose chat was closed shows that chat's calls after a re
 		});
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "MCP kept tab chat");
-		const { pane, serverOption } = await revealConnectedFixture(page);
+		const { pane, chip } = await revealConnectedFixture(page);
 		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
 		const resourceTab = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
-		await serverOption.getByRole("option").dblclick();
+		await chip.getByTestId("resources-mcp-chip-open").dblclick();
 		await expect(resourceTab).toHaveAttribute("data-preview", "false");
 		await chatTabs.filter({ hasText: "MCP kept tab chat" }).getByTestId("editor-tab-close").click();
 		await expect(chatTabs.filter({ hasText: "MCP kept tab chat" })).toHaveCount(0);
@@ -590,7 +618,7 @@ test("a kept server tab whose chat was closed shows that chat's calls after a re
 		);
 		await expect(tab.getByTestId("resource-mcp-call")).toHaveCount(2);
 		await expect(pane.getByTestId("resources-scope")).not.toContainText("MCP other chat");
-		await expect(serverOption).toHaveAttribute("data-selected", "true");
+		await expect(chip).toHaveAttribute("data-selected", "true");
 		await expect(chatTabs.filter({ hasText: "MCP kept tab chat" })).toHaveCount(0);
 
 		const kept = chatTabs.filter({ hasText: "MCP kept tab chat" });
@@ -637,10 +665,10 @@ test("a kept server tab re-reads its closed chat's transcript after a reconnect"
 		const seeded = seedMcpCallHistory("MCP reconnect chat");
 		await enterDefaultWorkspace(page);
 		await openPersistedChat(page, "MCP reconnect chat");
-		const { serverOption } = await revealConnectedFixture(page);
+		const { chip } = await revealConnectedFixture(page);
 		const chatTabs = page.locator('[data-testid="editor-tab"][data-kind="chat"]');
 		const resourceTab = page.locator('[data-testid="editor-tab"][data-kind="resource"]');
-		await serverOption.getByRole("option").dblclick();
+		await chip.getByTestId("resources-mcp-chip-open").dblclick();
 		await expect(resourceTab).toHaveAttribute("data-preview", "false");
 		const sourceChat = chatTabs.filter({ hasText: "MCP reconnect chat" });
 		await sourceChat.getByTestId("editor-tab-close").click();
@@ -786,6 +814,13 @@ test("a repository-defined server flags the chat, waits for approval and starts 
 		await expect(page.getByTestId("chat-header-more")).toHaveAttribute("data-attention", "true", {
 			timeout: 30_000,
 		});
+		await revealWorkbenchTool(page, "resources");
+		const pane = page.getByTestId("resources-pane");
+		await expect(pane.getByTestId("resources-mcp-warning")).toHaveText("1 awaits approval");
+		const chip = mcpChip(pane, "repo-fixture");
+		await expect(chip).toHaveAttribute("data-state", "pending-approval");
+		await expect(chip.getByTestId("resources-mcp-chip-action")).toHaveText("Review");
+		await shot(pane.getByTestId("resources-mcp-bar"), "chat-resources", "mcp-bar-attention");
 		const attention = (await openChatMenu(page)).getByTestId("resources-mcp-attention");
 		await expect(attention).toHaveAttribute("data-count", "1");
 		await attention.click();
@@ -828,6 +863,8 @@ test("a repository-defined server flags the chat, waits for approval and starts 
 		await expect(editor).toBeHidden();
 		await closeSettings(page);
 		await expect(attention).toHaveCount(0, { timeout: 30_000 });
+		await expect(pane.getByTestId("resources-mcp-summary")).toHaveText("· 1 connected");
+		await expect(pane.getByTestId("resources-mcp-chips")).toHaveCount(0);
 	} finally {
 		rmSync(PROJECT_CONFIG_DIR, { recursive: true, force: true });
 	}

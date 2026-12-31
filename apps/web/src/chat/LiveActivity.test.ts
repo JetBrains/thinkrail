@@ -77,6 +77,14 @@ test("after message_end (no current id) the phase falls back to the round's trai
 	]);
 	expect(streamStatus([turn], null)).toEqual({ phase: "running-tool", toolName: "bash" });
 	expect(streamStatus([turn, user], null)).toEqual({ phase: "working" });
+	const userRun: ChatTurn = {
+		kind: "userAgentRun",
+		id: "r1",
+		details: { childSessionId: "c1", roleName: "scout", task: "Look." },
+		timestamp: 1,
+		pending: true,
+	};
+	expect(streamStatus([turn, userRun], null)).toEqual({ phase: "running-tool", toolName: "bash" });
 });
 
 test("status tracks the turn named by currentAssistantId, not merely the last turn", () => {

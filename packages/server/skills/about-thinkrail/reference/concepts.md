@@ -62,7 +62,8 @@ visual workbench. There is no second agent runtime and no `pi` CLI subprocess:
 - **Subagents & background commands:** the agent can delegate tasks to isolated child sessions
   (built-in roles like `scout`, `planner`, `worker`, `reviewer`, plus personal and trusted project
   roles) and run non-blocking background commands. Inspect or stop them in the chat's Resources view;
-  configure roles and concurrency in **Settings › Subagents**.
+  set limits and concurrency in **Settings › Subagents** and create, edit or switch off roles in
+  **Settings › Agents**.
 - **Interactive agent tools:** structured multiple-choice questions (`ask_user_question`) with
   comparable full-screen HTML mockups, inline Mermaid diagrams and before/after visual diffs
   (`visualize`), and one-click next-step chips above the composer (`⌥1`–`⌥9` to send, `⇧⌥1`–`⇧⌥9`

@@ -1,3 +1,5 @@
+import { statSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import {
 	type AgentSession,
@@ -11,6 +13,7 @@ import {
 	SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { captureBranch, captureSession, forkCaptured } from "./history";
+import { hostLimitMessage } from "./limiter";
 import { scanReplayTools } from "./replayTools";
 import { assertSlots, Semaphore } from "./semaphore";
 import {
@@ -22,13 +25,17 @@ import {
 	resourceSessionDir,
 } from "./storage";
 import {
+	type ChildAttachment,
 	type ChildHandle,
+	type ChildView,
+	type ChildWorkspace,
 	type CreateChildSpec,
 	type DelegationBindings,
 	DelegationError,
 	type DelegationRunDetails,
 	type DelegationService,
 	type LifecycleEvent,
+	type LineageIds,
 	type ParentContext,
 	type ResourceChildBirth,
 	type ResourceChildHandle,
@@ -46,6 +53,7 @@ import {
 } from "./types";
 
 const DEFAULT_MAX_CONCURRENT_PER_PARENT = 4;
+const PARENT_FINISHED = "parent-finished";
 
 const WRAP_UP_INSTRUCTION =
 	"You have reached your turn limit. Stop calling tools now and reply with your final result: " +
@@ -85,9 +93,11 @@ interface ChildEntry {
 	readonly semaphore: Semaphore;
 	readonly resource?: ResourceState;
 	readonly session: AgentSession;
+	readonly runtime?: ModelRuntime;
+	readonly providerPaths?: { provider: string; paths: readonly string[] };
+	readonly attachments?: readonly ChildAttachment[];
 	readonly listeners: Set<(e: LifecycleEvent) => void>;
 	handle?: ChildHandle;
-	workspaceDispose?: (outcome: { status: RunStatus }) => { resultAddendum?: string } | undefined;
 	snapshot?: RunSnapshot;
 	activeRun?: ActiveRun;
 	teardown?: Promise<void>;
@@ -137,7 +147,7 @@ function withoutRegistrationsOf(
 	return result;
 }
 
-function abortActiveRun(entry: ChildEntry, reason?: string): Promise<void> {
+function abortOwnRun(entry: ChildEntry, reason?: string): Promise<void> {
 	const activeRun = entry.activeRun;
 	if (!activeRun || (entry.snapshot?.status !== "queued" && entry.snapshot?.status !== "running")) {
 		return Promise.resolve();
@@ -194,9 +204,27 @@ function snapshotChildSpec(spec: Omit<CreateChildSpec, "parent">): Omit<CreateCh
 		info: { ...spec.info },
 		...(origin ? { origin } : {}),
 		...(spec.interactive !== undefined ? { interactive: spec.interactive } : {}),
-		...(spec.workspace ? { workspace: spec.workspace } : {}),
+		...(spec.workspace ? { workspace: { cwd: spec.workspace.cwd } } : {}),
 		...(spec.session ? { session: snapshotSessionOptions(spec.session) } : {}),
 	};
+}
+
+function assertWorkspace(workspace: ChildWorkspace): void {
+	const cwd = workspace.cwd;
+	if (typeof cwd !== "string" || !isAbsolute(cwd))
+		throw new DelegationError(
+			"invalid-combination",
+			"A child workspace cwd must be an absolute path",
+		);
+	let directory = false;
+	try {
+		directory = statSync(cwd).isDirectory();
+	} catch {}
+	if (!directory)
+		throw new DelegationError(
+			"invalid-combination",
+			`A child workspace cwd must be an existing directory: ${cwd}`,
+		);
 }
 
 function assertV1Combination(spec: Omit<CreateChildSpec, "parent">): SessionOptions {
@@ -231,17 +259,12 @@ function assertV1Combination(spec: Omit<CreateChildSpec, "parent">): SessionOpti
 			"parent-like session options (absent `session`) have no V1 consumer — pass explicit SessionOptions",
 		);
 	}
-	if (spec.workspace) {
-		throw new DelegationError(
-			"not-implemented",
-			"WorkspaceProvider has no V1 consumer — children share the parent cwd",
-		);
-	}
+	if (spec.workspace) assertWorkspace(spec.workspace);
 	return spec.session;
 }
 
 async function acquireOrAbort(
-	semaphore: Semaphore,
+	semaphore: { acquire(): Promise<() => void> },
 	signal: AbortSignal | undefined,
 ): Promise<(() => void) | undefined> {
 	const slot = semaphore.acquire();
@@ -281,6 +304,28 @@ function baselineOf(session: AgentSession): RunBaseline {
 	};
 }
 
+function viewOf(session: AgentSession): ChildView {
+	const { model, sessionManager, settingsManager } = session;
+	return {
+		cwd: sessionManager.getCwd(),
+		sessionFile: sessionManager.getSessionFile(),
+		...(model ? { model: { provider: model.provider, id: model.id } } : {}),
+		thinkingLevel: session.thinkingLevel,
+		shellPath: settingsManager.getShellPath(),
+		commandPrefix: settingsManager.getShellCommandPrefix(),
+	};
+}
+
+async function closeAttachments(
+	attachments: readonly ChildAttachment[] | undefined,
+): Promise<void> {
+	for (const attachment of attachments ?? []) {
+		try {
+			await attachment.close?.();
+		} catch {}
+	}
+}
+
 function textOf(message: AssistantMessage | undefined): string | undefined {
 	if (!message) return undefined;
 	const text = message.content
@@ -308,6 +353,30 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		string,
 		{ runtime: Promise<ModelRuntime>; mirroredProviderIds: Set<string> }
 	>();
+
+	function lineageOf(entry: ChildEntry): LineageIds | undefined {
+		const { record } = entry;
+		if (!("parentSessionId" in record)) return undefined;
+		return {
+			sessionId: record.sessionId,
+			parentSessionId: record.parentSessionId,
+			rootSessionId: record.rootSessionId,
+		};
+	}
+
+	function childEntriesOf(parentSessionId: string): ChildEntry[] {
+		return [...(byParent.get(parentSessionId) ?? [])].flatMap((id) => {
+			const entry = children.get(id);
+			return entry ? [entry] : [];
+		});
+	}
+
+	function abortActiveRun(entry: ChildEntry, reason?: string): Promise<void> {
+		if (!entry.resource)
+			for (const child of childEntriesOf(entry.record.sessionId))
+				void abortActiveRun(child, reason).catch(() => {});
+		return abortOwnRun(entry, reason);
+	}
 
 	function entryBySession(sessionId: string): ChildEntry | undefined {
 		const owned = children.get(sessionId);
@@ -427,11 +496,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 	}
 
 	function emitRun(entry: ChildEntry, type: "run-queued" | "run-started"): void {
-		if ("parentSessionId" in entry.record)
-			emit(
-				{ type, sessionId: entry.record.sessionId, parentSessionId: entry.record.parentSessionId },
-				entry,
-			);
+		const lineage = lineageOf(entry);
+		if (lineage) emit({ type, ...lineage }, entry);
 	}
 
 	function steerResource(entry: ChildEntry, activeRun: ActiveRun | undefined, text: string): void {
@@ -517,16 +583,8 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			const details = buildDetails(entry, task, status, turns, activity, startedAt, baseline, last);
 			if (entry.snapshot?.task === task) entry.snapshot = { ...entry.snapshot, status, details };
 			opts.onUpdate?.(details);
-			if ("parentSessionId" in entry.record)
-				emit(
-					{
-						type: "run-progress",
-						sessionId: entry.record.sessionId,
-						parentSessionId: entry.record.parentSessionId,
-						details,
-					},
-					entry,
-				);
+			const lineage = lineageOf(entry);
+			if (lineage) emit({ type: "run-progress", ...lineage, details }, entry);
 		};
 
 		const unsubscribe = session.subscribe((event) => {
@@ -642,9 +700,30 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			};
 			emitRun(entry, "run-queued");
 			const release = await acquireOrAbort(entry.semaphore, runOpts.signal);
+			const limiter = entry.resource ? undefined : bindings.runLimiter;
+			let hostRelease: (() => void) | undefined;
+			let hostRefusal: string | undefined;
+			if (limiter && release && !entry.disposed && !runOpts.signal?.aborted) {
+				if ("depth" in entry.record && entry.record.depth > 1) {
+					hostRelease = limiter.tryAcquire();
+					if (!hostRelease) hostRefusal = hostLimitMessage(limiter);
+				} else hostRelease = await acquireOrAbort(limiter, runOpts.signal);
+			}
 			try {
 				let outcome: RunOutcome;
-				if (release === undefined || entry.disposed || runOpts.signal?.aborted) {
+				if (hostRefusal !== undefined) {
+					outcome = {
+						status: "error",
+						historyEntryId: entry.session.sessionManager.getLeafId(),
+						details: buildDetails(entry, task, "error", 0, undefined, startedAt, baseline),
+						errorMessage: hostRefusal,
+					};
+				} else if (
+					release === undefined ||
+					(limiter && !hostRelease) ||
+					entry.disposed ||
+					runOpts.signal?.aborted
+				) {
 					outcome = {
 						status: "aborted",
 						historyEntryId: entry.session.sessionManager.getLeafId(),
@@ -676,18 +755,15 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 					...(outcome.errorMessage !== undefined ? { errorMessage: outcome.errorMessage } : {}),
 					collected: false,
 				};
-				if ("parentSessionId" in entry.record)
-					emit(
-						{
-							type: "run-terminal",
-							sessionId: entry.record.sessionId,
-							parentSessionId: entry.record.parentSessionId,
-							outcome,
-						},
-						entry,
-					);
+				const lineage = lineageOf(entry);
+				if (lineage) {
+					for (const child of childEntriesOf(lineage.sessionId))
+						void abortActiveRun(child, PARENT_FINISHED).catch(() => {});
+					emit({ type: "run-terminal", ...lineage, outcome }, entry);
+				}
 				return outcome;
 			} finally {
+				hostRelease?.();
 				release?.();
 			}
 		} finally {
@@ -712,32 +788,18 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			await activeRun.settled;
 		}
 		if (entry.session.isStreaming) await entry.session.abort().catch(() => {});
-		const lastStatus = entry.snapshot?.status;
-		const terminal: RunStatus =
-			lastStatus === "completed" || lastStatus === "error" ? lastStatus : "aborted";
-		const teardown = entry.workspaceDispose?.({ status: terminal });
-		if (teardown?.resultAddendum && entry.snapshot) {
-			const finalText = [entry.snapshot.finalText, teardown.resultAddendum]
-				.filter((part): part is string => part !== undefined)
-				.join("\n\n");
-			entry.snapshot = { ...entry.snapshot, finalText };
-		}
+		if (!entry.resource) await disposeChildrenOf(entry.record.sessionId).catch(() => {});
 		try {
+			await closeAttachments(entry.attachments);
 			if (entry.resource)
 				await entry.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 		} finally {
 			entry.session.dispose();
-			if ("parentSessionId" in entry.record) {
-				children.delete(entry.record.sessionId);
-				byParent.get(entry.record.parentSessionId)?.delete(entry.record.sessionId);
-				emit(
-					{
-						type: "child-disposed",
-						sessionId: entry.record.sessionId,
-						parentSessionId: entry.record.parentSessionId,
-					},
-					entry,
-				);
+			const lineage = lineageOf(entry);
+			if (lineage) {
+				children.delete(lineage.sessionId);
+				byParent.get(lineage.parentSessionId)?.delete(lineage.sessionId);
+				emit({ type: "child-disposed", ...lineage }, entry);
 			} else entry.resource?.children.delete(entry.record.sessionId);
 		}
 	}
@@ -809,6 +871,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		factories: InlineExtension[],
 		manager: SessionManager,
 		providerExtensionPaths: readonly string[] = [],
+		attachmentFactories: readonly InlineExtension[] = [],
 	): Promise<AgentSession> {
 		const settingsManager =
 			bindings.buildChildSettings?.(cwd, projectTrusted) ??
@@ -818,6 +881,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const childFactories = [
 			...(bindings.childBaseExtensionFactories ?? []),
 			...(options.extensions === true ? factories : []),
+			...attachmentFactories,
 			...(options.extensions === true ? (bindings.childInstalledExtensionFactories ?? []) : []),
 			dropCancelledPrompt,
 		];
@@ -930,6 +994,31 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		}
 	}
 
+	function ownedChildContext(sessionId: string): ParentContext | undefined {
+		const entry = children.get(sessionId);
+		if (!entry || entry.disposed || !("rootSessionId" in entry.record)) return undefined;
+		const rootSessionId = entry.record.rootSessionId;
+		if (!bindings.resolveParent?.(rootSessionId)) return undefined;
+		const { session, providerPaths } = entry;
+		const captured = session.settingsManager.isProjectTrusted();
+		return {
+			cwd: session.sessionManager.getCwd(),
+			model: session.model,
+			thinkingLevel: session.thinkingLevel,
+			...(entry.runtime ? { modelRuntime: entry.runtime } : {}),
+			isProjectTrusted: () => {
+				const root = bindings.resolveParent?.(rootSessionId);
+				return captured && root !== undefined && trustOf(root);
+			},
+			providerExtensionPaths: (provider) =>
+				providerPaths?.provider === provider ? providerPaths.paths : [],
+		};
+	}
+
+	function parentContextFor(sessionId: string): ParentContext | undefined {
+		return bindings.resolveParent?.(sessionId) ?? ownedChildContext(sessionId);
+	}
+
 	async function createChildInLifetime(
 		input: CreateChildSpec,
 		parentLifetime: object,
@@ -937,12 +1026,17 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const parentSessionId = input.parent;
 		const spec = snapshotChildSpec(input);
 		const options = assertV1Combination(spec);
-		const parent = bindings.resolveParent?.(parentSessionId);
+		const parent = parentContextFor(parentSessionId);
 		if (!parent)
 			throw new DelegationError(
 				"unknown-parent",
 				`Parent session ${parentSessionId} is not live — children derive their defaults from a live parent`,
 			);
+		const parentRecord = children.get(parentSessionId)?.record;
+		const lineage =
+			parentRecord && "rootSessionId" in parentRecord
+				? { depth: parentRecord.depth + 1, rootSessionId: parentRecord.rootSessionId }
+				: { depth: 1, rootSessionId: parentSessionId };
 		const runtime = parent.modelRuntime ?? (await getFallbackRuntime(parentSessionId, parent));
 		const model = options.model
 			? runtime.getModel(options.model.provider, options.model.id)
@@ -956,23 +1050,47 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				"model-unavailable",
 				`Model ${model.provider}/${model.id} is not available`,
 			);
+		const cwd = spec.workspace?.cwd ?? parent.cwd;
 		const manager = newManager(
 			spec,
-			parent.cwd,
+			cwd,
 			delegationSessionDir(delegationRoot, scope, parentSessionId),
 		);
-		const session = await assemble(
-			options,
-			parent.cwd,
-			trustOf(parent),
-			runtime,
-			model,
-			options.thinkingLevel ?? parent.thinkingLevel,
-			bindings.childExtensionFactories ?? [],
-			manager,
-			model ? (parent.providerExtensionPaths?.(model.provider) ?? []) : [],
-		);
-		const current = bindings.resolveParent?.(parentSessionId);
+		const providerPaths = model
+			? { provider: model.provider, paths: parent.providerExtensionPaths?.(model.provider) ?? [] }
+			: undefined;
+		let built: AgentSession | undefined;
+		let registered: ChildEntry | undefined;
+		const attachments =
+			bindings.attachChild?.({
+				sessionId: manager.getSessionId(),
+				parentSessionId,
+				rootSessionId: lineage.rootSessionId,
+				depth: lineage.depth,
+				info: Object.freeze({ ...spec.info }),
+				view: () => (built ? viewOf(built) : undefined),
+				runSignal: () => registered?.activeRun?.controller.signal,
+			}) ?? [];
+		let session: AgentSession;
+		try {
+			session = await assemble(
+				options,
+				cwd,
+				trustOf(parent),
+				runtime,
+				model,
+				options.thinkingLevel ?? parent.thinkingLevel,
+				bindings.childExtensionFactories ?? [],
+				manager,
+				providerPaths?.paths ?? [],
+				attachments.flatMap((attachment) => attachment.factories),
+			);
+		} catch (error) {
+			await closeAttachments(attachments);
+			throw error;
+		}
+		built = session;
+		const current = parentContextFor(parentSessionId);
 		const parentClosed = parentLifetimes.get(parentSessionId) !== parentLifetime || !current;
 		const trustChanged =
 			current !== undefined && session.settingsManager.isProjectTrusted() !== trustOf(current);
@@ -981,6 +1099,7 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 				await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
 			} finally {
 				session.dispose();
+				await closeAttachments(attachments);
 			}
 			throw new DelegationError(
 				"unknown-parent",
@@ -992,14 +1111,19 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const record: SpawnRecord = Object.freeze({
 			...birthFields(spec, session),
 			parentSessionId,
+			...lineage,
 		});
 		const entry: ChildEntry = {
 			record,
 			session,
+			runtime,
+			...(providerPaths ? { providerPaths } : {}),
+			attachments,
 			semaphore: semaphoreFor(parentSessionId),
 			listeners: new Set(),
 			disposed: false,
 		};
+		registered = entry;
 		const handle = makeHandle(entry);
 		entry.handle = handle;
 		children.set(record.sessionId, entry);
@@ -1162,6 +1286,11 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		const spec = snapshotChildSpec(input);
 		const options = assertV1Combination(spec);
 		validateSessionOptions(options);
+		if (spec.workspace)
+			throw new DelegationError(
+				"not-implemented",
+				"A resource child works in its resource's cwd; workspace is for parent-owned children",
+			);
 		if (
 			!spec.info ||
 			typeof spec.info.createdBy !== "string" ||
@@ -1313,6 +1442,35 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 		};
 	}
 
+	async function disposeChildrenOf(parentSessionId: string): Promise<void> {
+		const retiringLifetime = parentLifetimes.get(parentSessionId);
+		const replacementLifetime = {};
+		parentLifetimes.set(parentSessionId, replacementLifetime);
+		const preparations = retiringLifetime
+			? [...(pendingParentPreparations.get(retiringLifetime) ?? [])]
+			: [];
+		const lineage = byParent.get(parentSessionId);
+		byParent.delete(parentSessionId);
+		semaphores.delete(parentSessionId);
+		fallbackRuntimes.delete(parentSessionId);
+		const entries = [...(lineage ?? [])].flatMap((id) => {
+			const entry = children.get(id);
+			return entry ? [entry] : [];
+		});
+		for (const entry of entries) entry.disposed = true;
+		for (const entry of entries) void abortActiveRun(entry).catch(() => {});
+		try {
+			await Promise.all([...entries.map(disposeChild), ...preparations]);
+		} finally {
+			if (
+				parentLifetimes.get(parentSessionId) === replacementLifetime &&
+				!byParent.has(parentSessionId) &&
+				!pendingParentPreparations.has(replacementLifetime)
+			)
+				parentLifetimes.delete(parentSessionId);
+		}
+	}
+
 	return {
 		registerResource,
 		captureHistory: async (source) => {
@@ -1373,33 +1531,6 @@ export function createDelegationService(bindings: DelegationBindings): Delegatio
 			lifecycleListeners.add(listener);
 			return () => lifecycleListeners.delete(listener);
 		},
-		disposeChildrenOf: async (parentSessionId) => {
-			const retiringLifetime = parentLifetimes.get(parentSessionId);
-			const replacementLifetime = {};
-			parentLifetimes.set(parentSessionId, replacementLifetime);
-			const preparations = retiringLifetime
-				? [...(pendingParentPreparations.get(retiringLifetime) ?? [])]
-				: [];
-			const lineage = byParent.get(parentSessionId);
-			byParent.delete(parentSessionId);
-			semaphores.delete(parentSessionId);
-			fallbackRuntimes.delete(parentSessionId);
-			const entries = [...(lineage ?? [])].flatMap((id) => {
-				const entry = children.get(id);
-				return entry ? [entry] : [];
-			});
-			for (const entry of entries) entry.disposed = true;
-			for (const entry of entries) void abortActiveRun(entry).catch(() => {});
-			try {
-				await Promise.all([...entries.map(disposeChild), ...preparations]);
-			} finally {
-				if (
-					parentLifetimes.get(parentSessionId) === replacementLifetime &&
-					!byParent.has(parentSessionId) &&
-					!pendingParentPreparations.has(replacementLifetime)
-				)
-					parentLifetimes.delete(parentSessionId);
-			}
-		},
+		disposeChildrenOf,
 	};
 }

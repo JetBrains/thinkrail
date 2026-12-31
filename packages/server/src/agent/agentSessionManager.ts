@@ -55,6 +55,11 @@ import {
 	isTranscriptMessageRole,
 	normalizeSessionTitle,
 	OTHER_AGENT_SKILL_GROUPS,
+	PEER_TASK_CUSTOM_TYPE,
+	type PeerLink,
+	type PeerNotify,
+	type PeerOutcome,
+	type PeerResourceSummary,
 	sameModel,
 	TODO_REVIEW_FIX_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
@@ -66,8 +71,19 @@ import {
 	createBackgroundCommandsExtension,
 } from "pi-background-commands";
 import type { ParentContext } from "pi-delegation";
-import { RECURSION_GUARD_TOOLS, type Subagents } from "pi-subagents";
 import {
+	ANSWER_SUBAGENT_TOOL,
+	APPLY_CHANGES_TOOL,
+	armTimeLimit,
+	createProfileBashGuard,
+	DELEGATE_PARALLEL_TOOL,
+	type NodeProfile,
+	parallelAvailable,
+	SUBAGENT_TOOLS,
+	type Subagents,
+} from "pi-subagents";
+import {
+	type InteractiveTools,
 	interactiveTools,
 	registryExtensionName,
 	serverExtensions,
@@ -100,13 +116,16 @@ import {
 	interruptedSessionResources,
 	publishSessionResourcesChanged,
 } from "./chatResources";
+import { trackCommandPorts } from "./commandPorts";
 import { contextBreakdownOf } from "./contextBreakdown";
 import {
 	disposeSessionChildren,
 	hasLiveSessionChildren,
+	isolatedAgentApply,
 	reconcileSessionSubagentUsage,
 	removeWorkspaceDelegation,
 	stopSessionChildren,
+	subagentCeilingFor,
 	subagentsFor,
 } from "./delegation";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
@@ -144,6 +163,25 @@ import {
 import { refreshModelListings } from "./modelAvailability";
 import { createPiSettings } from "./packages";
 import {
+	forgetPeer,
+	forgetWorkspacePeers,
+	indexedPeersOf,
+	lastPeerReport,
+	markPeersIndexed,
+	notePeer,
+	PEER_LINK_ENTRY,
+	type PeerLinkRecord,
+	peerAllowsTool,
+	peerCeiling,
+	peerOutcome,
+	peerStateOf,
+	peersIndexed,
+	peerToolGuard,
+	peerTurnBudget,
+	readPeerLink,
+	wirePeerLink,
+} from "./peerChats";
+import {
 	getPiRuntimeGeneration,
 	type PiRuntimeGeneration,
 	refreshCatalogs,
@@ -158,11 +196,15 @@ import { projectSessionEvent } from "./sessionEventProjection";
 import { repairDanglingToolCalls } from "./sessionRepair";
 import { deriveSessionState, diskStateEntries } from "./sessionState";
 import type { SkillAdmissionContext } from "./skillAdmission";
+import { SKILL_SEARCH_TOOL } from "./skillCatalog";
+import { pendingSubagentQuestion } from "./subagentQuestions";
 import {
 	assessRespondability,
+	breakdownApprover,
 	buildToolResponseMessage,
 	createToolResponseWaiters,
 	describeToolResponse,
+	HOST_INTERACTIVE_TOOLS,
 	hasPendingToolResult,
 	RESPONDABILITY_ERRORS,
 	type ToolResponseWaiters,
@@ -258,6 +300,7 @@ interface Entry {
 	commands: BackgroundCommands;
 	unsubscribeCommands: () => void;
 	commandHistory: ReturnType<typeof archiveCommandHistory>;
+	commandPorts: ReturnType<typeof trackCommandPorts>;
 	resourceCascade?: Promise<void>;
 	shutdown?: { runner: AgentSession["extensionRunner"]; settled: Promise<void> };
 	resourcesClosing: boolean;
@@ -298,6 +341,10 @@ interface Entry {
 	mcpHost: McpSessionHost;
 	extraUsageWarned: boolean;
 	unavailableModel: UnavailableModel | undefined;
+	peer: PeerLinkRecord | undefined;
+	peerRights: NodeProfile | undefined;
+	peerRun: { turnEnd(continues: boolean): void; turnStart(): void; disarm(): void } | undefined;
+	peerBudgetStopped: boolean;
 }
 
 type SavedModelRef = Pick<WireModel, "provider" | "id">;
@@ -538,6 +585,7 @@ function stateFromEntry(entry: Entry): SessionState {
 		liveRegistry: true,
 		interactiveTools: enabledInteractiveTools(),
 		pendingDialog: pendingExtUiDialog(sessionId),
+		subagentQuestion: pendingSubagentQuestion(entry.workspaceId, sessionId),
 		handledCompletionId: receipts()?.handledCompletionBySession[sessionId],
 		cancelledRunId: lifecycle().cancelledRunBySession[sessionId],
 	});
@@ -556,9 +604,13 @@ function stateFromEntry(entry: Entry): SessionState {
 	return state;
 }
 
-function enabledInteractiveTools() {
+function enabledInteractiveTools(): InteractiveTools {
 	const disabled = disabledExtensions();
-	return interactiveTools((name) => disabled.has(name));
+	return new Map([...interactiveTools((name) => disabled.has(name)), ...HOST_INTERACTIVE_TOOLS]);
+}
+
+export function isInteractiveToolEnabled(toolName: string): boolean {
+	return enabledInteractiveTools().has(toolName);
 }
 
 function* userTextsOf(entries: readonly SessionEntry[]): Generator<string> {
@@ -602,6 +654,19 @@ function entryTitle(entry: Entry): string {
 	return displayedSessionTitle(entry.session.sessionName);
 }
 
+function wirePeerOf(workspaceId: string, link: PeerLinkRecord | undefined): { peerOf?: PeerLink } {
+	if (!link) return {};
+	const rights = peerRightsNow(workspaceId, link) ?? peerCeiling(link.profile, LOCKED_CEILING);
+	return { peerOf: wirePeerLink(link, rights) };
+}
+
+function entryPeerOf(entry: Entry): { peerOf?: PeerLink } {
+	if (!entry.peer) return {};
+	return {
+		peerOf: wirePeerLink(entry.peer, entry.peerRights ?? peerRightsOf(entry, entry.peer)),
+	};
+}
+
 function publishEntryState(entry: Entry): void {
 	if (sessions.get(entry.session.sessionId) !== entry) return;
 	const projectId = resolveProjectId(entry.workspaceId);
@@ -609,7 +674,8 @@ function publishEntryState(entry: Entry): void {
 	const state = stateFromEntry(entry);
 	const title = entryTitle(entry);
 	const firstPrompt = entryFirstPrompt(entry);
-	const serialized = JSON.stringify({ state, title, ...firstPrompt });
+	const peerOf = entryPeerOf(entry);
+	const serialized = JSON.stringify({ state, title, ...firstPrompt, ...peerOf });
 	if (entry.lastPublishedState === serialized) return;
 	entry.lastPublishedState = serialized;
 	publishState({
@@ -619,7 +685,9 @@ function publishEntryState(entry: Entry): void {
 		state,
 		title,
 		...firstPrompt,
+		...peerOf,
 	});
+	if (entry.peer) publishSessionResourcesChanged(entry.workspaceId, entry.peer.spawnerSessionId);
 }
 
 const scheduledStatePublishes = new Set<Entry>();
@@ -651,17 +719,21 @@ function diskStateRecord(
 		state: stateFromDisk(sessionId, snapshot, legacy),
 		title: snapshot.title,
 		...(snapshot.firstPrompt ? { firstPrompt: snapshot.firstPrompt } : {}),
+		...wirePeerOf(workspace.id, snapshot.peer),
 	};
 }
 
 function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	const branch = manager.getBranch();
 	const last = branch.at(-1);
+	const entries = manager.getEntries();
+	const peer = readPeerLink(entries);
 	return {
 		entries: diskStateEntries(branch),
 		title: displayedSessionTitle(manager.getSessionName()),
-		...firstPromptOf(manager.getEntries()),
+		...firstPromptOf(entries),
 		lastActivityAt: last ? Date.parse(last.timestamp) || 0 : 0,
+		...(peer ? { peer } : {}),
 	};
 }
 
@@ -734,6 +806,7 @@ function stateRecordForEntry(entry: Entry): SessionStateRecord {
 		state: stateFromEntry(entry),
 		title: entryTitle(entry),
 		...entryFirstPrompt(entry),
+		...entryPeerOf(entry),
 	};
 }
 
@@ -929,7 +1002,7 @@ export function setSubagentEnabledResolver(resolver: ((name: string) => boolean)
 	subagentEnabledResolver = resolver ?? enabledByDefault;
 }
 
-function subagentEnabled(name: string): boolean {
+export function subagentEnabled(name: string): boolean {
 	try {
 		return subagentEnabledResolver(name);
 	} catch {
@@ -937,7 +1010,7 @@ function subagentEnabled(name: string): boolean {
 	}
 }
 
-function subagentsEnabled(workspaceId: string): boolean {
+export function subagentsEnabled(workspaceId: string): boolean {
 	try {
 		return subagentsEnabledResolver(workspaceId);
 	} catch {
@@ -945,27 +1018,82 @@ function subagentsEnabled(workspaceId: string): boolean {
 	}
 }
 
+const PARENT_SUBAGENT_TOOLS = [...SUBAGENT_TOOLS, ANSWER_SUBAGENT_TOOL];
+
 function isSubagentTool(name: string): boolean {
-	return RECURSION_GUARD_TOOLS.some((toolName) => toolName === name);
+	return PARENT_SUBAGENT_TOOLS.some((toolName) => toolName === name);
 }
 
 function applySubagentTools(entry: Entry): void {
 	const withoutSubagents = entry.session
 		.getActiveToolNames()
-		.filter((name) => !isSubagentTool(name));
+		.filter(
+			(name) =>
+				!isSubagentTool(name) && name !== APPLY_CHANGES_TOOL && name !== DELEGATE_PARALLEL_TOOL,
+		);
+	const enabled = subagentsEnabled(entry.workspaceId);
+	const offered = (name: string) => entry.session.getToolDefinition(name) !== undefined;
+	const applies = enabled && isolatedAgentApply(entry.workspaceId) && offered(APPLY_CHANGES_TOOL);
+	const parallel =
+		enabled &&
+		offered(DELEGATE_PARALLEL_TOOL) &&
+		parallelAvailable(subagentCeilingFor(entry.workspaceId));
 	entry.session.setActiveToolsByName(
-		subagentsEnabled(entry.workspaceId)
-			? [...withoutSubagents, ...RECURSION_GUARD_TOOLS]
+		enabled
+			? [
+					...withoutSubagents,
+					...PARENT_SUBAGENT_TOOLS,
+					...(applies ? [APPLY_CHANGES_TOOL] : []),
+					...(parallel ? [DELEGATE_PARALLEL_TOOL] : []),
+				]
 			: withoutSubagents,
 	);
 	entry.subagentToolsRefreshPending = false;
+	applyPeerTools(entry);
+}
+
+function effectivePeerProfile(workspaceId: string, link: PeerLinkRecord): NodeProfile {
+	return peerCeiling(link.profile, subagentCeilingFor(workspaceId));
+}
+
+function peerAllows(rights: NodeProfile | undefined, toolName: string): boolean {
+	return (
+		rights !== undefined &&
+		peerAllowsTool(toolName, rights, new Set(enabledInteractiveTools().keys()), [SKILL_SEARCH_TOOL])
+	);
+}
+
+function peerRightsNow(workspaceId: string, link: PeerLinkRecord): NodeProfile | undefined {
+	try {
+		return effectivePeerProfile(workspaceId, link);
+	} catch {
+		return undefined;
+	}
+}
+
+function peerRightsOf(entry: Entry, link: PeerLinkRecord): NodeProfile {
+	entry.peerRights =
+		peerRightsNow(entry.workspaceId, link) ?? peerCeiling(link.profile, LOCKED_CEILING);
+	return entry.peerRights;
+}
+
+/** A peer chat's tools never exceed its rights; every tool-activation path ends here. */
+function applyPeerTools(entry: Entry): void {
+	const link = entry.peer;
+	if (!link) return;
+	const rights = peerRightsOf(entry, link);
+	const active = entry.session.getActiveToolNames();
+	const kept = active.filter((name) => peerAllows(rights, name));
+	if (kept.length !== active.length) entry.session.setActiveToolsByName(kept);
 }
 
 export function refreshSubagentTools(workspaceId?: string): void {
 	for (const entry of sessions.values()) {
 		if (workspaceId !== undefined && entry.workspaceId !== workspaceId) continue;
+		if (entry.peer) peerRightsOf(entry, entry.peer);
 		if (entry.session.isStreaming) entry.subagentToolsRefreshPending = true;
 		else applySubagentTools(entry);
+		if (entry.peer) scheduleEntryStatePublish(entry);
 	}
 }
 
@@ -998,6 +1126,7 @@ function applyReviewTool(entry: Entry): void {
 			: withoutReview,
 	);
 	entry.reviewToolRefreshPending = false;
+	applyPeerTools(entry);
 }
 
 export function refreshAgentReviewTool(workspaceId?: string): void {
@@ -1013,6 +1142,7 @@ function applySpecTools(entry: Entry): void {
 	const active = entry.session.getActiveToolNames();
 	const kept = active.filter((name) => !name.startsWith(SPEC_TOOL_PREFIX));
 	if (kept.length !== active.length) entry.session.setActiveToolsByName(kept);
+	applyPeerTools(entry);
 }
 
 function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
@@ -1037,6 +1167,7 @@ function applyExtensionTools(entry: Entry, { allowReload = true } = {}): void {
 	if (kept.length !== active.length || restored.length > 0) {
 		session.setActiveToolsByName([...kept, ...restored]);
 	}
+	applyPeerTools(entry);
 	if (!allowReload || entry.reloadRunning) return;
 	if (
 		enabledExtensionMissing(session, disabled) ||
@@ -1069,6 +1200,7 @@ function activateRegistryTools(entry: Entry): void {
 		})
 		.map((tool) => tool.name);
 	if (inactive.length > 0) session.setActiveToolsByName([...active, ...inactive]);
+	applyPeerTools(entry);
 }
 
 function enabledExtensionMissing(session: AgentSession, disabled: ReadonlySet<string>): boolean {
@@ -1177,6 +1309,10 @@ function transcriptMessages(session: AgentSession): TranscriptMessage[] {
 	const liveCut = live.findLastIndex((message) => message.role === "compactionSummary");
 	if (liveCut < 0) return display;
 	return [...display.slice(0, cut), ...live.slice(liveCut)];
+}
+
+export function sessionTranscriptMessages(sessionId: string): TranscriptMessage[] {
+	return transcriptMessages(mustGetEntry(sessionId).session);
 }
 
 export async function reloadSessionResources(sessionId: string): Promise<void> {
@@ -1377,6 +1513,8 @@ export interface CreateSessionInput {
 	thinkingLevel?: ThinkingLevel;
 	/** True: an unresolvable `model` falls back to the default instead of throwing. */
 	modelOptional?: boolean;
+	peer?: PeerLinkRecord;
+	title?: string;
 }
 
 export interface CreateSessionResult {
@@ -1456,6 +1594,7 @@ async function prepareSessionEntry(
 		resourcesClosing: false,
 		unsubscribeCommands: () => {},
 		commandHistory: { finish: () => {} },
+		commandPorts: { finish: () => {} },
 		session,
 		generation,
 		unsubscribe: () => {},
@@ -1491,13 +1630,22 @@ async function prepareSessionEntry(
 		mcpHost,
 		extraUsageWarned: false,
 		unavailableModel: undefined,
+		peer: readPeerLink(session.sessionManager.getEntries()),
+		peerRights: undefined,
+		peerRun: undefined,
+		peerBudgetStopped: false,
 	};
+	notePeer(workspaceId, sessionId, entry.peer);
 	entry.commandHistory = archiveCommandHistory(
 		workspaceId,
 		sessionId,
 		commands,
 		() => entry.resourcesClosing,
 	);
+	entry.commandPorts = trackCommandPorts(workspaceId, sessionId, commands, () => {
+		if (canUseSessionResources(sessionId, workspaceId))
+			publishSessionResourcesChanged(workspaceId, sessionId);
+	});
 	session.bindExtensionSend = (send) => bindStagedForward(entry, send);
 	session.claimExtensionInput = (resume) => {
 		const scope = preparingInput.getStore();
@@ -1522,6 +1670,7 @@ async function prepareSessionEntry(
 		});
 	};
 	session.onCustomMessageStart = (started) => {
+		if (started.customType === PEER_TASK_CUSTOM_TYPE) armPeerRun(entry);
 		entry.queuedExtensions = entry.queuedExtensions.filter((item) => item.message !== started);
 		const delivered = entry.hostMessages.find((message) =>
 			message.queued ? message.queued === started : message.details === started.details,
@@ -1542,7 +1691,12 @@ async function prepareSessionEntry(
 			entry.toolResponseWaiters.persistTurn(event.toolResults);
 			entry.commands.flushCompletions({ atTurnEnd: true });
 			entry.subagents.flushCompletions({ atTurnEnd: true });
+			entry.peerRun?.turnEnd(
+				event.message.role === "assistant" &&
+					event.message.content.some((block) => block.type === "toolCall"),
+			);
 		}
+		if (event.type === "turn_start") entry.peerRun?.turnStart();
 		if (event.type === "compaction_start") entry.piCompactionInProgress = true;
 		if (event.type === "compaction_end") {
 			entry.piCompactionInProgress = false;
@@ -1555,6 +1709,7 @@ async function prepareSessionEntry(
 		if (event.type === "agent_start") {
 			entry.activeRunIdle = entry.session.waitForIdle();
 			entry.lastSettlement = null;
+			entry.peerBudgetStopped = false;
 			releasePreflights(entry);
 		}
 		if (event.type === "agent_end") {
@@ -1575,6 +1730,8 @@ async function prepareSessionEntry(
 			baseEvent.type === "queue_update" ? { ...baseEvent, ...queueStateOf(entry) } : baseEvent;
 		if (event.type === "agent_settled") {
 			entry.activeRunIdle = null;
+			entry.peerRun?.disarm();
+			entry.peerRun = undefined;
 			scheduleSettlementInputs(entry);
 			entry.lastSettlement = terminal;
 			try {
@@ -1633,6 +1790,48 @@ async function prepareSessionEntry(
 			model: session.model ? sessionWireModel(session.model, generation) : null,
 			thinkingLevel: session.thinkingLevel,
 		},
+	};
+}
+
+const PEER_BUDGET_NOTICE = "thinkrail/peer-budget";
+const LOCKED_CEILING = {
+	access: "read-only",
+	depth: 0,
+	backgroundCommands: false,
+	ask: "none",
+} as const;
+
+function armPeerRun(entry: Entry): void {
+	const budget = entry.peer?.profile.budget;
+	if (!budget || entry.peerRun || (budget.turns === undefined && budget.minutes === undefined))
+		return;
+	const steer = async (text: string) => {
+		await entry.session
+			.sendCustomMessage(
+				{ customType: PEER_BUDGET_NOTICE, content: text, display: false, details: undefined },
+				{ deliverAs: "steer" },
+			)
+			.catch(() => {});
+	};
+	const stop = async () => {
+		if (entry.peerBudgetStopped || !hasActiveRun(entry)) return;
+		entry.peerBudgetStopped = true;
+		await abortEntry(entry, false).catch(() => {});
+	};
+	const turns =
+		budget.turns === undefined
+			? undefined
+			: peerTurnBudget(
+					budget.turns,
+					(text) => void steer(text),
+					() => void stop(),
+				);
+	const disarmTime =
+		budget.minutes === undefined ? undefined : armTimeLimit({ steer, abort: stop }, budget.minutes);
+	entry.peerRun = {
+		turnEnd: (continues) => turns?.turnEnd(continues),
+		turnStart: () => turns?.turnStart(),
+		disarm: () => disarmTime?.(),
 	};
 }
 
@@ -1725,10 +1924,13 @@ export async function createSession(input: CreateSessionInput): Promise<CreateSe
 			if (!input.modelOptional) throw err;
 		}
 	}
+	const sessionManager = sessionManagerFactory(input.cwd);
+	if (input.peer) sessionManager.appendCustomEntry(PEER_LINK_ENTRY, input.peer);
+	if (input.title) sessionManager.appendSessionInfo(input.title);
 	return createParentSession(
 		{
 			cwd: input.cwd,
-			sessionManager: sessionManagerFactory(input.cwd),
+			sessionManager,
 			settingsManager,
 			...(model ? { model } : {}),
 			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
@@ -1799,12 +2001,30 @@ async function createParentSessionInternal(
 		!toolResponseWaiters.hasRecoverableCall() &&
 		!sessions.get(sessionId)?.reloadRunning;
 	let session: AgentSession | undefined;
+	const peerLink = readPeerLink(sessionManager.getEntries());
 	const subagents = subagentsFor(
 		workspaceId,
 		() => subagentsEnabled(workspaceId),
 		() => sessions.get(sessionId)?.subagents === subagents && canDeliverCompletion(),
 		subagentEnabled,
+		breakdownApprover(toolResponseWaiters),
+		peerLink
+			? {
+					spawnerSessionId: peerLink.spawnerSessionId,
+					roleName: peerLink.roleName,
+					profile: peerLink.profile,
+				}
+			: undefined,
 	);
+	const peerGuards = peerLink
+		? [
+				createProfileBashGuard(
+					() =>
+						peerRightsNow(workspaceId, peerLink) ?? peerCeiling(peerLink.profile, LOCKED_CEILING),
+				),
+				peerToolGuard((_, toolName) => peerAllows(peerRightsNow(workspaceId, peerLink), toolName)),
+			]
+		: [];
 	const commands = createBackgroundCommands({
 		sessionId,
 		getContext: () => {
@@ -1840,6 +2060,7 @@ async function createParentSessionInternal(
 					...mcpHost.extensions,
 					extraUsageModelSelectExtension(sessionId),
 					withoutSpecRule(workspaceId),
+					...peerGuards,
 				],
 				{ ...toolResponseSessionServices(toolResponseWaiters), workspaceFiles },
 			),
@@ -1898,7 +2119,7 @@ export async function withSessionResources<T>(
 	workspaceId: string,
 	sessionId: string,
 	cwd: string,
-	operation: (commands: BackgroundCommands) => T | Promise<T>,
+	operation: (commands: BackgroundCommands, subagents: Subagents) => T | Promise<T>,
 ): Promise<T> {
 	if (!sessions.has(sessionId) && !hasDeletionTombstone(sessionId)) {
 		try {
@@ -1914,7 +2135,7 @@ export async function withSessionResources<T>(
 		entry.session.sessionManager.getCwd() !== cwd
 	)
 		throw new CodedError("RESOURCE_UNAVAILABLE", "Session resources unavailable");
-	return operation(entry.commands);
+	return operation(entry.commands, entry.subagents);
 }
 
 function summaryOf(sessionId: string, entry: Entry): SessionSummary {
@@ -1937,6 +2158,7 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 		state,
 		...(entry.lastSettlement !== undefined ? { lastSettlement: entry.lastSettlement } : {}),
 		...(state.queuedCount > 0 ? { queue: queueStateOf(entry) } : {}),
+		...entryPeerOf(entry),
 	};
 }
 
@@ -2063,6 +2285,7 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 		)
 		.map((info) => {
 			const snapshot = readDiskSnapshot(info.path);
+			notePeer(workspaceId, info.id, snapshot.peer);
 			return {
 				sessionId: info.id,
 				workspaceId,
@@ -2075,8 +2298,10 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 				updatedAt: info.modified.getTime(),
 				live: false,
 				state: stateFromDisk(info.id, snapshot),
+				...wirePeerOf(workspaceId, snapshot.peer),
 			};
 		});
+	markPeersIndexed(workspaceId);
 	return [...live, ...disk];
 }
 
@@ -2138,6 +2363,7 @@ async function collectSessionStateSources(
 				state: stateFromEntry(entry),
 				title: entryTitle(entry),
 				...entryFirstPrompt(entry),
+				...entryPeerOf(entry),
 			},
 			lastActivityAt: () => {
 				const last = entry.session.sessionManager.getBranch().at(-1);
@@ -3240,6 +3466,30 @@ export async function sendHostMessageToSession(
 	}
 }
 
+/** Refuses as `appendHostNoticeToSession` would: a caller checks this before work its notice records. */
+export function assertHostNoticeReady(sessionId: string): void {
+	const entry = mustGetEntry(sessionId);
+	if (entry.reloadRunning)
+		throw new Error("The chat is reloading its resources — try again in a moment.");
+	if (entry.toolResponseWaiters.hasRecoverableCall())
+		throw new Error("Answer the chat's open question first, then try again.");
+}
+
+/** A host-authored custom message the agent reads at its next step; it never starts a turn and waits for a running turn to end. */
+export async function appendHostNoticeToSession(
+	sessionId: string,
+	customType: string,
+	content: string,
+	details: unknown,
+): Promise<void> {
+	assertHostNoticeReady(sessionId);
+	const entry = mustGetEntry(sessionId);
+	await entry.session.sendCustomMessage(
+		{ customType, content, display: true, details },
+		{ triggerTurn: false },
+	);
+}
+
 /** `true` while a message `sendHostMessageToSession` sent with these `details` has not reached the agent yet. */
 export function isHostMessagePending(sessionId: string, details: unknown): boolean {
 	return (
@@ -4038,7 +4288,10 @@ function closeSessionResources(entry: Entry, timeoutMs?: number): Promise<void> 
 	entry.subagents.dispose();
 	const closing = entry.commands
 		.dispose(timeoutMs === undefined ? undefined : { timeoutMs })
-		.finally(() => entry.commandHistory.finish());
+		.finally(() => {
+			entry.commandHistory.finish();
+			entry.commandPorts.finish();
+		});
 	const children = disposeSessionChildren(entry.workspaceId, entry.session.sessionId);
 	const shutdown = emitSessionShutdown(entry, timeoutMs);
 	entry.resourceCascade = trackCascade(
@@ -4211,6 +4464,7 @@ export async function closeWorkspaceSessions<T>(
 export function removeWorkspaceSessions(workspaceId: string, cwd?: string): Promise<void> {
 	return closeWorkspaceSessions(workspaceId, async () => {
 		removeWorkspaceDelegation(workspaceId);
+		forgetWorkspacePeers(workspaceId);
 		removeWorkspaceResourceHistory(workspaceId);
 		if (cwd) await purgeDiskSessions(cwd);
 	});
@@ -4233,6 +4487,154 @@ async function purgeDiskSessions(cwd: string): Promise<void> {
 			log.warn(`session state metadata was not pruned for ${info.id}`, error);
 		}
 	}
+}
+
+export interface PeerChat {
+	workspaceId: string;
+	link: PeerLinkRecord;
+	peerOf: PeerLink;
+	title: string;
+	state: SessionState;
+}
+
+export function livePeerChat(sessionId: string): PeerChat | undefined {
+	const entry = sessions.get(sessionId);
+	if (!entry?.peer || hasDeletionTombstone(sessionId)) return undefined;
+	const { peerOf } = entryPeerOf(entry);
+	if (!peerOf) return undefined;
+	return {
+		workspaceId: entry.workspaceId,
+		link: entry.peer,
+		peerOf,
+		title: entryTitle(entry),
+		state: stateFromEntry(entry),
+	};
+}
+
+export function peerRunOutcome(
+	sessionId: string,
+): { outcome: PeerOutcome; text: string } | undefined {
+	const entry = sessions.get(sessionId);
+	if (!entry?.peer) return undefined;
+	const outcome = peerOutcome(entry.lastSettlement, entry.peerBudgetStopped);
+	const text =
+		outcome === "failed"
+			? (entry.lastSettlement?.errorMessage ?? "")
+			: (finalAssistantText(entry.session.messages) ?? "");
+	return { outcome, text };
+}
+
+export function peerLastText(sessionId: string): string | undefined {
+	const entry = sessions.get(sessionId);
+	return entry ? (finalAssistantText(entry.session.messages) ?? undefined) : undefined;
+}
+
+async function attachedPeer(workspaceId: string, cwd: string, sessionId: string): Promise<Entry> {
+	if (!sessions.has(sessionId) && !hasDeletionTombstone(sessionId)) {
+		try {
+			await ensureSessionAttached(sessionId, workspaceId, cwd);
+		} catch {
+			throw new CodedError("RESOURCE_UNAVAILABLE", "Peer chat unavailable");
+		}
+	}
+	const entry = sessions.get(sessionId);
+	if (!entry?.peer || !canUseSessionResources(sessionId, workspaceId))
+		throw new CodedError("RESOURCE_UNAVAILABLE", "Peer chat unavailable");
+	return entry;
+}
+
+function appendPeerLink(entry: Entry, next: PeerLinkRecord): void {
+	entry.session.sessionManager.appendCustomEntry(PEER_LINK_ENTRY, next);
+	entry.peer = next;
+	notePeer(entry.workspaceId, entry.session.sessionId, next);
+	publishEntryState(entry);
+}
+
+export async function setPeerNotify(
+	workspaceId: string,
+	cwd: string,
+	sessionId: string,
+	notify: PeerNotify,
+): Promise<PeerLink> {
+	const entry = await attachedPeer(workspaceId, cwd, sessionId);
+	const link = entry.peer;
+	if (!link) throw new CodedError("RESOURCE_UNAVAILABLE", "Peer chat unavailable");
+	if (link.orphaned)
+		throw new CodedError(
+			"PEER_ORPHANED",
+			"The chat that started this peer was deleted; it reports to no one.",
+		);
+	if (link.notify !== notify) appendPeerLink(entry, { ...link, notify });
+	const { peerOf } = entryPeerOf(entry);
+	if (!peerOf) throw new CodedError("RESOURCE_UNAVAILABLE", "Peer chat unavailable");
+	return peerOf;
+}
+
+async function orphanPeersOf(
+	workspaceId: string,
+	cwd: string,
+	spawnerSessionId: string,
+): Promise<void> {
+	const peers = indexedPeersOf(workspaceId, spawnerSessionId);
+	if (peers.length === 0) return;
+	const infos = await listSessionInfosStrict(cwd).catch(() => []);
+	for (const { sessionId: peerSessionId } of peers) {
+		const live = sessions.get(peerSessionId);
+		if (live?.peer) {
+			if (!live.peer.orphaned)
+				appendPeerLink(live, { ...live.peer, notify: "off", orphaned: true });
+			continue;
+		}
+		const path = infos.find((info) => info.id === peerSessionId && info.cwd === cwd)?.path;
+		if (!path) continue;
+		await serializeSessionFileOperation(peerSessionId, async () => {
+			if (sessions.has(peerSessionId)) return;
+			const manager = SessionManager.open(path);
+			const link = readPeerLink(manager.getEntries());
+			if (!link || link.orphaned) return;
+			const orphaned = { ...link, notify: "off" as const, orphaned: true as const };
+			manager.appendCustomEntry(PEER_LINK_ENTRY, orphaned);
+			notePeer(workspaceId, peerSessionId, orphaned);
+			diskSessionCache.forget(path);
+		});
+	}
+}
+
+export async function peerSummaries(
+	workspaceId: string,
+	cwd: string,
+	spawnerSessionId: string,
+): Promise<PeerResourceSummary[]> {
+	if (!peersIndexed(workspaceId)) {
+		try {
+			await listSessionsInternal(workspaceId, cwd);
+		} catch (error) {
+			log.warn(`peer chats of ${spawnerSessionId} were not indexed`, error);
+		}
+	}
+	const titles = new Map<string, string>();
+	const rows: PeerResourceSummary[] = [];
+	for (const { sessionId: peerSessionId, roleName, notify } of indexedPeersOf(
+		workspaceId,
+		spawnerSessionId,
+	)) {
+		if (isSessionDeleted(peerSessionId, workspaceId)) continue;
+		const entry = sessions.get(peerSessionId);
+		if (entry && !entry.peer) continue;
+		if (!entry && titles.size === 0)
+			for (const info of await SessionManager.list(cwd).catch(() => []))
+				titles.set(info.id, displayedSessionTitle(info.name));
+		const report = lastPeerReport(peerSessionId);
+		rows.push({
+			sessionId: peerSessionId,
+			roleName,
+			title: entry ? entryTitle(entry) : (titles.get(peerSessionId) ?? ""),
+			state: peerStateOf(entry ? stateFromEntry(entry) : undefined),
+			notify,
+			...(report ? { lastReport: report } : {}),
+		});
+	}
+	return rows;
 }
 
 export function deleteSession(sessionId: string, workspaceId: string, cwd: string): Promise<void> {
@@ -4311,4 +4713,8 @@ async function runDeleteTransaction(
 		log.warn(`session state metadata was not pruned for ${sessionId}`, error);
 	}
 	publishDeleted({ workspaceId, sessionId });
+	forgetPeer(workspaceId, sessionId);
+	await orphanPeersOf(workspaceId, cwd, sessionId).catch((error) =>
+		log.warn(`peers of ${sessionId} were not marked orphaned`, error),
+	);
 }

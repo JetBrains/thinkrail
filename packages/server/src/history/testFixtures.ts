@@ -47,7 +47,9 @@ export type FixtureMessage =
 			timestamp: number;
 	  }
 	/** A `model_change` entry. */
-	| { role: "modelChange"; provider: string; modelId: string; timestamp: number };
+	| { role: "modelChange"; provider: string; modelId: string; timestamp: number }
+	/** A `custom` entry: extension data outside the conversation, such as a peer chat's link. */
+	| { role: "customEntry"; customType: string; data: unknown; timestamp: number };
 
 export function writeFixtureSession(
 	dir: string,
@@ -126,6 +128,13 @@ export function writeFixtureSession(
 		if (m.role === "modelChange") {
 			lines.push(
 				JSON.stringify({ type: "model_change", ...base, provider: m.provider, modelId: m.modelId }),
+			);
+			parentId = id;
+			return;
+		}
+		if (m.role === "customEntry") {
+			lines.push(
+				JSON.stringify({ type: "custom", ...base, customType: m.customType, data: m.data }),
 			);
 			parentId = id;
 			return;

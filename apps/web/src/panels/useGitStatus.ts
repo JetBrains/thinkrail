@@ -38,7 +38,11 @@ export function useGitStatus(workspaceId: string | null) {
 				if (wsErrorCode(failure) === "UNKNOWN_COMMIT" && workspaceId) {
 					setDiffScope(workspaceId, { kind: "branch" });
 					toast.info(
-						scope.kind === "turn" ? t("changes.panel.turnGone") : t("changes.panel.commitGone"),
+						scope.kind === "turn"
+							? t("changes.panel.turnGone")
+							: scope.kind === "isolated"
+								? t("changes.panel.isolatedGone")
+								: t("changes.panel.commitGone"),
 					);
 					return;
 				}

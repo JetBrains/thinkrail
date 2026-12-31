@@ -1,19 +1,48 @@
 import { describe, expect, test } from "bun:test";
 import {
+	type BackgroundCommandSummary,
+	BEST_OF_CANDIDATES,
+	type BreakdownResponse,
 	DEFAULT_CONFIG,
 	DEFAULT_PROJECTS_FOLDER,
+	DELEGATE_PARALLEL_TOOL,
+	type GitDiffScope,
+	isPeerNotify,
 	isProjectsFolder,
+	isReviewOverrideAction,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
+	isSubagentName,
+	isUnappliedIsolated,
 	isWorktreeDirectory,
+	normalizeIsolatedCopyPaths,
+	PARALLEL_PARTS,
+	type ParallelBreakdown,
+	type PeerResourceSummary,
+	PLAN_DECISIONS,
+	type PlanDecisionDetails,
 	RECENT_MODELS_LIMIT,
+	type ReviewComment,
 	type ReviewFixDetails,
+	readSubagentPlan,
+	readSubagentReviewLoop,
 	SEARCH_KINDS,
 	SETTLE_IDLE_DAYS,
+	SUBAGENT_BATCH_LABELS,
+	SUBAGENT_ISOLATED_MAX,
 	SUBAGENT_MAX_CONCURRENT,
+	type SubagentBatch,
+	type SubagentCatalogEntry,
+	type SubagentDefinitionEntry,
+	type SubagentIsolatedSummary,
+	type SubagentPreview,
+	type SubagentQuestionSummary,
+	type SubagentResourceSummary,
 	WORKSPACE_VIEW_ROUTE,
 } from "./domain";
+import { type SessionState, SUBAGENT_QUESTION_INTERACTION_PREFIX } from "./piProtocol";
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	ANALYTICS_CONSENT_PROTOCOL_VERSION,
@@ -60,7 +89,12 @@ import {
 	isCacheWarmingMode,
 	isCustomEndpointId,
 	isModelContextWindow,
+	isPeerReportMessage,
+	isPeerTaskMessage,
+	isPlanDecisionMessage,
 	isSharedModelContextTarget,
+	isSubagentBatchMessage,
+	isSubagentUserRunMessage,
 	isTodoReviewFixMessage,
 	isToolResponsePending,
 	JBCENTRAL_QUOTA_PROTOCOL_VERSION,
@@ -77,7 +111,13 @@ import {
 	normalizeSessionTitle,
 	ONBOARDING_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
+	opensChatRound,
+	PEER_CHATS_PROTOCOL_VERSION,
+	PEER_REPORT_CUSTOM_TYPE,
+	PEER_TASK_CUSTOM_TYPE,
 	PI_PACKAGES_PROTOCOL_VERSION,
+	PLAN_DECISION_CUSTOM_TYPE,
+	PLAN_DECISION_PROTOCOL_VERSION,
 	PLAN_REVIEW_SUBAGENT_PROTOCOL_VERSION,
 	PLAN_SUMMARY_GENERATION_PROTOCOL_VERSION,
 	PR_COMPARE_BODY_PROTOCOL_VERSION,
@@ -89,6 +129,7 @@ import {
 	PROTOCOL_VERSION,
 	PROVIDER_WARNINGS_PROTOCOL_VERSION,
 	PULL_REQUEST_REVIEW_PROTOCOL_VERSION,
+	planDecisionKey,
 	QUESTION_PANEL_PROTOCOL_VERSION,
 	REF_RESOURCE_PREVIEW_PROTOCOL_VERSION,
 	REPEAT_HINT_PROTOCOL_VERSION,
@@ -97,6 +138,7 @@ import {
 	RESOURCES_TOOL_PROTOCOL_VERSION,
 	REVIEW_ACTIONS_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_LOOP_PROTOCOL_VERSION,
 	REVIEW_RICH_ANCHORS_PROTOCOL_VERSION,
 	readToolResponseMessage,
 	SEARCH_PROTOCOL_VERSION,
@@ -107,9 +149,21 @@ import {
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
 	SPEC_SECTIONS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
+	SUBAGENT_BATCH_CUSTOM_TYPE,
+	SUBAGENT_BATCH_PROTOCOL_VERSION,
+	SUBAGENT_CAPABILITIES_PROTOCOL_VERSION,
 	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_CONCURRENCY_PROTOCOL_VERSION,
+	SUBAGENT_EDITOR_PROTOCOL_VERSION,
+	SUBAGENT_ISOLATED_PROTOCOL_VERSION,
+	SUBAGENT_NESTING_PROTOCOL_VERSION,
+	SUBAGENT_PARALLEL_PROTOCOL_VERSION,
+	SUBAGENT_PRESETS_PROTOCOL_VERSION,
+	SUBAGENT_QUESTION_CUSTOM_TYPE,
+	SUBAGENT_QUESTIONS_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+	SUBAGENT_USER_RUN_CUSTOM_TYPE,
+	SUBAGENT_USER_RUN_PROTOCOL_VERSION,
 	SURVEY_TRANSLATIONS_PROTOCOL_VERSION,
 	TERMINAL_FONT_SIZE_PROTOCOL_VERSION,
 	TERMINAL_LINKS_PROTOCOL_VERSION,
@@ -132,6 +186,7 @@ import {
 	type WsErrorCode,
 	type WsErrorDetailFor,
 	type WsErrorReasons,
+	type WsMethodMap,
 	type WsResponse,
 } from "./wsProtocol";
 
@@ -1008,4 +1063,606 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("subagent capabilities and the workspace ceiling are pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
+	expect(SUBAGENT_CAPABILITIES_PROTOCOL_VERSION).toBe(149);
+	expect(WS_METHODS.workspaceSetSubagentCeiling).toBe("workspace.setSubagentCeiling");
+});
+
+test("subagent nesting fields on Chat Resources summaries are pinned to v150", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(150);
+	expect(SUBAGENT_NESTING_PROTOCOL_VERSION).toBe(150);
+	const nested: SubagentResourceSummary = {
+		childSessionId: "grandchild",
+		parentSessionId: "chat",
+		task: "Dig.",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		spawnedBy: "child",
+		depth: 2,
+	};
+	const command: BackgroundCommandSummary = {
+		id: "cmd",
+		sessionId: "chat",
+		ownerSessionId: "child",
+		name: "dev",
+		command: "bun dev",
+		status: "running",
+		startedAt: 1,
+	};
+	expect(nested.parentSessionId).toBe("chat");
+	expect(command.sessionId).toBe("chat");
+});
+
+test("subagent presets are pinned to v151: verify, model tiers, check commands and catalog policy", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(151);
+	expect(SUBAGENT_PRESETS_PROTOCOL_VERSION).toBe(151);
+	expect(WS_METHODS.projectSetCheckCommands).toBe("project.setCheckCommands");
+	const advisor: SubagentCatalogEntry = {
+		name: "advisor",
+		description: "Second opinion.",
+		source: "builtin",
+		relation: "fork",
+		access: "read-only",
+		modelTier: "strongest",
+		modelVendor: "other",
+		maxPerRequest: 3,
+	};
+	const reviewer: SubagentCatalogEntry = {
+		...advisor,
+		name: "reviewer",
+		relation: "worker",
+		relations: ["worker"],
+		access: "verify",
+	};
+	const planner: SubagentCatalogEntry = { ...advisor, name: "planner", relation: "auto" };
+	expect([advisor, reviewer, planner].map((entry) => entry.relation)).toEqual([
+		"fork",
+		"worker",
+		"auto",
+	]);
+	const params: WsMethodMap["project.setCheckCommands"]["params"] = { id: "p", commands: null };
+	expect(params.commands).toBeNull();
+});
+
+test("a user-started subagent is pinned to v152: start method, launch message and the by-you fields", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(152);
+	expect(SUBAGENT_USER_RUN_PROTOCOL_VERSION).toBe(152);
+	expect(WS_METHODS.subagentStart).toBe("subagent.start");
+	const params: WsMethodMap["subagent.start"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		agent: "reviewer",
+		task: "Review the diff",
+	};
+	const result: WsMethodMap["subagent.start"]["result"] = { childSessionId: "c" };
+	expect([params.agent, result.childSessionId]).toEqual(["reviewer", "c"]);
+	const codes: WsErrorCode[] = ["SUBAGENT_REFUSED", "SUBAGENT_NOT_READY"];
+	expect(codes).toHaveLength(2);
+	const launch = {
+		role: "custom",
+		customType: SUBAGENT_USER_RUN_CUSTOM_TYPE,
+		content: "The user started reviewer.",
+		display: true,
+		details: { childSessionId: "c", roleName: "reviewer", task: "Review the diff" },
+		timestamp: 1,
+	};
+	expect(isSubagentUserRunMessage(launch)).toBe(true);
+	expect(isSubagentUserRunMessage({ ...launch, details: { childSessionId: "c" } })).toBe(false);
+	expect(opensChatRound(launch)).toBe(false);
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "Review the diff",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		startedBy: "user",
+	};
+	const userOnly: SubagentCatalogEntry = {
+		name: "auditor",
+		description: "Only the user starts it.",
+		source: "personal",
+		modelInvocable: false,
+	};
+	expect([summary.startedBy, userOnly.modelInvocable]).toEqual(["user", false]);
+});
+
+test("plan decisions are pinned to v153: the decide method, the decision message and the plan in a completion", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(153);
+	expect(PLAN_DECISION_PROTOCOL_VERSION).toBe(153);
+	expect(WS_METHODS.subagentDecidePlan).toBe("subagent.decidePlan");
+	const params: WsMethodMap["subagent.decidePlan"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		childSessionId: "planner",
+		planPath: "/repo/.thinkrail/context/plans/planner.md",
+		decision: "worker",
+		model: "anthropic/claude-sonnet-4-5",
+	};
+	const details: PlanDecisionDetails = {
+		childSessionId: "planner",
+		planPath: params.planPath,
+		writtenAt: 1,
+		decision: "worker",
+		workerSessionId: "worker",
+	};
+	const codes: WsErrorCode[] = ["PLAN_DECIDED", "PLAN_NOT_FOUND"];
+	expect(codes).toHaveLength(2);
+	const message = {
+		role: "custom",
+		customType: PLAN_DECISION_CUSTOM_TYPE,
+		content: "Handed to a worker.",
+		display: true,
+		details,
+		timestamp: 2,
+	};
+	expect(isPlanDecisionMessage(message)).toBe(true);
+	expect(isPlanDecisionMessage({ ...message, details: { ...details, decision: "later" } })).toBe(
+		false,
+	);
+	expect(opensChatRound(message)).toBe(false);
+	expect(opensChatRound({ ...message, details: { ...details, decision: "here" } })).toBe(true);
+	expect(readSubagentPlan({ plan: { path: params.planPath, writtenAt: 1 } })).toEqual({
+		path: params.planPath,
+		writtenAt: 1,
+	});
+	expect(readSubagentPlan({ plan: { path: params.planPath } })).toBeUndefined();
+	expect(readSubagentPlan({})).toBeUndefined();
+	expect(planDecisionKey("/p.md", 1)).not.toBe(planDecisionKey("/p.md", 2));
+	const worker: SubagentCatalogEntry = {
+		name: "worker",
+		description: "Implements.",
+		source: "builtin",
+		maxTurns: 80,
+		maxMinutes: 30,
+	};
+	expect([worker.maxTurns, worker.maxMinutes]).toEqual([80, 30]);
+});
+
+test("review loops are pinned to v154: the override method, loop findings and the loop in a completion", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(154);
+	expect(REVIEW_LOOP_PROTOCOL_VERSION).toBe(154);
+	expect(WS_METHODS.reviewCommentOverride).toBe("review.commentOverride");
+	const params: WsMethodMap["review.commentOverride"]["params"] = {
+		workspaceId: "w",
+		commentId: "rc_1",
+		action: "dismiss",
+		note: "Intended behaviour.",
+	};
+	expect(isReviewOverrideAction(params.action)).toBe(true);
+	expect(isReviewOverrideAction("escalate")).toBe(false);
+	const finding: ReviewComment = {
+		id: "rc_1",
+		reviewId: "rev_1",
+		kind: "review",
+		anchor: null,
+		body: "Blocking: the guard is inverted.",
+		status: "sent",
+		anchorState: "anchored",
+		author: "agent",
+		loop: { id: "loop", round: 2, childSessionId: "reviewer" },
+		triage: { action: "escalate", reason: "Which behaviour is intended?", by: "agent", at: 1 },
+		createdAt: 1,
+	};
+	expect(finding.loop?.round).toBe(2);
+	const override: ReviewFixDetails = { itemId: "", itemTitle: "", comments: [], override: "fix" };
+	expect(override.override).toBe("fix");
+	expect(
+		readSubagentReviewLoop({
+			reviewLoop: { id: "loop", round: 2, rounds: 3, costs: [0.2, "x", 0.1] },
+		}),
+	).toEqual({ id: "loop", round: 2, rounds: 3, costs: [0.2, 0.1] });
+	expect(
+		readSubagentReviewLoop({ reviewLoop: { id: "loop", round: 0, rounds: 3 } }),
+	).toBeUndefined();
+	expect(readSubagentReviewLoop({})).toBeUndefined();
+});
+
+test("subagent questions are pinned to v155: the needs-input arm, the respond method and the run's questions", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(155);
+	expect(SUBAGENT_QUESTIONS_PROTOCOL_VERSION).toBe(155);
+	expect(WS_METHODS.subagentRespond).toBe("subagent.respond");
+	expect(SUBAGENT_QUESTION_CUSTOM_TYPE).toBe("subagent-question");
+	const params: WsMethodMap["subagent.respond"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		questionId: "q_1",
+		response: "Postgres",
+		override: true,
+	};
+	const ack: WsMethodMap["subagent.respond"]["result"] = { ok: true };
+	expect([params.override, ack.ok]).toEqual([true, true]);
+	const code: WsErrorCode = "QUESTION_CLOSED";
+	expect(code).toBe("QUESTION_CLOSED");
+	const state: SessionState = {
+		execution: "idle",
+		runId: null,
+		needsInput: {
+			interactionId: `${SUBAGENT_QUESTION_INTERACTION_PREFIX}q_1`,
+			kind: "subagent-question",
+			childSessionId: "c",
+			questionId: "q_1",
+			path: ["worker", "scout"],
+			question: "Which database?",
+			options: ["Postgres", "SQLite"],
+			toolName: "ask_user_question",
+			args: { questions: [] },
+		},
+		completion: null,
+		completionUnread: false,
+		queuedCount: 0,
+		backgroundWork: true,
+	};
+	expect(state.needsInput?.interactionId.startsWith("subq:")).toBe(true);
+	const question: SubagentQuestionSummary = {
+		questionId: "q_1",
+		question: "Which database?",
+		options: ["Postgres", "SQLite"],
+		path: ["worker", "scout"],
+		route: "user",
+		state: "answered",
+		answeredBy: "user",
+		answer: "Postgres",
+		overridden: true,
+		askedAt: 1,
+		answeredAt: 2,
+	};
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "Pick a database",
+		status: "running",
+		createdAt: "2026-12-18T00:00:00.000Z",
+		questions: [question],
+	};
+	expect(summary.questions?.[0]?.path.join(" › ")).toBe("worker › scout");
+});
+
+test("peer chats are pinned to v156: the link, the notify method, the task and report messages and the Peers rows", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(156);
+	expect(PEER_CHATS_PROTOCOL_VERSION).toBe(156);
+	expect(WS_METHODS.sessionSetPeerNotify).toBe("session.setPeerNotify");
+	const params: WsMethodMap["session.setPeerNotify"]["params"] = {
+		workspaceId: "w",
+		sessionId: "peer",
+		notify: "stuck",
+	};
+	const result: WsMethodMap["session.setPeerNotify"]["result"] = {
+		peerOf: { spawnerSessionId: "s", roleName: "worker", notify: "stuck", access: "edit" },
+	};
+	expect([params.notify, result.peerOf.notify]).toEqual(["stuck", "stuck"]);
+	expect(["auto", "stuck", "off"].every(isPeerNotify)).toBe(true);
+	expect(isPeerNotify("wake")).toBe(false);
+	const code: WsErrorCode = "PEER_ORPHANED";
+	expect(code).toBe("PEER_ORPHANED");
+	expect(
+		isPeerTaskMessage({
+			role: "custom",
+			customType: PEER_TASK_CUSTOM_TYPE,
+			details: { spawnerSessionId: "s", roleName: "worker", task: "Fix it" },
+		}),
+	).toBe(true);
+	expect(
+		isPeerReportMessage({
+			role: "custom",
+			customType: PEER_REPORT_CUSTOM_TYPE,
+			details: { peerSessionId: "p", roleName: "worker", title: "Fix", outcome: "needs-user" },
+		}),
+	).toBe(true);
+	expect(
+		isPeerReportMessage({
+			role: "custom",
+			customType: PEER_REPORT_CUSTOM_TYPE,
+			details: { peerSessionId: "p", roleName: "worker", title: "Fix", outcome: "done" },
+		}),
+	).toBe(false);
+	const row: PeerResourceSummary = {
+		sessionId: "p",
+		roleName: "worker",
+		title: "Fix",
+		state: "needs-you",
+		notify: "auto",
+		lastReport: { outcome: "completed", text: "Done", at: 1 },
+	};
+	expect(row.lastReport?.outcome).toBe("completed");
+});
+
+test("the agent editor is pinned to v157: its methods, errors, entries and preview", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(157);
+	expect(SUBAGENT_EDITOR_PROTOCOL_VERSION).toBe(157);
+	expect([
+		WS_METHODS.subagentList,
+		WS_METHODS.subagentDefinitions,
+		WS_METHODS.subagentGet,
+		WS_METHODS.subagentInspect,
+		WS_METHODS.subagentSave,
+		WS_METHODS.subagentDelete,
+		WS_METHODS.subagentGenerate,
+		WS_METHODS.subagentStarters,
+		WS_METHODS.subagentReveal,
+	]).toEqual([
+		"subagent.list",
+		"subagent.definitions",
+		"subagent.get",
+		"subagent.inspect",
+		"subagent.save",
+		"subagent.delete",
+		"subagent.generate",
+		"subagent.starters",
+		"subagent.reveal",
+	]);
+	const codes: WsErrorCode[] = [
+		"AGENT_EXISTS",
+		"AGENT_CHANGED_ON_DISK",
+		"AGENT_INVALID",
+		"AGENT_PATH_UNSAFE",
+	];
+	expect(codes).toHaveLength(4);
+	const save: WsMethodMap["subagent.save"]["params"] = {
+		workspaceId: "w",
+		scope: "project",
+		draft: { name: "debugger", description: "d", systemPrompt: "p", access: "edit" },
+		path: "/w/.pi/agents/debugger.md",
+		expectedVersion: "abc",
+	};
+	expect(save.draft.access).toBe("edit");
+	const entry: SubagentDefinitionEntry = {
+		name: "scout",
+		description: "d",
+		source: "project",
+		path: "/w/.pi/agents/scout.md",
+		status: "shadowed",
+		shadowedBy: "builtin",
+		problems: [],
+	};
+	const legacy: SubagentCatalogEntry = entry;
+	expect(legacy.name).toBe("scout");
+	const preview: SubagentPreview = {
+		relation: "worker",
+		access: "read-only",
+		ask: "none",
+		spawnDepth: 0,
+		spawnAgents: "all",
+		backgroundCommands: false,
+		lowered: [{ field: "access", from: "edit", to: "read-only" }],
+		model: { kind: "tier", tier: "fast", model: { provider: "anthropic", id: "claude-haiku-4-5" } },
+		peers: true,
+	};
+	expect(preview.lowered[0]?.field).toBe("access");
+	expect(["debugger", "a", "test-runner-2"].every(isSubagentName)).toBe(true);
+	expect(["", "-x", "Upper", "a.md", "x".repeat(65)].some(isSubagentName)).toBe(false);
+});
+
+test("isolated access is pinned to v158: its methods, errors, scope, summary and settings", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(158);
+	expect(SUBAGENT_ISOLATED_PROTOCOL_VERSION).toBe(158);
+	expect([
+		WS_METHODS.subagentApplyChanges,
+		WS_METHODS.subagentDiscardChanges,
+		WS_METHODS.projectSetIsolatedCopyPaths,
+		WS_METHODS.projectSetSetupCommand,
+	]).toEqual([
+		"subagent.applyChanges",
+		"subagent.discardChanges",
+		"project.setIsolatedCopyPaths",
+		"project.setSetupCommand",
+	]);
+	const codes: WsErrorCode[] = [
+		"ISOLATED_UNAVAILABLE",
+		"ISOLATED_TARGET_CHANGED",
+		"ISOLATED_GIT_TOO_OLD",
+		"ISOLATED_SETTLE_FAILED",
+	];
+	expect(codes).toHaveLength(4);
+	const apply: WsMethodMap["subagent.applyChanges"]["params"] = {
+		workspaceId: "w",
+		parentSessionId: "s",
+		childSessionId: "c",
+		mode: "markers",
+	};
+	expect(apply.mode).toBe("markers");
+	const scope: GitDiffScope = {
+		kind: "isolated",
+		childSessionId: "c",
+		baseTree: "a",
+		headTree: "b",
+	};
+	expect(scope.kind).toBe("isolated");
+	const summary: SubagentIsolatedSummary = {
+		state: "conflict",
+		baseTree: "a",
+		headTree: "b",
+		files: 5,
+		added: 120,
+		removed: 30,
+		conflicts: ["src/a.ts", "logo.png"],
+		unmarkable: ["logo.png"],
+	};
+	expect(isUnappliedIsolated(summary)).toBe(true);
+	expect(isUnappliedIsolated({ state: "applied", appliedBy: "agent" })).toBe(false);
+	expect(isUnappliedIsolated(undefined)).toBe(false);
+	expect(PLAN_DECISIONS).toContain("isolated");
+	expect(DEFAULT_CONFIG.subagentIsolatedMax).toBe(SUBAGENT_ISOLATED_MAX.default);
+	expect(DEFAULT_CONFIG.subagentIsolatedAgentApply).toBe(false);
+	expect([0, 33].some(isSubagentIsolatedMax)).toBe(false);
+	expect(normalizeIsolatedCopyPaths([" node_modules/ ", ".env", ".env", ""])).toEqual([
+		"node_modules",
+		".env",
+	]);
+	for (const bad of [["../x"], ["/abs"], ["a\nb"], "x"])
+		expect(normalizeIsolatedCopyPaths(bad)).toBeNull();
+});
+
+test("best-of batches are pinned to v159: methods, channel, errors, plan decision and the result message", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(159);
+	expect(SUBAGENT_BATCH_PROTOCOL_VERSION).toBe(159);
+	expect([
+		WS_METHODS.subagentBatchStartBestOf,
+		WS_METHODS.subagentBatchGet,
+		WS_METHODS.subagentBatchList,
+		WS_METHODS.subagentBatchRunChecks,
+		WS_METHODS.subagentBatchReviewNotes,
+		WS_METHODS.subagentBatchReveal,
+		WS_METHODS.subagentBatchApply,
+		WS_METHODS.subagentBatchDiscard,
+		WS_METHODS.subagentBatchStop,
+	]).toEqual([
+		"subagentBatch.startBestOf",
+		"subagentBatch.get",
+		"subagentBatch.list",
+		"subagentBatch.runChecks",
+		"subagentBatch.reviewNotes",
+		"subagentBatch.reveal",
+		"subagentBatch.apply",
+		"subagentBatch.discard",
+		"subagentBatch.stop",
+	]);
+	expect(WS_CHANNELS.subagentBatchChanged).toBe("subagentBatch.changed");
+	const codes: WsErrorCode[] = ["BATCH_LIMIT", "BATCH_NOT_FOUND"];
+	expect(codes).toHaveLength(2);
+	expect(PLAN_DECISIONS).toContain("best-of");
+	expect(SUBAGENT_BATCH_LABELS).toEqual(["A", "B", "C", "D"]);
+	expect(BEST_OF_CANDIDATES).toEqual({ min: 2, max: 4 });
+	const batch: SubagentBatch = {
+		id: "b1",
+		kind: "best-of",
+		workspaceId: "w",
+		sessionId: "s",
+		task: "t",
+		agent: "worker",
+		state: "settled",
+		blind: true,
+		checks: ["bun test"],
+		members: [
+			{
+				label: "A",
+				roleName: "worker",
+				status: "completed",
+				checks: [{ command: "bun test", state: "passed", durationMs: 10 }],
+			},
+		],
+		createdAt: 1,
+	};
+	expect(batch.members[0]?.model).toBeUndefined();
+	const summary: SubagentResourceSummary = {
+		childSessionId: "c",
+		parentSessionId: "s",
+		task: "t",
+		status: "running",
+		createdAt: "2026-01-01T00:00:00.000Z",
+		batch: { id: "b1", kind: "best-of", label: "A" },
+	};
+	expect(summary.batch?.label).toBe("A");
+	const scope: GitDiffScope = {
+		kind: "isolated",
+		childSessionId: "c",
+		baseTree: "a",
+		headTree: "b",
+		candidate: { label: "B", against: "A" },
+	};
+	expect(scope.kind).toBe("isolated");
+	const result = {
+		role: "custom",
+		customType: SUBAGENT_BATCH_CUSTOM_TYPE,
+		content: "Applied B.",
+		display: true,
+		details: {
+			batchId: "b1",
+			kind: "best-of",
+			task: "t",
+			winner: "B",
+			members: [
+				{ label: "B", roleName: "worker", status: "completed", checksPassed: 1, checksRun: 1 },
+			],
+		},
+		timestamp: 3,
+	};
+	expect(isSubagentBatchMessage(result)).toBe(true);
+	expect(isSubagentBatchMessage({ ...result, details: { ...result.details, members: [{}] } })).toBe(
+		false,
+	);
+	expect(opensChatRound(result)).toBe(false);
+});
+
+test("parallel batches are pinned to v160: the tool, the breakdown, ordered apply and the waking result", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(160);
+	expect(SUBAGENT_PARALLEL_PROTOCOL_VERSION).toBe(160);
+	expect(DELEGATE_PARALLEL_TOOL).toBe("delegate_parallel");
+	expect(PARALLEL_PARTS).toEqual({ min: 2, max: 4 });
+	expect(WS_METHODS.subagentBatchCheckBreakdown).toBe("subagentBatch.checkBreakdown");
+	const breakdown: ParallelBreakdown = {
+		goal: "g",
+		contract: "c",
+		parts: [{ label: "A", title: "API", agent: "worker", task: "t", owns: ["src/**"], files: 3 }],
+		overlaps: [{ labels: ["A", "B"], files: ["src/a.ts"], count: 1 }],
+		budget: { turns: 160, used: 0, limit: 100, max: 400 },
+	};
+	const response: BreakdownResponse = {
+		decision: "approve",
+		parts: [{ label: "A", owns: ["src/api/**"] }],
+		raiseTo: 160,
+	};
+	expect(response.parts?.[0]?.label).toBe(breakdown.parts[0]?.label);
+	const apply: WsMethodMap["subagentBatch.apply"]["params"] = {
+		workspaceId: "w",
+		sessionId: "s",
+		batchId: "p1",
+		labels: "all",
+		confirmOutOfBounds: true,
+	};
+	expect(apply.labels).toBe("all");
+	const unchecked: WsErrorCode = "BATCH_OWNERSHIP_UNCHECKED";
+	expect(unchecked).toBe("BATCH_OWNERSHIP_UNCHECKED");
+	const batch: SubagentBatch = {
+		id: "p1",
+		kind: "parallel",
+		workspaceId: "w",
+		sessionId: "s",
+		task: "g",
+		agent: "worker",
+		state: "settled",
+		blind: false,
+		checks: [],
+		order: ["A", "B"],
+		contract: "c",
+		toolCallId: "call-1",
+		members: [
+			{
+				label: "A",
+				roleName: "worker",
+				status: "completed",
+				checks: [],
+				title: "API",
+				owns: ["src/api/**"],
+				outOfBounds: ["src/shared.ts"],
+			},
+		],
+		createdAt: 1,
+	};
+	expect(batch.members[0]?.outOfBounds).toEqual(["src/shared.ts"]);
+	const result = {
+		role: "custom",
+		customType: SUBAGENT_BATCH_CUSTOM_TYPE,
+		content: "Applied A, B.",
+		display: true,
+		details: {
+			batchId: "p1",
+			kind: "parallel",
+			task: "g",
+			applied: ["A"],
+			appliedBy: "user",
+			integration: [{ command: "bun test", state: "passed" }],
+			members: [
+				{ label: "A", roleName: "worker", status: "completed", checksPassed: 0, checksRun: 0 },
+			],
+		},
+		timestamp: 3,
+	};
+	expect(isSubagentBatchMessage(result)).toBe(true);
+	expect(
+		isSubagentBatchMessage({ ...result, details: { ...result.details, applied: undefined } }),
+	).toBe(false);
+	expect(opensChatRound(result)).toBe(true);
 });

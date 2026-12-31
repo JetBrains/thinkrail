@@ -67,6 +67,17 @@ test("the resource bubbles open the card and mark the column it shows; the queue
 	expect(html).toMatch(/data-testid="island-bubble-queue"[^>]*aria-haspopup="dialog"/);
 });
 
+test("a subagent that asks the user puts an attention dot on the Subagents and stack bubbles", () => {
+	const html = render({
+		resources: { ...resources, commands: 1, subagents: 2, subagentsNeedYou: 1 },
+	});
+	expect(html).toMatch(/data-testid="island-bubble-subagents"[^>]*data-attention="true"/);
+	expect(html).toMatch(/data-testid="island-bubble-stack"[^>]*data-attention="true"/);
+	expect(html).not.toMatch(/data-testid="island-bubble-commands"[^>]*data-attention/);
+	expect(html).toContain('aria-label="2 subagents running, a question waits for you"');
+	expect(html).toContain("bg-feedback-warning");
+});
+
 test("a single kind needs no stack, and the footer placement uses the small bubbles", () => {
 	const html = render({ placement: "footer", resources: { ...resources, commands: 1 } });
 	expect(html).not.toContain("island-bubble-stack");

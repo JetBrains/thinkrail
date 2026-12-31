@@ -2,6 +2,7 @@ import {
 	RiHistoryLine as History,
 	RiLoader4Line as Loader2,
 	RiPencilLine as Pencil,
+	RiTeamLine,
 	RiArrowGoBackLine as RotateCcw,
 	RiDeleteBin6Line as Trash2,
 } from "@remixicon/react";
@@ -20,6 +21,7 @@ import {
 	type ClosedChat,
 	selectChatFirstPrompt,
 	selectChatPersisted,
+	selectPeerOf,
 	selectWorkspaceById,
 	toast,
 	useAppStore,
@@ -120,6 +122,9 @@ function ClosedChatRow({
 		(state) => selectWorkspaceById(state, workspaceId)?.kind === "chat",
 	);
 	const persisted = useAppStore((state) => selectChatPersisted(state, workspaceId, chat.sessionId));
+	const peer = useAppStore(
+		(state) => selectPeerOf(state, workspaceId, chat.sessionId) !== undefined,
+	);
 	const inputRef = useRef<HTMLInputElement>(null);
 	const reopenButtonRef = useRef<HTMLButtonElement>(null);
 	const editStartTitleRef = useRef(chat.title);
@@ -212,6 +217,15 @@ function ClosedChatRow({
 					>
 						{label.text}
 					</span>
+					{peer ? (
+						<span
+							data-testid="closed-chat-peer"
+							className="flex shrink-0 items-center gap-2 tr-text-metadata text-text-muted"
+						>
+							<RiTeamLine className="size-12" aria-hidden />
+							{t("shell.chatHistory.peerBadge")}
+						</span>
+					) : null}
 					<span className="shrink-0 tr-text-metadata text-text-muted">
 						{relativeTime(t, chat.closedAt, now)}
 					</span>

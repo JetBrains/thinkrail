@@ -16,6 +16,7 @@ import {
 import type {
 	BackgroundCommandSummary,
 	McpServerResourceSummary,
+	PeerResourceSummary,
 	SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { currentTranslator } from "@thinkrail/locales/react";
@@ -25,6 +26,7 @@ import { act, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as resources from "./index";
+import { McpBar, McpServerList } from "./McpBar";
 import { mcpResourceId, mcpRowActions } from "./mcpRow";
 import { elapsedLabel, formatElapsed, resourceState, sortLive } from "./resourceRow";
 
@@ -50,6 +52,7 @@ const child: SubagentResourceSummary = {
 const noTally = { done: 0, failed: 0, stopped: 0, interrupted: 0 };
 const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	commands: [],
+	childCommands: [],
 	subagents: [],
 	finishedCommands: [],
 	finishedSubagents: [],
@@ -58,6 +61,8 @@ const rosterProps: ComponentProps<typeof resources.ResourcesRoster> = {
 	onExpandedChange: () => {},
 	sections: {},
 	onSectionChange: () => {},
+	nodes: {},
+	onNodeChange: () => {},
 	now: NOW,
 	authoritative: true,
 	loading: false,
@@ -77,6 +82,7 @@ const cardProps: resources.ResourcesCardProps = {
 	pinned: false,
 	highlight: null,
 	commands: [],
+	childCommands: [],
 	subagents: [],
 	now: NOW,
 	authoritative: true,
@@ -367,7 +373,7 @@ test("the card shows only the columns with something running or needing attentio
 	expect(renderCard({ mcpServers: quietServers })).toBe("");
 });
 
-test("the roster renders a listbox of one-line options whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
+test("the roster renders a tree of one-line items whose accessible names carry the activity, selects nothing on its own, and keeps Stop beside the option", () => {
 	const html = renderRoster(
 		<resources.ResourcesRoster
 			{...rosterProps}
@@ -388,7 +394,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 		/>,
 	);
 	expect(html).toContain('data-testid="resources-roster"');
-	expect(html).toContain('role="listbox"');
+	expect(html).toContain('role="tree"');
 	expect(html.indexOf('data-testid="resources-subagents"')).toBeLessThan(
 		html.indexOf('data-testid="resources-commands"'),
 	);
@@ -402,7 +408,7 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	expect(html).toContain('aria-label="scout: &lt;b&gt;Inspect&lt;/b&gt; the registry, Queued"');
 	expect(html).toMatch(/aria-label="Build &lt;script&gt;: [^"]*, Failed, 3 min"/);
 	expect(html.match(/&lt;b&gt;Inspect&lt;\/b&gt; the registry/g)?.length).toBeGreaterThanOrEqual(2);
-	const options = html.match(/<div role="option"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
+	const options = html.match(/<div role="treeitem"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
 	expect(options.length).toBe(4);
 	for (const option of options) {
 		expect(option).not.toContain("resource-stop");
@@ -410,9 +416,11 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 		expect(option).not.toMatch(RESTING_FEEDBACK);
 	}
 	const build = options.find((option) => option.includes(">Build &lt;script&gt;<")) ?? "";
-	expect(build).toMatch(/>Build &lt;script&gt;<\/span><span [^>]*title="echo [^"]*">echo/);
 	expect(build).toMatch(
-		/title="echo [^"]*">[^<]*<\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
+		/>Build &lt;script&gt;<\/span><span [^>]*><span [^>]*title="echo [^"]*">echo/,
+	);
+	expect(build).toMatch(
+		/title="echo [^"]*">[^<]*<\/span><\/span><span class="[^"]*text-primary[^"]*">4 min<\/span><\/div>/,
 	);
 	expect(rowHtml(html, "finished")).toMatch(
 		/<span class="[^"]*text-text-subtle[^"]*">3 min<\/span><span class="whitespace-nowrap text-text-subtle tr-code-text-small">exit 1<\/span>/,
@@ -426,6 +434,99 @@ test("the roster renders a listbox of one-line options whose accessible names ca
 	expect(html).toContain("2 active");
 	expect(html).not.toContain("<img");
 	expect(html).not.toContain("<b>");
+});
+
+test("a run the user started carries a by-you chip, also in its accessible name, in the roster and the card", () => {
+	const mine = { ...child, childSessionId: "mine", startedBy: "user" as const };
+	const roster = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} subagents={[mine, child]} />,
+	);
+	expect(rowHtml(roster, "mine")).toContain('data-testid="resource-by-you"');
+	expect(rowHtml(roster, "mine")).toContain("scout (started by you): ");
+	expect(rowHtml(roster, child.childSessionId)).not.toContain("resource-by-you");
+	const card = renderCard({ subagents: [mine] });
+	expect(rowHtml(card, "mine")).toContain(">by you<");
+});
+
+test("a subagent asking the user needs you: a warning question glyph, live order, and the question as its activity", () => {
+	const question = (route: "user" | "parent") => ({
+		questionId: `q-${route}`,
+		question: "Which database?",
+		path: ["worker"],
+		route,
+		state: "open" as const,
+		askedAt: NOW - 10_000,
+	});
+	const asking = {
+		...child,
+		childSessionId: "asking",
+		status: "running" as const,
+		createdAt: new Date(NOW - 60_000).toISOString(),
+		questions: [question("user")],
+	};
+	const waiting = {
+		...child,
+		childSessionId: "waiting",
+		status: "running" as const,
+		createdAt: new Date(NOW - 90_000).toISOString(),
+		questions: [question("parent")],
+	};
+	expect(resourceState({ kind: "subagent", summary: asking })).toBe("needs-you");
+	expect(resourceState({ kind: "subagent", summary: waiting })).toBe("working");
+	expect(
+		resourceState({
+			kind: "subagent",
+			summary: { ...asking, questions: [{ ...question("user"), state: "answered" }] },
+		}),
+	).toBe("working");
+	const roster = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} subagents={[asking, waiting]} />,
+	);
+	expect(roster.indexOf('data-resource-id="waiting"')).toBeLessThan(
+		roster.indexOf('data-resource-id="asking"'),
+	);
+	const row = rowHtml(roster, "asking");
+	expect(row).toContain('data-state="needs-you"');
+	expect(row).toContain("text-feedback-warning");
+	expect(row).toContain("Asks you: Which database?");
+	expect(row).toContain("Needs you");
+	expect(row).toContain('data-testid="resource-stop"');
+	expect(rowHtml(roster, "waiting")).toContain("Asking parent: Which database?");
+	const card = renderCard({ subagents: [asking] });
+	expect(rowHtml(card, "asking")).toContain('data-state="needs-you"');
+});
+
+test("the Peers section lists role, title, state and last report under the work, and never joins Stop all", () => {
+	const peers: PeerResourceSummary[] = [
+		{
+			sessionId: "peer-1",
+			roleName: "worker",
+			title: "Fix <the> docs",
+			state: "needs-you",
+			notify: "auto",
+			lastReport: { outcome: "completed", text: "Docs fixed\nmore", at: NOW },
+		},
+		{ sessionId: "peer-2", roleName: "scout", title: "Map", state: "idle", notify: "off" },
+	];
+	const html = renderRoster(<resources.ResourcesRoster {...rosterProps} peers={peers} />);
+	expect(html).not.toContain('data-testid="resources-empty"');
+	expect(html).not.toContain('data-testid="resources-stop-all"');
+	const section = html.slice(html.indexOf('data-testid="resources-peers"'));
+	expect(section).toContain("Peers");
+	expect(section).toContain('data-session-id="peer-1"');
+	expect(section).toContain('data-state="needs-you"');
+	expect(section).toContain("Fix &lt;the&gt; docs");
+	expect(section).toContain("needs you");
+	expect(section).toContain(">Last report: Docs fixed</span>");
+	expect(section).toContain('aria-label="worker: Fix &lt;the&gt; docs, needs you"');
+	const idle = section.slice(section.indexOf('data-session-id="peer-2"'));
+	expect(idle).not.toContain('data-testid="resources-peer-stop"');
+	expect(section.slice(0, section.indexOf('data-session-id="peer-2"'))).toContain(
+		'data-testid="resources-peer-stop"',
+	);
+	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
+		"resources-peers",
+	);
 });
 
 test("the roster's chip beside the chat title says the chat works, counts live work, and reads idle only when both are quiet", () => {
@@ -471,16 +572,16 @@ test("list rows show state by icon shape — a primary pulse only while working,
 		/>,
 	);
 	expect(html).toContain(
-		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8">',
+		'<div class="grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8">',
 	);
 	expect(html).toMatch(
-		/data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="col-span-full grid grid-cols-subgrid/,
+		/<fieldset data-testid="resources-commands" data-open="true" data-focus-list="resources:command" aria-label="Commands" class="contents"><div class="col-span-full mt-panel-section border-border-muted border-t pt-panel-section"><\/div>/,
 	);
 	expect(rowHtml(html, "done")).toMatch(
 		/^data-resource-id="done"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
 	expect(rowHtml(html, "done")).toMatch(
-		/role="option"[^>]*class="col-span-full grid grid-cols-subgrid /,
+		/role="treeitem"[^>]*class="col-span-full grid grid-cols-subgrid /,
 	);
 	expect(openingTag(html, "resources-fold")).not.toMatch(/\bborder\b/);
 	const glyph = (Icon: RemixiconComponentType) => iconPath(Icon);
@@ -526,6 +627,122 @@ test("list rows show state by icon shape — a primary pulse only while working,
 	const stopAll = openingTag(html, "resources-stop-all");
 	expect(stopAll).not.toMatch(RESTING_FEEDBACK);
 	expect(stopAll).toContain("enabled:hover:text-feedback-error");
+});
+
+const port = (number: number, listening = true) => ({
+	port: number,
+	url: `http://localhost:${number}/`,
+	listening,
+});
+
+test("a serving command's port sits in the roster's port column beside its option: a link while it answers, dimmed text when not, +N for more, and never on settled rows, subagents or the card", () => {
+	const serving = (id: string, ports: ReturnType<typeof port>[]) => ({ ...command, id, ports });
+	const plain = { ...command, id: "plain", startedAt: NOW - 5 * 60_000 };
+	const settled = {
+		...command,
+		id: "settled",
+		status: "completed" as const,
+		exitCode: 0,
+		finishedAt: NOW - 60_000,
+		ports: [port(4000)],
+	};
+	const props = {
+		...rosterProps,
+		subagents: [child],
+		finishedCommands: [settled],
+		expanded: { command: true },
+	};
+	const html = renderRoster(
+		<resources.ResourcesRoster
+			{...props}
+			commands={[
+				plain,
+				serving("web", [port(5173)]),
+				serving("dead", [port(6006, false)]),
+				serving("pair", [port(3000, false), port(3001)]),
+			]}
+		/>,
+	);
+	const options = html.match(/<div role="treeitem"[^>]*>(?:(?!<\/div>)[\s\S])*<\/div>/g) ?? [];
+	for (const option of options) expect(option).not.toContain("resource-port");
+
+	const web = rowHtml(html, "web");
+	expect(web.match(/data-testid="resource-port"/g)).toHaveLength(1);
+	expect(web).toMatch(
+		/<span title="Open http:\/\/localhost:5173\/" class="[^"]*col-start-4 row-start-1"><a data-testid="resource-port" data-port="5173" data-listening="true" href="http:\/\/localhost:5173\/" target="_blank" rel="noopener noreferrer" tabindex="0" aria-label="Open http:\/\/localhost:5173\/" class="[^"]*bg-feedback-info-subtle text-feedback-info[^"]*">:5173<svg/,
+	);
+	expect(web).toMatch(/<span class="[^"]*col-start-5">4 min<\/span>/);
+	expect(web).toMatch(/data-testid="resource-stop"/);
+	expect(openingTag(web, "resource-stop")).not.toContain("col-start-4");
+	expect(web).toMatch(/<span data-hint-reveal="inline-flex" class="[^"]*col-start-5"/);
+	expect(web).not.toMatch(RESTING_FEEDBACK);
+
+	const dead = rowHtml(html, "dead");
+	expect(dead).not.toMatch(/<a [^>]*resource-port/);
+	expect(dead).toMatch(
+		/<span title="Not responding" [^>]*><span data-testid="resource-port" data-port="6006" data-listening="false" class="[^"]*text-text-subtle[^"]*">:6006<span class="sr-only">Not responding<\/span><\/span><\/span>/,
+	);
+	expect(dead).not.toContain("feedback-info");
+
+	const pair = rowHtml(html, "pair");
+	expect(pair).toMatch(/<a data-testid="resource-port" data-port="3001" data-listening="true"/);
+	expect(pair).toContain(
+		'title="Open http://localhost:3001/\nhttp://localhost:3000/ — not responding"',
+	);
+	expect(pair).toMatch(
+		/aria-label="Open http:\/\/localhost:3001\/\nhttp:\/\/localhost:3000\/ — not responding"/,
+	);
+	expect(pair).toMatch(/<span aria-hidden="true" class="[^"]*">\+1<\/span>/);
+
+	for (const id of ["plain", "settled", "child"])
+		expect(rowHtml(html, id)).not.toContain("resource-port");
+	const alone = renderRoster(<resources.ResourcesRoster {...props} commands={[plain]} />);
+	const plainRow = (markup: string) =>
+		rowHtml(markup, "plain")
+			.split("</button></span></div>")[0]
+			?.replace(/ aria-(?:posinset|setsize)="\d+"/g, "");
+	expect(plainRow(html)).toBe(plainRow(alone));
+	expect(rowHtml(html, "plain")).toMatch(
+		/<span class="[^"]*col-start-5">5 min<\/span><\/div><span data-hint-reveal/,
+	);
+
+	const card = renderCard({ commands: [serving("web", [port(5173)])] });
+	expect(card).not.toContain("resource-port");
+	expect(card).toContain("grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8");
+	expect(openingTag(card, "resource-stop")).toBe(
+		openingTag(renderCard({ commands: [command] }), "resource-stop"),
+	);
+});
+
+test("the detail header opens each answering port of a live command in the browser, and none once it settles", () => {
+	const header = (summary: BackgroundCommandSummary) =>
+		renderRoster(
+			<resources.ResourceDetailHeader
+				subject={{ kind: "command", summary }}
+				now={NOW}
+				authoritative
+				actions={{}}
+			/>,
+		);
+	const live = header({ ...command, ports: [port(5173), port(6006, false), port(8080)] });
+	expect(live.match(/data-testid="resource-detail-open-port"/g)).toHaveLength(2);
+	expect(live).toMatch(
+		/<a data-testid="resource-detail-open-port" data-port="5173" href="http:\/\/localhost:5173\/" target="_blank" rel="noopener noreferrer" tabindex="0" title="http:\/\/localhost:5173\/" class="[^"]*border-control-border-default[^"]*"><svg[^>]*>[\s\S]*?<\/svg>Open :5173<\/a>/,
+	);
+	expect(live).toContain('data-port="8080"');
+	expect(live).not.toContain('data-port="6006"');
+	expect(live.indexOf("resource-detail-open-port")).toBeLessThan(
+		live.indexOf("resource-detail-stop"),
+	);
+	expect(header({ ...command, ports: [port(6006, false)] })).not.toContain(
+		"resource-detail-open-port",
+	);
+	expect(
+		header({ ...command, status: "completed", exitCode: 0, finishedAt: NOW, ports: [port(5173)] }),
+	).not.toContain("resource-detail-open-port");
+	expect(
+		header({ ...command, status: "stopped", interrupted: true, ports: [port(5173)] }),
+	).not.toContain("resource-detail-open-port");
 });
 
 test("the roster keeps the selected finished row, disables controls when stale, and surfaces failures with retry", () => {
@@ -672,7 +889,7 @@ test("expanded, the fold reveals the rest in order, offers the next page with wh
 	expect(openingTag(html, "resources-collapse")).toContain(
 		'data-focus-slot="resources-collapse:subagent"',
 	);
-	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show 20 more · 22 left/);
+	expect(html).toMatch(/data-testid="resources-show-more"[^>]*>Show older · 22 left/);
 	expect(html).toContain('data-testid="resources-collapse"');
 
 	const loading = renderRoster(
@@ -845,7 +1062,7 @@ test("the detail header stands alone for a tab: work rows with Stop and model, M
 	expect(server).toContain('data-testid="resource-mcp-reconnect"');
 });
 
-test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text", () => {
+test("command logs distinguish loading, empty, retry, permanent unavailability, stale and truncated plain text, linking only local URLs", () => {
 	const log = (overrides: Partial<ComponentProps<typeof resources.CommandLogView>>) =>
 		renderToStaticMarkup(
 			<resources.CommandLogView
@@ -883,6 +1100,20 @@ test("command logs distinguish loading, empty, retry, permanent unavailability, 
 	expect(html).toContain("**not markdown**");
 	expect(html).not.toContain("<script>");
 	expect(html).not.toContain("<strong>");
+	const served = log({
+		result: {
+			available: true,
+			command,
+			output: {
+				text: "Local: http://0.0.0.0:5173/\nNetwork: http://10.0.0.2:5173/ <a href=x>",
+				truncated: false,
+			},
+		},
+	});
+	expect(served).toContain(
+		'Local: <a href="http://localhost:5173/" target="_blank" rel="noopener noreferrer" tabindex="0" class="text-feedback-info underline underline-offset-2 focus-visible:focus-ring">http://0.0.0.0:5173/</a>\nNetwork: http://10.0.0.2:5173/ &lt;a href=x&gt;</pre>',
+	);
+	expect(served.match(/<a /g)).toHaveLength(1);
 });
 
 test("the result row maps a completion to the shared states, teases the last output line and stays collapsed unless told", () => {
@@ -990,59 +1221,260 @@ test("MCP rows offer per-chat actions by state: disable, enable, reconnect, and 
 	expect(registered("needs-sign-in")).toEqual(["settings"]);
 });
 
-test("the roster lists the chat's MCP servers as options whose actions live in their detail header, and hides them for older hosts", () => {
-	const mcpServers: McpServerResourceSummary[] = [
-		{ name: "linear", state: "needs-sign-in", transport: "http" },
-		{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" },
-		{ name: "quiet", state: "disabled-in-chat", transport: "stdio" },
-	];
+const linear: McpServerResourceSummary = {
+	name: "linear",
+	state: "needs-sign-in",
+	transport: "http",
+};
+const fixture: McpServerResourceSummary = {
+	name: "fixture",
+	state: "connected",
+	toolCount: 4,
+	transport: "stdio",
+};
+const docs: McpServerResourceSummary = {
+	name: "docs",
+	state: "connected",
+	toolCount: 2,
+	transport: "http",
+};
+const quiet: McpServerResourceSummary = {
+	name: "quiet",
+	state: "disabled-in-chat",
+	transport: "stdio",
+};
+const fixtureUsage = { fixture: { calls: 7, failed: 1, lastAt: NOW - 60_000 } };
+const barProps: ComponentProps<typeof McpBar> = {
+	servers: [],
+	usage: {},
+	selectedId: null,
+	authoritative: true,
+	actions: {},
+	onOpen: () => {},
+	onOpenSettings: () => {},
+	onSetEnabled: () => {},
+	onReconnect: () => {},
+};
+const renderBar = (overrides: Partial<ComponentProps<typeof McpBar>>) =>
+	renderRoster(<McpBar {...barProps} {...overrides} />);
+const summaryText = (html: string) =>
+	visibleText(
+		html.match(/data-testid="resources-mcp-summary"[^>]*>([\s\S]*?)<\/span><\/button>/)?.[1] ?? "",
+	)
+		.replace(/\s+/g, " ")
+		.trim();
+const chipNames = (html: string) =>
+	[...html.matchAll(/data-testid="resources-mcp-chip" data-name="([^"]+)"/g)].map((m) => m[1]);
+const chipHtml = (html: string, name: string) => {
+	const start = html.indexOf(`data-testid="resources-mcp-chip" data-name="${name}"`);
+	const next = html.indexOf('data-testid="resources-mcp-chip" data-name=', start + 1);
+	return html.slice(start, next === -1 ? html.indexOf("resources-mcp-unused", start) : next);
+};
+
+test("the roster leaves MCP servers to a bar pinned below its list, and shows no bar without servers or for older hosts", () => {
 	const html = renderRoster(
 		<resources.ResourcesRoster
 			{...rosterProps}
 			commands={[command]}
-			mcpServers={mcpServers}
-			actions={{ "mcp:fixture": { pending: false, error: "Disable failed" } }}
+			mcpServers={[linear, fixture, quiet]}
+			mcpUsage={fixtureUsage}
 		/>,
 	);
-	expect(html).toContain('data-testid="resources-mcp"');
-	expect(html.match(/data-testid="resource-mcp"/g)).toHaveLength(3);
-	expect(html).toMatch(/data-testid="resource-mcp-state"[^>]*>Connected · 2 tools</);
-	expect(html).toMatch(
-		/data-name="quiet" data-state="disabled-in-chat" data-resource-id="mcp:quiet"/,
-	);
-	expect(html).toMatch(
-		/data-resource-id="mcp:fixture"[\s\S]*?role="option" data-focus-row-primary="true" aria-selected="false" aria-label="fixture: stdio · runs on host, Connected · 2 tools"/,
-	);
-	expect(html).not.toContain('data-testid="resource-mcp-detail"');
-	expect(html).not.toContain('data-testid="resource-mcp-enable"');
-	expect(html).not.toContain('data-testid="resource-mcp-disable"');
-	expect(html).not.toContain("Disable failed");
-	expect(openingTag(html, "resources-mcp-settings")).toContain('data-variant="ghost"');
-	expect(rowHtml(html, "mcp:linear")).toContain(iconPath(RiErrorWarningLine));
-	expect(rowHtml(html, "mcp:linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
-	expect(rowHtml(html, "mcp:fixture")).toContain(
-		'<span class="size-6 rounded-full bg-text-muted"></span>',
-	);
-	expect(rowHtml(html, "mcp:fixture")).not.toContain("feedback-");
-	expect(rowHtml(html, "mcp:quiet")).toContain(iconPath(RiIndeterminateCircleLine));
-	expect(html.split('data-testid="resources-mcp"')[1]?.split('role="none"')[0]).toContain(
-		iconPath(RiPlugLine),
+	expect(html).not.toContain('data-testid="resources-mcp"');
+	expect(html).not.toContain('data-section="mcp"');
+	expect(html).not.toContain('data-resource-id="mcp:');
+	const list = html.indexOf('data-testid="resources-roster"');
+	const listEnd = html.indexOf('data-testid="resources-mcp-bar"');
+	expect(list).toBeGreaterThan(-1);
+	expect(listEnd).toBeGreaterThan(list);
+	expect(html.slice(list, listEnd)).toContain("Logs and transcripts are kept");
+	expect(html.slice(list, listEnd)).not.toContain("resources-mcp-");
+	expect(html).toMatch(/data-preview-boundary="true" class="flex min-h-0 min-w-0 flex-1 flex-col"/);
+	expect(
+		renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />),
+	).not.toContain("resources-mcp-bar");
+	expect(
+		renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={null} />),
+	).not.toContain("resources-mcp-bar");
+	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
+		"resources-mcp-bar",
 	);
 	expect(mcpResourceId("fixture")).toBe("mcp:fixture");
+});
 
-	const selected = renderRoster(
-		<resources.ResourcesRoster
-			{...rosterProps}
-			commands={[command]}
-			mcpServers={mcpServers}
-			selectedId="mcp:fixture"
-		/>,
-	);
-	expect(selected).toMatch(
-		/data-resource-id="mcp:fixture" data-focus-row="mcp:fixture" data-selected="true"/,
-	);
-	expect(selected).toMatch(/data-resource-id="build"[^>]*>[\s\S]*?aria-selected="false"/);
+test("the MCP bar sums up in one line while every server is fine: connected count and the servers this chat used", () => {
+	const html = renderBar({ servers: [fixture, docs, quiet], usage: fixtureUsage });
+	expect(summaryText(html)).toBe("· 2 connected · 1 used in this chat");
+	expect(html).not.toContain('data-testid="resources-mcp-chips"');
+	expect(html).not.toContain("feedback-warning");
+	expect(html).toMatch(/data-testid="resources-mcp-trigger"[^>]*>[\s\S]*?>MCP<\/span>/);
+	expect(html).toContain(iconPath(RiPlugLine));
+	expect(openingTag(html, "resources-mcp-trigger")).toContain('tabindex="0"');
+	expect(openingTag(html, "resources-mcp-settings")).toContain('tabindex="0"');
+	expect(openingTag(html, "resources-mcp-settings")).toContain('aria-label="MCP settings"');
+	expect(summaryText(renderBar({ servers: [fixture, docs] }))).toBe("· 2 connected");
+});
 
+test("the MCP bar names what needs attention in the warning colour: one state specifically, several as attention", () => {
+	const attention = (...servers: McpServerResourceSummary[]) =>
+		renderBar({ servers: [fixture, ...servers], usage: fixtureUsage });
+	const one = attention(linear);
+	expect(summaryText(one)).toBe("· 1 connected · 1 needs sign-in");
+	expect(one).toMatch(
+		/data-testid="resources-mcp-warning" class="text-feedback-warning">1 needs sign-in</,
+	);
+	const failed = (name: string): McpServerResourceSummary => ({
+		name,
+		state: "failed",
+		transport: "stdio",
+	});
+	expect(summaryText(attention(failed("a")))).toBe("· 1 connected · 1 failed");
+	expect(summaryText(attention(failed("a"), failed("b")))).toBe("· 1 connected · 2 failed");
+	expect(
+		summaryText(attention({ name: "repo", state: "pending-approval", transport: "stdio" })),
+	).toBe("· 1 connected · 1 awaits approval");
+	expect(summaryText(attention({ name: "bad", state: "invalid-config", transport: "stdio" }))).toBe(
+		"· 1 connected · 1 has invalid config",
+	);
+	expect(
+		summaryText(attention(linear, { name: "repo", state: "pending-approval", transport: "stdio" })),
+	).toBe("· 1 connected · 2 need attention");
+});
+
+test("the MCP bar's chips show attention servers, then the ones this chat called, then the open tab's, and fold the rest into +N unused", () => {
+	const html = renderBar({
+		servers: [fixture, docs, quiet, linear],
+		usage: fixtureUsage,
+		actions: { "mcp:linear": { pending: false, error: "Sign-in failed" } },
+	});
+	expect(chipNames(html)).toEqual(["linear", "fixture"]);
+	expect(html).toMatch(/data-testid="resources-mcp-unused"[^>]*>\+2 unused</);
+	const attention = chipHtml(html, "linear");
+	expect(attention).toContain('data-state="needs-sign-in"');
+	expect(attention).toContain("border-feedback-warning-muted");
+	expect(attention).toContain(iconPath(RiErrorWarningLine));
+	expect(attention).toMatch(
+		/data-testid="resources-mcp-chip-action" data-action="settings" aria-label="Sign in: linear"[^>]*>Sign in</,
+	);
+	expect(attention).toContain('aria-label="linear: HTTP, Needs sign-in"');
+	const called = chipHtml(html, "fixture");
+	expect(called).toContain(">7 calls<");
+	expect(called).not.toContain("resources-mcp-chip-action");
+	expect(called).not.toContain("feedback-");
+	expect(called).toContain('aria-label="fixture: 7 calls · 1 failed, Connected · 4 tools"');
+	for (const tag of html.match(/<button[^>]*>/g) ?? []) expect(tag).toContain('tabindex="0"');
+
+	const selected = renderBar({
+		servers: [fixture, docs, quiet],
+		usage: fixtureUsage,
+		selectedId: "mcp:docs",
+	});
+	expect(chipNames(selected)).toEqual(["fixture", "docs"]);
+	expect(chipHtml(selected, "docs")).toContain('data-selected="true"');
+	expect(chipHtml(selected, "fixture")).not.toContain("data-selected");
+	expect(selected).toMatch(/data-testid="resources-mcp-unused"[^>]*>\+1 unused</);
+	const selectedCalled = renderBar({
+		servers: [fixture, docs],
+		usage: fixtureUsage,
+		selectedId: "mcp:fixture",
+	});
+	expect(chipNames(selectedCalled)).toEqual(["fixture"]);
+	expect(chipHtml(selectedCalled, "fixture")).toContain('data-selected="true"');
+	expect(renderBar({ servers: [fixture, docs], selectedId: "build" })).not.toContain(
+		"resources-mcp-chips",
+	);
+	const stale = renderBar({ servers: [linear], authoritative: false });
+	expect(openingTag(stale, "resources-mcp-chip-action")).toContain('disabled=""');
+	expect(stale).not.toContain("resources-mcp-unused");
+});
+
+test("the MCP popover lists every server attention-first with its state, one action and a Use in this chat switch where the chat may toggle it", () => {
+	const registered: McpServerResourceSummary = {
+		name: "ext",
+		state: "connected",
+		toolCount: 1,
+		transport: "http",
+		registered: true,
+	};
+	const broken: McpServerResourceSummary = { name: "broken", state: "failed", transport: "stdio" };
+	const repo: McpServerResourceSummary = {
+		name: "repo",
+		state: "pending-approval",
+		transport: "stdio",
+	};
+	const list = (overrides: Partial<ComponentProps<typeof McpServerList>> = {}) =>
+		renderRoster(
+			<McpServerList
+				servers={[fixture, quiet, registered, linear, broken, repo]}
+				usage={fixtureUsage}
+				authoritative
+				actions={{ "mcp:broken": { pending: false, error: "Reconnect failed" } }}
+				onOpen={() => {}}
+				onOpenSettings={() => {}}
+				onSetEnabled={() => {}}
+				onReconnect={() => {}}
+				{...overrides}
+			/>,
+		);
+	const html = list();
+	const rowOf = (source: string, name: string) => {
+		const start = source.indexOf(`data-testid="resources-mcp-popover-row" data-name="${name}"`);
+		const next = source.indexOf('data-testid="resources-mcp-popover-row"', start + 1);
+		return source.slice(start, next === -1 ? undefined : next);
+	};
+	expect(
+		[...html.matchAll(/data-testid="resources-mcp-popover-row" data-name="(\w+)"/g)].map(
+			(m) => m[1],
+		),
+	).toEqual(["linear", "broken", "repo", "fixture", "quiet", "ext"]);
+	expect(html).toContain("MCP servers");
+	expect(html).toContain("· this chat");
+	expect(openingTag(html, "resources-mcp-popover-settings")).toContain('tabindex="0"');
+	expect(html).toContain("Disabling applies when the chat is idle");
+	const state = (name: string) =>
+		visibleText(
+			rowOf(html, name).match(/data-testid="resources-mcp-popover-state"[^>]*>([^<]*)</)?.[1] ?? "",
+		);
+	expect(state("fixture")).toBe("4 tools · 7 calls");
+	expect(state("ext")).toBe("1 tool");
+	expect(state("quiet")).toBe("Disabled in this chat");
+	expect(state("linear")).toBe("Needs sign-in");
+	expect(rowOf(html, "linear")).toMatch(/text-feedback-warning[^"]*">Needs sign-in</);
+	const action = (name: string) =>
+		rowOf(html, name).match(/data-testid="resources-mcp-action" data-action="(\w+)"/)?.[1];
+	expect(action("linear")).toBe("settings");
+	expect(action("broken")).toBe("reconnect");
+	expect(action("repo")).toBe("settings");
+	expect(rowOf(html, "repo")).toContain(">Review<");
+	expect(action("fixture")).toBeUndefined();
+	const toggle = (name: string) =>
+		rowOf(html, name).match(/role="switch" aria-checked="(true|false)"/)?.[1] ?? null;
+	expect(toggle("fixture")).toBe("true");
+	expect(toggle("quiet")).toBe("false");
+	expect(toggle("linear")).toBe("true");
+	expect(toggle("broken")).toBe("true");
+	expect(toggle("ext")).toBeNull();
+	expect(toggle("repo")).toBeNull();
+	expect(rowOf(html, "fixture")).toContain('aria-label="Use fixture in this chat"');
+	expect(rowOf(html, "broken")).toMatch(/role="alert"[^>]*>Reconnect failed</);
+	expect(rowOf(html, "fixture")).not.toContain('role="alert"');
+	for (const tag of html.match(/<button[^>]*>/g) ?? []) expect(tag).toContain('tabindex="0"');
+
+	const stale = list({ authoritative: false });
+	const controls =
+		stale.match(/<button[^>]*data-testid="resources-mcp-(?:action|use)"[^>]*>/g) ?? [];
+	expect(controls).toHaveLength(7);
+	for (const tag of controls) expect(tag).toContain('disabled=""');
+	expect(stale).not.toMatch(/data-testid="resources-mcp-popover-open"[^>]*disabled/);
+	const pending = list({ actions: { "mcp:fixture": { pending: true, error: null } } });
+	expect(rowOf(pending, "fixture")).toMatch(/data-testid="resources-mcp-use"[^>]*disabled=""/);
+	expect(rowOf(pending, "quiet")).not.toMatch(/data-testid="resources-mcp-use"[^>]*disabled=""/);
+	expect(list({ servers: [registered, repo] })).not.toContain(
+		"Disabling applies when the chat is idle",
+	);
+});
+
+test("the detail header stands alone for a server's tab with its per-state actions", () => {
 	const header = (
 		server: McpServerResourceSummary,
 		overrides: Partial<ComponentProps<typeof resources.ResourceDetailHeader>> = {},
@@ -1056,8 +1488,8 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 				{...overrides}
 			/>,
 		);
-	const [linear, fixture] = mcpServers as [McpServerResourceSummary, McpServerResourceSummary];
-	const detail = header(fixture, {
+	const connected: McpServerResourceSummary = { ...fixture, toolCount: 2 };
+	const detail = header(connected, {
 		actions: { "mcp:fixture": { pending: false, error: "Disable failed" } },
 	});
 	expect(detail).toMatch(/data-testid="resource-mcp-detail" data-name="fixture"/);
@@ -1077,28 +1509,207 @@ test("the roster lists the chat's MCP servers as options whose actions live in t
 	expect(registered).toContain("Added by an extension");
 	expect(registered).toContain("HTTP");
 	expect(registered).not.toContain("Disabling applies when the chat is idle");
-	expect(header(fixture, { authoritative: false })).toMatch(
+	expect(header(connected, { authoritative: false })).toMatch(
 		/data-testid="resource-mcp-disable"[^>]*disabled=""/,
-	);
-
-	const empty = renderRoster(<resources.ResourcesRoster {...rosterProps} mcpServers={[]} />);
-	expect(empty).toMatch(/data-testid="resources-mcp" data-open="false"/);
-	expect(empty).not.toContain("No MCP servers in this chat.");
-	expect(
-		renderRoster(
-			<resources.ResourcesRoster
-				{...rosterProps}
-				mcpServers={[]}
-				sections={{ mcp: { open: true, defaultOpen: false } }}
-			/>,
-		),
-	).toContain("No MCP servers in this chat.");
-	expect(renderRoster(<resources.ResourcesRoster {...rosterProps} />)).not.toContain(
-		'data-testid="resources-mcp"',
 	);
 });
 
-test("sections open by default only with live work or an MCP server needing attention, and a manual choice holds until that default changes", () => {
+const treeChild = (
+	childSessionId: string,
+	patch: Partial<SubagentResourceSummary> = {},
+): SubagentResourceSummary => ({
+	...child,
+	childSessionId,
+	roleName: childSessionId,
+	task: `${childSessionId} task`,
+	status: "running",
+	createdAt: new Date(NOW - 5 * 60_000).toISOString(),
+	...patch,
+});
+const settled = (finishedAt: number, status: SubagentResourceSummary["status"] = "completed") => ({
+	status,
+	finishedAt,
+	durationMs: 60_000,
+});
+const delegation = {
+	subagents: [
+		treeChild("worker"),
+		treeChild("scout", { spawnedBy: "worker", depth: 2 }),
+		treeChild("reviewer", { createdAt: new Date(NOW - 60_000).toISOString() }),
+	],
+	finishedSubagents: [
+		treeChild("checker", { spawnedBy: "worker", depth: 2, ...settled(NOW - 60_000) }),
+		treeChild("done-run", settled(NOW - 2 * 60_000)),
+		treeChild("done-child", {
+			spawnedBy: "done-run",
+			depth: 2,
+			...settled(NOW - 3 * 60_000, "error"),
+		}),
+	],
+	childCommands: [
+		{ ...command, id: "watch", name: "jar tests", ownerSessionId: "worker" },
+		{
+			...command,
+			id: "old-watch",
+			name: "old tests",
+			ownerSessionId: "done-run",
+			status: "completed" as const,
+			exitCode: 0,
+			finishedAt: NOW - 2 * 60_000,
+		},
+	],
+	commands: [command],
+};
+const sectionHtml = (html: string, testId: string) => {
+	const start = html.indexOf(`data-testid="${testId}"`);
+	return html.slice(start, html.indexOf("</fieldset>", start));
+};
+const rowIds = (html: string) =>
+	[...html.matchAll(/data-resource-id="([^"]+)"/g)].map(([, id]) => id);
+
+test("the roster nests delegated work as a tree of flat treeitems with levels and sets, a twisty column first, and keeps the chat's own commands apart", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} {...delegation} expanded={{ subagent: true }} />,
+	);
+	expect(html).toContain('role="tree"');
+	expect(html).toContain("grid-cols-[auto_auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto]");
+	expect(openingTag(html, "resources-subagents")).toMatch(/^<fieldset [^>]*aria-label="Subagents"/);
+	const subagentRows = sectionHtml(html, "resources-subagents");
+	const levels = [
+		...subagentRows.matchAll(/data-resource-id="([^"]+)"[^>]*data-level="(\d)"/g),
+	].map(([, id, level]) => `${id}:${level}`);
+	expect(levels).toEqual([
+		"worker:1",
+		"scout:2",
+		"watch:2",
+		"checker:2",
+		"reviewer:1",
+		"done-run:1",
+	]);
+	expect(rowHtml(html, "scout")).toMatch(
+		/role="treeitem"[^>]*aria-level="2" aria-posinset="1" aria-setsize="3"/,
+	);
+	expect(rowHtml(html, "worker")).toMatch(
+		/aria-level="1" aria-posinset="1" aria-setsize="3" aria-expanded="true"/,
+	);
+	expect(rowHtml(html, "worker")).toMatch(
+		/data-testid="resource-twisty" aria-label="Collapse worker"/,
+	);
+	expect(rowHtml(html, "scout")).toContain('data-guide="tee"');
+	expect(rowHtml(html, "checker")).toContain('data-guide="elbow"');
+	expect(rowHtml(html, "scout")).not.toContain("resource-twisty");
+	expect(rowIds(sectionHtml(html, "resources-commands"))).toEqual(["build"]);
+	expect(subagentRows).toContain("· 3 active · 3 finished");
+	expect(sectionHtml(html, "resources-commands")).toContain("· 1 active<");
+	expect(rowHtml(html, "worker")).toContain('aria-label="Stop worker, 1 subagent and 1 command"');
+	expect(rowHtml(html, "scout")).toContain('aria-label="Stop"');
+
+	const run = rowHtml(html, "done-run");
+	expect(run).toContain('aria-expanded="false"');
+	expect(run).toContain('aria-label="Expand done-run"');
+	expect(run).toContain(
+		'aria-label="done-run: done-run task, Done, 1 min, 2 more inside (worst: Failed)"',
+	);
+	expect(openingTag(run, "resource-descendants")).toContain('data-worst="failed"');
+	expect(visibleText(run)).toContain("+2");
+	expect(run).not.toMatch(RESTING_FEEDBACK);
+	expect(html).not.toContain('data-resource-id="done-child"');
+	expect(html).not.toContain('data-resource-id="old-watch"');
+});
+
+test("a fold holds whole finished runs: it counts the finished subagents outside live trees while the header counts them all", () => {
+	const html = renderRoster(<resources.ResourcesRoster {...rosterProps} {...delegation} />);
+	expect(openingTag(html, "resources-fold")).toContain(
+		'aria-label="2 finished: 1 done, 1 failed, 0 stopped or interrupted"',
+	);
+	expect(html).toContain('data-resource-id="checker"');
+	expect(html).not.toContain('data-resource-id="done-run"');
+	const pinned = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} {...delegation} selectedId="done-child" />,
+	);
+	expect(rowHtml(pinned, "done-child")).toContain('data-level="2"');
+	expect(pinned).not.toContain('data-resource-id="done-run"');
+	expect(openingTag(pinned, "resources-fold")).toContain(
+		'aria-label="1 more finished: 1 done, 0 failed, 0 stopped or interrupted"',
+	);
+	const older = renderRoster(
+		<resources.ResourcesRoster
+			{...rosterProps}
+			{...delegation}
+			expanded={{ subagent: true }}
+			remaining={{ subagent: 5, command: 0 }}
+			onLoadMore={() => {}}
+		/>,
+	);
+	expect(older).toMatch(/data-testid="resources-show-more"[^>]*>Show older · 5 left/);
+});
+
+test("a flat roster from a host without nesting keeps today's grid with no twisty column", () => {
+	const html = renderRoster(
+		<resources.ResourcesRoster {...rosterProps} commands={[command]} subagents={[child]} />,
+	);
+	expect(html).toContain("grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto]");
+	expect(html).not.toContain("resource-twisty");
+	expect(html).not.toContain("data-guide");
+	const item = rowHtml(html, "child").match(/<div role="treeitem"[^>]*>/)?.[0] ?? "";
+	expect(item).toContain('aria-level="1" aria-posinset="1" aria-setsize="1"');
+	expect(item).not.toContain("aria-expanded");
+});
+
+test("the card lists depth-1 live rows with a +N pill and counts every live subagent, and its commands are the chat's own", () => {
+	const html = renderCard({
+		subagents: delegation.subagents,
+		childCommands: delegation.childCommands,
+		commands: [command],
+	});
+	const subagents = columnHtml(html, "subagent");
+	expect(subagents).toMatch(/>Subagents<\/h3><span [^>]*>3<\/span>/);
+	expect(rowIds(subagents)).toEqual(["worker", "reviewer"]);
+	const worker = rowHtml(subagents, "worker");
+	expect(visibleText(worker)).toContain("+2");
+	expect(worker).toContain('aria-label="worker: worker task, Working, 5 min, 2 more inside"');
+	expect(worker).toContain('aria-label="Stop worker, 1 subagent and 1 command"');
+	expect(rowHtml(subagents, "reviewer")).not.toContain("resource-descendants");
+	const commands = columnHtml(html, "command");
+	expect(commands).toMatch(/>Commands<\/h3><span [^>]*>1<\/span>/);
+	expect(rowIds(commands)).toEqual(["build"]);
+});
+
+test("a nested resource's detail header leads with the path from the chat; a direct one shows none", () => {
+	const scout = delegation.subagents[1];
+	if (!scout) throw new Error("missing scout");
+	const lineage = {
+		chat: "Resource UI",
+		ancestors: [{ resource: "subagent" as const, resourceId: "worker", name: "worker" }],
+		onOpenChat: () => {},
+		onOpenAncestor: () => {},
+	};
+	const html = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: scout }}
+			lineage={lineage}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	const crumb = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
+	expect(crumb).toContain('aria-label="Delegation path"');
+	expect(visibleText(crumb).trim().split(/\s+/)).toEqual(["Resource", "UI", "worker", "scout"]);
+	expect(crumb).toMatch(/<li aria-current="page"[^>]*>.*scout<\/span><\/li>/);
+	const direct = renderRoster(
+		<resources.ResourceDetailHeader
+			subject={{ kind: "subagent", summary: child }}
+			lineage={{ ...lineage, ancestors: [] }}
+			now={NOW}
+			authoritative
+			actions={{}}
+		/>,
+	);
+	expect(direct).not.toContain("resource-breadcrumb");
+});
+
+test("sections open by default only with live work, and a manual choice holds until that default changes", () => {
 	const changes: Array<[string, boolean, boolean]> = [];
 	const render = (overrides: Partial<ComponentProps<typeof resources.ResourcesRoster>>) =>
 		renderRoster(
@@ -1106,7 +1717,7 @@ test("sections open by default only with live work or an MCP server needing atte
 				{...rosterProps}
 				finishedCommands={[{ ...command, id: "done", status: "completed", exitCode: 0 }]}
 				finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
-				mcpServers={[{ name: "quiet", state: "connected", toolCount: 1, transport: "stdio" }]}
+				mcpServers={[{ name: "figma", state: "needs-sign-in", transport: "http" }]}
 				onSectionChange={(section, open, defaultOpen) => changes.push([section, open, defaultOpen])}
 				{...overrides}
 			/>,
@@ -1116,17 +1727,12 @@ test("sections open by default only with live work or an MCP server needing atte
 	const idle = render({});
 	expect(open(idle, "resources-subagents")).toBe(false);
 	expect(open(idle, "resources-commands")).toBe(false);
-	expect(open(idle, "resources-mcp")).toBe(false);
 	const order = [...idle.matchAll(/data-section="(\w+)"/g)].map((match) => match[1]);
-	expect(order).toEqual(["subagent", "command", "mcp"]);
+	expect(order).toEqual(["subagent", "command"]);
 
-	const busy = render({
-		subagents: [child],
-		mcpServers: [{ name: "figma", state: "needs-sign-in", transport: "http" }],
-	});
+	const busy = render({ subagents: [child] });
 	expect(open(busy, "resources-subagents")).toBe(true);
 	expect(open(busy, "resources-commands")).toBe(false);
-	expect(open(busy, "resources-mcp")).toBe(true);
 
 	const closedByHand = { subagent: { open: false, defaultOpen: true } };
 	expect(open(render({ subagents: [child], sections: closedByHand }), "resources-subagents")).toBe(
@@ -1148,8 +1754,8 @@ test("sections open by default only with live work or an MCP server needing atte
 });
 
 test("a manual section choice dies on the first change of its default and never comes back with it", () => {
-	const live = { subagents: [], commands: [command], mcpServers: [] };
-	const idle = { subagents: [], commands: [], mcpServers: [] };
+	const live = { subagents: [], commands: [command] };
+	const idle = { subagents: [], commands: [] };
 	let choices: resources.SectionChoices = { command: { open: false, defaultOpen: true } };
 	const step = (groups: Parameters<typeof resources.rosterSectionDefaults>[0]) => {
 		choices = resources.pruneSectionChoices(choices, resources.rosterSectionDefaults(groups));
@@ -1160,17 +1766,7 @@ test("a manual section choice dies on the first change of its default and never 
 	expect(choices.command).toEqual({ open: false, defaultOpen: true });
 	expect(step(idle)).toEqual({});
 	expect(step(live)).toEqual({});
-
-	const attention = [
-		{ name: "figma", state: "needs-sign-in" as const, transport: "http" as const },
-	];
-	const fine = [
-		{ name: "figma", state: "connected" as const, toolCount: 1, transport: "http" as const },
-	];
-	choices = { mcp: { open: false, defaultOpen: true } };
-	expect(step({ ...idle, mcpServers: attention }).mcp).toEqual({ open: false, defaultOpen: true });
-	expect(step({ ...idle, mcpServers: fine })).toEqual({});
-	expect(step({ ...idle, mcpServers: attention })).toEqual({});
+	expect(resources.rosterSectionDefaults(idle)).toEqual({ subagent: false, command: false });
 });
 
 test("the fold's outcome tally and the header's count read one history even when the client holds more rows than the host tallied", () => {
@@ -1283,8 +1879,7 @@ describe("the mounted roster", () => {
 						{...rosterProps}
 						commands={[command]}
 						subagents={[child]}
-						mcpServers={[{ name: "fixture", state: "connected", toolCount: 2, transport: "stdio" }]}
-						sections={{ mcp: { open: true, defaultOpen: false } }}
+						mcpServers={[linear, fixture]}
 						onSelect={(id) => selected.push(id)}
 						onOpen={(target, intent) =>
 							opened.push([target.resource, target.resourceId, target.name, intent])
@@ -1297,26 +1892,33 @@ describe("the mounted roster", () => {
 			const row = [...container.querySelectorAll("[data-resource-id]")].find(
 				(candidate) => candidate.getAttribute("data-resource-id") === id,
 			);
-			const found = row?.querySelector('[role="option"]');
+			const found = row?.querySelector('[role="treeitem"]');
 			if (!found) throw new Error(`no option ${id}`);
 			return found;
 		};
 
+		expect(container.querySelector('[data-resource-id^="mcp:"]')).toBeNull();
+		const chip = container.querySelector(
+			'[data-testid="resources-mcp-chip"][data-name="linear"] [data-testid="resources-mcp-chip-open"]',
+		);
+		if (!chip) throw new Error("no linear chip");
+
 		await fire(option("build"), "click");
 		await fire(option("build"), "dblclick");
 		await fire(option("child"), "keydown", { key: "Enter" });
-		await fire(option("mcp:fixture"), "click");
+		await fire(chip, "click", { detail: 1 });
 		expect(opened).toEqual([
 			["command", "build", "Build <script>", "preview"],
 			["command", "build", "Build <script>", "keep"],
 			["subagent", "child", "scout", "preview"],
-			["mcp", "fixture", "fixture", "preview"],
+			["mcp", "linear", "linear", "preview"],
 		]);
-		expect(selected).toEqual(["build", "build", "child", "mcp:fixture"]);
+		expect(selected).toEqual(["build", "build", "child", "mcp:linear"]);
 
 		await fire(option("child"), "keydown", { key: "ArrowDown" });
-		await fire(option("mcp:fixture"), "keydown", { key: "ArrowUp" });
-		expect(selected.slice(4)).toEqual(["build", "build"]);
+		await fire(option("build"), "keydown", { key: "ArrowDown" });
+		await fire(option("build"), "keydown", { key: "ArrowUp" });
+		expect(selected.slice(4)).toEqual(["build", "child"]);
 		expect(opened).toHaveLength(4);
 		await act(async () => root.unmount());
 	});
@@ -1332,7 +1934,7 @@ describe("the mounted roster", () => {
 				<TooltipProvider>
 					<resources.ResourcesRoster
 						{...rosterProps}
-						commands={[command]}
+						commands={[command, { ...command, id: "late", startedAt: NOW - 1000 }]}
 						finishedSubagents={[{ ...child, childSessionId: "child-done", status: "completed" }]}
 						mcpServers={[{ name: "figma", state: "failed", transport: "http" }]}
 						onSelect={(id) => selected.push(id)}
@@ -1350,17 +1952,179 @@ describe("the mounted roster", () => {
 		};
 		await fire(toggle("subagent"), "click");
 		await fire(toggle("command"), "click");
-		await fire(toggle("mcp"), "click");
 		expect(changes).toEqual([
 			["subagent", true, false],
 			["command", false, true],
-			["mcp", false, true],
 		]);
-		const build = container.querySelector('[data-resource-id="build"] [role="option"]');
+		expect(container.querySelector('[data-section="mcp"]')).toBeNull();
+		const build = container.querySelector('[data-resource-id="build"] [role="treeitem"]');
 		if (!build) throw new Error("no build option");
+		await fire(build, "keydown", { key: "ArrowUp" });
 		await fire(build, "keydown", { key: "ArrowDown" });
-		expect(selected).toEqual(["mcp:figma"]);
+		expect(selected).toEqual(["late"]);
 		expect(container.querySelector('[data-resource-id="child-done"]')).toBeNull();
+		await act(async () => root.unmount());
+	});
+
+	test("tree keys walk visible rows, expand then step in, collapse then step out, and the twisty toggles without selecting", async () => {
+		const selected: string[] = [];
+		const opened: string[] = [];
+		const toggled: Array<[string, boolean, boolean]> = [];
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<resources.ResourcesRoster
+						{...rosterProps}
+						{...delegation}
+						expanded={{ subagent: true }}
+						onSelect={(id) => selected.push(id)}
+						onOpen={(target, intent) => opened.push(`${target.resourceId}:${intent}`)}
+						onNodeChange={(id, open, defaultOpen) => toggled.push([id, open, defaultOpen])}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const within = (id: string, selector: string) => {
+			const found = container.querySelector(`[data-resource-id="${id}"] ${selector}`);
+			if (!found) throw new Error(`no ${selector} in ${id}`);
+			return found;
+		};
+		const item = (id: string) => within(id, '[role="treeitem"]');
+
+		await fire(within("worker", '[data-testid="resource-twisty"]'), "click");
+		await fire(within("done-run", '[data-testid="resource-twisty"]'), "click");
+		expect(toggled).toEqual([
+			["worker", false, true],
+			["done-run", true, false],
+		]);
+		expect(selected).toEqual([]);
+		expect(opened).toEqual([]);
+
+		await fire(item("worker"), "keydown", { key: "ArrowRight" });
+		await fire(item("scout"), "keydown", { key: "ArrowLeft" });
+		await fire(item("worker"), "keydown", { key: "ArrowLeft" });
+		await fire(item("done-run"), "keydown", { key: "ArrowRight" });
+		await fire(item("checker"), "keydown", { key: "ArrowDown" });
+		await fire(item("scout"), "keydown", { key: "End" });
+		await fire(item("done-run"), "keydown", { key: "Home" });
+		await fire(item("scout"), "keydown", { key: "ArrowRight" });
+		expect(selected).toEqual(["scout", "worker", "reviewer", "build", "worker"]);
+		expect(toggled.slice(2)).toEqual([
+			["worker", false, true],
+			["done-run", true, false],
+		]);
+		await fire(item("worker"), "keydown", { key: "Enter" });
+		expect(opened).toEqual(["worker:preview"]);
+		await act(async () => root.unmount());
+	});
+
+	test("the breadcrumb's chat opens the chat and its ancestors open as previews", async () => {
+		const calls: string[] = [];
+		const watch = delegation.childCommands[0];
+		if (!watch) throw new Error("missing watch");
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<resources.ResourceDetailHeader
+					subject={{ kind: "command", summary: watch }}
+					lineage={{
+						chat: "Resource UI",
+						ancestors: [{ resource: "subagent", resourceId: "worker", name: "worker" }],
+						onOpenChat: () => calls.push("chat"),
+						onOpenAncestor: (target) => calls.push(`${target.resource}:${target.resourceId}`),
+					}}
+					now={NOW}
+					authoritative
+					actions={{}}
+				/>,
+			),
+		);
+		const chat = container.querySelector('[data-testid="resource-breadcrumb-chat"]');
+		const worker = container.querySelector('[data-testid="resource-breadcrumb-ancestor"]');
+		if (!chat || !worker) throw new Error("no breadcrumb");
+		await fire(chat, "click");
+		await fire(worker, "click");
+		expect(calls).toEqual(["chat", "subagent:worker"]);
+		await act(async () => root.unmount());
+	});
+
+	test("an MCP chip previews on click and keeps on double-click, and a chip's or popover row's action and switch reach their handlers", async () => {
+		const calls: string[] = [];
+		const broken: McpServerResourceSummary = {
+			name: "broken",
+			state: "failed",
+			transport: "stdio",
+		};
+		const handlers = {
+			authoritative: true,
+			actions: {},
+			onOpenSettings: () => calls.push("settings"),
+			onSetEnabled: (name: string, enabled: boolean) => calls.push(`enabled:${name}:${enabled}`),
+			onReconnect: (name: string) => calls.push(`reconnect:${name}`),
+		};
+		const container = dom.document.createElement("div");
+		dom.document.body.appendChild(container);
+		const root = createRoot(container);
+		await act(async () =>
+			root.render(
+				<TooltipProvider>
+					<McpBar
+						{...handlers}
+						servers={[linear, broken, fixture, quiet]}
+						usage={fixtureUsage}
+						selectedId={null}
+						onOpen={(target, intent) => calls.push(`open:${intent}:${target.resourceId}`)}
+					/>
+					<McpServerList
+						{...handlers}
+						servers={[fixture, quiet, broken]}
+						usage={fixtureUsage}
+						onOpen={(server) => calls.push(`list:${server.name}`)}
+					/>
+				</TooltipProvider>,
+			),
+		);
+		const within = (selector: string, testId: string) => {
+			const found = container.querySelector(`${selector} [data-testid="${testId}"]`);
+			if (!found) throw new Error(`no ${testId} in ${selector}`);
+			return found;
+		};
+		const chip = (name: string) => `[data-testid="resources-mcp-chip"][data-name="${name}"]`;
+		const row = (name: string) => `[data-testid="resources-mcp-popover-row"][data-name="${name}"]`;
+
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "click", { detail: 1 });
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "click", { detail: 2 });
+		await fire(within(chip("linear"), "resources-mcp-chip-open"), "dblclick");
+		await fire(within(chip("linear"), "resources-mcp-chip-action"), "click");
+		await fire(within(chip("broken"), "resources-mcp-chip-action"), "click");
+		await fire(within(chip("fixture"), "resources-mcp-chip-open"), "click", { detail: 0 });
+		await fire(within("", "resources-mcp-settings"), "click");
+		expect(calls.splice(0)).toEqual([
+			"open:preview:linear",
+			"open:keep:linear",
+			"settings",
+			"reconnect:broken",
+			"open:preview:fixture",
+			"settings",
+		]);
+
+		await fire(within(row("fixture"), "resources-mcp-use"), "click");
+		await fire(within(row("quiet"), "resources-mcp-use"), "click");
+		await fire(within(row("broken"), "resources-mcp-action"), "click");
+		await fire(within(row("fixture"), "resources-mcp-popover-open"), "click");
+		await fire(within("", "resources-mcp-popover-settings"), "click");
+		expect(calls).toEqual([
+			"enabled:fixture:false",
+			"enabled:quiet:true",
+			"reconnect:broken",
+			"list:fixture",
+			"settings",
+		]);
 		await act(async () => root.unmount());
 	});
 

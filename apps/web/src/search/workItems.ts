@@ -4,6 +4,7 @@ import {
 	RiGitBranchLine,
 	RiHome4Line,
 	RiLoader4Line,
+	RiTeamLine,
 } from "@remixicon/react";
 import type { BranchReviewState, Workspace } from "@thinkrail/contracts";
 import type { MessageKey } from "@thinkrail/locales";
@@ -219,11 +220,21 @@ export function buildWorkItems(input: WorkItemsInput): PaletteItem[] {
 				kind: "chat",
 				title,
 				titleSource: label.source,
-				...(label.tooltip ? { titleTooltip: label.tooltip, keywords: [label.tooltip] } : {}),
+				...(label.tooltip || record.peerOf
+					? {
+							...(label.tooltip ? { titleTooltip: label.tooltip } : {}),
+							keywords: [
+								...(label.tooltip ? [label.tooltip] : []),
+								...(record.peerOf ? [t("search.item.peerBadge")] : []),
+							],
+						}
+					: {}),
+				...(record.peerOf ? { badge: t("search.item.peerBadge") } : {}),
 				...location,
 				group: "chats",
 				scope: "work",
-				icon: recordAttention === "running" ? RiLoader4Line : RiChat2Line,
+				icon:
+					recordAttention === "running" ? RiLoader4Line : record.peerOf ? RiTeamLine : RiChat2Line,
 				running: recordAttention === "running",
 				...(recordAttention ? { attention: recordAttention } : {}),
 				contextBoost: contextBoost(record.projectId, workspaceId, input),

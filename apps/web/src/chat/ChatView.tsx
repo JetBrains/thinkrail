@@ -58,7 +58,7 @@ import {
 	wsErrorCode,
 } from "@/transport";
 import { withRestoredDraft } from "./attachments";
-import type { ResultTarget } from "./ChatActions";
+import { BestOfDialog } from "./batch";
 import { ChatHeader } from "./ChatHeader";
 import { ChatMediaContext } from "./ChatImage";
 import {
@@ -93,21 +93,30 @@ import {
 	parseNativeChatCommand,
 	prepareNameChatCommand,
 } from "./nativeCommands";
+import { PlanCardsContext } from "./PlanCard";
 import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
+import { ReviewLoopsContext } from "./ReviewLoopStrip";
 import { deriveRecentPrompts } from "./recentPrompts";
-import { openResourceTab } from "./resourceTabs";
+import { openResourceTab, resultOpenerFor } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
 import { SuggestionChips, type SuggestionShortcut } from "./SuggestionChips";
 import { TemplateEditorDialog } from "./TemplateEditorDialog";
 import { useToolRegistry } from "./toolRegistry";
+import { type UserAgentRuns, UserAgentRunsContext } from "./UserAgentRun";
+import { useAgentInvocation } from "./useAgentInvocation";
+import { type BestOfPlan, useBestOf } from "./useBestOf";
 import { useChatResources } from "./useChatResources";
+import { IsolatedChangesContext, useIsolatedChanges } from "./useIsolatedChanges";
 import { useLiveActivity, useRoundOutcome } from "./useLiveActivity";
 import { useModelCatalog } from "./useModelCatalog";
 import { useModelPreferences } from "./useModelPreferences";
+import { usePeerLineage } from "./usePeerLineage";
+import { usePlanCards } from "./usePlanCards";
 import type { SentPrompt } from "./useRepeatHint";
+import { useReviewLoops } from "./useReviewLoops";
 import { useSessionStats } from "./useSessionStats";
 import "./tools/register";
 import type { ChatAttachment } from "./types";
@@ -292,7 +301,53 @@ export default function ChatView({
 	);
 	const composerRef = useRef<ComposerHandle>(null);
 	const transcriptRef = useRef<ChatTranscriptHandle>(null);
+	const armAgentRun = useCallback(() => transcriptRef.current?.armImmediateTurn(), []);
+	const prefillComposer = useCallback(
+		(text: string) => composerRef.current?.insertAtCaret(text),
+		[],
+	);
 	const resources = useChatResources(workspaceId, sessionId);
+	const peerLineage = usePeerLineage(workspaceId, sessionId);
+	const agents = useAgentInvocation(workspaceId, sessionId, draft, armAgentRun);
+	const { favorites: favoriteModels, recents: recentModels } = modelPreferences;
+	const workerModels = useMemo(
+		() => [...favoriteModels, ...recentModels],
+		[favoriteModels, recentModels],
+	);
+	const bestOf = useBestOf({
+		workspaceId,
+		sessionId,
+		catalog: agents.catalog,
+		menu: agents.menu,
+		chatModel: currentModel,
+		models: workerModels,
+	});
+	const openBestOf = bestOf.open;
+	const bestOfPlan = useMemo(
+		() =>
+			openBestOf
+				? (run: BestOfPlan) => openBestOf({ kind: "plan", path: run.plan.path }, run)
+				: undefined,
+		[openBestOf],
+	);
+	const bestOfTask = useMemo(
+		() => (openBestOf ? (task: string) => openBestOf({ kind: "task", task }) : undefined),
+		[openBestOf],
+	);
+	const planCards = usePlanCards({
+		workspaceId,
+		sessionId,
+		workspaceRoot,
+		catalog: agents.catalog,
+		menu: agents.menu,
+		chatModel: currentModel,
+		models: workerModels,
+		onOpenFile,
+		bestOf: bestOfPlan,
+	});
+	const reviewLoops = useReviewLoops(workspaceId);
+	const isolatedChanges = useIsolatedChanges(workspaceId, sessionId);
+	const routesAgentCommand = agents.start !== undefined;
 	const resourcesCard = useResourcesCard({
 		workspaceId,
 		sessionId,
@@ -322,37 +377,30 @@ export default function ChatView({
 		[workspaceId, sessionId],
 	);
 
-	const resultOpener = useMemo(() => {
-		const { commands, finishedCommands, subagents, finishedSubagents } = resources.groups;
-		const commandNames = new Map(
-			resources.visible
-				? [...commands, ...finishedCommands].map((command) => [command.id, command.name])
-				: [],
-		);
-		const subagentRoles = new Map(
-			resources.visible
-				? [...subagents, ...finishedSubagents].map((child) => [
-						child.childSessionId,
-						child.roleName,
-					])
-				: [],
-		);
-		return (target: ResultTarget): (() => void) | undefined => {
-			if (target.kind === "command") {
-				const name = commandNames.get(target.id);
-				return name === undefined
-					? undefined
-					: () =>
-							openResourceTab(
-								workspaceId,
-								{ sessionId, resource: "command", resourceId: target.id, name },
-								"preview",
-							);
-			}
-			const { childSessionId } = target;
-			return () => openSubagentTranscript(childSessionId, subagentRoles.get(childSessionId));
-		};
-	}, [resources.visible, resources.groups, workspaceId, sessionId, openSubagentTranscript]);
+	const resultOpener = useMemo(
+		() => resultOpenerFor(workspaceId, sessionId, resources.visible ? resources.groups : null),
+		[resources.visible, resources.groups, workspaceId, sessionId],
+	);
+	const { groups: resourceGroups, actions: resourceActions, stopSubagent } = resources;
+	const subagentRuns = useMemo(
+		() =>
+			new Map(
+				[...resourceGroups.subagents, ...resourceGroups.finishedSubagents].map((run) => [
+					run.childSessionId,
+					run,
+				]),
+			),
+		[resourceGroups],
+	);
+	const userAgentRuns = useMemo<UserAgentRuns>(
+		() => ({
+			runOf: (childSessionId) => subagentRuns.get(childSessionId),
+			stopping: (childSessionId) => resourceActions[`subagent:${childSessionId}`]?.pending === true,
+			stop: (childSessionId) => void stopSubagent(childSessionId),
+			now,
+		}),
+		[subagentRuns, resourceActions, stopSubagent, now],
+	);
 
 	const stillRunning =
 		resources.visible && resources.authoritative && resources.groups.activeCount > 0
@@ -367,6 +415,7 @@ export default function ChatView({
 			: undefined;
 	const resourcesCardData: ChatResourcesCardData = {
 		commands: resources.groups.commands,
+		childCommands: resources.groups.childCommands,
 		subagents: resources.groups.subagents,
 		mcpServers: resources.groups.mcpServers,
 		now,
@@ -376,6 +425,7 @@ export default function ChatView({
 		onOpenMcpSettings: openMcpSettings,
 		onStopCommand: resources.stopCommand,
 		onStopSubagent: resources.stopSubagent,
+		onStopBatch: resources.stopBatch,
 	};
 
 	const resourcesActive = resources.authoritative
@@ -389,6 +439,7 @@ export default function ChatView({
 			? {
 					activeCount: resourcesActive,
 					working: resources.authoritative && resources.groups.activeCount > 0,
+					needsYou: resources.groups.needsYouCount > 0,
 					mcpAttention: resources.groups.mcpAttentionCount,
 					onOpen: openResources,
 					onOpenMcpSettings: openMcpSettings,
@@ -472,8 +523,10 @@ export default function ChatView({
 					...templates.map(templateToSlashCommand),
 				],
 				canRenameChat,
+				routesAgentCommand,
+				bestOfTask !== undefined,
 			),
-		[canRenameChat, commands, t, templates],
+		[canRenameChat, commands, t, templates, routesAgentCommand, bestOfTask],
 	);
 
 	useEffect(() => {
@@ -932,6 +985,10 @@ export default function ChatView({
 			commands={mergedCommands}
 			templatePending={templatePending}
 			mentionCandidates={mentionCandidates}
+			agents={agents.menu}
+			onStartAgent={agents.start}
+			onOpenAgentSettings={agents.openSettings}
+			onBestOf={bestOfTask}
 			recentPrompts={recentPrompts}
 			models={models}
 			modelsRefreshing={modelsRefreshing}
@@ -982,6 +1039,7 @@ export default function ChatView({
 							? {
 									commands: resources.groups.commands.length,
 									subagents: resources.groups.subagents.length,
+									subagentsNeedYou: resources.groups.needsYouCount,
 									mcpAttention: resources.groups.mcpAttentionCount,
 									finishedAt: finishedAt(resources.groups),
 								}
@@ -1085,6 +1143,7 @@ export default function ChatView({
 					statusEntries={Object.entries(extUiStatus)}
 					links={headerLinks}
 					onOpenContext={openContext}
+					lineage={peerLineage}
 					island={
 						composerAtTop ? (
 							<>
@@ -1100,29 +1159,38 @@ export default function ChatView({
 			<ChatMediaContext.Provider
 				value={{ resolveUrl: hostUrl, retryEpoch: syncedConnectionGeneration }}
 			>
-				<ChatTranscript
-					ref={transcriptRef}
-					sessionId={sessionId}
-					workspaceId={workspaceId}
-					onOpenFile={onOpenFile}
-					workspaceRoot={workspaceRoot}
-					focusComposer={focusComposer}
-					waitingQuestion={waitingQuestion}
-					mayClaimFocus={mayClaimFocus}
-					landingChord={landingChord}
-					openSubagentTranscript={openSubagentTranscript}
-					resultOpener={resultOpener}
-					onTryAgain={onTryAgain}
-					historyOpen={historyState.open}
-					latestEdgeCovered={resourcesCard.coversLatest}
-					stillRunning={stillRunning}
-					readMcpOutput={supportsMcp ? readMcpOutput : undefined}
-					openMcpSettings={supportsMcp ? openMcpSettings : undefined}
-					openProviderSettings={openProviderSettings}
-					disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
-					findModel={findModel}
-					dockTarget={dockTarget}
-				/>
+				<UserAgentRunsContext.Provider value={agents.start ? userAgentRuns : null}>
+					<PlanCardsContext.Provider value={planCards}>
+						<ReviewLoopsContext.Provider value={reviewLoops}>
+							<IsolatedChangesContext.Provider value={isolatedChanges}>
+								<ChatTranscript
+									ref={transcriptRef}
+									sessionId={sessionId}
+									workspaceId={workspaceId}
+									onOpenFile={onOpenFile}
+									workspaceRoot={workspaceRoot}
+									focusComposer={focusComposer}
+									waitingQuestion={waitingQuestion}
+									mayClaimFocus={mayClaimFocus}
+									landingChord={landingChord}
+									openSubagentTranscript={openSubagentTranscript}
+									resultOpener={resultOpener}
+									prefillComposer={prefillComposer}
+									onTryAgain={onTryAgain}
+									historyOpen={historyState.open}
+									latestEdgeCovered={resourcesCard.coversLatest}
+									stillRunning={stillRunning}
+									readMcpOutput={supportsMcp ? readMcpOutput : undefined}
+									openMcpSettings={supportsMcp ? openMcpSettings : undefined}
+									openProviderSettings={openProviderSettings}
+									disableServerFallback={supportsFallbackRepair ? disableServerFallback : undefined}
+									findModel={findModel}
+									dockTarget={dockTarget}
+								/>
+							</IsolatedChangesContext.Provider>
+						</ReviewLoopsContext.Provider>
+					</PlanCardsContext.Provider>
+				</UserAgentRunsContext.Provider>
 			</ChatMediaContext.Provider>
 			{composerAtTop ? null : chrome}
 			{cardAtHeader ? null : dockedResourcesCard}
@@ -1131,6 +1199,7 @@ export default function ChatView({
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
 			</div>
+			{bestOf.dialog ? <BestOfDialog {...bestOf.dialog} /> : null}
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {

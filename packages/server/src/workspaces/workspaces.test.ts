@@ -40,6 +40,7 @@ import {
 	setWorkspaceDiffBase,
 	setWorkspacePublisher,
 	setWorkspaceReview,
+	setWorkspaceSubagentCeiling,
 	setWorkspaceSubagentMaxConcurrent,
 	setWorkspaceSubagentsOverride,
 	setWorktreeDirectoryResolver,
@@ -1067,6 +1068,30 @@ test("setWorkspaceSubagentsOverride rejects unknown workspaces and values outsid
 	);
 	expect(() => setWorkspaceSubagentsOverride(ws.id, "sometimes" as "on")).toThrow(
 		"Invalid subagent override",
+	);
+});
+
+test("setWorkspaceSubagentCeiling persists and broadcasts field overrides; null clears and a bad patch changes nothing", async () => {
+	const events: WorkspaceLifecycleEvent[] = [];
+	setWorkspacePublisher((event) => events.push(event));
+	const ws = await createWorkspace("p1");
+	const stored = () =>
+		listWorkspaceRecords("p1").find((row) => row.id === ws.id)?.subagentCeilingOverride;
+
+	setWorkspaceSubagentCeiling(ws.id, { access: "read-only", backgroundCommands: false });
+	expect(stored()).toEqual({ access: "read-only", backgroundCommands: false });
+	expect(events.at(-1)).toMatchObject({
+		kind: "updated",
+		workspace: { id: ws.id, subagentCeilingOverride: { access: "read-only" } },
+	});
+	expect(() => setWorkspaceSubagentCeiling(ws.id, { access: null, maxDepth: 0 })).toThrow(
+		"Invalid subagent ceiling value for maxDepth",
+	);
+	expect(stored()).toEqual({ access: "read-only", backgroundCommands: false });
+	setWorkspaceSubagentCeiling(ws.id, { access: null, backgroundCommands: null });
+	expect(stored()).toBeUndefined();
+	expect(() => setWorkspaceSubagentCeiling("missing", { access: "edit" })).toThrow(
+		"Unknown workspace: missing",
 	);
 });
 

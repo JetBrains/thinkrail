@@ -4,6 +4,7 @@ import {
 	RiCloseCircleFill,
 	RiIndeterminateCircleLine,
 	RiLoader4Line,
+	RiQuestionFill,
 	RiRobot2Line,
 	RiShutDownLine,
 	RiStopFill,
@@ -13,26 +14,42 @@ import {
 import {
 	type BackgroundCommandStatus,
 	type BackgroundCommandSummary,
+	type CommandPort,
 	compareResourceHistory,
 	type DelegationRunStatus,
+	openSubagentQuestion,
 	type ResourceRecord,
 	resourceHistoryCursor,
 	resourceRecordId,
+	type SubagentBatchKind,
 	type SubagentResourceSummary,
 } from "@thinkrail/contracts";
 import { type Translator, useT } from "@thinkrail/locales/react";
 import { cn } from "@thinkrail/ui/utils";
 import type { KeyboardEvent, ReactElement, ReactNode } from "react";
+import { IsolatedRowBadge, isolatedAccessible } from "./isolated";
+import { PortChip } from "./ports";
 
 export type ResourceAction = { pending: boolean; error: string | null };
 export type ResourceActions = Record<string, ResourceAction>;
 
+/** v159: a batch in the roster (best-of, v160 parallel): a row of its own that holds its members. */
+export interface BatchGroup {
+	id: string;
+	kind: SubagentBatchKind;
+	task: string;
+	members: readonly SubagentResourceSummary[];
+}
+
 export type Resource = ResourceRecord;
+
+export type RosterResource = Resource | { kind: "batch"; summary: BatchGroup };
 
 export type ResourcesStaleness = "disconnected" | "refreshFailed" | "unavailable" | "refreshing";
 
 export type ResourceState =
 	| "working"
+	| "needs-you"
 	| "queued"
 	| "stopping"
 	| "done"
@@ -50,10 +67,40 @@ export function resourceTarget(resource: Resource): ResourceTarget {
 		: { kind: "subagent", childSessionId: resource.summary.childSessionId };
 }
 
-export const resourceId: (resource: Resource) => string = resourceRecordId;
+export function resourceId(resource: RosterResource): string {
+	return resource.kind === "batch" ? `batch:${resource.summary.id}` : resourceRecordId(resource);
+}
 
-export function actionKey(resource: Resource): string {
-	return `${resource.kind}:${resourceId(resource)}`;
+export function actionKey(resource: RosterResource): string {
+	return resource.kind === "batch"
+		? resourceId(resource)
+		: `${resource.kind}:${resourceId(resource)}`;
+}
+
+/** The roster's rows for the chat's batches: one per batch id among its subagents, holding its members. */
+export function batchGroups(subagents: readonly SubagentResourceSummary[]): BatchGroup[] {
+	const groups = new Map<string, BatchGroup>();
+	for (const summary of subagents) {
+		const batch = summary.batch;
+		if (!batch) continue;
+		const group = groups.get(batch.id);
+		if (group) group.members = [...group.members, summary];
+		else
+			groups.set(batch.id, {
+				id: batch.id,
+				kind: batch.kind,
+				task: summary.task,
+				members: [summary],
+			});
+	}
+	return [...groups.values()];
+}
+
+function batchState(group: BatchGroup): ResourceState {
+	const states = group.members.map((summary) => resourceState({ kind: "subagent", summary }));
+	if (states.includes("needs-you")) return "needs-you";
+	if (states.some(isLiveState)) return "working";
+	return states.every((state) => state === "interrupted") ? "interrupted" : "done";
 }
 
 export function commandState(
@@ -82,21 +129,46 @@ export function subagentState(status: DelegationRunStatus): ResourceState {
 	}
 }
 
-export function resourceState(resource: Resource): ResourceState {
+export function resourceState(resource: RosterResource): ResourceState {
+	if (resource.kind === "batch") return batchState(resource.summary);
 	if (resource.summary.interrupted) return "interrupted";
-	return resource.kind === "command"
-		? commandState(resource.summary.status, resource.summary.exitCode)
-		: subagentState(resource.summary.status);
+	if (resource.kind === "command")
+		return commandState(resource.summary.status, resource.summary.exitCode);
+	const state = subagentState(resource.summary.status);
+	return state === "working" && openSubagentQuestion(resource.summary)?.route === "user"
+		? "needs-you"
+		: state;
 }
 
 export function isLiveState(state: ResourceState): boolean {
-	return state === "working" || state === "queued" || state === "stopping";
+	return state === "working" || state === "needs-you" || state === "queued" || state === "stopping";
 }
 
-export function startedAt(resource: Resource): number {
+export function livePorts(resource: RosterResource): readonly CommandPort[] {
+	if (resource.kind !== "command" || !isLiveState(resourceState(resource))) return [];
+	return resource.summary.ports ?? [];
+}
+
+export function startedAt(resource: RosterResource): number {
+	if (resource.kind === "batch")
+		return Math.min(...resource.summary.members.map((summary) => Date.parse(summary.createdAt)));
 	return resource.kind === "command"
 		? resource.summary.startedAt
 		: Date.parse(resource.summary.createdAt);
+}
+
+function finishedAt(resource: RosterResource): number | undefined {
+	if (resource.kind !== "batch") return resource.summary.finishedAt;
+	const ends = resource.summary.members.flatMap((summary) =>
+		summary.finishedAt === undefined ? [] : [summary.finishedAt],
+	);
+	return ends.length > 0 ? Math.max(...ends) : undefined;
+}
+
+function historyCursor(resource: RosterResource) {
+	if (resource.kind !== "batch") return resourceHistoryCursor(resource);
+	const at = finishedAt(resource) ?? startedAt(resource);
+	return { at: Number.isFinite(at) ? at : 0, id: resourceId(resource) };
 }
 
 export function toResources(
@@ -110,48 +182,84 @@ export function toResources(
 }
 
 /** Oldest start first, regardless of live state, so a row never jumps when it starts or stops. */
-export function sortLive(resources: readonly Resource[]): Resource[] {
+export function sortLive<T extends RosterResource>(resources: readonly T[]): T[] {
 	return resources.slice().sort((a, b) => startedAt(a) - startedAt(b));
 }
 
-export function sortSettled(resources: readonly Resource[]): Resource[] {
+export function sortSettled<T extends RosterResource>(resources: readonly T[]): T[] {
 	return resources
 		.slice()
-		.sort((a, b) => compareResourceHistory(resourceHistoryCursor(a), resourceHistoryCursor(b)));
+		.sort((a, b) => compareResourceHistory(historyCursor(a), historyCursor(b)));
 }
 
 export type ResourceOpenIntent = "preview" | "keep";
 
 export interface ResourceOpenTarget {
-	resource: "command" | "subagent" | "mcp";
+	resource: "command" | "subagent" | "mcp" | "batch";
 	resourceId: string;
 	name?: string | undefined;
 }
 
-export function resourceOpenTarget(resource: Resource): ResourceOpenTarget {
+export function resourceOpenTarget(resource: RosterResource, t?: Translator): ResourceOpenTarget {
+	if (resource.kind === "batch")
+		return {
+			resource: "batch",
+			resourceId: resource.summary.id,
+			name: t ? resourceName(t, resource) : undefined,
+		};
 	return resource.kind === "command"
 		? { resource: "command", resourceId: resource.summary.id, name: resource.summary.name }
 		: {
 				resource: "subagent",
 				resourceId: resource.summary.childSessionId,
-				name: resource.summary.roleName,
+				name: t && resource.summary.batch ? resourceName(t, resource) : resource.summary.roleName,
 			};
 }
 
-export function resourceName(t: Translator, resource: Resource): string {
-	return resource.kind === "command"
-		? resource.summary.name
-		: (resource.summary.roleName ?? t("resources.subagent.defaultName"));
+function firstLine(text: string): string {
+	return text.trim().split("\n", 1)[0] ?? "";
 }
 
-export function resourceActivity(resource: Resource): string {
-	return resource.kind === "command" ? resource.summary.command : resource.summary.task;
+export function resourceName(t: Translator, resource: RosterResource): string {
+	if (resource.kind === "batch")
+		return resource.summary.kind === "parallel"
+			? t("resources.batch.parallelName", { count: resource.summary.members.length })
+			: t("resources.batch.name", { count: resource.summary.members.length });
+	if (resource.kind === "command") return resource.summary.name;
+	const batch = resource.summary.batch;
+	if (batch)
+		return batch.kind === "parallel"
+			? t("resources.batch.part", { label: batch.label })
+			: t("resources.batch.candidate", { label: batch.label });
+	return resource.summary.roleName ?? t("resources.subagent.defaultName");
 }
 
-export function stateLabel(t: Translator, state: ResourceState, kind: Resource["kind"]): string {
+export function resourceActivity(t: Translator, resource: RosterResource): string {
+	if (resource.kind === "batch")
+		return resource.summary.kind === "parallel"
+			? resource.summary.members.map((member) => firstLine(member.task)).join(" · ")
+			: firstLine(resource.summary.task);
+	if (resource.kind === "command") return resource.summary.command;
+	const question =
+		subagentState(resource.summary.status) === "working"
+			? openSubagentQuestion(resource.summary)
+			: undefined;
+	if (!question) return resource.summary.task;
+	return question.route === "user"
+		? t("resources.question.asksYou", { question: question.question })
+		: t("resources.question.asksParent", { question: question.question });
+}
+
+export function stateLabel(
+	t: Translator,
+	state: ResourceState,
+	kind: RosterResource["kind"],
+): string {
 	switch (state) {
 		case "working":
 			return kind === "command" ? t("resources.state.running") : t("resources.state.working");
+		case "needs-you":
+			return t("resources.state.needsYou");
 		case "queued":
 			return t("resources.state.queued");
 		case "stopping":
@@ -178,7 +286,7 @@ export function formatElapsed(t: Translator, ms: number): string {
 		: t("resources.elapsed.hoursMinutes", { hours, minutes: rest });
 }
 
-function runMs(resource: Resource, now: number): number | null {
+function runMs(resource: RosterResource, now: number): number | null {
 	const state = resourceState(resource);
 	if (state === "queued") return null;
 	if (isLiveState(state)) {
@@ -186,17 +294,24 @@ function runMs(resource: Resource, now: number): number | null {
 		return Number.isFinite(start) ? now - start : null;
 	}
 	if (resource.kind === "subagent") return resource.summary.durationMs ?? null;
+	if (resource.kind === "batch") {
+		const durations = resource.summary.members.flatMap((summary) =>
+			summary.durationMs === undefined ? [] : [summary.durationMs],
+		);
+		return durations.length > 0 ? Math.max(...durations) : null;
+	}
 	const { startedAt: start, finishedAt: end } = resource.summary;
 	return end === undefined ? null : end - start;
 }
 
-export function elapsedLabel(t: Translator, resource: Resource, now: number): string | null {
+export function elapsedLabel(t: Translator, resource: RosterResource, now: number): string | null {
 	const ms = runMs(resource, now);
 	return ms === null ? null : formatElapsed(t, ms);
 }
 
 const STATE_TEXT: Record<ResourceState, string> = {
 	working: "text-primary",
+	"needs-you": "text-feedback-warning",
 	queued: "text-text-subtle",
 	stopping: "text-text-subtle",
 	done: "text-feedback-success",
@@ -207,6 +322,7 @@ const STATE_TEXT: Record<ResourceState, string> = {
 
 const STATE_DOT: Record<ResourceState, string> = {
 	working: "bg-primary",
+	"needs-you": "bg-feedback-warning",
 	queued: "bg-text-subtle",
 	stopping: "bg-text-subtle",
 	done: "bg-feedback-success",
@@ -216,7 +332,10 @@ const STATE_DOT: Record<ResourceState, string> = {
 };
 
 export const CARD_LIST = "grid grid-cols-[auto_fit-content(45%)_minmax(0,1fr)_auto] gap-x-8";
-export const ROSTER_LIST = "grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto] gap-x-8";
+export const ROSTER_LIST =
+	"grid grid-cols-[auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8";
+export const ROSTER_TREE_LIST =
+	"grid grid-cols-[auto_auto_fit-content(34%)_minmax(0,1fr)_auto_auto_auto] gap-x-8";
 export const LIST_ROW = "col-span-full grid grid-cols-subgrid";
 
 function StateIcon({ state }: { state: ResourceState }) {
@@ -230,7 +349,10 @@ export function ListStateIcon({ state, row = false }: { state: ResourceState; ro
 			{state === "working" ? (
 				<span className="size-6 rounded-full bg-primary motion-safe:animate-working" />
 			) : (
-				<StateGlyph state={state} className={cn(box, "text-text-subtle")} />
+				<StateGlyph
+					state={state}
+					className={cn(box, state === "needs-you" ? "text-feedback-warning" : "text-text-subtle")}
+				/>
 			)}
 		</span>
 	);
@@ -246,6 +368,8 @@ function StateGlyph({ state, className }: { state: ResourceState; className: str
 			return <RiIndeterminateCircleLine className={className} />;
 		case "interrupted":
 			return <RiShutDownLine className={className} />;
+		case "needs-you":
+			return <RiQuestionFill className={className} />;
 		case "queued":
 			return <RiTimeLine className={className} />;
 		case "stopping":
@@ -353,18 +477,58 @@ function RowActionButton({
 	);
 }
 
+export interface TreePosition {
+	level: number;
+	posinset: number;
+	setsize: number;
+	expanded?: boolean | undefined;
+}
+
+export interface DescendantPill {
+	hidden: number;
+	worst: ResourceState | null;
+}
+
 export interface ResourceRowProps {
-	resource: Resource;
+	resource: RosterResource;
 	now: number;
 	authoritative: boolean;
 	action: ResourceAction | undefined;
 	stopAllPending?: boolean;
 	selected?: boolean;
-	role?: "option" | "listitem";
+	role?: "treeitem" | "listitem";
+	tree?: TreePosition | undefined;
+	twisty?: ReactNode;
+	pill?: DescendantPill | undefined;
+	stopLabel?: string | undefined;
 	onSelect: () => void;
 	onKeep?: () => void;
 	onStop: () => void;
 	wrapTrigger?: ((trigger: ReactElement) => ReactNode) | undefined;
+}
+
+function PillBadge({ pill }: { pill: DescendantPill }) {
+	const t = useT();
+	return (
+		<span
+			aria-hidden
+			data-testid="resource-descendants"
+			data-worst={pill.worst ?? undefined}
+			className="inline-flex shrink-0 items-center gap-2 rounded-full border border-border-default px-4 text-text-subtle tr-text-metadata tabular-nums"
+		>
+			{pill.worst ? <ListStateIcon state={pill.worst} /> : null}
+			{t("resources.tree.pill", { count: pill.hidden })}
+		</span>
+	);
+}
+
+function pillLabel(t: Translator, pill: DescendantPill, kind: RosterResource["kind"]): string {
+	return pill.worst
+		? t("resources.tree.hiddenWorst", {
+				count: pill.hidden,
+				state: stateLabel(t, pill.worst, kind),
+			})
+		: t("resources.tree.hidden", { count: pill.hidden });
 }
 
 const ACCESSIBLE_ACTIVITY_LIMIT = 80;
@@ -393,6 +557,10 @@ export function ResourceRow({
 	stopAllPending = false,
 	selected = false,
 	role = "listitem",
+	tree,
+	twisty,
+	pill,
+	stopLabel,
 	onSelect,
 	onKeep,
 	onStop,
@@ -403,11 +571,27 @@ export function ResourceRow({
 	const live = isLiveState(state);
 	const id = resourceId(resource);
 	const name = resourceName(t, resource);
-	const activity = resourceActivity(resource);
+	const activity = resourceActivity(t, resource);
 	const elapsed = elapsedLabel(t, resource, now);
-	const label = accessibleName(t, name, activity, stateLabel(t, state, resource.kind), elapsed);
+	const shownPill = pill && pill.hidden > 0 ? pill : undefined;
+	const byYou =
+		resource.kind === "subagent" &&
+		resource.summary.startedBy === "user" &&
+		resource.summary.batch === undefined;
+	const isolated = resource.kind === "subagent" ? resource.summary.isolated : undefined;
+	const baseLabel = accessibleName(
+		t,
+		byYou ? t("resources.row.byYouName", { name }) : name,
+		activity,
+		stateLabel(t, state, resource.kind),
+		elapsed,
+	);
+	const rowLabel = isolated ? `${baseLabel}, ${isolatedAccessible(t, isolated, live)}` : baseLabel;
+	const label = shownPill ? `${rowLabel}, ${pillLabel(t, shownPill, resource.kind)}` : rowLabel;
 	const exitCode = resource.kind === "command" ? resource.summary.exitCode : undefined;
-	const option = role === "option";
+	const option = role === "treeitem";
+	const nested = option && twisty !== undefined;
+	const ports = option ? livePorts(resource) : [];
 	const titled = option && !wrapTrigger;
 	const wrap = (trigger: ReactElement) => (wrapTrigger ? wrapTrigger(trigger) : trigger);
 	const stopDisabled =
@@ -441,13 +625,27 @@ export function ResourceRow({
 			</span>
 			<span
 				className={cn(
-					"min-w-0 truncate text-text-muted tr-text-metadata",
-					resource.kind === "command" && "tr-code-text-small",
+					"flex min-w-0 items-center gap-4 text-text-muted tr-text-metadata",
 					cardError && "text-feedback-error",
 				)}
-				title={titled ? activity : undefined}
 			>
-				{cardError ?? activity}
+				<span
+					className={cn("min-w-0 truncate", resource.kind === "command" && "tr-code-text-small")}
+					title={titled ? activity : undefined}
+				>
+					{cardError ?? activity}
+				</span>
+				{byYou ? (
+					<span
+						aria-hidden
+						data-testid="resource-by-you"
+						className="shrink-0 rounded-full border border-border-default px-4 text-text-subtle tr-text-metadata"
+					>
+						{t("resources.row.byYou")}
+					</span>
+				) : null}
+				{isolated ? <IsolatedRowBadge summary={isolated} live={live} /> : null}
+				{shownPill ? <PillBadge pill={shownPill} /> : null}
 			</span>
 			<span
 				className={cn(
@@ -455,6 +653,7 @@ export function ResourceRow({
 					state === "working" ? "text-primary" : "text-text-subtle",
 					live && "group-hover:invisible group-focus-within:invisible in-data-hint-mode:invisible",
 					live && (option ? "min-w-24" : "min-w-20"),
+					option && "col-start-5",
 				)}
 			>
 				{elapsed}
@@ -469,10 +668,17 @@ export function ResourceRow({
 	const actions = live ? (
 		<span
 			data-hint-reveal="inline-flex"
-			className="col-start-4 row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex"
+			className={cn(
+				"row-start-1 hidden items-center justify-self-end group-hover:inline-flex group-focus-within:inline-flex",
+				nested ? "col-start-6" : option ? "col-start-5" : "col-start-4",
+			)}
 		>
 			<RowActionButton
-				label={action?.pending ? t("resources.action.stopping") : t("resources.action.stop")}
+				label={
+					action?.pending
+						? t("resources.action.stopping")
+						: (stopLabel ?? t("resources.action.stop"))
+				}
 				testId="resource-stop"
 				disabled={stopDisabled}
 				danger
@@ -484,9 +690,9 @@ export function ResourceRow({
 		</span>
 	) : null;
 	const dataAttributes = {
-		"data-testid": resource.kind === "command" ? "resource-command" : "resource-subagent",
+		"data-testid": `resource-${resource.kind}`,
 		"data-resource-id": id,
-		"data-status": resource.summary.status,
+		"data-status": resource.kind === "batch" ? undefined : resource.summary.status,
 		"data-state": state,
 	};
 
@@ -496,6 +702,7 @@ export function ResourceRow({
 				role="none"
 				{...dataAttributes}
 				data-focus-row={id}
+				data-level={tree?.level ?? 1}
 				data-selected={selected || undefined}
 				className={cn(
 					LIST_ROW,
@@ -503,18 +710,23 @@ export function ResourceRow({
 					selected && "bg-control-bg-selected",
 				)}
 			>
+				{twisty}
 				{wrap(
 					<div
-						role="option"
+						role="treeitem"
 						data-focus-row-primary
 						aria-selected={selected}
 						aria-label={label}
+						aria-level={tree?.level ?? 1}
+						aria-posinset={tree?.posinset}
+						aria-setsize={tree?.setsize}
+						aria-expanded={tree?.expanded}
 						tabIndex={0}
 						onClick={onSelect}
 						onDoubleClick={onKeep}
 						onKeyDown={onKeyDown}
 						className={cn(
-							LIST_ROW,
+							nested ? "col-[2/-1] grid grid-cols-subgrid" : LIST_ROW,
 							"row-start-1 min-w-0 cursor-default items-center rounded-sm focus-visible:focus-ring",
 						)}
 					>
@@ -529,6 +741,12 @@ export function ResourceRow({
 						) : null}
 					</div>,
 				)}
+				{ports.length > 0 ? (
+					<PortChip
+						ports={ports}
+						className={cn(nested ? "col-start-5" : "col-start-4", "row-start-1")}
+					/>
+				) : null}
 				{actions}
 			</div>
 		);

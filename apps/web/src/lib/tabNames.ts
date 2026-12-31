@@ -70,10 +70,11 @@ export function terminalName(t: Translator, title: string): string {
 
 export function resourceTabName(
 	t: Translator,
-	tab: { name: string; resource: "command" | "subagent" | "mcp"; resourceId: string },
+	tab: { name: string; resource: "command" | "subagent" | "mcp" | "batch"; resourceId: string },
 ): string {
 	if (tab.name) return tab.name;
 	if (tab.resource === "command") return t("resources.tab.command");
+	if (tab.resource === "batch") return t("resources.tab.batch");
 	if (tab.resource === "subagent") return t("resources.subagent.defaultName");
 	return tab.resourceId;
 }
@@ -97,7 +98,21 @@ function scopeSuffix(t: Translator, scope: GitDiffScope): string {
 			return scope.sha.slice(0, 7);
 		case "turn":
 			return t("changes.scope.turnSuffix", { time: turnTimeLabel(t, scope.startedAt) });
+		case "isolated":
+			return scope.candidate
+				? candidateScopeLabel(t, scope.candidate)
+				: t("changes.scope.isolatedSuffix");
 	}
+}
+
+/** A best-of candidate's changes ("Candidate B") or two candidates' difference ("A ↔ B"). */
+export function candidateScopeLabel(
+	t: Translator,
+	candidate: { label: string; against?: string | undefined },
+): string {
+	return candidate.against
+		? t("changes.scope.candidates", { from: candidate.against, to: candidate.label })
+		: t("changes.scope.candidate", { label: candidate.label });
 }
 
 export function changesTabName(t: Translator, scope: GitDiffScope): string {

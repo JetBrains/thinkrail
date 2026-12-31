@@ -19,6 +19,7 @@ import {
 	RiPuzzle2Line,
 	RiRobot2Line,
 	RiShieldCheckLine,
+	RiTeamLine,
 	RiTerminalBoxLine,
 	RiTranslate2,
 } from "@remixicon/react";
@@ -30,6 +31,7 @@ import {
 	MCP_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
 	SPEECH_PROTOCOL_VERSION,
+	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -65,6 +67,12 @@ const NAV_GROUPS: SettingsNavGroup[] = [
 				label: "settings.nav.subagents",
 				icon: RiRobot2Line,
 				requiresProtocolVersion: SUBAGENT_SETTINGS_PROTOCOL_VERSION,
+			},
+			{
+				id: SettingsSection.Agents,
+				label: "settings.nav.agents",
+				icon: RiTeamLine,
+				requiresProtocolVersion: SUBAGENT_CATALOG_PROTOCOL_VERSION,
 			},
 			{
 				id: SettingsSection.Extensions,

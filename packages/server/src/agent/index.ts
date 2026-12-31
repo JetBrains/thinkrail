@@ -1,11 +1,25 @@
+export type {
+	IsolatedBatch,
+	IsolatedBatchHandle,
+	PeerHost,
+	PeerReport,
+	PeerStart,
+	PeerStatus,
+	PeerTask,
+	UserRunRequest,
+} from "pi-subagents";
+export { outOfBounds } from "pi-subagents";
 export * from "./agentSessionManager";
 export { disableAnthropicExtraUsageWarning, globalProviderWarnings } from "./anthropicExtraUsage";
 export { readCacheWarmingSetting, writeCacheWarmingMode } from "./cacheWarming";
 export {
 	getResourceHistoryPage,
 	getSessionResources,
+	publishSessionResourcesChanged,
 	readBackgroundCommandOutput,
+	type SubagentBatchView,
 	setSessionResourcesPublisher,
+	setSubagentBatchViews,
 	stopAllSubagents,
 	stopBackgroundCommand,
 	stopSubagent,
@@ -24,11 +38,22 @@ export {
 } from "./customEndpoints";
 export {
 	delegationRootDir,
+	type FindingsReport,
 	type ReviewSubagentRun,
 	readChildTranscript,
 	refreshSubagentConcurrency,
 	runReviewSubagent,
+	type SubagentIsolation,
+	type SubagentOutcomeHook,
+	setPeerHost,
+	setPlanWriteObserver,
+	setSubagentCeilingResolver,
+	setSubagentChecksResolver,
 	setSubagentConcurrencyResolver,
+	setSubagentHostMaxConcurrent,
+	setSubagentIsolation,
+	setSubagentModelSettingsResolver,
+	setSubagentOutcomeHook,
 	trashWorkspaceDelegation,
 } from "./delegation";
 export {
@@ -89,6 +114,12 @@ export {
 export { piDefaultModelRef, preferredDefaultModel } from "./modelDefaults";
 export { setModelsFilePublisher } from "./modelsFile";
 export * from "./oneshot";
+export {
+	type PeerLinkRecord,
+	peerStateOf,
+	recordPeerReport,
+	reportsOutcome,
+} from "./peerChats";
 export {
 	handlePiSettingsFileChanged,
 	handleProjectPiSettingsChanged,
@@ -156,7 +187,18 @@ export {
 	type SkillFacts,
 } from "./skillAdmission";
 export { isProjectSkillPath, mayHoldProjectSkills, PROJECT_SKILL_ROOTS } from "./skillSources";
-export { listSubagentCatalog } from "./subagentCatalog";
+export {
+	listSubagentCatalog,
+	previewSubagentDefinition,
+	subagentCatalogEntry,
+} from "./subagentCatalog";
+export {
+	decidePlan,
+	decidePlanForBatch,
+	type PlanDecisionRequest,
+	type PlanDelivery,
+} from "./subagentPlans";
+export { respondToSubagentQuestion } from "./subagentQuestions";
 export {
 	SET_TITLE_TOOL_NAME,
 	type SetTitleParams,
@@ -164,6 +206,7 @@ export {
 	type TitleToolHost,
 } from "./titleTool";
 export * from "./toolResponses";
+export { checkParallelBreakdown, checkUserSubagent, startUserSubagent } from "./userSubagent";
 export * from "./webUiContext";
 export {
 	START_WORKSPACE_TOOL_NAME,

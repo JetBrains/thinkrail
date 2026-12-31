@@ -4,7 +4,6 @@ import type {
 	ReviewFailedPayload,
 	ReviewFixComment,
 } from "@thinkrail/contracts";
-import { isPlanReviewResult } from "@thinkrail/contracts";
 import type { Todo } from "pi-todos/core";
 import {
 	getSessionWorkspaceId,
@@ -16,8 +15,6 @@ import {
 import type { AdditionalAnalyticsCapture } from "../analytics";
 import { logger } from "../log";
 import {
-	addComment,
-	anchorProblem,
 	buildReviewFixDetails,
 	buildSendPackage,
 	deleteComment,
@@ -52,11 +49,11 @@ import {
 import {
 	additionalCapture,
 	captureAdditional,
-	captureReviewCommentAdded,
 	captureReviewCommentsSent,
 } from "./productAnalytics";
 import { REVIEWER_OUTPUT_CONTRACT, REVIEWER_SYSTEM_PROMPT, REVIEWER_TOOLS } from "./reviewerRole";
 import { withReviewLock } from "./reviewLock";
+import { fileFindings as fileReviewFindings, parseVerdict } from "./reviewVerdict";
 import { runObservation } from "./runAnalytics";
 import {
 	claimItemFix,
@@ -96,54 +93,6 @@ export function itemTitleOf(
 	});
 }
 
-function agentPath(path: string): string {
-	return path.replaceAll("\\", "/");
-}
-
-export function parseVerdict(
-	finalText: string | undefined,
-	itemId: string,
-	itemTitle: string,
-): PlanReviewResult | null {
-	if (!finalText) return null;
-	const fenced = /```json\s*([\s\S]*?)```/gi.exec(finalText);
-	const raw = fenced?.[1] ?? finalText;
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(raw.trim());
-	} catch {
-		return null;
-	}
-	if (typeof parsed !== "object" || parsed === null) return null;
-	const candidate = { ...parsed, itemId, itemTitle };
-	if (!isPlanReviewResult(candidate)) return null;
-	const findings: ReviewFixComment[] = candidate.findings.map((f) => ({
-		id: f.id,
-		kind: f.kind ?? "inline",
-		body: f.body,
-		...(f.path ? { path: agentPath(f.path) } : {}),
-		...(f.startLine !== undefined ? { startLine: f.startLine } : {}),
-		...(f.endLine !== undefined ? { endLine: f.endLine } : {}),
-	}));
-	// Construct explicitly, never spread the model object: `blockedByOpenFindings` is host-set only, so a
-	// hallucinated value must not survive an approve. See planReview.SPEC.md.
-	return {
-		verdict: candidate.verdict,
-		itemId,
-		itemTitle,
-		...(candidate.summary !== undefined ? { summary: candidate.summary } : {}),
-		...(candidate.readingOrder !== undefined
-			? {
-					readingOrder: candidate.readingOrder.map((step) => ({
-						path: agentPath(step.path),
-						why: step.why,
-					})),
-				}
-			: {}),
-		findings,
-	};
-}
-
 export type VerdictOutcome =
 	| { kind: "approved" }
 	| { kind: "approve-blocked"; openFindings: number }
@@ -181,66 +130,14 @@ export function composeText(result: PlanReviewResult, outcome: VerdictOutcome): 
 	return `${head} ${next}${rationale}${findings}`;
 }
 
-/** File a reviewer finding into the Review tab (an inline comment when it anchors, else review-level).
- * Anchor resolution is best-effort — a bad anchor falls back to a review-level comment — but a store-write
- * failure propagates so the caller cancels the review rather than dropping the finding. See host/SPEC.md. */
-async function fileFinding(
-	params: ReviewParams,
-	reviewedSha: string,
-	f: ReviewFixComment,
-): Promise<ReviewComment> {
-	const origin = { todoId: params.id, reviewedSha, sessionId: params.sessionId };
-	if (f.path && f.startLine && !anchorProblem(params.workspaceId, f.path, f.startLine)) {
-		return addComment({
-			workspaceId: params.workspaceId,
-			kind: "inline",
-			author: "agent",
-			body: f.body,
-			origin,
-			anchor: {
-				path: f.path,
-				side: "worktree",
-				contentHash: "",
-				selectors: [
-					{ kind: "lineRange", startLine: f.startLine, endLine: f.endLine ?? f.startLine },
-				],
-			},
-		});
-	}
-	return addComment({
-		workspaceId: params.workspaceId,
-		kind: "review",
-		author: "agent",
-		body: f.body,
-		origin,
-		anchor: null,
-	});
-}
-
-/** File a whole finding set as one all-or-nothing operation: if any `fileFinding()` write throws
- * partway, the drafts already persisted in this call are deleted before the error propagates, so a
- * partial failure never strands open findings whose canonical ids the caller never received. All filed
- * comments are still drafts here, so `deleteComment` always applies. See planReview.SPEC.md. */
-async function fileFindings(
+function fileFindings(
 	params: ReviewParams,
 	reviewedSha: string,
 	raw: ReviewFixComment[],
 	capture: AdditionalAnalyticsCapture | null,
 ): Promise<{ filed: ReviewFixComment[]; comments: ReviewComment[] }> {
-	const filed: ReviewFixComment[] = [];
-	const comments: ReviewComment[] = [];
-	try {
-		for (const f of raw) {
-			const persisted = await fileFinding(params, reviewedSha, f);
-			captureReviewCommentAdded(capture, persisted);
-			filed.push({ ...f, id: persisted.id });
-			comments.push(persisted);
-		}
-	} catch (err) {
-		for (const f of filed) await deleteComment(params.workspaceId, f.id).catch(() => {});
-		throw err;
-	}
-	return { filed, comments };
+	const origin = { todoId: params.id, reviewedSha, sessionId: params.sessionId };
+	return fileReviewFindings(params.workspaceId, raw, { origin }, capture);
 }
 
 /** Undo just-filed findings while the review lock is held: roll back any `sent` assignment first, then

@@ -56,11 +56,16 @@ export function deriveMessageActions(
 				break;
 			case "backgroundCommandCompletion":
 			case "subagentCompletion":
+			case "peerReport":
 				if (completionDelivery(row.details) !== "run") roundHasLaterContent = false;
+				break;
+			case "planDecision":
+				if (row.details.decision === "here") roundHasLaterContent = false;
 				break;
 			case "reviewFix":
 			case "continuationRequest":
 			case "handoff":
+			case "peerTask":
 				roundHasLaterContent = false;
 				break;
 		}

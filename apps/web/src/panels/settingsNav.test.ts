@@ -5,6 +5,7 @@ import {
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	MCP_PROTOCOL_VERSION,
 	OTHER_AGENT_SKILLS_PROTOCOL_VERSION,
+	SUBAGENT_CATALOG_PROTOCOL_VERSION,
 	SUBAGENT_SETTINGS_PROTOCOL_VERSION,
 	WORKSPACE_SETTLE_PROTOCOL_VERSION,
 } from "@thinkrail/contracts";
@@ -27,6 +28,7 @@ const LATEST = Math.max(
 const GATED = [
 	SettingsSection.Models,
 	SettingsSection.Subagents,
+	SettingsSection.Agents,
 	SettingsSection.Mcp,
 	SettingsSection.Extensions,
 	SettingsSection.Skills,
@@ -83,6 +85,7 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Models,
 				SettingsSection.Providers,
 				SettingsSection.Subagents,
+				SettingsSection.Agents,
 				SettingsSection.Extensions,
 				SettingsSection.Skills,
 				SettingsSection.Mcp,
@@ -107,8 +110,9 @@ describe("settingsNavGroups", () => {
 				SettingsSection.Updates,
 			],
 		]);
-		expect(t(groups[0]?.sections[3]?.label ?? "settings.nav.models")).toBe("Extensions");
-		expect(t(groups[0]?.sections[4]?.label ?? "settings.nav.models")).toBe("Skills");
+		expect(t(groups[0]?.sections[3]?.label ?? "settings.nav.models")).toBe("Agents");
+		expect(t(groups[0]?.sections[4]?.label ?? "settings.nav.models")).toBe("Extensions");
+		expect(t(groups[0]?.sections[5]?.label ?? "settings.nav.models")).toBe("Skills");
 		expect(t(groups[1]?.sections[1]?.label ?? "settings.nav.models")).toBe("Text & fonts");
 	});
 
@@ -126,6 +130,7 @@ describe("settingsNavGroups", () => {
 		const gates = [
 			[SettingsSection.Models, DEFAULT_MODEL_PROTOCOL_VERSION],
 			[SettingsSection.Subagents, SUBAGENT_SETTINGS_PROTOCOL_VERSION],
+			[SettingsSection.Agents, SUBAGENT_CATALOG_PROTOCOL_VERSION],
 			[SettingsSection.Mcp, MCP_PROTOCOL_VERSION],
 			[SettingsSection.Extensions, EXTENSION_CATALOG_PROTOCOL_VERSION],
 			[SettingsSection.Skills, OTHER_AGENT_SKILLS_PROTOCOL_VERSION],

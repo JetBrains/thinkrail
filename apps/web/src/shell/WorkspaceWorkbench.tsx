@@ -1,6 +1,7 @@
 import {
 	RiGitBranchLine as GitBranch,
 	RiChatNewLine as MessageSquarePlus,
+	RiTeamLine,
 	RiTerminalBoxLine as SquareTerminal,
 } from "@remixicon/react";
 import type { MessageKey } from "@thinkrail/locales";
@@ -72,6 +73,8 @@ import {
 	selectContextProject,
 	selectDiffTabTargetRef,
 	selectLayoutToolShowing,
+	selectPeerOf,
+	selectPeerSpawnerTitle,
 	selectRailPlanSessionId,
 	selectReviewDraftCount,
 	selectSessionNeedsAttention,
@@ -90,6 +93,7 @@ import {
 	useChatLocationReconciliation,
 	useComposerFocusExpiry,
 	useDeletedChatPlacementReconciliation,
+	usePeerChatPlacement,
 	useWorkspaceChatCatalogReconciliation,
 } from "./chatReconciliation";
 import { releaseClosedTab } from "./closedTab";
@@ -127,10 +131,32 @@ import { WorkspaceChatHistory } from "./WorkspaceChatHistory";
 import { registerTabCommands } from "./workbenchCommands";
 
 function ChatTabAttention({ workspaceId, sessionId }: { workspaceId: string; sessionId: string }) {
+	const t = useT();
 	const needsAttention = useAppStore((state) =>
 		selectSessionNeedsAttention(state, workspaceId, sessionId),
 	);
-	return needsAttention ? <AttentionDot /> : null;
+	const peerOf = useAppStore((state) => selectPeerOf(state, workspaceId, sessionId));
+	const parent = useAppStore((state) => selectPeerSpawnerTitle(t, state, workspaceId, sessionId));
+	const lineage = peerOf?.orphaned
+		? t("chat.peer.ofDeleted")
+		: peerOf
+			? t("chat.peer.of", { parent })
+			: null;
+	return (
+		<>
+			{lineage ? (
+				<span
+					data-testid="chat-tab-peer"
+					title={lineage}
+					className="flex shrink-0 items-center text-text-muted"
+				>
+					<RiTeamLine className="size-12" aria-hidden />
+					<span className="sr-only">{lineage}</span>
+				</span>
+			) : null}
+			{needsAttention ? <AttentionDot /> : null}
+		</>
+	);
 }
 
 function PlanSummaryAutoDraft({
@@ -609,6 +635,7 @@ export function WorkspaceWorkbench({ workspaceId }: { workspaceId: string }) {
 
 	useLegacySelectionAdapter(workspaceId, activeReviewedPath, readActiveReviewedPath, readAuxiliary);
 	useDeletedChatPlacementReconciliation(workspaceId);
+	usePeerChatPlacement(workspaceId);
 	useTerminalReservation(workspaceId);
 	useLayoutIntentProcessing(workspaceId, commit, changeAttention, setFocusRequest);
 	useWorkspaceChatCatalogReconciliation(workspaceId, commit);

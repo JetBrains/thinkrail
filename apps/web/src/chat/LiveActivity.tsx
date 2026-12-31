@@ -4,6 +4,7 @@ import { cn } from "@thinkrail/ui/utils";
 import { useEffect, useState } from "react";
 import { RunningIcon } from "@/components/RunningIcon";
 import { LEVEL_LABEL } from "./modelPicker";
+import { lastRoundTurn } from "./roundCloser";
 import type { TurnDividerData } from "./rows";
 import { contextPart, formatElapsed } from "./SessionStatsBar";
 import { roundStatus } from "./turns";
@@ -37,7 +38,7 @@ export function streamStatus(
 	toolResults: Readonly<Record<string, ToolResultState>> = {},
 ): StreamStatus {
 	if (awaiting) return { phase: "awaiting" };
-	const lastTurn = turns.at(-1);
+	const lastTurn = lastRoundTurn(turns);
 	if (lastTurn?.kind === "compaction" && lastTurn.status === "running")
 		return { phase: "compacting" };
 	if (lastTurn?.kind === "retry") {

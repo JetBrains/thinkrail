@@ -115,7 +115,11 @@ export function useDiffSurface({
 		[content.original, content.meta?.original, content.originalOid, workspaceId, path],
 	);
 	const modifiedOid =
-		scope.kind === "commit" ? scope.sha : scope.kind === "turn" ? scope.headTree : null;
+		scope.kind === "commit"
+			? scope.sha
+			: scope.kind === "turn" || scope.kind === "isolated"
+				? scope.headTree
+				: null;
 	const modified = useMemo(
 		() =>
 			resourceContent(content.modified, content.meta?.modified, () =>

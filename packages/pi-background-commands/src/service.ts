@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+import { AddressScanner } from "./addresses";
 import { boundedError, OutputTail } from "./output";
 import { shellEnvironment } from "./shell-context";
 import type {
@@ -118,7 +119,12 @@ export function createBackgroundCommands(
 				status: "running",
 				startedAt: Date.now(),
 			};
-			const output = new OutputTail();
+			const addresses = new AddressScanner();
+			const output = new OutputTail((text) => {
+				if (snapshot.finishedAt !== undefined || !addresses.feed(text)) return;
+				snapshot = { ...snapshot, addresses: addresses.addresses };
+				changed();
+			});
 			const handle: BackgroundCommandHandle = {
 				id,
 				get snapshot() {
@@ -182,8 +188,9 @@ export function createBackgroundCommands(
 						? { ...snapshot, status: "stopped" }
 						: { ...snapshot, status: "error", errorMessage: boundedError(error) };
 				}
+				const { addresses: _addresses, ...settled } = snapshot;
+				snapshot = { ...settled, finishedAt: Date.now() };
 				output.finish();
-				snapshot = { ...snapshot, finishedAt: Date.now() };
 				record.pending = !disposed;
 				finished.push(id);
 				while (finished.length > 20) {

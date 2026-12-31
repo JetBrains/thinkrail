@@ -19,7 +19,7 @@ restart/rerun, daemon discovery, or arbitrary-process management.
 - **Owns:** one session-bound command service, its opaque command identities, admission, runtime
   snapshots, bounded output, cancellation and completion-delivery bookkeeping; the
   `background_command` Pi tool and a default vanilla-Pi extension entry.
-- **Public surface:** `BACKGROUND_COMMAND_COMPLETION_MESSAGE`, `BackgroundCommandInput`,
+- **Public surface:** `addressPort`, `BACKGROUND_COMMAND_COMPLETION_MESSAGE`, `BackgroundCommandInput`,
   `BackgroundCommandsExtensionOptions`, `CompletionDelivery`, `createBackgroundCommandsExtension`,
   `createBackgroundCommands`, `default`, `BackgroundCommandCompletion`,
   `BackgroundCommandCompletionBinding`, `BackgroundCommandContext`, `BackgroundCommandFlush`,
@@ -113,11 +113,23 @@ adds no sweep of its own: it would copy process control Pi owns, and Pi's own `b
 gap, which no embedder can close. The removal gate is upstream (earendil-works/pi#9129) and is tracked
 in [[pi-compatibility]]. WSL launchers and PowerShell keep their old transport and are not affected.
 
+**Local addresses.** While a command runs, the decoded output is also read line by line (ANSI escapes
+stripped, a partial line held up to 4 KiB) for local URLs — `http(s)://` + `localhost`, `127.0.0.1`,
+`0.0.0.0`, `[::]` or `[::1]` + a port of 1–65535 that ends at a non-word character (so `:123456` and
+`:5173abc` are no port, never a shorter prefix of one). The snapshot's `addresses` lists them in order found,
+one per port, at most four, with `0.0.0.0` / `[::]` written as `localhost` (the printed loopback host is kept: a server bound
+to one family fails the other); a new one is a change event, and a settled snapshot has none. This is output
+parsing only — no PID, process or network access, which stay out of this package — so an embedder that
+wants to know whether a port still answers probes it itself, reading the port with the exported
+`addressPort(address)` — the one parser the scanner dedupes by, where an explicit scheme default (`:80`,
+`:443`, which `URL.port` reports empty) is that port, never zero. The tool's status lines name them
+(`…: running, serving http://localhost:5173/`), so the agent can report the address it started.
+
 `list()` returns snapshot copies; `find(id)` returns this service's handle or undefined. `stop()` is
 synchronous and returns the post-request snapshot; it does not await or manufacture settlement.
 `output` is a non-consuming `{ text, truncated }` snapshot, or undefined after eviction.
-`onChange(listener)` returns an unsubscribe and reports admission, stopping and terminal/eviction
-changes, never byte updates. Observer errors cannot interrupt command cleanup.
+`onChange(listener)` returns an unsubscribe and reports admission, stopping, a newly found local address
+and terminal/eviction changes, never byte updates. Observer errors cannot interrupt command cleanup.
 `dispose({ timeoutMs? })` closes admission immediately and shares one promise across concurrent
 callers. Its default wait budget is 5 seconds; a host can select a shorter nonnegative budget. Expiry
 ends waiting, not execution authority: unsettled commands remain `stopping`, and any eventual executor
@@ -172,17 +184,29 @@ the wake on retry. An explicit user/tool stop
 records the cancellation without starting an idle parent; it does not abort a parent already running.
 Actual session shutdown suppresses delivery into the dying session.
 
+**Headless** (`createBackgroundCommandsExtension({ headless: true })`) is for a session nobody prompts
+again once its run ends — a subagent. An idle session is never woken: completions are released only at
+its own step boundaries, so one finishing after its run waits for the next run (or never arrives). The tool
+description — which a subagent's system-prompt override cannot drop, unlike prompt guidelines — and the
+guideline both say that commands still running when it finishes are stopped and that bash, not a background
+command, gives a result it needs. Stopping them at run end is the embedder's lifetime decision
+([[submodule-server-agent]]). Commands are deliberately not joined before the run settles: a dev server
+never finishes.
+
 The tool and the host UI call the same handles. A service change subscription reports catalog or
 lifecycle changes, not every byte of output; output is read separately while inspected. Native
 `tool_execution_update` stops being a delivery path once the start acknowledgement resolves.
 
 ## Verification obligations
 
-Exercise admission and eviction, bounded multibyte output, natural/nonzero/null exits, launch errors,
+Exercise admission and eviction, bounded multibyte output, local-address detection across chunk
+splits and ANSI styling (dedupe, cap, normalization, port boundaries and scheme defaults, one change event,
+none once settled), natural/nonzero/null exits, launch errors,
 per-job stop isolation, parent-abort independence, duplicate stop, notification/reload races and
 bounded disposal, plus delivery: next-step delivery within one run, one run per idle batch, an idle
 wake within the completion's own tick, one run for completions landing inside `agent_settled`, a read
-finished output never pushed again while a host read never claims, and no wake after a parent stop. Integration checks use real local commands and Pi's public executor; provider-driven
+finished output never pushed again while a host read never claims, no wake after a parent stop, and
+headless guidance with no idle wake. Integration checks use real local commands and Pi's public executor; provider-driven
 coverage verifies tool use and completion through a real Pi session. Windows CI runs the package
 suite natively. The shutdown/process-tree test asserts that the descendant marker goes quiet everywhere
 except Windows, where the accepted gap above applies: there it still asserts the silent shutdown (no

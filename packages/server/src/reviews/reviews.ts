@@ -11,12 +11,15 @@ import {
 import { dirname, join, resolve } from "node:path";
 import type {
 	GitDiffScope,
+	ReviewAgentOutcome,
 	ReviewAnchor,
 	ReviewChangedPayload,
 	ReviewComment,
 	ReviewCommentKind,
 	ReviewCommentStatus,
 	ReviewGuide,
+	ReviewLoopRef,
+	ReviewOverrideAction,
 	ReviewSnapshot,
 } from "@thinkrail/contracts";
 import { classifyBytes, decodeText, workspaceRelativePath } from "../fs";
@@ -329,6 +332,7 @@ export interface AddCommentInput {
 	scope?: GitDiffScope;
 	author?: "user" | "agent";
 	origin?: { todoId: string; reviewedSha: string; sessionId: string };
+	loop?: ReviewLoopRef;
 }
 
 function captureAnchor(anchor: ReviewAnchor, content: string | Uint8Array): ReviewAnchor {
@@ -389,6 +393,7 @@ export async function addComment(input: AddCommentInput): Promise<ReviewComment>
 			anchorState: "anchored",
 			...(input.author === "agent" ? { author: "agent" as const } : {}),
 			...(input.origin ? { origin: input.origin } : {}),
+			...(input.loop ? { loop: input.loop } : {}),
 			createdAt: Date.now(),
 		};
 		snapshot.comments.push(comment);
@@ -455,10 +460,72 @@ export async function updateComment(input: {
 				comment.resolvedBy = "user";
 				comment.resolvedAt = Date.now();
 			}
+			if (comment.loop)
+				comment.triage = {
+					action: input.status === "resolved" ? "fix" : "dismiss",
+					by: "user",
+					at: Date.now(),
+				};
 		}
 		persistAndPublish(input.workspaceId, snapshot);
 		return comment;
 	});
+}
+
+export interface CommentOverride {
+	comment: ReviewComment;
+	previous: ReviewComment;
+	at: number;
+}
+
+export async function overrideComment(input: {
+	workspaceId: string;
+	id: string;
+	action: ReviewOverrideAction;
+	note?: string;
+}): Promise<CommentOverride> {
+	return mutateSnapshot(input.workspaceId, (snapshot) => {
+		const comment = mustFind(snapshot, input.id);
+		if (comment.author !== "agent" || !comment.loop)
+			throw new Error("Only a reviewer's finding from a review loop can be overridden.");
+		if (!comment.sessionId)
+			throw new Error("This finding was never sent to a chat: send it from Review instead.");
+		const escalated = comment.status === "sent" && comment.triage?.action === "escalate";
+		const closed = comment.status === "resolved" || comment.status === "dismissed";
+		if (input.action === "fix" && !closed && !escalated)
+			throw new Error("This finding is already open in its chat.");
+		if (input.action === "dismiss" && !escalated)
+			throw new Error("Only an escalated finding can be dismissed here.");
+		const previous = structuredClone(comment);
+		const at = Date.now();
+		const reason = input.note?.trim();
+		comment.triage = { action: input.action, ...(reason ? { reason } : {}), by: "user", at };
+		if (input.action === "fix") {
+			comment.status = "sent";
+			comment.sentAt = at;
+			delete comment.resolvedAt;
+			delete comment.resolvedBy;
+			delete comment.resolveNote;
+		} else {
+			comment.status = "dismissed";
+			comment.resolvedBy = "user";
+			comment.resolvedAt = at;
+			if (reason) comment.resolveNote = reason;
+			else delete comment.resolveNote;
+		}
+		persistAndPublish(input.workspaceId, snapshot);
+		return { comment: structuredClone(comment), previous, at };
+	});
+}
+
+export function restoreOverride(workspaceId: string, override: CommentOverride): void {
+	const snapshot = load(workspaceId);
+	if (snapshot?.review.status !== "open") return;
+	const index = snapshot.comments.findIndex((c) => c.id === override.previous.id);
+	const current = snapshot.comments[index];
+	if (current?.triage?.by !== "user" || current.triage.at !== override.at) return;
+	snapshot.comments[index] = override.previous;
+	persistAndPublish(workspaceId, snapshot);
 }
 
 export async function deleteComment(workspaceId: string, id: string): Promise<void> {
@@ -580,7 +647,8 @@ function applyAgentResolution(
 	snapshot: ReviewSnapshot,
 	sessionId: string,
 	commentId: string,
-	note?: string,
+	note: string | undefined,
+	outcome: ReviewAgentOutcome,
 ): ReviewComment | null {
 	const comment = snapshot.comments.find((candidate) => candidate.id === commentId);
 	if (!comment) return null;
@@ -589,10 +657,23 @@ function applyAgentResolution(
 		throw new Error(`Comment ${commentId} was not sent to a session (status: ${comment.status}).`);
 	if (comment.sessionId !== sessionId)
 		throw new Error(`Comment ${commentId} was not sent to this chat.`);
-	comment.status = "resolved";
+	const reason = note?.trim();
+	if (outcome !== "resolved" && !comment.loop)
+		throw new Error(
+			`Comment ${commentId} is not a reviewer finding of a review loop: resolve it once you have addressed it, or reply in the conversation.`,
+		);
+	if (outcome !== "resolved" && !reason)
+		throw new Error(
+			`Say why in note: the reason you ${outcome === "dismissed" ? "dismiss" : "escalate"} ${commentId}.`,
+		);
+	const at = Date.now();
+	const action = outcome === "escalated" ? "escalate" : outcome === "dismissed" ? "dismiss" : "fix";
+	if (comment.loop) comment.triage = { action, ...(reason ? { reason } : {}), by: "agent", at };
+	if (outcome === "escalated") return comment;
+	comment.status = outcome;
 	comment.resolvedBy = "agent";
-	comment.resolvedAt = Date.now();
-	if (note?.trim()) comment.resolveNote = note.trim();
+	comment.resolvedAt = at;
+	if (reason) comment.resolveNote = reason;
 	return comment;
 }
 
@@ -600,6 +681,7 @@ export function resolveCommentFromAgent(
 	sessionId: string,
 	commentId: string,
 	note?: string,
+	outcome: ReviewAgentOutcome = "resolved",
 ): ReviewComment {
 	let files: string[] = [];
 	try {
@@ -616,7 +698,7 @@ export function resolveCommentFromAgent(
 			continue;
 		}
 		if (snapshot?.review.status !== "open") continue;
-		const comment = applyAgentResolution(snapshot, sessionId, commentId, note);
+		const comment = applyAgentResolution(snapshot, sessionId, commentId, note, outcome);
 		if (!comment) continue;
 		persistAndPublish(workspaceId, snapshot);
 		return comment;
@@ -631,7 +713,7 @@ export function resolveCommentFromAgent(
 			continue;
 		}
 		if (snapshot?.review.status !== "closed") continue;
-		const comment = applyAgentResolution(snapshot, sessionId, commentId, note);
+		const comment = applyAgentResolution(snapshot, sessionId, commentId, note, outcome);
 		if (!comment) continue;
 		saveFile(file, snapshot);
 		return comment;

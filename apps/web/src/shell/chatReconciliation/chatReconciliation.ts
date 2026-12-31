@@ -1,3 +1,4 @@
+import { type SessionCreatedPayload, WS_CHANNELS } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
 import { useEffect, useRef } from "react";
 import { messagesToRuntime } from "../../chat/hydrate";
@@ -221,6 +222,54 @@ export function useDeletedChatPlacementReconciliation(workspaceId: string): void
 			});
 		}
 	}, [connectionGeneration, deletedSessions, document, workspaceId]);
+}
+
+export function placePeerChat(created: SessionCreatedPayload): Promise<boolean> {
+	const { workspaceId, sessionId, peerOf } = created;
+	const state = useAppStore.getState();
+	if (
+		!peerOf ||
+		!isConnectedGeneration(state, state.connectionGeneration) ||
+		state.removedWorkspaceIds[workspaceId] ||
+		state.deletedSessionsByWorkspace[workspaceId]?.[sessionId] ||
+		sessionPlacement(state.layoutDocumentsByWorkspace[workspaceId], sessionId) !== null ||
+		sessionPlacement(state.layoutDocumentsByWorkspace[workspaceId], peerOf.spawnerSessionId) !==
+			"chat"
+	)
+		return Promise.resolve(false);
+	const connectionGeneration = state.connectionGeneration;
+	return getSessionMessagesWithSkillBaseline({ workspaceId, sessionId }).then(
+		({ result: { summary, messages }, syncedTick }) => {
+			const current = useAppStore.getState();
+			if (
+				!isConnectedGeneration(current, connectionGeneration) ||
+				current.removedWorkspaceIds[workspaceId] ||
+				current.deletedSessionsByWorkspace[workspaceId]?.[sessionId] ||
+				sessionPlacement(current.layoutDocumentsByWorkspace[workspaceId], sessionId) !== null
+			)
+				return false;
+			current.hydrateSession(
+				summary,
+				messagesToRuntime(messages, summary.lastSettlement),
+				true,
+				summary.live ? undefined : syncedTick,
+				{ activate: false, afterChat: peerOf.spawnerSessionId },
+			);
+			return true;
+		},
+		() => false,
+	);
+}
+
+export function usePeerChatPlacement(workspaceId: string): void {
+	useEffect(
+		() =>
+			getTransport().subscribe(WS_CHANNELS.sessionCreated, (payload) => {
+				const created = payload as SessionCreatedPayload;
+				if (created.workspaceId === workspaceId && created.peerOf) void placePeerChat(created);
+			}),
+		[workspaceId],
+	);
 }
 
 export function useComposerFocusExpiry(workspaceId: string): void {

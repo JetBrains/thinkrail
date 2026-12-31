@@ -20,11 +20,21 @@ import {
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
+	isSubagentAdvisorModel,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
 	isSystemThemePair,
 	isTerminalFontSize,
 	isTerminalWindowsShell,
 	isThemeMode,
+	isWireModelRef,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	LINE_WIDTH_COLUMNS,
@@ -74,6 +84,19 @@ const ACCEPTED_UPDATE_KEYS = {
 	agentReviewEnabled: true,
 	subagentsEnabled: true,
 	subagentMaxConcurrent: true,
+	subagentAccess: true,
+	subagentMaxDepth: true,
+	subagentBackgroundCommands: true,
+	subagentPeers: true,
+	subagentTreeTurns: true,
+	subagentTreeTurnsMax: true,
+	subagentTreeCostUsd: true,
+	subagentHostMaxConcurrent: true,
+	subagentIsolatedMax: true,
+	subagentIsolatedAgentApply: true,
+	subagentStrongestModel: true,
+	subagentFastModel: true,
+	subagentAdvisorModel: true,
 	jbcentralQuotaEnabled: true,
 	jbcentralQuotaRefreshSeconds: true,
 	settleIdleDays: true,
@@ -101,6 +124,55 @@ const ACCEPTED_UPDATE_KEYS = {
 	recentModels: true,
 } satisfies Record<keyof RuntimeAppConfigUpdate, true>;
 
+const SUBAGENT_CEILING_RULES: {
+	[K in keyof AppConfigUpdate]?: [check: (value: unknown) => boolean, message: string];
+} = {
+	subagentAccess: [isSubagentAccess, "subagentAccess must be read-only, verify, isolated or edit"],
+	subagentMaxDepth: [isSubagentDepth, "subagentMaxDepth must be a whole number from 1 to 4"],
+	subagentBackgroundCommands: [
+		(value) => typeof value === "boolean",
+		"subagentBackgroundCommands must be a boolean",
+	],
+	subagentPeers: [(value) => typeof value === "boolean", "subagentPeers must be a boolean"],
+	subagentTreeTurns: [
+		isSubagentTreeTurns,
+		"subagentTreeTurns must be a whole number from 1 to 10000, or null",
+	],
+	subagentTreeTurnsMax: [
+		isSubagentTreeTurnsMax,
+		"subagentTreeTurnsMax must be a whole number from 1 to 10000",
+	],
+	subagentTreeCostUsd: [
+		isSubagentTreeCostUsd,
+		"subagentTreeCostUsd must be a dollar amount from 0.01 to 10000, or null",
+	],
+	subagentHostMaxConcurrent: [
+		isSubagentHostMaxConcurrent,
+		"subagentHostMaxConcurrent must be a whole number from 1 to 64",
+	],
+	subagentIsolatedMax: [
+		isSubagentIsolatedMax,
+		"subagentIsolatedMax must be a whole number from 1 to 32",
+	],
+	subagentIsolatedAgentApply: [
+		(value) => typeof value === "boolean",
+		"subagentIsolatedAgentApply must be a boolean",
+	],
+	subagentStrongestModel: [isSubagentTierModel, 'subagentStrongestModel must be "auto" or a model'],
+	subagentFastModel: [isSubagentTierModel, 'subagentFastModel must be "auto" or a model'],
+	subagentAdvisorModel: [
+		isSubagentAdvisorModel,
+		'subagentAdvisorModel must be "strongest-other-provider", "strongest-same-provider" or a model',
+	],
+};
+
+function validateSubagentCeiling(update: AppConfigUpdate): void {
+	for (const [key, rule] of Object.entries(SUBAGENT_CEILING_RULES)) {
+		const value: unknown = Reflect.get(update, key);
+		if (rule && value !== undefined && !rule[0](value)) throw new Error(rule[1]);
+	}
+}
+
 function isHostProjectsFolder(value: unknown): value is string {
 	if (!isProjectsFolder(value)) return false;
 	const path = value.trim();
@@ -119,19 +191,6 @@ function assertUpdateShape(update: unknown): void {
 	}
 	const unknownKey = Object.keys(update).find((key) => !Object.hasOwn(ACCEPTED_UPDATE_KEYS, key));
 	if (unknownKey !== undefined) throw new Error(`Unknown setting: ${unknownKey}`);
-}
-
-function isWireModelRef(value: unknown): value is WireModel {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-	const record = value as Record<string, unknown>;
-	return (
-		typeof record.provider === "string" &&
-		record.provider.length > 0 &&
-		typeof record.id === "string" &&
-		record.id.length > 0 &&
-		typeof record.name === "string" &&
-		Array.isArray(record.thinkingLevels)
-	);
 }
 
 function validateFavoriteModels(value: unknown): WireModel[] {
@@ -380,6 +439,7 @@ export function updateConfig(partial: AppConfigUpdate): AppConfig {
 	) {
 		throw new Error("subagentMaxConcurrent must be a whole number from 1 to 16");
 	}
+	validateSubagentCeiling(runtimeUpdate);
 	if (jbcentralQuotaEnabled !== undefined && typeof jbcentralQuotaEnabled !== "boolean") {
 		throw new Error("jbcentralQuotaEnabled must be a boolean");
 	}

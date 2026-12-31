@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import {
 	AGENT_REVIEW_SETTING_PROTOCOL_VERSION,
 	REVIEW_FIX_ROUNDS_SETTING_PROTOCOL_VERSION,
+	REVIEW_LOOP_PROTOCOL_VERSION,
 	type WireModel,
 } from "@thinkrail/contracts";
 import { TooltipProvider } from "@thinkrail/ui/tooltip";
@@ -79,6 +80,9 @@ test("the fix-rounds row is hidden against an older host and disabled while auto
 	expect(tag(off, "review-autofix-rounds-input")).toContain(' disabled=""');
 	expect(tag(off, "review-autofix-rounds-input")).toContain('value="3"');
 	expect(off).not.toContain('data-testid="settings-reset-auto-fix-rounds"');
+
+	withState({ protocolVersion: REVIEW_LOOP_PROTOCOL_VERSION });
+	expect(tag(render(), "review-autofix-rounds-input")).not.toContain(' disabled=""');
 
 	withState({ reviewAutoFix: true, reviewAutoFixRounds: 5 });
 	const on = render();

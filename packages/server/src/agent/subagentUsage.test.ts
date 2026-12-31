@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -92,7 +92,7 @@ function childDir(...lines: string[]): { dir: string; file: string } {
 	return { dir, file };
 }
 
-function parentRecords(dir: string) {
+function parentRecords(dir: string, dirOf = (id: string) => (id === "root" ? dir : join(dir, id))) {
 	const entries: SessionEntry[] = [];
 	const record = (
 		{ provider, model, usage, childSessionId }: SubagentUsage,
@@ -112,7 +112,9 @@ function parentRecords(dir: string) {
 	};
 	const reconcile = () =>
 		reconcileSubagentUsage({
-			dir,
+			dirOf,
+			rootSessionId: "root",
+			maxDepth: 4,
 			entries: () => entries,
 			isLive: () => false,
 			record: (usage) => record(usage),
@@ -211,4 +213,42 @@ test("an increment pi did not take is carried within the run but not into the ne
 	recorder.terminal("parent", "child", run(5, 0));
 	recorder.terminal("parent", "child", run(7, 0));
 	expect(writes.map(({ input }) => input)).toEqual([10, 30, 5, 7]);
+});
+
+test("reconciliation walks the delegation tree breadth-first and records each node once on the root", async () => {
+	const base = mkdtempSync(join(tmpdir(), "trusage-tree-"));
+	const write = (parent: string, id: string, ...lines: string[]) => {
+		mkdirSync(join(base, parent), { recursive: true });
+		writeFileSync(
+			join(base, parent, `2026-01-01T00-00-00-000Z_${id}.jsonl`),
+			[header({ id }), ...lines].join("\n"),
+		);
+	};
+	write("root", "child", assistant(10, 0.1));
+	write("child", "grand", assistant(20, 0.2));
+	writeFileSync(
+		join(base, "child", "2026-01-01T00-00-00-000Z_fork.jsonl"),
+		[header({ id: "fork", parentSession: "/child.jsonl" }), assistant(99, 9)].join("\n"),
+	);
+	write("fork", "great", assistant(30, 0.3));
+	write("great", "too-deep", assistant(40, 0.4));
+	const parent = parentRecords(base, (id) => join(base, id));
+	const reconcile = () =>
+		reconcileSubagentUsage({
+			dirOf: (id) => join(base, id),
+			rootSessionId: "root",
+			maxDepth: 3,
+			entries: () => parent.entries,
+			isLive: (id) => id === "grand",
+			record: (usage) => parent.record(usage),
+		});
+	await reconcile();
+	expect(
+		parent.entries.map((entry) => (entry.type === "usage" ? [entry.note, entry.usage.input] : [])),
+	).toEqual([
+		["child", 10],
+		["great", 30],
+	]);
+	await reconcile();
+	expect(parent.entries).toHaveLength(2);
 });

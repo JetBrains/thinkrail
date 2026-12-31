@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryCredentialStore, type Model } from "@earendil-works/pi-ai";
@@ -21,6 +21,8 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { createDelegationService, type DelegationService, type RunOutcome } from "pi-delegation";
 import defaultSubagents, {
+	type Ceiling,
+	createReadOnlyBashGuard,
 	createSubagents,
 	createSubagentsExtension,
 	SUBAGENT_COMPLETION_MESSAGE,
@@ -491,7 +493,18 @@ test("foreground: one Agent call runs a builtin scout and returns its report to 
 		createdBy: "tool:Agent",
 		roleName: "scout",
 		roleSource: "builtin",
+		profile: {
+			relation: "worker",
+			access: "read-only",
+			ask: "none",
+			spawn: { depth: 0, agents: "all" },
+			backgroundCommands: false,
+			budget: { turns: 30, minutes: 10 },
+			depth: 1,
+			ledgerId: expect.any(String),
+		},
 	});
+	expect(Object.isFrozen(children[0]?.record.info.profile)).toBe(true);
 	expect(children[0]?.snapshot?.status).toBe("completed");
 	await service.disposeChildrenOf(parent.sessionId);
 });
@@ -562,7 +575,7 @@ test.each([
 		fauxA.setResponses([
 			fauxAssistantMessage(
 				fauxToolCall("Agent", {
-					subagent_type: "reviewer",
+					subagent_type: "worker",
 					task: "Report your findings.",
 					model: `${provider}/${provider}:xhigh`,
 					run_in_background: background,
@@ -599,7 +612,7 @@ test.each([false, true])(
 			fauxReasoner.setResponses([
 				fauxAssistantMessage(
 					fauxToolCall("Agent", {
-						subagent_type: "reviewer",
+						subagent_type: "worker",
 						task: "Inherit thinking.",
 						...(selectModel ? { model: "fauxreasoner/fauxreasoner" } : {}),
 					}),
@@ -1160,7 +1173,15 @@ test("retained completion waits behind a closed gate, then repeated flush accept
 		isEnabled: () => enabled,
 		isAgentEnabled: () => roleEnabled,
 	});
-	expect(Object.keys(owner).sort()).toEqual(["dispose", "extension", "flushCompletions"]);
+	expect(Object.keys(owner).sort()).toEqual([
+		"checkBreakdown",
+		"checkForUser",
+		"dispose",
+		"extension",
+		"flushCompletions",
+		"notify",
+		"startForUser",
+	]);
 	const session = await makeSession(undefined, service, owner.extension);
 	let starts = 0;
 	session.subscribe((event) => {
@@ -2052,5 +2073,212 @@ test("availableModels narrows Agent model resolution for invocation and pinned m
 		await service.disposeChildrenOf(session.sessionId);
 		session.dispose();
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+function storedChildMessages(child: { record: { sessionFile: string } }) {
+	return SessionManager.open(child.record.sessionFile).buildSessionContext().messages;
+}
+
+test("the description keeps a cache-stable prefix and ends with the live allowance line", async () => {
+	let ceiling: Ceiling = {
+		access: "edit",
+		depth: 3,
+		backgroundCommands: true,
+		tree: { turns: 200, turnsMax: 600, costUsd: 5 },
+	};
+	const session = await makeSession(
+		undefined,
+		service,
+		createSubagentsExtension({ service, ceiling: () => ceiling }),
+	);
+	try {
+		const first = session.getToolDefinition("Agent")?.description ?? "";
+		expect(first.split("\n").at(-1)).toBe(
+			"Your allowance for a subagent: access up to edit; relation worker or fork; spawn_depth up to 2; spawn_agents any; background_commands allowed; max_turns no limit; max_minutes no limit; subagent budget per request 200 turns (tree_budget_turns up to 600), $5 cost cap.",
+		);
+		expect(first).toContain(
+			'"scout" (builtin): Fast, read-only codebase recon: finds where things live and returns compressed, actionable context (paths, symbols, call sites). [model: fast tier unless set; access: read-only; spawns: none; background commands: off; tools: read, grep, find, ls, spec_search, spec_grep, spec_get, spec_graph, web_search, fetch_content]',
+		);
+		expect(first).toContain(
+			"relation: auto (fork from a top-level chat, worker below); access: read-only; spawns: 1 level (scout); background commands: off",
+		);
+		expect(first).toContain(
+			"access: edit; spawns: 1 level (scout, researcher, advisor); background commands: on; may ask you; tools: pi defaults: read, bash, edit, write",
+		);
+		expect(first).toContain(
+			"[model: strongest tier, another vendor unless set; thinking: high (overrides suffix); relation: worker only; access: verify;",
+		);
+		expect(first).toContain(
+			"relation: fork; access: read-only; spawns: none; background commands: off; at most 3 per request;",
+		);
+		expect(first).toContain("a value above it is refused and must not be retried");
+		ceiling = { access: "read-only", depth: 1, backgroundCommands: false };
+		fauxA.setResponses([fauxAssistantMessage("NOOP")]);
+		await session.prompt("Refresh.");
+		const second = session.getToolDefinition("Agent")?.description ?? "";
+		const prefix = first.slice(0, first.lastIndexOf("\n"));
+		expect(second.startsWith(prefix)).toBe(true);
+		expect(second.split("\n").at(-1)).toContain("access up to read-only");
+	} finally {
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
+test("a call above the allowance is refused before any child exists", async () => {
+	const session = await makeSession(
+		undefined,
+		service,
+		createSubagentsExtension({
+			service,
+			ceiling: () => ({ access: "read-only", depth: 1, backgroundCommands: false }),
+		}),
+	);
+	try {
+		const refused = async (params: Record<string, unknown>) => {
+			fauxA.setResponses([
+				fauxAssistantMessage(
+					fauxToolCall("Agent", { subagent_type: "scout", task: "x", ...params }),
+				),
+				fauxAssistantMessage("PARENT_RECOVERED"),
+			]);
+			await session.prompt("Delegate.");
+			return lastToolResultText(session);
+		};
+		expect(await refused({ access: "edit" })).toBe(
+			"Refused: access \"edit\" exceeds this agent's allowance (read-only, set by the user's settings). Do not retry with a higher value; use read-only or do the step yourself.",
+		);
+		expect(await refused({ spawn_depth: 1 })).toContain(
+			"spawn_depth 1 exceeds this agent's allowance (0, set by the user's settings)",
+		);
+		expect(await refused({ background_commands: true })).toContain(
+			"background_commands true exceeds this agent's allowance (false, set by the user's settings)",
+		);
+		expect(await refused({ relation: "peer" })).toContain(
+			'relation "peer" is not available in this host',
+		);
+		expect(service.childrenOf(session.sessionId)).toEqual([]);
+	} finally {
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
+test("the old call shape runs a preset clamped to the ceiling, recorded frozen on the child", async () => {
+	const session = await makeSession(
+		undefined,
+		service,
+		createSubagentsExtension({
+			service,
+			ceiling: () => ({ access: "read-only", depth: 2, backgroundCommands: true }),
+		}),
+	);
+	try {
+		fauxA.setResponses([
+			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "worker", task: "Work." })),
+			fauxAssistantMessage("WORKER_DONE"),
+			fauxAssistantMessage("PARENT_DONE"),
+		]);
+		await session.prompt("Delegate to a worker.");
+		expect(lastToolResultText(session)).toContain("WORKER_DONE");
+		const child = service.childrenOf(session.sessionId)[0];
+		expect(child?.record.info.profile).toEqual({
+			relation: "worker",
+			access: "read-only",
+			ask: "parent",
+			spawn: { depth: 1, agents: ["scout", "researcher", "advisor"] },
+			backgroundCommands: false,
+			budget: { turns: 80, minutes: 30 },
+			depth: 1,
+			ledgerId: expect.any(String),
+		});
+	} finally {
+		await service.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
+test("a fork starts from the parent's conversation cut before the in-flight Agent call", async () => {
+	const session = await makeSession();
+	try {
+		fauxA.setResponses([fauxAssistantMessage("NOTED_FORK_TOKEN")]);
+		await session.prompt("Remember FORK_TOKEN_42.");
+		fauxA.setResponses([
+			fauxAssistantMessage([
+				fauxToolCall("ls", {}),
+				fauxToolCall("Agent", { subagent_type: "scout", task: "Recall it.", relation: "fork" }),
+			]),
+			fauxAssistantMessage("CHILD_RECALLED"),
+			fauxAssistantMessage("PARENT_DONE"),
+		]);
+		await session.prompt("Delegate with a fork.");
+		expect(lastToolResultText(session)).toContain("CHILD_RECALLED");
+		const child = service.childrenOf(session.sessionId)[0];
+		if (!child) throw new Error("Expected a forked child");
+		expect(child.record.originKind).toBe("fork");
+		expect((child.record.info.profile as { relation?: string }).relation).toBe("fork");
+		const messages = storedChildMessages(child);
+		const text = JSON.stringify(messages);
+		expect(text).toContain("FORK_TOKEN_42");
+		expect(text).toContain("NOTED_FORK_TOKEN");
+		expect(text).toContain("Delegate with a fork.");
+		expect(text).toContain("Recall it.");
+		const toolCalls = messages.flatMap((message) =>
+			message.role === "assistant"
+				? message.content.filter((block) => block.type === "toolCall")
+				: [],
+		);
+		expect(toolCalls).toEqual([]);
+		expect(messages.some((message) => message.role === "toolResult")).toBe(false);
+	} finally {
+		await service.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
+	}
+});
+
+test("a read-only child's mutating bash is blocked by the guard while read-only commands run", async () => {
+	const guarded: DelegationService = createDelegationService({
+		resolveParent: (id) => {
+			const live = liveParents.get(id);
+			return live
+				? { cwd: parentCwd, model: live.model, thinkingLevel: live.thinkingLevel }
+				: undefined;
+		},
+		delegationRoot: tmpDir("pi-subagents-guarded-"),
+		scope: "ws-guarded",
+		modelRuntime: runtime,
+		childBaseExtensionFactories: [createReadOnlyBashGuard((id) => guarded.findChild(id))],
+	});
+	const session = await makeSession(
+		undefined,
+		guarded,
+		createSubagentsExtension({ service: guarded, readOnlyBashGuard: true }),
+	);
+	const marker = join(parentCwd, "GUARD_MARK");
+	try {
+		fauxA.setResponses([
+			fauxAssistantMessage(fauxToolCall("Agent", { subagent_type: "scout", task: "Inspect." })),
+			fauxAssistantMessage(fauxToolCall("bash", { command: "touch GUARD_MARK" })),
+			fauxAssistantMessage(fauxToolCall("bash", { command: "ls" })),
+			fauxAssistantMessage("CHILD_DONE"),
+			fauxAssistantMessage("PARENT_DONE"),
+		]);
+		await session.prompt("Scout it.");
+		expect(existsSync(marker)).toBe(false);
+		const child = guarded.childrenOf(session.sessionId)[0];
+		if (!child) throw new Error("Expected a guarded child");
+		const results = storedChildMessages(child).filter((message) => message.role === "toolResult");
+		expect(results.map((result) => result.isError)).toEqual([true, false]);
+		expect(JSON.stringify(results[0]?.content)).toContain(
+			"Blocked: this subagent has read-only access",
+		);
+	} finally {
+		rmSync(marker, { force: true });
+		await guarded.disposeChildrenOf(session.sessionId);
+		liveParents.delete(session.sessionId);
+		session.dispose();
 	}
 });

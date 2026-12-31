@@ -1042,3 +1042,59 @@ test("one factory serving two sessions keeps each session's Stop to itself", asy
 		second.dispose();
 	}
 }, 20_000);
+
+test("headless guidance says running commands end with the run, and an idle session is never woken", async () => {
+	const executor = controlledOperations();
+	const sm = SessionManager.inMemory(cwd);
+	const service = createBackgroundCommands(
+		{ sessionId: sm.getSessionId(), getContext: () => ({ cwd }) },
+		executor,
+	);
+	const session = await makeSession(
+		createBackgroundCommandsExtension({ service, headless: true }),
+		sm,
+	);
+	const plain = await makeSession(createBackgroundCommandsExtension());
+	try {
+		expect(session.systemPrompt).toContain("Commands still running when you finish are stopped");
+		expect(session.systemPrompt).not.toContain("as a new turn when you are idle");
+		expect(session.getToolDefinition("background_command")?.description).toContain(
+			"Commands still running when you finish are stopped",
+		);
+		expect(plain.getToolDefinition("background_command")?.description).not.toContain(
+			"Commands still running when you finish are stopped",
+		);
+		expect(plain.systemPrompt).toContain("as a new turn when you are idle");
+		expect(plain.systemPrompt).not.toContain("Commands still running when you finish are stopped");
+		faux.setResponses([
+			fauxAssistantMessage(
+				fauxToolCall("background_command", { action: "start", command: "serve", name: "dev" }),
+			),
+			fauxAssistantMessage("STARTED"),
+		]);
+		await session.prompt("Start.");
+		const calls = faux.state.callCount;
+		executor.call().resolve({ exitCode: 0 });
+		await waitFor(() => service.list()[0]?.status === "completed");
+		await Bun.sleep(30);
+		expect(faux.state.callCount).toBe(calls);
+		expect(
+			session.messages.some(
+				(m) => m.role === "custom" && m.customType === BACKGROUND_COMMAND_COMPLETION_MESSAGE,
+			),
+		).toBe(false);
+		faux.setResponses([fauxAssistantMessage("NEXT_RUN")]);
+		await session.prompt("Next task.");
+		expect(
+			session.messages.some(
+				(m) => m.role === "custom" && m.customType === BACKGROUND_COMMAND_COMPLETION_MESSAGE,
+			),
+		).toBe(true);
+	} finally {
+		await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		await plain.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+		await service.dispose({ timeoutMs: 10 });
+		session.dispose();
+		plain.dispose();
+	}
+});

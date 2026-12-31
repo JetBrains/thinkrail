@@ -648,6 +648,20 @@ function reconcile(workspace: Workspace, edit?: CompletedEdit): boolean {
 	return changed;
 }
 
+export function creditArtifactWrite(workspaceId: string, sessionId: string, path: string): void {
+	const workspace = workspaceOf(workspaceId);
+	if (!workspace) return;
+	const token = `credit:${randomUUID()}`;
+	rememberWriter(workspace, sessionId, token, "write", { path });
+	try {
+		if (reconcile(workspace)) publish(workspaceId);
+	} catch (error) {
+		log.warn("artifacts reconcile failed", error);
+	} finally {
+		forgetWriters(workspaceId, sessionId, token);
+	}
+}
+
 export function reconcileArtifacts(workspaceId: string): boolean {
 	const workspace = workspaceOf(workspaceId);
 	if (!workspace) return false;

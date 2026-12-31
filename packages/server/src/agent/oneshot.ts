@@ -1,6 +1,6 @@
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { usePiRuntime } from "./agentSessionManager";
-import { preferredDefaultModel } from "./modelDefaults";
+import { CHEAP_MODELS, preferredDefaultModel } from "./modelDefaults";
 import { type AvailableModelsRuntime, settledAvailableModels } from "./piRuntime";
 
 export type ModelTier = "cheap" | "default";
@@ -18,16 +18,6 @@ export interface OneShotResult {
 	text: string;
 	model: { provider: string; id: string };
 }
-
-const CHEAP_MODELS: ReadonlyArray<readonly [provider: string, idPrefix: string]> = [
-	["anthropic", "claude-haiku"],
-	["openai", "gpt-5-mini"],
-	["openai", "gpt-4o-mini"],
-	["openai", "gpt-4.1-mini"],
-	["google", "gemini-2.5-flash"],
-	["google", "gemini-flash"],
-	["xai", "grok-build"],
-];
 
 function pickModelFromRuntime(runtime: AvailableModelsRuntime, tier: ModelTier): Model<Api> | null {
 	const available = settledAvailableModels(runtime);

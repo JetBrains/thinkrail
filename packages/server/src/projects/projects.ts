@@ -1,15 +1,28 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmdirSync, rmSync, statSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmdirSync,
+	rmSync,
+	statSync,
+} from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import {
+	CHECK_COMMANDS,
 	compareProjectRank,
+	ISOLATED_COPY_PATHS,
 	type McpProjectOverride,
 	type McpToolGrant,
+	normalizeCheckCommands,
+	normalizeIsolatedCopyPaths,
 	type Project,
 	type ProjectPathStatus,
 	projectRank,
+	SETUP_COMMAND_MAX_LENGTH,
 } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { canonicalPath, git, gitAsync, INDEX_WRITE_TIMEOUT_MS, throwOnTimeout } from "../git";
@@ -171,6 +184,7 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 		existing.rank = existing.closed === true ? rankOnTop(projects) : projectRank(existing);
 		delete existing.closed;
 		existing.lastOpened = Date.now();
+		seedCheckCommands(existing);
 		saveProjects(projects);
 		emit(existing);
 		return existing;
@@ -194,6 +208,7 @@ function openResolvedProject(path: string, displayName?: string, ownBootstrap?: 
 		rank: rankOnTop(projects),
 		piResourceTrust: piTrustSeed?.(root) ? "granted" : "untrusted",
 	};
+	seedCheckCommands(project);
 	projects.push(project);
 	saveProjects(projects);
 	emit(project);
@@ -330,6 +345,138 @@ export function setProjectTrust(
 	if (!trusted) project.piResourceTrust = "untrusted";
 	else if (options.resources === true) project.piResourceTrust = "granted";
 	if (acknowledgedSkills !== undefined) project.acknowledgedSkills = acknowledgedSkills;
+	seedCheckCommands(project);
+	saveProjects(projects);
+	emit(project);
+	return project;
+}
+
+const CHECK_SCRIPTS = ["test", "lint", "typecheck", "check"];
+const PACKAGE_RUNNERS = ["bun", "pnpm", "yarn", "npm"];
+
+function packageRunner(path: string, manifest: Record<string, unknown>): string {
+	const declared =
+		typeof manifest.packageManager === "string" ? manifest.packageManager.split("@")[0] : "";
+	if (declared && PACKAGE_RUNNERS.includes(declared)) return declared;
+	if (existsSync(join(path, "bun.lock")) || existsSync(join(path, "bun.lockb"))) return "bun";
+	if (existsSync(join(path, "pnpm-lock.yaml"))) return "pnpm";
+	if (existsSync(join(path, "yarn.lock"))) return "yarn";
+	return "npm";
+}
+
+export function detectCheckCommands(path: string): string[] {
+	let manifest: unknown;
+	try {
+		manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+	} catch {
+		return [];
+	}
+	if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return [];
+	const record = manifest as Record<string, unknown>;
+	const scripts = record.scripts;
+	if (typeof scripts !== "object" || scripts === null) return [];
+	const runner = packageRunner(path, record);
+	return CHECK_SCRIPTS.filter((name) => typeof Reflect.get(scripts, name) === "string").map(
+		(name) => `${runner} run ${name}`,
+	);
+}
+
+export function detectSetupCommand(path: string): string {
+	let manifest: unknown;
+	try {
+		manifest = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
+	} catch {
+		return "";
+	}
+	if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) return "";
+	return `${packageRunner(path, manifest as Record<string, unknown>)} install`;
+}
+
+function seedCheckCommands(project: Project): boolean {
+	if (project.piResourceTrust !== "granted" || isChatsContainer(project)) return false;
+	let seeded = false;
+	if (project.checkCommands === undefined) {
+		project.checkCommands = detectCheckCommands(project.path);
+		seeded = true;
+	}
+	if (project.setupCommand === undefined) {
+		project.setupCommand = detectSetupCommand(project.path);
+		seeded = true;
+	}
+	return seeded;
+}
+
+export function projectCheckCommands(id: string): string[] {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) return [];
+	if (seedCheckCommands(project)) {
+		saveProjects(projects);
+		emit(project);
+	}
+	return normalizeCheckCommands(project.checkCommands ?? []) ?? [];
+}
+
+export function setProjectCheckCommands(id: string, commands: readonly string[] | null): Project {
+	const normalized = commands === null ? null : normalizeCheckCommands(commands);
+	if (commands !== null && normalized === null)
+		throw new Error(
+			`Check commands must be up to ${CHECK_COMMANDS.maxCount} single-line commands of at most ${CHECK_COMMANDS.maxLength} characters`,
+		);
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) throw new Error(`Unknown project: ${id}`);
+	if (normalized === null) {
+		delete project.checkCommands;
+		seedCheckCommands(project);
+	} else project.checkCommands = normalized;
+	saveProjects(projects);
+	emit(project);
+	return project;
+}
+
+export function projectSetupCommand(id: string): string {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (project?.piResourceTrust !== "granted") return "";
+	if (seedCheckCommands(project)) {
+		saveProjects(projects);
+		emit(project);
+	}
+	return project.setupCommand ?? "";
+}
+
+export function setProjectSetupCommand(id: string, command: string | null): Project {
+	const trimmed = command?.trim() ?? null;
+	if (trimmed !== null && (trimmed.length > SETUP_COMMAND_MAX_LENGTH || /[\r\n]/.test(trimmed)))
+		throw new Error(
+			`The setup command must be one line of at most ${SETUP_COMMAND_MAX_LENGTH} characters`,
+		);
+	return updateProject(id, (project) => {
+		if (trimmed === null) {
+			delete project.setupCommand;
+			seedCheckCommands(project);
+		} else project.setupCommand = trimmed;
+	});
+}
+
+export function setProjectIsolatedCopyPaths(id: string, paths: readonly string[] | null): Project {
+	const normalized = paths === null ? null : normalizeIsolatedCopyPaths(paths);
+	if (paths !== null && normalized === null)
+		throw new Error(
+			`Copied paths must be up to ${ISOLATED_COPY_PATHS.maxCount} relative paths inside the project, of at most ${ISOLATED_COPY_PATHS.maxLength} characters`,
+		);
+	return updateProject(id, (project) => {
+		if (normalized === null) delete project.isolatedCopyPaths;
+		else project.isolatedCopyPaths = normalized;
+	});
+}
+
+function updateProject(id: string, mutate: (project: Project) => void): Project {
+	const projects = getProjects();
+	const project = projects.find((candidate) => candidate.id === id);
+	if (!project) throw new Error(`Unknown project: ${id}`);
+	mutate(project);
 	saveProjects(projects);
 	emit(project);
 	return project;

@@ -1578,7 +1578,6 @@
 	"resources.log.unavailable": "紀錄已無法取得，僅保留此主機上近期工作的命令輸出。",
 	"resources.mcp.disable": "在此對話中停用",
 	"resources.mcp.disableHint": "停用會在對話閒置時生效，並重新啟動此對話的其他伺服器。",
-	"resources.mcp.empty": "此對話沒有 MCP 伺服器。",
 	"resources.mcp.enable": "在此對話中啟用",
 	"resources.mcp.pendingReload": "於對話閒置時生效",
 	"resources.mcp.reconnect": "重新連線",

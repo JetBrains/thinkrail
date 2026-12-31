@@ -35,6 +35,10 @@ import type {
 	SlashCommandInfo,
 	SpecGraphNode,
 	SpeechStatus,
+	SubagentAccess,
+	SubagentAdvisorModel,
+	SubagentIsolatedSummary,
+	SubagentTierModel,
 	SystemThemePair,
 	TerminalTabInfo,
 	TerminalWindowsShell,
@@ -64,22 +68,39 @@ import {
 	isControlMessage,
 	isLineWidth,
 	isLocalePreference,
+	isPeerReportMessage,
+	isPeerTaskMessage,
+	isPlanDecisionMessage,
 	isProjectsFolder,
 	isPullRequestFilter,
 	isQuestionPanelHeight,
 	isReviewAutoFixRounds,
 	isSettledRemovalDays,
 	isSettleIdleDays,
+	isSubagentAccess,
+	isSubagentAdvisorModel,
+	isSubagentBatchMessage,
 	isSubagentCompletionMessage,
+	isSubagentDepth,
+	isSubagentHostMaxConcurrent,
+	isSubagentIsolatedMax,
 	isSubagentMaxConcurrent,
+	isSubagentTierModel,
+	isSubagentTreeCostUsd,
+	isSubagentTreeTurns,
+	isSubagentTreeTurnsMax,
+	isSubagentUserRunMessage,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
 	isWorktreeDirectory,
 	type KeybindingOverrides,
 	normalizeFontSettings,
 	normalizeThemePreference,
+	type PlanDecisionDetails,
 	type PullRequestFilter,
+	planDecisionKey,
 	readToolResponseMessage,
+	type SubagentUserRunDetails,
 	sameModel,
 } from "@thinkrail/contracts";
 import { t } from "@thinkrail/locales/react";
@@ -127,7 +148,9 @@ import {
 	type ChatResourceScope,
 	type ChatResourceSnapshots,
 	carryOlderResources,
+	refreshOlderResources,
 	staleChatResources,
+	withIsolatedSummary,
 } from "./chatResources";
 import {
 	EMPTY_MCP_PROJECTION,
@@ -315,7 +338,7 @@ export interface ResourceTab {
 	workspaceId: string;
 	name: string;
 	sessionId: string;
-	resource: "command" | "subagent" | "mcp";
+	resource: "command" | "subagent" | "mcp" | "batch";
 	resourceId: string;
 }
 export type EditorTab =
@@ -445,6 +468,7 @@ export type TabOpenFocus = "content" | "none";
 
 export interface LayoutOpenOptions {
 	targetGroupId?: string;
+	afterChat?: string;
 	activate?: boolean;
 	navigation?: CenterNavigationStamp | null;
 	countNavigation?: boolean;
@@ -460,6 +484,7 @@ export type LayoutIntent =
 			tab: EditorTab;
 			intent: TabIntent;
 			targetGroupId?: string;
+			afterChat?: string;
 			activate?: boolean;
 			claimPreview?: boolean;
 			navigation?: CenterNavigationStamp | null;
@@ -532,6 +557,7 @@ export const SettingsSection = {
 	Voice: "voice",
 	Artifacts: "artifacts",
 	Subagents: "subagents",
+	Agents: "agents",
 	Text: "text",
 } as const;
 export type SettingsSection = (typeof SettingsSection)[keyof typeof SettingsSection];
@@ -650,6 +676,7 @@ export interface SessionRuntime {
 	turnIdByMessageIndex?: (string | null)[];
 	toolResults: Record<string, ToolResultState>;
 	toolResponses: Record<string, unknown>;
+	planDecisions: Record<string, PlanDecisionDetails>;
 	currentAssistantId: string | null;
 	attemptAssistantId: string | null;
 	isStreaming: boolean;
@@ -689,6 +716,7 @@ function newRuntime(
 		turns: [],
 		toolResults: {},
 		toolResponses: {},
+		planDecisions: {},
 		currentAssistantId: null,
 		attemptAssistantId: null,
 		isStreaming: false,
@@ -957,6 +985,44 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 					],
 				};
 			}
+			if (isSubagentUserRunMessage(event.message)) {
+				const turns = withUserAgentRun(rt.turns, {
+					kind: "userAgentRun",
+					id: randomUuid(),
+					details: event.message.details,
+					timestamp: event.message.timestamp,
+				});
+				return turns === rt.turns ? rt : { ...rt, turns };
+			}
+			if (isPlanDecisionMessage(event.message)) {
+				const { details } = event.message;
+				return {
+					...withPlanDecision(rt, details),
+					turns: [
+						...rt.turns,
+						{
+							kind: "planDecision",
+							id: randomUuid(),
+							details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isSubagentBatchMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "batchResult",
+							id: randomUuid(),
+							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
 			if (isTodoReviewFixMessage(event.message)) {
 				return {
 					...rt,
@@ -995,6 +1061,35 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 							kind: "handoff",
 							id: randomUuid(),
 							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isPeerTaskMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "peerTask",
+							id: randomUuid(),
+							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isPeerReportMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "peerReport",
+							id: randomUuid(),
+							details: event.message.details,
+							text: customMessageText(event.message.content),
 							timestamp: event.message.timestamp,
 						},
 					],
@@ -1210,6 +1305,12 @@ interface AppState {
 		after: string,
 		page: readonly ResourceRecord[],
 	) => void;
+	refreshChatResourceHistory: (read: ChatResourceRead, page: readonly ResourceRecord[]) => void;
+	setChatResourceIsolated: (
+		read: ChatResourceScope & { connectionGeneration: number },
+		childSessionId: string,
+		isolated: SubagentIsolatedSummary | undefined,
+	) => void;
 	clearChatResources: (scope: ChatResourceScope) => void;
 	mcpByWorkspace: Record<string, McpWorkspaceProjection>;
 	mcpRevision: number;
@@ -1346,6 +1447,19 @@ interface AppState {
 	subagentsEnabled: boolean;
 	disabledSubagents: string[];
 	subagentMaxConcurrent: number;
+	subagentAccess: SubagentAccess;
+	subagentMaxDepth: number;
+	subagentBackgroundCommands: boolean;
+	subagentPeers: boolean;
+	subagentTreeTurns: number | null;
+	subagentTreeTurnsMax: number;
+	subagentTreeCostUsd: number | null;
+	subagentHostMaxConcurrent: number;
+	subagentIsolatedMax: number;
+	subagentIsolatedAgentApply: boolean;
+	subagentStrongestModel: SubagentTierModel;
+	subagentFastModel: SubagentTierModel;
+	subagentAdvisorModel: SubagentAdvisorModel;
 	settleIdleDays: number | null;
 	worktreeDirectory: string | undefined;
 	settledRemovalDays: number | null;
@@ -1700,6 +1814,8 @@ interface AppState {
 	) => boolean;
 	appendUserMessage: (sessionId: string, text: string, attachments?: ChatAttachment[]) => void;
 	appendErrorTurn: (sessionId: string, text: string) => void;
+	addUserAgentRun: (sessionId: string, details: SubagentUserRunDetails) => void;
+	notePlanDecision: (sessionId: string, details: PlanDecisionDetails) => void;
 	appendCompactionFailureUnlessObserved: (
 		sessionId: string,
 		observedTurnIds: ReadonlySet<string>,
@@ -1842,6 +1958,48 @@ function configPatch(config: AppConfig) {
 		subagentMaxConcurrent: isSubagentMaxConcurrent(config.subagentMaxConcurrent)
 			? config.subagentMaxConcurrent
 			: DEFAULT_CONFIG.subagentMaxConcurrent,
+		subagentAccess: isSubagentAccess(config.subagentAccess)
+			? config.subagentAccess
+			: DEFAULT_CONFIG.subagentAccess,
+		subagentMaxDepth: isSubagentDepth(config.subagentMaxDepth)
+			? config.subagentMaxDepth
+			: DEFAULT_CONFIG.subagentMaxDepth,
+		subagentBackgroundCommands:
+			typeof config.subagentBackgroundCommands === "boolean"
+				? config.subagentBackgroundCommands
+				: DEFAULT_CONFIG.subagentBackgroundCommands,
+		subagentPeers:
+			typeof config.subagentPeers === "boolean"
+				? config.subagentPeers
+				: DEFAULT_CONFIG.subagentPeers,
+		subagentTreeTurns: isSubagentTreeTurns(config.subagentTreeTurns)
+			? config.subagentTreeTurns
+			: DEFAULT_CONFIG.subagentTreeTurns,
+		subagentTreeTurnsMax: isSubagentTreeTurnsMax(config.subagentTreeTurnsMax)
+			? config.subagentTreeTurnsMax
+			: DEFAULT_CONFIG.subagentTreeTurnsMax,
+		subagentTreeCostUsd: isSubagentTreeCostUsd(config.subagentTreeCostUsd)
+			? config.subagentTreeCostUsd
+			: DEFAULT_CONFIG.subagentTreeCostUsd,
+		subagentHostMaxConcurrent: isSubagentHostMaxConcurrent(config.subagentHostMaxConcurrent)
+			? config.subagentHostMaxConcurrent
+			: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+		subagentIsolatedMax: isSubagentIsolatedMax(config.subagentIsolatedMax)
+			? config.subagentIsolatedMax
+			: DEFAULT_CONFIG.subagentIsolatedMax,
+		subagentIsolatedAgentApply:
+			typeof config.subagentIsolatedAgentApply === "boolean"
+				? config.subagentIsolatedAgentApply
+				: DEFAULT_CONFIG.subagentIsolatedAgentApply,
+		subagentStrongestModel: isSubagentTierModel(config.subagentStrongestModel)
+			? config.subagentStrongestModel
+			: DEFAULT_CONFIG.subagentStrongestModel,
+		subagentFastModel: isSubagentTierModel(config.subagentFastModel)
+			? config.subagentFastModel
+			: DEFAULT_CONFIG.subagentFastModel,
+		subagentAdvisorModel: isSubagentAdvisorModel(config.subagentAdvisorModel)
+			? config.subagentAdvisorModel
+			: DEFAULT_CONFIG.subagentAdvisorModel,
 		settleIdleDays: isSettleIdleDays(config.settleIdleDays)
 			? config.settleIdleDays
 			: DEFAULT_CONFIG.settleIdleDays,
@@ -2125,6 +2283,7 @@ function appendLayoutIntent(intents: LayoutIntent[], input: LayoutIntentInput): 
 function layoutOpenIntentFields(options: LayoutOpenOptions) {
 	return {
 		...(options.targetGroupId ? { targetGroupId: options.targetGroupId } : {}),
+		...(options.afterChat ? { afterChat: options.afterChat } : {}),
 		...(options.activate === false ? { activate: false } : {}),
 		...(Object.hasOwn(options, "navigation") ? { navigation: options.navigation } : {}),
 		...(options.countNavigation !== undefined ? { countNavigation: options.countNavigation } : {}),
@@ -2573,6 +2732,7 @@ function installedRuntime(
 		turns: hydrated.turns,
 		toolResults: hydrated.toolResults,
 		toolResponses: hydrated.toolResponses,
+		planDecisions: hydrated.planDecisions,
 		isStreaming: summary.isStreaming,
 		idleTurnCount: summary.isStreaming ? null : hydrated.turns.length,
 		hostState:
@@ -2699,6 +2859,34 @@ function renameChat(s: AppState, sessionId: string, title: string): Partial<AppS
 		break;
 	}
 	return found ? patch : null;
+}
+
+type UserAgentRunTurn = Extract<ChatTurn, { kind: "userAgentRun" }>;
+
+function withPlanDecision(rt: SessionRuntime, details: PlanDecisionDetails): SessionRuntime {
+	const key = planDecisionKey(details.planPath, details.writtenAt);
+	return rt.planDecisions[key] === details
+		? rt
+		: { ...rt, planDecisions: { ...rt.planDecisions, [key]: details } };
+}
+
+function withUserAgentRun(turns: ChatTurn[], turn: UserAgentRunTurn): ChatTurn[] {
+	const at = turns.findIndex(
+		(candidate) =>
+			candidate.kind === "userAgentRun" &&
+			candidate.details.childSessionId === turn.details.childSessionId,
+	);
+	if (at < 0) return [...turns, turn];
+	const held = turns[at];
+	if (turn.pending || held?.kind !== "userAgentRun" || !held.pending) return turns;
+	return turns.map((candidate, index) => (index === at ? { ...turn, id: held.id } : candidate));
+}
+
+function keepPendingUserRuns(previous: readonly ChatTurn[], hydrated: ChatTurn[]): ChatTurn[] {
+	let turns = hydrated;
+	for (const turn of previous)
+		if (turn.kind === "userAgentRun" && turn.pending) turns = withUserAgentRun(turns, turn);
+	return turns;
 }
 
 function withRuntime(
@@ -2900,6 +3088,19 @@ export const useAppStore = create<AppState>((set, get) => ({
 	subagentsEnabled: DEFAULT_CONFIG.subagentsEnabled,
 	disabledSubagents: DEFAULT_CONFIG.disabledSubagents,
 	subagentMaxConcurrent: DEFAULT_CONFIG.subagentMaxConcurrent,
+	subagentAccess: DEFAULT_CONFIG.subagentAccess,
+	subagentMaxDepth: DEFAULT_CONFIG.subagentMaxDepth,
+	subagentBackgroundCommands: DEFAULT_CONFIG.subagentBackgroundCommands,
+	subagentPeers: DEFAULT_CONFIG.subagentPeers,
+	subagentTreeTurns: DEFAULT_CONFIG.subagentTreeTurns,
+	subagentTreeTurnsMax: DEFAULT_CONFIG.subagentTreeTurnsMax,
+	subagentTreeCostUsd: DEFAULT_CONFIG.subagentTreeCostUsd,
+	subagentHostMaxConcurrent: DEFAULT_CONFIG.subagentHostMaxConcurrent,
+	subagentIsolatedMax: DEFAULT_CONFIG.subagentIsolatedMax,
+	subagentIsolatedAgentApply: DEFAULT_CONFIG.subagentIsolatedAgentApply,
+	subagentStrongestModel: DEFAULT_CONFIG.subagentStrongestModel,
+	subagentFastModel: DEFAULT_CONFIG.subagentFastModel,
+	subagentAdvisorModel: DEFAULT_CONFIG.subagentAdvisorModel,
 	settleIdleDays: DEFAULT_CONFIG.settleIdleDays,
 	worktreeDirectory: undefined,
 	settledRemovalDays: DEFAULT_CONFIG.settledRemovalDays,
@@ -3089,6 +3290,40 @@ export const useAppStore = create<AppState>((set, get) => ({
 					[read.workspaceId]: {
 						...state.resourceSnapshots[read.workspaceId],
 						[read.sessionId]: { ...projection, older },
+					},
+				},
+			};
+		}),
+	refreshChatResourceHistory: (read, page) =>
+		set((state) => {
+			const projection = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			const older = projection?.older;
+			if (!older || !isChatResourceReadCurrent(state, read)) return {};
+			return {
+				resourceSnapshots: {
+					...state.resourceSnapshots,
+					[read.workspaceId]: {
+						...state.resourceSnapshots[read.workspaceId],
+						[read.sessionId]: { ...projection, older: refreshOlderResources(older, page) },
+					},
+				},
+			};
+		}),
+	setChatResourceIsolated: (read, childSessionId, isolated) =>
+		set((state) => {
+			const projection = state.resourceSnapshots[read.workspaceId]?.[read.sessionId];
+			if (
+				!projection ||
+				projection.connectionGeneration !== read.connectionGeneration ||
+				!isChatResourceConnectionCurrent(state, read)
+			)
+				return {};
+			return {
+				resourceSnapshots: {
+					...state.resourceSnapshots,
+					[read.workspaceId]: {
+						...state.resourceSnapshots[read.workspaceId],
+						[read.sessionId]: withIsolatedSummary(projection, childSessionId, isolated),
 					},
 				},
 			};
@@ -5014,12 +5249,16 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			const { turnIdByMessageIndex: _previousMessageIndex, ...preserved } = current;
 			void _previousMessageIndex;
-			const turns = reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming);
+			const turns = keepPendingUserRuns(
+				current.turns,
+				reconcileCompactionTurns(current.turns, hydrated.turns, summary.isStreaming),
+			);
 			const runtime: SessionRuntime = {
 				...preserved,
 				turns,
 				toolResults: hydrated.toolResults,
 				toolResponses: hydrated.toolResponses,
+				planDecisions: { ...current.planDecisions, ...hydrated.planDecisions },
 				currentAssistantId: null,
 				attemptAssistantId: null,
 				isStreaming: summary.isStreaming,
@@ -5080,6 +5319,21 @@ export const useAppStore = create<AppState>((set, get) => ({
 				turns: [...rt.turns, { kind: "error", id: randomUuid(), text }],
 			})),
 		),
+	addUserAgentRun: (sessionId, details) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => {
+				const turns = withUserAgentRun(rt.turns, {
+					kind: "userAgentRun",
+					id: randomUuid(),
+					details,
+					timestamp: Date.now(),
+					pending: true,
+				});
+				return turns === rt.turns ? rt : { ...rt, turns };
+			}),
+		),
+	notePlanDecision: (sessionId, details) =>
+		set((s) => withRuntime(s, sessionId, (rt) => withPlanDecision(rt, details))),
 	appendCompactionFailureUnlessObserved: (sessionId, observedTurnIds, detail) =>
 		set((s) =>
 			withRuntime(s, sessionId, (rt) => {

@@ -3,28 +3,56 @@ import {
 	RiArrowDownSLine as ChevronDown,
 	RiArrowRightSLine as ChevronRight,
 	RiLoader4Line as Loader2,
+	RiTeamLine,
 	RiFileList3Line as ScrollText,
 } from "@remixicon/react";
+import { readSubagentReviewLoop } from "@thinkrail/contracts";
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
+import { useContext } from "react";
 import { useChatActions } from "../../ChatActions";
 import { useFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
+import { PlanCard, planRunOf } from "../../PlanCard";
+import { ReviewLoopStrip } from "../../ReviewLoopStrip";
+import { IsolatedChanges } from "../../resources";
+import { IsolatedChangesContext } from "../../useIsolatedChanges";
 import { Collapsible, countLines } from "../Collapsible";
 import { isTerminalRunStatus, readRunDetails, runCounters } from "./runDetails";
+
+function startedPeer(result: unknown): { sessionId: string; title: string } | undefined {
+	if (!result || typeof result !== "object" || !("details" in result)) return undefined;
+	const details: unknown = result.details;
+	const peer: unknown =
+		details && typeof details === "object" ? Reflect.get(details, "peer") : undefined;
+	if (!peer || typeof peer !== "object") return undefined;
+	const sessionId: unknown = Reflect.get(peer, "sessionId");
+	const title: unknown = Reflect.get(peer, "title");
+	return typeof sessionId === "string" && typeof title === "string"
+		? { sessionId, title }
+		: undefined;
+}
 
 export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps) {
 	const t = useT();
 	const actions = useChatActions();
 	const details = readRunDetails(result);
+	const planRun = details ? planRunOf(details) : undefined;
+	const reviewLoop = details ? readSubagentReviewLoop(details) : undefined;
 	const role = details?.roleName ?? strArg(args, "subagent_type");
 	const task = details?.task || strArg(args, "task");
 	const terminal = details !== undefined && isTerminalRunStatus(details.status);
 	const backgroundAck = args.run_in_background === true && details !== undefined && !terminal;
 	const counters = details ? runCounters(t, details, "split") : [];
 	const output = resultText(result);
+	const peer = startedPeer(result);
 	const [reportOpen, toggleReport, reportToggleRef] = useFold(`${toolCallId}:report`, false);
+	const isolatedChanges = useContext(IsolatedChangesContext);
+	const runSummary = details?.childSessionId
+		? isolatedChanges?.summaryOf(details.childSessionId)
+		: undefined;
+	const isolated = runSummary ? isolatedChanges?.controlsFor(runSummary) : undefined;
 
 	return (
 		<div data-testid="tool-agent" data-chat-fold-root className="flex flex-col gap-4">
@@ -101,6 +129,20 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 						</div>
 					) : null}
 				</div>
+			) : null}
+			{isolated ? <IsolatedChanges variant="card" {...isolated} /> : null}
+			{planRun ? <PlanCard run={planRun} /> : null}
+			{reviewLoop ? <ReviewLoopStrip loop={reviewLoop} /> : null}
+			{peer && actions?.openChat ? (
+				<button
+					type="button"
+					data-testid="agent-open-peer"
+					onClick={() => actions.openChat?.(peer.sessionId)}
+					className="flex items-center gap-4 self-start text-primary tr-text-metadata hover:underline"
+				>
+					<RiTeamLine className="size-12 shrink-0" />
+					{t("tools.agent.openPeer", { title: peer.title })}
+				</button>
 			) : null}
 			{actions && details?.childSessionId ? (
 				<button

@@ -1,13 +1,18 @@
+import { RiChatForwardLine } from "@remixicon/react";
 import {
 	type BackgroundCommandCompletionDetails,
 	completionDelivery,
+	readSubagentReviewLoop,
 	type SubagentCompletionDetails,
 } from "@thinkrail/contracts";
 import { useT } from "@thinkrail/locales/react";
+import { InlineButton } from "@thinkrail/ui/button";
 import { useChatActions } from "./ChatActions";
 import { useFold } from "./foldState";
 import { Markdown } from "./Markdown";
 import { RunModelLabel } from "./ModelEffortLabel";
+import { PlanCard, planRunOf } from "./PlanCard";
+import { ReviewLoopStrip } from "./ReviewLoopStrip";
 import { type ResultReceipt, ResultRow } from "./resources";
 import { completionReport, reportTeaser, usageCounters } from "./tools/subagent/runDetails";
 
@@ -84,6 +89,10 @@ export function SubagentResult({
 	const actions = useChatActions();
 	const [expanded, toggle, toggleRef] = useFold(`${id}:result`, false);
 	const report = completionReport(text);
+	const planRun = planRunOf(details);
+	const reviewLoop = readSubagentReviewLoop(details);
+	const prefill = details.startedBy === "user" ? actions?.prefillComposer : undefined;
+	const role = details.roleName ?? t("tools.agent.fallbackRole");
 	return (
 		<div
 			data-testid="subagent-completion"
@@ -101,6 +110,18 @@ export function SubagentResult({
 				metaLead={<RunModelLabel model={details.model} thinkingLevel={details.thinkingLevel} />}
 				meta={usageCounters(t, details).join(" · ")}
 				teaser={reportTeaser(report)}
+				actions={
+					prefill ? (
+						<InlineButton
+							iconLeft={RiChatForwardLine}
+							data-testid="background-result-hand-to-chat"
+							onClick={() => prefill(t("chat.userAgentRun.handToChatDraft", { agent: role }))}
+							className="shrink-0"
+						>
+							{t("chat.userAgentRun.handToChat")}
+						</InlineButton>
+					) : null
+				}
 				onOpen={actions?.resultOpener({ kind: "subagent", childSessionId: details.childSessionId })}
 			>
 				{report ? (
@@ -109,6 +130,16 @@ export function SubagentResult({
 					</div>
 				) : null}
 			</ResultRow>
+			{planRun ? (
+				<div className="pt-4 pl-24">
+					<PlanCard run={planRun} />
+				</div>
+			) : null}
+			{reviewLoop ? (
+				<div className="pt-4 pl-24">
+					<ReviewLoopStrip loop={reviewLoop} />
+				</div>
+			) : null}
 		</div>
 	);
 }

@@ -125,7 +125,11 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 					setStatus(null);
 					setScopeGone(true);
 					setError(
-						scope.kind === "turn" ? t("changes.review.turnGone") : t("changes.review.commitGone"),
+						scope.kind === "turn"
+							? t("changes.review.turnGone")
+							: scope.kind === "isolated"
+								? t("changes.review.isolatedGone")
+								: t("changes.review.commitGone"),
 					);
 					return;
 				}
@@ -328,7 +332,9 @@ export function ChangesReviewPane({ tab }: { tab: ChangesTab }) {
 				? t("changes.review.worktree")
 				: scope.kind === "turn"
 					? t("changes.review.agentSnapshot")
-					: null;
+					: scope.kind === "isolated"
+						? t("changes.review.agentWorktree")
+						: null;
 	const showLargeNotice =
 		layout === "stacked" && files.length > LARGE_SCOPE_FILES && !largeNoticeDismissed;
 

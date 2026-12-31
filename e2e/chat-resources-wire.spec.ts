@@ -41,6 +41,7 @@ test("resource reads require the current chat's workspace and never recover hand
 			subagents: [],
 			mcpServers: [],
 			history: { commands: none, subagents: none },
+			peers: [],
 		};
 		await expect(wire.request("session.resources", scope)).resolves.toEqual(empty);
 		await expect(

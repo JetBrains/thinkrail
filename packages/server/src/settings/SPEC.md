@@ -19,7 +19,8 @@ select the defaults every new chat receives (unset model means pi's `settings.js
 `reviewModel` / `reviewEffort`
 select the reviewer runtime (unset means that same new-chat default); `reviewAutoFix: false` records a `request_changes`
 verdict and waits instead of auto-sending a fix, and `reviewAutoFixRounds` (1–10, default 3, value-checked like
-`subagentMaxConcurrent`) caps the automatic fix rounds per plan step while it is on. **`favoriteModels`** is the picker's starred list in display
+`subagentMaxConcurrent`) caps the automatic fix rounds per plan step while it is on and, whatever
+`reviewAutoFix` says, the reviewer runs of one review loop ([[submodule-server-host]] Review loops). **`favoriteModels`** is the picker's starred list in display
 order — a whole-list client write, validated as model-shaped entries and deduped by `sameModel`;
 **`recentModels`** is host-owned: `noteRecentModel(model)` (called by `host` on an explicit `session.create`
 model and every `session.setModel`) puts the model first, dedupes, caps at `RECENT_MODELS_LIMIT`, persists and
@@ -79,6 +80,8 @@ interval (`1–3600`, default 30), because those values govern host process cade
   changes without touching a stored terminal size.
 - `onboardingDismissed` defaults to `false` when absent or malformed on disk; a present non-boolean update is rejected like the other boolean fields. Only the web onboarding wizard reads it.
 - `subagentMaxConcurrent` (per-chat concurrent subagents) defaults to 4 when absent or malformed on disk; a wire update outside `isSubagentMaxConcurrent` (whole 1–16) rejects the complete mutation — never clamped. Like `subagentsEnabled`, settings owns only the global value.
+- The subagent ceiling keys (`subagentAccess`, `subagentMaxDepth`, `subagentBackgroundCommands`, `subagentPeers`, `subagentTreeTurns`, `subagentTreeTurnsMax`, `subagentTreeCostUsd`, `subagentHostMaxConcurrent`, and from v158 `subagentIsolatedMax` and
+`subagentIsolatedAgentApply`; ranges in [[module-contracts]]) default when absent or malformed on disk, and a wire update outside its contracts validator rejects the complete mutation — never clamped. Settings owns only the global values; the workspace override and the resolved ceiling are the host's. The subagent model keys (`subagentStrongestModel`, `subagentFastModel`, `subagentAdvisorModel`: an auto policy or a `WireModel`) follow the same rule with `isSubagentTierModel` / `isSubagentAdvisorModel`; the model shape check is contracts' `isWireModelRef`, shared with `defaultModel` / `reviewModel` / `favoriteModels`.
 - `disabledExtensions` lists host-registry extension `name`s the user switched off; absent means `[]` (every
   extension on). A wire update must be a list of non-blank strings or the whole mutation is rejected;
   duplicates are deduped, and **unknown names are kept** — the registry, not settings, decides what a name

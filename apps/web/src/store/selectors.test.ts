@@ -22,6 +22,7 @@ import {
 	isUserOwnedWorkspace,
 	matchesWorktreePath,
 	selectActiveEditorTab,
+	selectActiveRepoProject,
 	selectActiveRepoWorkspaceId,
 	selectActiveSubagentProjectTrust,
 	selectActiveWorkspace,
@@ -1293,6 +1294,8 @@ test("agent catalog trust follows only the active repository workspace, never Ch
 		}),
 	).toBe("untrusted");
 	expect(selectActiveSubagentProjectTrust({ ...state, activeWorkspaceId: null })).toBeUndefined();
+	expect(selectActiveRepoProject(state)?.id).toBe(projectTwo.id);
+	expect(selectActiveRepoProject({ ...state, activeWorkspaceId: null })).toBeNull();
 	expect(
 		selectActiveSubagentProjectTrust({
 			...state,

@@ -20,6 +20,7 @@ import { AgentSession, ModelRuntime, SessionManager } from "@earendil-works/pi-c
 import { resourceRecordId, type SessionResources, type SessionState } from "@thinkrail/contracts";
 import type { BackgroundCommandSnapshot, BackgroundCommands } from "pi-background-commands";
 import type { ChildHandle } from "pi-delegation";
+import { questionBookFor } from "pi-subagents";
 import { interactiveTools } from "../extensions";
 import {
 	archivedCommandOutput,
@@ -531,7 +532,7 @@ test("the command archive marks only teardown's own cuts interrupted, keeps thei
 		commands,
 		() => closing,
 	);
-	report("cut", {});
+	report("cut", { addresses: ["http://localhost:3000/"] });
 	report("hung", {});
 	report("user", { status: "stopping" });
 	closing = true;
@@ -552,6 +553,7 @@ test("the command archive marks only teardown's own cuts interrupted, keeps thei
 	expect(archived.get("user")?.interrupted).toBeUndefined();
 	expect(archived.get("cut")).toMatchObject({ status: "stopped", interrupted: true });
 	expect(archived.get("hung")).toMatchObject({ status: "stopped", interrupted: true });
+	expect(archived.get("cut")).not.toHaveProperty("addresses");
 	expect(archivedCommandOutput(scope, "cut")).toEqual({ text: "log of cut", truncated: false });
 	expect(archivedCommandOutput(scope, "hung")).toEqual({ text: "log of hung", truncated: false });
 });
@@ -599,6 +601,49 @@ test("a user stop that settles during teardown stays stopped; teardown's own cut
 	});
 	expect(archived.get(stoppedByUser.sessionId)?.interrupted).toBeUndefined();
 	expect(archived.get(cut.sessionId)).toMatchObject({ status: "aborted", interrupted: true });
+});
+
+test("a run's questions ride its summary, and teardown archives an open one as interrupted", async () => {
+	const p = await parent();
+	const service = delegationServiceFor(p.workspaceId);
+	const gate = deferred();
+	faux.setResponses([
+		async () => {
+			await gate.promise;
+			return fauxAssistantMessage("CHILD_DONE");
+		},
+	]);
+	const child = await service.createChild({
+		parent: p.sessionId,
+		visibility: "hidden",
+		info: { createdBy: "test", roleName: "worker" },
+		session: {},
+	});
+	const run = child.runQueued("Ask the user.");
+	await waitFor(async () => child.snapshot?.status === "running");
+	const waiting = new AbortController();
+	void questionBookFor(service)
+		.ask(child.sessionId, { question: "Which database?" }, "user", waiting.signal)
+		.catch(() => {});
+	const live = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+	expect(live.subagents[0]?.questions).toMatchObject([
+		{ question: "Which database?", route: "user", state: "open", path: ["worker"] },
+	]);
+	expect(getSessionState(p.sessionId).needsInput).toMatchObject({
+		kind: "subagent-question",
+		childSessionId: child.sessionId,
+	});
+	const removing = removeSession(p.sessionId);
+	gate.resolve();
+	await Promise.allSettled([removing, run]);
+	waiting.abort();
+	const archived = finishedResources(p, "subagent", new Set()).find(
+		(record) => resourceRecordId(record) === child.sessionId,
+	);
+	expect(archived?.summary).toMatchObject({
+		interrupted: true,
+		questions: [{ question: "Which database?", state: "interrupted" }],
+	});
 });
 
 test("a foreground child the parent's own Stop cancelled stays stopped when teardown lands before it settles", async () => {
@@ -859,6 +904,191 @@ test("direct child projection keeps every active and the newest twenty finished 
 	} finally {
 		setSessionResourcesPublisher(() => {});
 	}
+});
+
+function archivedSubagent(
+	p: { workspaceId: string; sessionId: string },
+	childSessionId: string,
+	finishedAt: number,
+	spawnedBy?: string,
+): void {
+	recordResource(p, {
+		kind: "subagent",
+		summary: {
+			childSessionId,
+			parentSessionId: p.sessionId,
+			...(spawnedBy ? { spawnedBy, depth: 2 } : {}),
+			roleName: spawnedBy ? "scout" : "worker",
+			task: "archived",
+			status: "completed",
+			createdAt: new Date(finishedAt - 1).toISOString(),
+			durationMs: 1,
+			finishedAt,
+		},
+	});
+}
+
+function archivedCommand(
+	p: { workspaceId: string; sessionId: string },
+	id: string,
+	finishedAt: number,
+	ownerSessionId?: string,
+): void {
+	recordResource(p, {
+		kind: "command",
+		summary: {
+			id,
+			sessionId: p.sessionId,
+			...(ownerSessionId ? { ownerSessionId } : {}),
+			name: id,
+			command: "true",
+			status: "completed",
+			startedAt: finishedAt - 1,
+			finishedAt,
+			exitCode: 0,
+		},
+	});
+}
+
+async function subagentPage(
+	p: Awaited<ReturnType<typeof parent>>,
+	request: Omit<Parameters<typeof getResourceHistoryPage>[3], "kind">,
+) {
+	const page = await getResourceHistoryPage(p.workspaceId, p.sessionId, p.cwd, {
+		kind: "subagent",
+		...request,
+	});
+	if (page.kind !== "subagent") throw new Error("wrong page kind");
+	return page;
+}
+
+test("the window keeps whole live runs and the newest twenty finished runs, pages runs with their subtrees, and tallies every node", async () => {
+	const p = await parent();
+	const service = delegationServiceFor(p.workspaceId);
+	const gate = deferred();
+	faux.setResponses([
+		async () => {
+			await gate.promise;
+			return fauxAssistantMessage("WORKER_DONE");
+		},
+	]);
+	const worker = await service.createChild({
+		parent: p.sessionId,
+		visibility: "hidden",
+		info: { createdBy: "test", roleName: "worker" },
+		session: {},
+	});
+	const run = worker.runQueued("live work");
+	try {
+		await waitFor(async () => worker.snapshot?.status === "running");
+		archivedSubagent(p, "early-scout", 1_000, worker.sessionId);
+		for (let i = 0; i < 23; i++) {
+			archivedSubagent(p, `run-${i}`, 100_000 + i * 10);
+			archivedSubagent(p, `run-${i}-scout`, 100_000 + i * 10 + 15, `run-${i}`);
+		}
+		archivedCommand(p, "scout-watch", 200_000, "run-22-scout");
+		archivedCommand(p, "own-old", 10);
+		archivedCommand(p, "own-new", 20);
+		archivedCommand(p, "old-watch", 30, "run-0-scout");
+
+		const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+		const ids = resources.subagents.map((summary) => summary.childSessionId);
+		expect(ids.slice(0, 2)).toEqual([worker.sessionId, "early-scout"]);
+		expect(ids.slice(2)).toEqual(
+			Array.from({ length: 20 }, (_, n) => 22 - n).flatMap((i) => [`run-${i}`, `run-${i}-scout`]),
+		);
+		expect(resources.subagents.find((s) => s.childSessionId === "early-scout")).toMatchObject({
+			spawnedBy: worker.sessionId,
+			depth: 2,
+		});
+		expect(resources.commands.map((command) => command.id).sort()).toEqual([
+			"own-new",
+			"own-old",
+			"scout-watch",
+		]);
+		expect(resources.history).toEqual({
+			commands: { done: 2, failed: 0, stopped: 0, interrupted: 0 },
+			subagents: { done: 47, failed: 0, stopped: 0, interrupted: 0 },
+		});
+
+		const before = { at: 100_030, id: "run-3" };
+		const page = await subagentPage(p, { before, limit: 2 });
+		expect(page).toMatchObject({ kind: "subagent", hasMore: true, commands: [] });
+		expect(page.items.map((item) => item.childSessionId)).toEqual([
+			"run-2",
+			"run-2-scout",
+			"run-1",
+			"run-1-scout",
+		]);
+		const last = await subagentPage(p, {
+			before: { at: 100_010, id: "run-1" },
+		});
+		expect(last).toMatchObject({ hasMore: false, commands: [{ id: "old-watch" }] });
+		expect(last.items.map((item) => item.childSessionId)).toEqual(["run-0", "run-0-scout"]);
+		expect(
+			await getResourceHistoryPage(p.workspaceId, p.sessionId, p.cwd, { kind: "command" }),
+		).toMatchObject({ items: [{ id: "own-new" }, { id: "own-old" }], hasMore: false });
+	} finally {
+		gate.resolve();
+	}
+	await run;
+});
+
+test("a history page holds at least one run and otherwise stops before a hundred nodes", async () => {
+	const p = await parent();
+	archivedSubagent(p, "small-old", 1_000);
+	archivedSubagent(p, "small", 2_000);
+	archivedSubagent(p, "middle", 3_000);
+	for (let i = 0; i < 60; i++) archivedSubagent(p, `middle-${i}`, 3_000 - i - 1, "middle");
+	archivedSubagent(p, "huge", 4_000);
+	for (let i = 0; i < 120; i++) archivedSubagent(p, `huge-${i}`, 4_000 - i - 1, "huge");
+
+	const first = await subagentPage(p, {});
+	expect(first.hasMore).toBe(true);
+	expect(new Set(first.items.map((item) => item.spawnedBy ?? item.childSessionId))).toEqual(
+		new Set(["huge"]),
+	);
+	expect(first.items).toHaveLength(121);
+	const second = await subagentPage(p, {
+		before: { at: 4_000, id: "huge" },
+	});
+	expect(second.items).toHaveLength(63);
+	expect(second.hasMore).toBe(false);
+	expect(
+		second.items.filter((item) => item.spawnedBy === undefined).map((item) => item.childSessionId),
+	).toEqual(["middle", "small", "small-old"]);
+	const capped = await subagentPage(p, {
+		before: { at: 4_000, id: "huge" },
+		limit: 100,
+	});
+	expect(capped.items).toHaveLength(63);
+	archivedSubagent(p, "newest", 5_000);
+	for (let i = 0; i < 40; i++) archivedSubagent(p, `newest-${i}`, 5_000 - i - 1, "newest");
+	const split = await subagentPage(p, {});
+	expect(
+		split.items.filter((item) => item.spawnedBy === undefined).map((item) => item.childSessionId),
+	).toEqual(["newest"]);
+	expect(split.hasMore).toBe(true);
+});
+
+test("the snapshot holds the newest twenty finished runs whole; the hundred-node cap is the older pages' alone", async () => {
+	const p = await parent();
+	for (let i = 0; i < 21; i++) {
+		archivedSubagent(p, `big-${i}`, 10_000 + i * 10);
+		for (let n = 0; n < 5; n++)
+			archivedSubagent(p, `big-${i}-${n}`, 10_000 + i * 10 - n - 1, `big-${i}`);
+	}
+	const resources = await getSessionResources(p.workspaceId, p.sessionId, p.cwd);
+	const roots = resources.subagents.filter((summary) => summary.spawnedBy === undefined);
+	expect(roots.map((summary) => summary.childSessionId)).toEqual(
+		Array.from({ length: 20 }, (_, n) => `big-${20 - n}`),
+	);
+	expect(resources.subagents).toHaveLength(120);
+	const older = await subagentPage(p, { before: { at: 10_010, id: "big-1" } });
+	expect(older.items.map((item) => item.childSessionId)).toEqual([
+		"big-0",
+		...Array.from({ length: 5 }, (_, n) => `big-0-${n}`),
+	]);
 });
 
 test("stop-all acknowledges after signalling every sibling without awaiting settlement", async () => {

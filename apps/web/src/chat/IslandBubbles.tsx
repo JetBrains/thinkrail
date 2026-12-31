@@ -26,6 +26,7 @@ export const RESOURCES_OPENER = "data-resources-opener";
 export interface BubbleResources {
 	commands: number;
 	subagents: number;
+	subagentsNeedYou?: number;
 	mcpAttention: number;
 	finishedAt: readonly number[];
 }
@@ -104,6 +105,7 @@ function Bubble({
 	placement,
 	className,
 	expanded,
+	attention = false,
 	onOpen,
 	...trigger
 }: Omit<ComponentProps<"button">, "children"> & {
@@ -114,6 +116,7 @@ function Bubble({
 	tone: BubbleTone;
 	placement: BubblePlacement;
 	expanded?: boolean | undefined;
+	attention?: boolean;
 	onOpen?: ((opener: HTMLElement) => void) | undefined;
 }) {
 	return (
@@ -121,6 +124,7 @@ function Bubble({
 			type="button"
 			data-testid={testId}
 			data-live={tone === "live"}
+			data-attention={attention || undefined}
 			data-state={expanded ? "open" : undefined}
 			aria-label={label}
 			aria-expanded={expanded}
@@ -136,7 +140,12 @@ function Bubble({
 		>
 			<Icon className="size-14 shrink-0" aria-hidden />
 			<span className="tabular-nums">{badge}</span>
-			{tone === "live" ? (
+			{attention ? (
+				<span
+					aria-hidden
+					className="absolute top-2 right-2 size-6 rounded-full bg-feedback-warning"
+				/>
+			) : tone === "live" ? (
 				<span
 					aria-hidden
 					className="absolute top-2 right-2 size-6 rounded-full bg-primary motion-safe:animate-working"
@@ -161,6 +170,7 @@ export function IslandBubbles({
 	const queueCard = useQueueCard(queue);
 	const finished = useRecentFinished(resources?.finishedAt ?? NO_FINISHES);
 	const subagents = resources?.subagents ?? 0;
+	const needYou = (resources?.subagentsNeedYou ?? 0) > 0;
 	const commands = resources?.commands ?? 0;
 	const mcpAttention = resources?.mcpAttention ?? 0;
 	const queued = queueSize(queueCard.queue);
@@ -181,11 +191,16 @@ export function IslandBubbles({
 					testId="island-bubble-subagents"
 					icon={RiRobot2Line}
 					badge={subagents}
-					label={t("chat.bubbles.subagents", { count: subagents })}
+					label={
+						needYou
+							? t("chat.bubbles.subagentsNeedYou", { count: subagents })
+							: t("chat.bubbles.subagents", { count: subagents })
+					}
 					tone="live"
 					placement={placement}
 					className={stacked ? "@max-md:hidden" : undefined}
 					expanded={openColumn === "subagent"}
+					attention={needYou}
 					onOpen={(opener) => onOpenCard("subagent", opener)}
 				/>
 			) : null}
@@ -211,6 +226,7 @@ export function IslandBubbles({
 					tone="live"
 					placement={placement}
 					className="@md:hidden"
+					attention={needYou}
 					expanded={openColumn === "subagent" || openColumn === "command"}
 					onOpen={(opener) => onOpenCard("subagent", opener)}
 				/>

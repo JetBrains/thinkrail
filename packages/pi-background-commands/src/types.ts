@@ -38,6 +38,7 @@ export interface BackgroundCommandSnapshot {
 	readonly finishedAt?: number;
 	readonly exitCode?: number | null;
 	readonly errorMessage?: string;
+	readonly addresses?: readonly string[];
 }
 
 export interface BackgroundCommandOutput {

@@ -1,6 +1,12 @@
-import { assistantToolCallsAreExecutable } from "@thinkrail/contracts";
+import {
+	assistantToolCallsAreExecutable,
+	type McpServerResourceSummary,
+} from "@thinkrail/contracts";
 import type { ToolStatus } from "@thinkrail/extension-api/web";
+import { useMemo } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { nullProto } from "@/lib";
+import { EMPTY_RUNTIME, useAppStore } from "@/store";
 import type { McpUsage } from "./resources";
 import { MCP_TOOL_PREFIX, mcpText, readMcpToolDetails } from "./tools/mcp/mcpResult";
 import type { ChatTurn, ToolResultState } from "./types";
@@ -157,4 +163,27 @@ export function mcpServerUsage(
 		};
 	});
 	return usage;
+}
+
+export function useMcpServerUsage(
+	sessionId: string,
+	servers: readonly McpServerResourceSummary[] | null | undefined,
+): Record<string, McpUsage> | undefined {
+	const { turns, toolResults } = useAppStore(
+		useShallow((state) => {
+			const runtime = state.sessions[sessionId] ?? EMPTY_RUNTIME;
+			return { turns: runtime.turns, toolResults: runtime.toolResults };
+		}),
+	);
+	return useMemo(
+		() =>
+			servers
+				? mcpServerUsage(
+						turns,
+						toolResults,
+						servers.map((server) => server.name),
+					)
+				: undefined,
+		[turns, toolResults, servers],
+	);
 }

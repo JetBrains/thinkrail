@@ -264,7 +264,8 @@ unit-tested on a fake DOM (`settingsFakeDom.test.ts`, which also parses static m
 - **`SettingsNumberField`** is `type=text inputMode=numeric` over `useSettingsDraft`, so ↑/↓ walk instead of
   stepping; an out-of-range draft shows "Use min–max" and is never sent. For an inheriting value it takes
   `value={null}`, a `placeholder` (the inherited value) and `onClear`: an empty draft is then valid and
-  commits through `onClear`; without `onClear` an empty draft is out of range.
+  commits through `onClear`; without `onClear` an empty draft is out of range. `decimals` (default 0) admits
+  that many fraction digits (`inputMode=decimal`), for money; whole numbers stay the default.
 - **`useSettingsDraft`** is the one auto-save pattern (no Save/Apply button): Enter or blur saves a valid,
   changed value once, and a valid Enter also returns to the row. An invalid draft stays visible with
   `aria-invalid` (the number field links its range message through `aria-describedby`), is never sent, and

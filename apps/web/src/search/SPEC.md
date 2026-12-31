@@ -112,7 +112,8 @@ row — and an unvisited chat then reads as its first prompt, so a word only its
 and the host-reported first prompt (`selectRecordFirstPrompts`): an unnamed chat reads as
 its first prompt, carries `data-title-source` and the full first line as its tooltip, and is matchable by
 the whole prompt (a keyword), so words past the 48-character cut still find it; an unnamed chat with
-neither a prompt nor attention is not listed.
+neither a prompt nor attention is not listed. A peer chat (its record's `peerOf`, v156) carries the peer glyph
+unless it runs, a `peer` badge and `peer` as a keyword, so typing it lists the peers.
 
 ## Host search
 
