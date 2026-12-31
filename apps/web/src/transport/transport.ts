@@ -130,6 +130,7 @@ export class WsTransport {
 	private readonly latest = new Map<string, unknown>();
 	private ackQueue: string[] = [];
 	private ackScheduled = false;
+	private watched: readonly string[] | null = null;
 	private backoff = RECONNECT_INITIAL_MS;
 
 	constructor(opts: TransportOptions = {}, dispatchHooks: TransportDispatchHooks = {}) {
@@ -159,6 +160,7 @@ export class WsTransport {
 			for (const [id, entry] of this.pending) {
 				if (!entry.sent && performance.now() >= entry.deadline) this.expirePending(id);
 			}
+			this.sendWatched();
 			this.sendFrame(JSON.stringify({ resume: [...this.pending.keys()] }));
 			for (const entry of this.pending.values()) {
 				if (entry.sent) this.sendFrame(entry.frame);
@@ -264,6 +266,15 @@ export class WsTransport {
 		return () => {
 			this.subscribers.get(channel)?.delete(handler);
 		};
+	}
+
+	watchSessions(sessionIds: readonly string[]): void {
+		this.watched = sessionIds;
+		this.sendWatched();
+	}
+
+	private sendWatched(): void {
+		if (this.watched) this.sendFrame(JSON.stringify({ watch: this.watched }));
 	}
 
 	private queueAck(id: string): void {

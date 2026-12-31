@@ -36,6 +36,7 @@ import {
 	isFileComparison,
 	layoutOpenOptionsForNavigation,
 	planSummarySessionIds,
+	reduceSessionEvent,
 	type SessionRuntime,
 	shouldAdvanceAcceptedNavigation,
 	toast,
@@ -5893,4 +5894,33 @@ test("plan-summary anchors cover chat, Plan and plan export tabs but never a res
 		},
 	] as const satisfies readonly EditorTab[];
 	expect(planSummarySessionIds(tabs)).toEqual(["chat"]);
+});
+
+test("a late snapshot of a message the transcript already holds updates its turn", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const answer = (text: string, timestamp: number) =>
+		({
+			type: "message_update",
+			assistantMessageEvent: {
+				type: "text_delta",
+				partial: { role: "assistant", content: [{ type: "text", text }], timestamp },
+			},
+		}) as unknown as PiEvent;
+	const runtime = {
+		...rt("a"),
+		turns: [
+			{
+				kind: "assistant",
+				id: "loaded",
+				message: { role: "assistant", content: [{ type: "text", text: "done" }], timestamp: 7 },
+				streaming: false,
+			},
+		],
+	} as unknown as SessionRuntime;
+
+	expect(reduceSessionEvent(runtime, answer("done", 7)).turns.map((turn) => turn.id)).toEqual([
+		"loaded",
+	]);
+	expect(reduceSessionEvent(runtime, answer("next", 8)).turns).toHaveLength(2);
 });

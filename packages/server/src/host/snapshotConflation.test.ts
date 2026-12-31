@@ -8,6 +8,7 @@ import * as agent from "../agent";
 import { resetAnalyticsForTests } from "../analytics";
 import { resetJbcentralStateForTests } from "../auth";
 import { resetConfigCache } from "../settings";
+import { SNAPSHOT_INTERVAL_MS } from "./heldSnapshots";
 import { createServer, type RunningServer } from "./server";
 import * as socketSend from "./socketSend";
 import { CLOSE_OPCODE, serverFrames, stalledClient, until } from "./testFixtures";
@@ -134,10 +135,10 @@ test("a backpressured socket gets only the newest stream snapshot, even when not
 	await backlog();
 	for (const text of ["u1", "u2", "u3", "u4", "u5"]) emit(toolUpdate("t1", text));
 	await until(
-		() => toolFrames(healthyFrames, "t1").length === 5,
-		"every snapshot on the healthy client",
+		() => toolFrames(healthyFrames, "t1").length === 2,
+		"the first and the newest snapshot on the healthy client",
 	);
-	expect(toolFrames(healthyFrames, "t1")).toEqual(["u1", "u2", "u3", "u4", "u5"]);
+	expect(toolFrames(healthyFrames, "t1")).toEqual(["u1", "u5"]);
 
 	stalled.socket.resume();
 	await until(
@@ -159,10 +160,70 @@ test("a backpressured socket gets only the newest stream snapshot, even when not
 	);
 	await Bun.sleep(200);
 	expect(toolFrames(serverFrames(stalled.received()), "t2")).toEqual(["v2", "tool_execution_end"]);
-	expect(toolFrames(healthyFrames, "t2")).toEqual(["v1", "v2", "tool_execution_end"]);
+	expect(toolFrames(healthyFrames, "t2").slice(-2)).toEqual(["v2", "tool_execution_end"]);
 	expect(serverFrames(stalled.received()).some((frame) => frame.opcode === CLOSE_OPCODE)).toBe(
 		false,
 	);
 	stalled.socket.destroy();
 	healthy.close();
 }, 60_000);
+
+test("a page gets no streaming snapshots for a session it does not watch, and the newest one on switching to it", async () => {
+	const page = new WebSocket(
+		`ws://127.0.0.1:${server.port}/ws?client=watching&protocol=${PROTOCOL_VERSION}`,
+	);
+	const frames: { text: string }[] = [];
+	page.addEventListener("message", (event) => frames.push({ text: String(event.data) }));
+	await new Promise((resolve) => page.addEventListener("open", resolve, { once: true }));
+	const replied = async (id: string) => {
+		page.send(JSON.stringify({ id, method: "session.stateList", params: {} }));
+		await until(() => frames.some(({ text }) => text.includes(`"id":"${id}"`)), `reply ${id}`);
+	};
+
+	page.send(JSON.stringify({ watch: [] }));
+	await replied("hidden");
+	for (const text of ["w1", "w2", "w3"]) emit(toolUpdate("t3", text));
+	await Bun.sleep(SNAPSHOT_INTERVAL_MS * 3);
+	await replied("still-hidden");
+	expect(toolFrames(frames, "t3")).toEqual([]);
+
+	page.send(JSON.stringify({ watch: [SESSION] }));
+	await until(() => toolFrames(frames, "t3").length > 0, "the held snapshot on switching");
+	expect(toolFrames(frames, "t3")).toEqual(["w3"]);
+
+	page.send(JSON.stringify({ watch: [] }));
+	await replied("hidden-again");
+	emit(toolUpdate("t3", "w4"));
+	emit(toolUpdate("t3", "w5"));
+	emit(toolEnd("t3"));
+	await until(() => toolFrames(frames, "t3").length === 3, "the end behind the newest snapshot");
+	expect(toolFrames(frames, "t3")).toEqual(["w3", "w5", "tool_execution_end"]);
+	page.close();
+});
+
+test("a page that reconnects still gets the output a quiet tool printed while its chat was hidden", async () => {
+	const connect = async () => {
+		const page = new WebSocket(
+			`ws://127.0.0.1:${server.port}/ws?client=reconnecting&protocol=${PROTOCOL_VERSION}`,
+		);
+		const frames: { text: string }[] = [];
+		page.addEventListener("message", (event) => frames.push({ text: String(event.data) }));
+		await new Promise((resolve) => page.addEventListener("open", resolve, { once: true }));
+		page.send(JSON.stringify({ watch: [] }));
+		page.send(JSON.stringify({ id: crypto.randomUUID(), method: "session.stateList", params: {} }));
+		await until(() => frames.some(({ text }) => text.includes('"ok":')), "the watch to be read");
+		return { page, frames };
+	};
+	const first = await connect();
+	emit(toolUpdate("t4", "x1"));
+	emit(toolUpdate("t4", "x2"));
+	first.page.close();
+
+	const second = await connect();
+	expect(toolFrames(second.frames, "t4")).toEqual([]);
+	second.page.send(JSON.stringify({ watch: [SESSION] }));
+	await until(() => toolFrames(second.frames, "t4").length > 0, "the seeded snapshot");
+	expect(toolFrames(second.frames, "t4")).toEqual(["x2"]);
+	emit(toolEnd("t4"));
+	second.page.close();
+});

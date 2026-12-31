@@ -26,6 +26,7 @@ import {
 import { turnAnchorText } from "./recentPrompts";
 import { ToolRendererBody } from "./ToolRendererBody";
 import { mcpArgsSummary } from "./tools/mcp/mcpResult";
+import { useSessionWatch } from "./useSessionWatch";
 import { useTranscriptSync } from "./useTranscriptSync";
 
 function CallResult({ call }: { call: McpServerCall }) {
@@ -243,6 +244,7 @@ export function McpServerDetail({
 	servers: readonly string[];
 	toolCount: number | undefined;
 }) {
+	useSessionWatch(sessionId);
 	const { turns, toolResults, syncedConnectionGeneration, eventRevision, isStreaming, installed } =
 		useAppStore(
 			useShallow((s) => {

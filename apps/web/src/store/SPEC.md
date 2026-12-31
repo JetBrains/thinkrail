@@ -334,7 +334,8 @@ roster's catalog reads ([[submodule-web-panels]]).
   row; it, `backgroundCommandCompletion` and `reviewFix` turns keep the message `timestamp` so the chat can
   open a round there —
   both narrowed by the shared contracts guards) /
-  `currentAssistantId` / `attemptAssistantId` (scopes overflow removal to the attempt actually observed) /
+  `currentAssistantId` (with none open, a snapshot of the message the transcript just loaded updates that turn,
+  matched by its timestamp, instead of adding a second one) / `attemptAssistantId` (scopes overflow removal to the attempt actually observed) /
   `isStreaming` / **`runStartedAt`** (browser-local: when the current run's first `agent_start`
   arrived, kept across retries and cleared on `agent_settled` — the start of a run whose trigger never
   becomes a turn, for `chat`'s live run time) / **`idleTurnCount`** (browser-local: the transcript

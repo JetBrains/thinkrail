@@ -2210,6 +2210,11 @@ both message orders. *Rejected:* keeping the modal for non-MCP extensions — ev
   inside a synchronous handler, and one read stays narrowable where repeated `.current` reads do not. A `History`-icon ghost button (`data-testid="history-open"`, `aria-label="Search history"`,
   tooltip of the same name, always rendered next to send) calls the same `openHistory` the global `Ctrl+R` reaches — the tap path
   on mobile, a discoverability affordance on desktop.
+- **Live text is asked for.** The host streams a session's text and tool output only to a page that watches
+  it ([[submodule-web-transport]]). A view that renders a running session's turns calls
+  `useSessionWatch(sessionId)`: `ChatView`, `McpServerDetail`, an open MCP
+  preview (`useResourcePreview`) and the Plan page's Session block. Views
+  that need only running, question or completion state read `session.state` and must not watch.
 - **Chat TODO plan** — the chat's `pi-todos` list, surfaced in the TODO rail and the Plan page (engine:
   [[module-pi-todos]]; host read/write: [[submodule-server-todos]]):
   `useChatTodos` (the `todo.*` data hook — fetch + live `pi.event` refetch + edits + the add-nudge + the

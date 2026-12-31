@@ -55,6 +55,7 @@ import { currentLocale } from "@thinkrail/locales/react";
 import { isChatsContainer, isConnectedGeneration, useAppStore } from "../store";
 import { githubStarToast } from "./githubStar";
 import { createPiEventBatcher, shouldFlushPiEventsBefore } from "./piEventBatcher";
+import { createSessionWatch } from "./sessionWatch";
 import { WsTransport } from "./transport";
 
 let transport: WsTransport | null = null;
@@ -399,6 +400,8 @@ export function initTransport(): WsTransport {
 		},
 	);
 
+	transport.watchSessions([]);
+
 	transport.subscribe(WS_CHANNELS.serverWelcome, (data) => {
 		const welcome = data as Partial<ServerWelcome>;
 		if (typeof welcome.protocolVersion !== "number" || !Array.isArray(welcome.projects)) return;
@@ -606,6 +609,10 @@ export function initTransport(): WsTransport {
 	transport.connect();
 	return transport;
 }
+
+export const watchSession = createSessionWatch((sessionIds) =>
+	getTransport().watchSessions(sessionIds),
+);
 
 export function getTransport(): WsTransport {
 	if (!transport) throw new Error("transport not initialized — call initTransport() first");

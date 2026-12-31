@@ -1349,27 +1349,44 @@ enabled/confirmed choice before entering analytics attribution.
     then `sendOrQuarantine`. A test rejects any `.publish(` call in the server source. Addressed sends
     (search results, MCP login, feedback asks) use the same rule. The terminal publisher keeps its
     own latch and treats a quarantined socket as unavailable.
-- **A backpressured socket gets stream snapshots conflated, not dropped (#1179).**
+- **A socket gets only the newest stream snapshot, and for a session its page does not show, only at an event boundary (#1179).**
   - **Why.** Streaming is O(n²) on the wire: each `message_update` and `tool_execution_update` repeats
     the whole response or output so far. Without conflation, a slow tab piles that up until
-    quarantine.
+    quarantine, and a page with 60 running chats parses every update of 59 chats nobody can see.
+  - **Watched sessions.** A page sends `{ watch: [sessionId] }` with the complete set of sessions whose live
+    text it shows. The set belongs to the socket, so a reconnect states it again. A socket that never sent
+    one (an older page) watches everything. A snapshot of an unwatched session is always held; when the
+    session becomes watched, its held snapshots go out at once.
+  - **Interval.** After a snapshot is sent, the socket holds every later one for `SNAPSHOT_INTERVAL_MS`,
+    then sends the newest per key. The first snapshot after a pause is never delayed. 40 ms sits just above
+    the page's own 32 ms batch, which would drop the difference anyway. A drain, the reconciler or a repeated
+    `watch` inside the interval waits for its end. Only a newly watched session and the barrier send sooner.
   - **What is held.** `HeldSnapshots` (`heldSnapshots.ts`) lives on the socket's `SocketData`. It
-    applies after subscription and audience admission. While `getBufferedAmount() > 0`, it keeps the
-    newest serialized frame per session's assistant message or tool call, instead of sending it. The
-    frame is serialized once per publication. Host observers still see every event.
+    applies after subscription and audience admission. For an unwatched session, inside the interval, or
+    while `getBufferedAmount() > 0`, it keeps the newest frame per session's assistant message or tool
+    call, instead of sending it. Assistant text is serialized on its first send and
+    at most once per publication, so a replaced snapshot costs no `JSON.stringify`; pi only ever extends that
+    text. A tool update is serialized when it is published: a tool may reuse its result object, and a later
+    image or `structuredContent` would bypass the projection that keeps both off the wire. A snapshot that
+    cannot be serialized is logged and skipped, because a throw in a timer would end the host. Host observers still see every event.
   - **Barrier.** Before a later frame of the same session (a non-snapshot Pi event, `session.state`,
     or `pi.extensionUi`), it sends that session's held frames synchronously. It keeps going through
     `-1` (accepted) and stops only if the socket is quarantined. A held frame is therefore exactly a
     delayed send.
-  - **Flushing in a pause.** Bun's `drain` fires on writable progress, not on an empty buffer: a
+  - **Flushing in a pause.** Only watched sessions flush here: an unwatched one waits for its barrier and
+    never counts as pending output. Bun's `drain` fires on writable progress, not on an empty buffer: a
     probe saw it fire repeatedly with tens of MiB still buffered. So `drain` and the 1 s reconciler
     flush held frames only at `getBufferedAmount() === 0`. A flush that hits backpressure stops
     there. A drain that leaves held frames waiting or backpressured does not lift the terminal latch
     either, so continuous terminal output cannot keep the buffer from ever emptying
     (`terminalsMayResume`).
   - **Clearing.** Held frames clear on close or replacement, on `session.deleted`, and on quarantine:
-    a quarantined socket takes no new snapshot, and the reconciler clears what it held. They never
-    carry over to a reconnect.
+    a quarantined socket takes no new snapshot, and the reconciler clears what it held. A socket's
+    held frames never carry over to a reconnect. Instead `LiveSnapshots` keeps the newest snapshot of every stream
+    still running, once for the host, and a new socket starts with those its audience admits as held. Without it, a
+    tool that printed while its chat was hidden and then went quiet would show old output after a reconnect.
+    An entry goes when its message or tool call ends, when the run ends or the session turns idle, and on
+    `session.deleted`.
   - **Rejected.** Assistant `message_end` does not discard a held partial. A mid-stream client that
     missed `message_start` needs that partial to create the turn; `message_end` alone renders nothing.
     Stateless skipping was rejected too, because a tool that goes quiet would show stale output until

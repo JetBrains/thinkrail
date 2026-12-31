@@ -184,7 +184,6 @@ function replayPlans(
 				push({ type: "message_start", message }),
 				push({
 					type: "message_update",
-					message,
 					assistantMessageEvent: { type: "text_start", contentIndex: 0, partial: message },
 				}),
 			],
@@ -200,7 +199,6 @@ function replayPlans(
 				frames.push(
 					push({
 						type: "message_update",
-						message: partial,
 						assistantMessageEvent: {
 							type: "text_delta",
 							contentIndex: 0,
@@ -227,7 +225,6 @@ function replayPlans(
 				frames: [
 					push({
 						type: "message_update",
-						message: partial,
 						assistantMessageEvent: {
 							type: "toolcall_end",
 							contentIndex: index + 1,
@@ -242,7 +239,6 @@ function replayPlans(
 			frames: [
 				push({
 					type: "message_update",
-					message: final,
 					assistantMessageEvent: {
 						type: "done",
 						reason: calls.length > 0 ? "toolUse" : "stop",

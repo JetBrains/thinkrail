@@ -13,6 +13,8 @@ export function projectSessionEvent(
 
 function allowlistedEvent(event: AgentSessionEvent, terminal: AgentSettlement | null): PiEvent {
 	if (event.type === "agent_settled") return { type: "agent_settled", terminal };
+	if (event.type === "message_update")
+		return { type: "message_update", assistantMessageEvent: event.assistantMessageEvent };
 	if (event.type === "entry_appended")
 		return { type: "entry_appended", entryType: event.entry.type };
 	if (event.type === "compaction_end") {

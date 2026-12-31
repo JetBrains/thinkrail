@@ -19,6 +19,7 @@ import type {
 } from "./resources";
 import { mcpArgsSummary } from "./tools/mcp/mcpResult";
 import { useCommandLog } from "./useChatResources";
+import { useSessionWatch } from "./useSessionWatch";
 
 const PREVIEW_CALLS = 3;
 
@@ -170,6 +171,7 @@ export function useResourcePreview(
 		sessionId,
 		target?.resource === "subagent" ? target.resourceId : null,
 	);
+	useSessionWatch(target?.resource === "mcp" ? sessionId : null);
 	const mcp = useMcpPreview(
 		sessionId,
 		target?.resource === "mcp" ? target.resourceId : null,

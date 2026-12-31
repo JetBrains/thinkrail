@@ -48,7 +48,11 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   `inferUrl` defaults to
   same-origin; **`httpBase()`** derives the host's HTTP origin
   from the WS `url` — for building host HTTP URLs like the `/files/<workspaceId>/<path>` worktree-file
-  endpoint the markdown viewer points relative `<img>`s at, targeting the same host the transport dials); `piEventBatcher.ts`
+  endpoint the markdown viewer points relative `<img>`s at, targeting the same host the transport dials); `sessionWatch.ts`
+  (`watchSession(sessionId)` counts the mounted views that show a session's live text and returns the release;
+  changes in one commit reach the host as one `{ watch: [ids] }` frame. `initTransport` starts with the empty
+  set, so a page showing no chat receives a session's text only at event boundaries, and every (re)connect states the set before
+  `resume`); `piEventBatcher.ts`
   (the browser-side bounded queue for consecutive `pi.event` frames: exact arrival order, no dropped events,
   one atomic delivery at roughly 30 Hz, a 128-event forced-flush ceiling, and `flush`/`dispose` lifecycle);
   `wireTransport.ts` (`initTransport`/
