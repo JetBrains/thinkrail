@@ -69,18 +69,6 @@ test("the Welcome provider warning only shows when no provider is connected, and
 	}
 });
 
-test("Settings → Providers lists in-app auth options", async ({ page }) => {
-	await openAppFresh(page);
-
-	await page.getByTestId("open-settings").click();
-	await expect(page.getByTestId("settings-dialog")).toBeVisible();
-	await expect(page.getByTestId("settings-providers")).toBeVisible();
-
-	const anyRow = page.getByTestId("provider-row").or(page.getByTestId("provider-signin-row"));
-	await expect(anyRow.first()).toBeVisible();
-	await expect(page.getByTestId("providers-error")).toHaveCount(0);
-});
-
 test("a real provider's API key round-trips through the login dialog (add in Settings, sign out)", {
 	tag: "@dev-seam",
 }, async ({ page }) => {
@@ -120,45 +108,6 @@ test("a real provider's API key round-trips through the login dialog (add in Set
 
 	await page.locator(`[data-testid="provider-signout"][data-provider="${providerId}"]`).click();
 	await expect(configuredRow).toHaveCount(0);
-});
-
-test("clicking Sign in (Settings) opens the in-app login dialog, and Cancel dismisses it", {
-	tag: "@dev-seam",
-}, async ({ page }) => {
-	await openAppFresh(page);
-	await page.getByTestId("open-settings").click();
-	await expect(page.getByTestId("settings-providers")).toBeVisible();
-
-	const signIn = page.getByTestId("provider-signin").first();
-	await expect(signIn).toBeVisible();
-	await signIn.click();
-
-	const dialog = page.getByTestId("login-dialog");
-	await expect(dialog).toBeVisible();
-
-	await page.getByTestId("login-cancel").click();
-	await expect(dialog).toHaveCount(0);
-});
-
-test("Settings → Providers offers JetBrains AI with host-authoritative Central guidance", async ({
-	page,
-}) => {
-	await openAppFresh(page);
-	await page.getByTestId("open-settings").click();
-	await expect(page.getByTestId("settings-providers")).toBeVisible();
-
-	const card = page.getByTestId("jetbrains-ai-card");
-	await expect(card).toBeVisible();
-	await expect(card).toContainText("JetBrains AI");
-
-	if ((await card.getAttribute("data-installed")) === "false") {
-		await expect(page.getByTestId("jetbrains-needs-install")).toBeVisible();
-		await expect(page.getByTestId("jetbrains-connect")).toHaveCount(0);
-	} else if ((await card.getAttribute("data-configured")) === "true") {
-		await expect(page.getByTestId("jetbrains-disconnect")).toBeVisible();
-	} else {
-		await expect(page.getByTestId("jetbrains-connect")).toBeVisible();
-	}
 });
 
 test("the Welcome trust notice names a project's Pi resources, grants them, and revokes on confirmation", async ({

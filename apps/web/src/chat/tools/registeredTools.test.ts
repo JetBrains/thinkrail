@@ -317,6 +317,11 @@ describe("intentional bundled tool renderers", () => {
 		expect(renderLines(25)).toContain('data-testid="collapsible-toggle"');
 	});
 
+	it("folds long written content", () => {
+		const html = renderTool("write", { path: "count.txt", content: "line\n".repeat(25) }, {});
+		expect(html).toContain('data-testid="collapsible-toggle"');
+	});
+
 	it("keeps text readable and local paths inert without host renderers", () => {
 		const html = renderToStaticMarkup(
 			createElement(

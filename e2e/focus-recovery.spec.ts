@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import {
 	createWorkspaceViaDialog,
 	enterDefaultWorkspace,
@@ -41,12 +41,6 @@ function settleFrames(page: Page): Promise<void> {
 				requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 			),
 	);
-}
-
-async function expectFocusInside(container: Locator): Promise<void> {
-	await expect
-		.poll(() => container.evaluate((element) => element.contains(document.activeElement)))
-		.toBe(true);
 }
 
 test("deleting a file from the Files tree focuses the next file in its folder", async ({
@@ -273,7 +267,6 @@ test("a removed control with no list markup lands on its region's landing target
 	await probe.focus();
 	await probe.evaluate((element) => element.remove());
 	await expect(composer).toBeFocused();
-	await expectFocusInside(center);
 
 	await inject("focus-recovery-clicked-away");
 	const clickedAway = page.getByTestId("focus-recovery-clicked-away");

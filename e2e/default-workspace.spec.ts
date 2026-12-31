@@ -5,12 +5,10 @@ import {
 	enterDefaultWorkspace,
 	goProjectHome,
 	openFixtureProject,
-	openWorkspaceMenu,
 	revealWorkbenchTool,
 	runInTerminal,
 	visibleTerminalScreen,
 	waitTerminalReady,
-	worktreeRows,
 } from "./fixtures/app";
 
 test("the Welcome fork's “Work in project folder” enters the Default workspace — the project folder itself", async ({
@@ -64,21 +62,10 @@ test("a terminal branch switch converges every Default branch label live", async
 	await expect(page.getByTestId("workspace-ready")).toContainText("on live-branch");
 });
 
-test("the Default workspace is non-removable and unique; project home stays reachable", async ({
-	page,
-}) => {
+test("the Default workspace is unique; project home stays reachable", async ({ page }) => {
 	await openFixtureProject(page);
 
 	await createWorkspaceViaDialog(page);
-	const row = defaultWorkspaceRow(page);
-	await openWorkspaceMenu(row);
-	await expect(page.getByTestId("workspace-actions")).toBeVisible();
-	await expect(page.getByTestId("workspace-remove")).toHaveCount(0);
-	await page.keyboard.press("Escape");
-	await openWorkspaceMenu(worktreeRows(page).first());
-	await expect(page.getByTestId("workspace-remove")).toBeVisible();
-	await page.keyboard.press("Escape");
-
 	await page.getByTestId("add-project-menu").click();
 	await page.getByTestId("menu-open-project").click();
 	await expect(page.getByTestId("welcome")).toBeVisible();

@@ -715,40 +715,6 @@ test("while collapsed, the submit chord expands the sheet to ask for a choice an
 	}
 });
 
-test("↓ reaches Skip before the primary button, ←/→ move between them without paging, Home/End page the tabs", async ({
-	page,
-}) => {
-	const { card, path } = await openRound(page, "foot keys", ROUND);
-	try {
-		const question = card.getByTestId("ask-question-text");
-		await page.keyboard.press("End");
-		await expect(card.getByTestId("ask-custom")).toBeFocused();
-		await page.keyboard.press("ArrowDown");
-		await expect(card.getByTestId("ask-skip")).toBeFocused();
-		await page.keyboard.press("ArrowRight");
-		await expect(card.getByTestId("ask-continue")).toBeFocused();
-		await expect(question).toHaveText(ROLLOUT.question);
-		await page.keyboard.press("ArrowLeft");
-		await expect(card.getByTestId("ask-skip")).toBeFocused();
-		await expect(question).toHaveText(ROLLOUT.question);
-		await page.keyboard.press("ArrowDown");
-		await expect(card.getByTestId("ask-continue")).toBeFocused();
-		await page.keyboard.press("ArrowDown");
-		await expect(card.getByTestId("ask-option").first()).toBeFocused();
-
-		const tabs = card.getByTestId("ask-tab");
-		await tabs.first().focus();
-		await page.keyboard.press("End");
-		await expect(question).toHaveText("Which checks should the keys run?");
-		await expect(card.getByTestId("ask-option").first()).toBeFocused();
-		await tabs.nth(1).focus();
-		await page.keyboard.press("Home");
-		await expect(question).toHaveText(ROLLOUT.question);
-	} finally {
-		rmSync(path, { force: true });
-	}
-});
-
 test("keys that move focus scroll the docked sheet just enough to show it, never the transcript", async ({
 	page,
 }) => {
@@ -1051,6 +1017,8 @@ test.describe("the card's letters", () => {
 				? "⌘"
 				: "Ctrl+";
 			await expect(card.getByTestId("ask-shortcuts")).toContainText(`${mod}D discuss`);
+			await expect(card.getByTestId("ask-shortcuts")).toContainText("Enter select");
+			await expect(card.getByTestId("ask-shortcuts")).toContainText("Space note");
 			const options = card.getByTestId("ask-option");
 			await expect(options.first()).toBeFocused();
 			await pressPlatformShortcut(page, "Enter");

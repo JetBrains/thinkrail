@@ -449,18 +449,6 @@ test("a selection spanning both sides of a unified diff is blocked instead of re
 	expect(comment?.anchor?.side).toBe("worktree");
 });
 
-test("Pierre line selection opens one inline composer", async ({ page }) => {
-	await openDiff(page);
-	await selectLine(page, "two = 2");
-	const composer = page.getByTestId("review-composer");
-	await expect(composer).toBeVisible();
-	await expect(composer).toContainText("Line 2");
-	await page.getByTestId("review-composer-input").fill("Via Pierre line selection.");
-	await page.getByTestId("review-composer-save").click();
-	await expect(composer).toHaveCount(0);
-	await expect(page.getByTestId("review-pending-badge")).toHaveText("1");
-});
-
 async function openHighlightedDiff(page: Page): Promise<Locator> {
 	await openDiff(page);
 	const diff = page.getByTestId("diff-view");

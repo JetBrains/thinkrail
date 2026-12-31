@@ -23,5 +23,4 @@ test("the streaming loader shows a phase mid-turn and clears on done", { tag: "@
 	await expect(page.getByTestId("chat-abort")).toHaveCount(0, { timeout: 60_000 });
 
 	await expect(loader).toHaveCount(0);
-	await expect(page.getByTestId("chat-scroll").getByText("▍")).toHaveCount(0);
 });

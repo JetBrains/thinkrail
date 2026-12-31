@@ -53,20 +53,6 @@ test("Copy path actions on a Files tree row copy that row without opening it", a
 	await expectClipboard(page, join(workspace.worktreePath, "compact", "only", "here"));
 });
 
-test("the Context Menu key opens a focused Files row's copy actions", async ({ page, context }) => {
-	await context.grantPermissions(["clipboard-read", "clipboard-write"]);
-	await workspaceWithoutChatTab(page);
-	await revealWorkbenchTool(page, "files");
-	const readme = page.getByTestId("file-node").filter({ hasText: "README.md" });
-	await expect(readme).toBeVisible();
-
-	await readme.focus();
-	await page.keyboard.press("Shift+F10");
-	await page.getByTestId("file-copy-relative-path").click();
-	await expectClipboard(page, "README.md");
-	await expect(page.getByTestId("editor-tab")).toHaveCount(0);
-});
-
 test("Copy path actions on a file tab copy that tab without activating it", async ({
 	page,
 	context,
@@ -93,15 +79,4 @@ test("Copy path actions on a file tab copy that tab without activating it", asyn
 	await expectClipboard(page, "README.md");
 	await expect(readmeTab).toHaveAttribute("data-active", "false");
 	await expect(notesTab).toHaveAttribute("data-active", "true");
-});
-
-test("chat tabs do not offer path copy actions", async ({ page }) => {
-	await openFixtureProject(page);
-	await createWorkspaceViaDialog(page);
-	const chatTab = page.locator('[data-testid="editor-tab"][data-kind="chat"]').first();
-	await expect(chatTab).toBeVisible();
-	await chatTab.click({ button: "right" });
-	await expect(page.getByRole("menuitem", { name: "Focus tab" })).toBeVisible();
-	await expect(page.getByTestId("tab-copy-path")).toHaveCount(0);
-	await expect(page.getByTestId("tab-copy-relative-path")).toHaveCount(0);
 });

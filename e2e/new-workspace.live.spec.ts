@@ -80,25 +80,6 @@ test("the dialog shows the exact default model and its picker scrolls inside the
 	await expect(effort).toContainText(String(level));
 });
 
-test("Create with a prompt cuts a worktree and streams the answer in a new chat", {
-	tag: "@agent",
-}, async ({ page }) => {
-	test.setTimeout(90_000);
-	await openFixtureProject(page);
-
-	await kickOff(page, "Reply with the single word: pong");
-
-	await expect(worktreeRows(page).first()).toHaveAttribute("data-active", "true");
-	await expect(page.locator('[data-testid="editor-tab"][data-kind="chat"]')).toHaveCount(1);
-	await expect(
-		page.locator('[data-testid="chat-message"][data-role="user"]').filter({ hasText: "pong" }),
-	).toBeVisible();
-
-	const assistant = page.locator('[data-testid="chat-message"][data-role="assistant"]').first();
-	await expect(assistant).toBeVisible({ timeout: 60_000 });
-	await expect(assistant).not.toBeEmpty({ timeout: 60_000 });
-});
-
 test("two dialog kick-offs in separate workspaces stream concurrently", {
 	tag: "@agent",
 }, async ({ page }) => {

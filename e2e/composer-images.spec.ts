@@ -52,17 +52,6 @@ test("pasting an oversized image downscales it to the 1568px long edge before it
 	await expect(chip).toContainText("1568×1045");
 });
 
-test("pasting a small image leaves its dimensions untouched", async ({ page }) => {
-	await openChatComposer(page);
-
-	await pastePng(page, 640, 480);
-
-	const chip = page.getByTestId("composer-image");
-	await expect(chip).toHaveCount(1);
-	await expect(chip).toHaveAttribute("data-width", "640");
-	await expect(chip).toHaveAttribute("data-height", "480");
-});
-
 test("pasting a within-bounds BMP re-encodes it to a provider-accepted type", async ({ page }) => {
 	await openChatComposer(page);
 

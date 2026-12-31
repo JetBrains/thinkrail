@@ -67,6 +67,13 @@ test("Review settings: the fix-rounds limit follows the auto-fix switch and pers
 	await expect(input).toHaveValue("3");
 	await expect(input).toBeDisabled();
 	await expect(reset).toHaveCount(0);
+	const agentRow = page.getByTestId("agent-review-row");
+	const agentToggle = page.getByTestId("agent-review-toggle");
+	await expect(agentRow).toContainText("Agent-triggered review");
+	await expect(agentRow).toContainText("Allow the agent to review completed work.");
+	await expect(agentToggle).toHaveAttribute("data-active", "false");
+	await agentToggle.click();
+	await expect(agentToggle).toHaveAttribute("data-active", "true");
 
 	await page.getByTestId("review-autofix-toggle").click();
 	await expect(input).toBeEnabled();
@@ -79,40 +86,15 @@ test("Review settings: the fix-rounds limit follows the auto-fix switch and pers
 	await openSettingsSection(page, "models");
 	await expect(input).toHaveValue("5");
 	await expect(input).toBeEnabled();
+	await expect(agentToggle).toHaveAttribute("data-active", "true");
+	await agentToggle.click();
+	await expect(agentToggle).toHaveAttribute("data-active", "false");
 
 	await reset.click();
 	await expect(input).toHaveValue("3");
 	await expect(reset).toHaveCount(0);
 	await page.getByTestId("settings-reset-auto-fix").click();
 	await expect(input).toBeDisabled();
-
-	await closeSettings(page);
-});
-
-test("Review settings: the agent-review toggle persists across a reload", async ({ page }) => {
-	await page.goto("/");
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-
-	await openSettingsSection(page, "models");
-	await expect(
-		page.getByTestId("models-review-group").getByTestId("agent-review-row"),
-	).toContainText("Agent-triggered review");
-
-	const toggle = page.getByTestId("agent-review-toggle");
-	await expect(toggle).toHaveAttribute("data-active", "false");
-	await expect(page.getByTestId("agent-review-row")).toContainText(
-		"Allow the agent to review completed work.",
-	);
-	await toggle.click();
-	await expect(toggle).toHaveAttribute("data-active", "true");
-
-	await page.reload();
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-	await openSettingsSection(page, "models");
-	await expect(toggle).toHaveAttribute("data-active", "true");
-
-	await toggle.click();
-	await expect(toggle).toHaveAttribute("data-active", "false");
 
 	await closeSettings(page);
 });

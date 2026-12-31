@@ -50,24 +50,3 @@ test("write then edit render a preview body and a diff body", { tag: "@agent" },
 	const edit = await expandToolStep(page, "edit");
 	await expect(edit.getByTestId("tool-edit")).toContainText("notes.txt");
 });
-
-test("long written content collapses behind a Show all toggle (Task 10)", {
-	tag: "@agent",
-}, async ({ page }) => {
-	test.setTimeout(120_000);
-	await openChatAndSend(
-		page,
-		"Use the write tool to create a file count.txt containing the numbers 1 to 40, one number per line, and nothing else.",
-	);
-	const step = await expandToolStep(page, "write");
-
-	const toggle = step.getByTestId("collapsible-toggle").first();
-	await expect(toggle).toBeVisible({ timeout: 30_000 });
-	await expect(toggle).toContainText("Show all");
-	const collapsible = step.getByTestId("collapsible").first();
-	await expect(collapsible).toHaveAttribute("data-expanded", "false");
-
-	await toggle.click();
-	await expect(collapsible).toHaveAttribute("data-expanded", "true");
-	await expect(toggle).toContainText("Show less");
-});

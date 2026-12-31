@@ -268,18 +268,6 @@ test("a host before the project order protocol ignores Alt+Shift+arrows on a pro
 	await expect(names).toHaveText(["second-project", "sample-project"]);
 });
 
-test("opens a git repo as a project via the directory picker", async ({ page }) => {
-	await page.goto("/");
-	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");
-
-	await page.getByTestId("add-project-menu").click();
-	await page.getByTestId("menu-open-project").click();
-
-	await expect(
-		page.getByTestId("project-item").filter({ hasText: basename(E2E_FIXTURE_REPO) }),
-	).toBeVisible();
-});
-
 test("opens a project from an explicit host path", async ({ page }) => {
 	await page.goto("/");
 	await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "connected");

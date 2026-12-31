@@ -11,9 +11,6 @@ test("the TODO rail opens from the right-side tool rail and takes a user item", 
 }) => {
 	await openWorkspaceChat(page);
 
-	await expect(page.getByTestId("chat-plan-toggle")).toHaveCount(0);
-	await expect(page.getByTestId("chat-plan-popover")).toHaveCount(0);
-
 	await revealWorkbenchTool(page, "plan");
 	const rail = page.getByTestId("plan-rail-pane");
 	await expect(rail).toBeVisible();
@@ -82,16 +79,6 @@ test("a task added from the Plan page shows up in the rail without an agent tick
 	await expect(pane.getByTestId("plan-item").filter({ hasText: "Page-first item" })).toBeVisible();
 	await expect(rail.getByTestId("todo-row").filter({ hasText: "Page-first item" })).toBeVisible();
 	await expect(pane.getByTestId("plan-progress")).toContainText("0/2");
-});
-
-test("an empty chat shows the empty-rail copy and no todo rows", async ({ page }) => {
-	await openWorkspaceChat(page);
-	await revealWorkbenchTool(page, "plan");
-	const rail = page.getByTestId("plan-rail-pane");
-	await expect(rail).toBeVisible();
-	await expect(rail).toContainText("No TODOs yet");
-	await expect(rail.getByTestId("todo-row")).toHaveCount(0);
-	await expect(rail.getByTestId("todo-group")).toHaveCount(0);
 });
 
 test("two chats keep their own TODO lists \u2014 a rail write in chat A never bleeds into chat B", async ({

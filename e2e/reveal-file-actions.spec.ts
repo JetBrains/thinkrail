@@ -245,6 +245,8 @@ test("chat tabs omit file reveal", async ({ page }) => {
 	await page.locator('[data-testid="editor-tab"][data-kind="chat"]').click({ button: "right" });
 	await expect(page.getByRole("menuitem", { name: "Focus tab" })).toBeVisible();
 	await expect(page.getByTestId("file-reveal")).toHaveCount(0);
+	await expect(page.getByTestId("tab-copy-path")).toHaveCount(0);
+	await expect(page.getByTestId("tab-copy-relative-path")).toHaveCount(0);
 });
 
 for (const [hostPlatform, label] of [

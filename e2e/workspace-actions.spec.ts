@@ -179,16 +179,6 @@ test("a workspace removed while the window was disconnected leaves its sidebar a
 	await expect(worktreeRows(page)).toHaveCount(0);
 });
 
-test("the Default workspace's kebab menu offers only non-mutating actions", async ({ page }) => {
-	await openFixtureProject(page);
-	const row = page.locator('[data-testid="workspace-item"][data-kind="default"]');
-	await openWorkspaceMenu(row);
-	await expect(page.getByTestId("workspace-open-in")).toBeVisible();
-	await expect(page.getByTestId("workspace-copy-path")).toBeVisible();
-	await expect(page.getByTestId("workspace-rename")).toHaveCount(0);
-	await expect(page.getByTestId("workspace-remove")).toHaveCount(0);
-});
-
 test("right-click opens the workspace's kebab menu without activating it", async ({ page }) => {
 	await openFixtureProject(page);
 	await createWorkspaceViaDialog(page);
@@ -212,6 +202,7 @@ test("right-click opens the workspace's kebab menu without activating it", async
 	expect(Math.abs(actionsBox.x + actionsBox.width - (kebabBox.x + kebabBox.width))).toBeLessThan(8);
 	expect(Math.abs(actionsBox.y - (kebabBox.y + kebabBox.height))).toBeLessThan(12);
 	await expect(page.getByTestId("workspace-copy-path")).toBeVisible();
+	await expect(page.getByTestId("workspace-open-in")).toBeVisible();
 	await expect(page.getByTestId("workspace-rename")).toHaveCount(0);
 	await expect(page.getByTestId("workspace-remove")).toHaveCount(0);
 	await expect(activeRow).toHaveAttribute("data-active", "true");
@@ -227,45 +218,8 @@ test("the kebab is hover-only ONLY on devices that actually have hover — never
 	const row = worktreeRows(page).first();
 	const kebab = row.getByTestId("workspace-menu");
 
-	const opacityZeroIsHoverGated = await page.evaluate(() => {
-		function findHoverGatedOpacityZero(rules: CSSRuleList): boolean {
-			for (const rule of Array.from(rules)) {
-				if (
-					rule instanceof CSSMediaRule &&
-					/hover:\s*hover/.test(rule.media.mediaText) &&
-					findOpacityZero(rule.cssRules)
-				) {
-					return true;
-				}
-				const grouping = rule as CSSRule & { cssRules?: CSSRuleList };
-				if (grouping.cssRules && findHoverGatedOpacityZero(grouping.cssRules)) return true;
-			}
-			return false;
-		}
-		function findOpacityZero(rules: CSSRuleList): boolean {
-			for (const rule of Array.from(rules)) {
-				if (
-					rule instanceof CSSStyleRule &&
-					rule.selectorText.includes("opacity-0") &&
-					rule.style.opacity === "0"
-				) {
-					return true;
-				}
-			}
-			return false;
-		}
-		for (const sheet of Array.from(document.styleSheets)) {
-			let rules: CSSRuleList;
-			try {
-				rules = sheet.cssRules;
-			} catch {
-				continue;
-			}
-			if (findHoverGatedOpacityZero(rules)) return true;
-		}
-		return false;
-	});
-	expect(opacityZeroIsHoverGated).toBe(true);
+	await expect(kebab).toHaveClass(/\[@media\(hover:hover\)\]:opacity-0/);
+	await expect(kebab).not.toHaveClass(/(?:^|\s)opacity-0(?:\s|$)/);
 
 	await expect(kebab).toHaveCSS("opacity", "0");
 	await row.hover();

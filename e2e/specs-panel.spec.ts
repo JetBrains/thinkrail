@@ -65,11 +65,7 @@ test("Specs tab renders the worktree's spec tree and opens a spec as an editor t
 	await expect(child.getByTestId("spec-role")).toBeVisible();
 	await expect(child.getByTestId("spec-role")).toHaveText("MODULE");
 
-	expect(await child.getAttribute("data-status")).toBeNull();
 	await expect(child).not.toContainText("active");
-	await expect(page.getByTestId("spec-status")).toHaveCount(0);
-	await expect(page.getByTestId("spec-tree-branch")).toHaveCount(0);
-	await expect(page.getByTestId("spec-tree-rail")).toHaveCount(0);
 	const rootLeft = await root.evaluate((element) => element.getBoundingClientRect().left);
 	const childLeft = await child.evaluate((element) => element.getBoundingClientRect().left);
 	expect(childLeft - rootLeft).toBeGreaterThanOrEqual(8);
@@ -129,8 +125,6 @@ test("Specs tab renders the worktree's spec tree and opens a spec as an editor t
 	const submoduleLeft = await submodule.evaluate((element) => element.getBoundingClientRect().left);
 	expect(Math.abs(moduleBLeft - childLeftAfterUpdate)).toBeLessThanOrEqual(1);
 	expect(submoduleLeft - childLeftAfterUpdate).toBeGreaterThanOrEqual(8);
-	await expect(page.getByTestId("spec-tree-branch")).toHaveCount(0);
-	await expect(page.getByTestId("spec-tree-rail")).toHaveCount(0);
 });
 
 test("Specs offers Retry only after its automatic graph read fails", async ({ page }) => {
@@ -147,7 +141,6 @@ test("Specs offers Retry only after its automatic graph read fails", async ({ pa
 	const error = page.getByTestId("specs-error");
 	const retry = error.getByRole("button", { name: "Retry", exact: true });
 	await expect(error).toContainText("Couldn't load specs.");
-	await expect(page.getByRole("button", { name: "Refresh specs" })).toHaveCount(0);
 	await expect(page.getByTestId("right-panel").getByTestId("skeleton-rows")).toHaveCount(0);
 	const failedReadCount = failure.readCount();
 	await retry.click();

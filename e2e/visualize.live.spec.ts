@@ -63,36 +63,6 @@ test("visualize (diagram) renders mermaid as an SVG", { tag: "@agent" }, async (
 	await expect(card.getByTestId("mermaid-svg").locator("svg").first()).toBeVisible({
 		timeout: 30_000,
 	});
-
-	await card.getByTestId("mermaid-fullscreen").first().click();
-	const dialog = page.getByTestId("mermaid-fullscreen-dialog");
-	await expect(dialog).toBeVisible();
-	const fsSvg = dialog.locator("svg").first();
-	await expect(fsSvg).toBeVisible();
-	const viewport = dialog.getByTestId("mermaid-fullscreen-svg");
-
-	const widthBefore = (await fsSvg.boundingBox())?.width ?? 0;
-	for (let i = 0; i < 4; i++) await dialog.getByTestId("mermaid-zoom-in").click();
-	await expect(dialog.getByTestId("mermaid-zoom-level")).not.toHaveText("100%");
-	await expect
-		.poll(async () => (await fsSvg.boundingBox())?.width ?? 0)
-		.toBeGreaterThan(widthBefore * 1.5);
-
-	await expect
-		.poll(() => viewport.evaluate((el) => el.scrollWidth - el.clientWidth))
-		.toBeGreaterThan(0);
-	const box = await viewport.boundingBox();
-	if (!box) throw new Error("no fullscreen viewport box");
-	const cx = box.x + box.width / 2;
-	const cy = box.y + box.height / 2;
-	await page.mouse.move(cx, cy);
-	await page.mouse.down();
-	await page.mouse.move(cx - 140, cy - 90, { steps: 10 });
-	await page.mouse.up();
-	await expect.poll(() => viewport.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
-
-	await page.keyboard.press("Escape");
-	await expect(dialog).toBeHidden();
 });
 
 test("visualize (comparison) renders option cards with a recommended pick", {

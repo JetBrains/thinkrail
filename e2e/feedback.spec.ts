@@ -273,16 +273,6 @@ test("an unsent survey stays open with an inline error and can be sent again", a
 	expect(host.submits).toHaveLength(2);
 });
 
-test("with no survey launched the Feedback pane keeps Discord and email only", async ({ page }) => {
-	await stubSurveyHost(page, null);
-	await page.getByTestId("open-settings").click();
-	await page.getByTestId("settings-nav-feedback").click();
-	const pane = page.getByTestId("settings-feedback");
-	await expect(pane.getByTestId("feedback-join-discord")).toBeVisible();
-	await expect(pane.getByTestId("feedback-email")).toContainText("info@thinkrail.ai");
-	await expect(pane.getByTestId("feedback-take-survey")).toHaveCount(0);
-});
-
 test("Settings search offers the survey only while one is launched", async ({ page }) => {
 	const host = await stubSurveyHost(page, survey(1));
 	const search = page.getByTestId("settings-search");

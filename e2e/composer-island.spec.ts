@@ -183,7 +183,6 @@ test("a working turn rides the island and leaves a short outcome", async ({ page
 		await expect(page.getByTestId("chat-input")).toHaveAttribute("placeholder", "");
 		await expect(page.getByTestId("chat-input")).toHaveAccessibleName("Message");
 		await expect(page.getByTestId("chat-abort")).toBeVisible();
-		await expect(page.getByTestId("chat-status-slot")).toHaveCount(0);
 
 		await page.getByTestId("chat-composer-shell").click();
 		await expect(composer).toHaveAttribute("data-collapsed", "true");
