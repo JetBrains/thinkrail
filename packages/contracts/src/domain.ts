@@ -13,6 +13,33 @@ export interface SessionStateRecord {
 
 export const FIRST_PROMPT_MAX_LENGTH = 200;
 
+/** Why a scheduled send is held instead of pending: `missed` — the host was not running at `sendAt`; `failed` — delivery was refused. */
+export type ScheduledSendFailure = "missed" | "failed";
+
+/** A chat message the host sends at `sendAt` through the follow-up path (`SCHEDULED_SEND_PROTOCOL_VERSION`). */
+export interface ScheduledSend {
+	id: string;
+	sessionId: string;
+	text: string;
+	/** Images ride with the message but stay on the host; `session.unschedule` returns them. */
+	imageCount?: number;
+	sendAt: number;
+	createdAt: number;
+	failure?: ScheduledSendFailure;
+	editing?: boolean;
+	/** Being handed to the chat right now: it can no longer be edited or removed. */
+	sending?: true;
+}
+
+/** Payload of the `session.scheduled` channel: one chat's complete list, in `sendAt` order. */
+export interface ScheduledSendsPayload {
+	sessionId: string;
+	scheduled: ScheduledSend[];
+}
+
+export const SCHEDULED_SEND_MAX_AHEAD_MS = 7 * 24 * 60 * 60 * 1000;
+export const SCHEDULED_SEND_LIMIT = 20;
+
 const SKILL_BLOCK = /^\s*<skill name="([^"]+)"[^>]*>[\s\S]*?<\/skill>\s*/;
 const SKILL_COMMAND = /^\s*\/skill:(\S+)\s*/;
 

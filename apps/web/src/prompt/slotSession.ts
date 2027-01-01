@@ -83,11 +83,11 @@ export function stripUntouchedSlots(text: string, slots: TemplateSlot[]): string
 	for (const cut of cuts) {
 		if (cut.start < cursor) continue;
 		out += text.slice(cursor, cut.start);
-		cursor = Math.max(cursor, cut.end);
+		cursor = cut.end;
+		// Only the space a removed marker doubles goes; other indentation is the user's text.
+		if (/[ \t]$/.test(out)) while (/[ \t]/.test(text[cursor] ?? "")) cursor++;
 	}
-	out += text.slice(cursor);
-
-	return out.replace(/[ \t]{2,}/g, " ");
+	return out + text.slice(cursor);
 }
 
 function mapOffset(
@@ -269,6 +269,20 @@ export function applyTemplateSlotEdit(
 			: grown;
 	});
 	return { ...session, slots };
+}
+
+/** The slots after `next` put text above `value`; `null` when `next` changed the draft in another way. */
+export function rebaseTemplateSlotSession(
+	value: string,
+	next: string,
+	session: TemplateSlotSessionState,
+): TemplateSlotSessionState | null {
+	if (!next.endsWith(value)) return null;
+	const by = next.length - value.length;
+	return {
+		...session,
+		slots: session.slots.map((slot) => ({ ...slot, start: slot.start + by, end: slot.end + by })),
+	};
 }
 
 export function stepTemplateSlotSession(

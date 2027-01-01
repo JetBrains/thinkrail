@@ -1740,6 +1740,23 @@ test("image drafts stay with their own runtime and unknown-session updates are i
 	expect(useAppStore.getState().sessions.missing).toBeUndefined();
 });
 
+test("a scheduled edit restores text and images only to the original draft", () => {
+	const store = useAppStore.getState();
+	store.openChatSession("ws1", "a", null, "medium");
+	const generation = rt("a").promptImages.generation;
+	store.setChatDraft("a", "new");
+	const content = { type: "image", mimeType: "image/png", data: "eA==" } as const;
+	const message = { text: "scheduled", images: [content] };
+	store.restoreScheduledDraft("a", generation, message);
+	expect(rt("a").draft).toBe("scheduled\n\nnew");
+	expect(rt("a").promptImages.images[0]?.content).toEqual(content);
+	store.closeChatRuntime("a");
+	store.openChatSession("ws1", "a", null, "medium");
+	store.restoreScheduledDraft("a", generation, message);
+	expect(rt("a").draft).toBe("");
+	expect(rt("a").promptImages.images).toEqual([]);
+});
+
 test("closing a chat drops its image draft and reopening gets a new decode generation", () => {
 	const store = useAppStore.getState();
 	store.openChatSession("ws1", "a", null, "medium");

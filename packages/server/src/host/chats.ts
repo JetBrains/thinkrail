@@ -15,6 +15,7 @@ import { removeWorkspaceArtifacts } from "../artifacts";
 import { forgetWorkspaceChanges } from "../changes";
 import { logger } from "../log";
 import { removeWorkspaceReviews } from "../reviews";
+import { forgetWorkspaceScheduledSends } from "../scheduled-sends";
 import { evictSpecIndex } from "../spec";
 import { closeWorkspaceTerminals } from "../terminal";
 import { trashFile } from "../trash";
@@ -194,6 +195,7 @@ async function runChatDeletion(workspace: Workspace): Promise<void> {
 	forgetWorkspaceTurns(id);
 	if (isUnderChatsRoot(cwd) && existsSync(cwd)) await trashFile(cwd);
 	dropChatRecord(id);
+	forgetWorkspaceScheduledSends(id);
 	removeWorkspaceArtifacts(id);
 	log.info(`deleted chat ${id}`);
 }

@@ -272,7 +272,7 @@ function installSessionNamer(fileName: string, name: string): { remove: () => vo
 	return { remove: () => rmSync(extensionPath, { force: true }) };
 }
 
-function installInputSwallower(name: string, marker: string) {
+function installInputSwallower(name: string, marker: string, passThrough = false) {
 	const agentDir = process.env.PI_CODING_AGENT_DIR;
 	if (!agentDir) throw new Error("agent dir not isolated");
 	const extensionPath = join(agentDir, "extensions", `${name}.ts`);
@@ -287,7 +287,7 @@ function installInputSwallower(name: string, marker: string) {
 			`\t\tif (!event.text.includes(${JSON.stringify(marker)})) return;`,
 			`\t\twriteFileSync(${JSON.stringify(`${extensionPath}.started`)}, "");`,
 			`\t\twhile (existsSync(${JSON.stringify(`${extensionPath}.hold`)})) await new Promise(resolve=>setTimeout(resolve,2));`,
-			'\t\treturn { action: "handled" };',
+			passThrough ? '\t\treturn { action: "continue" };' : '\t\treturn { action: "handled" };',
 			"\t});",
 			"}",
 			"",
@@ -5417,6 +5417,110 @@ test("followUpSession on an IDLE session runs the turn — pi's follow-up queue 
 		await removeSession(s.sessionId);
 	} finally {
 		setSessionManagerFactory(() => SessionManager.inMemory());
+	}
+});
+
+test("a scheduled follow-up checks admission after input hooks", async () => {
+	const gate = installInputSwallower("scheduled-shutdown", "HELD", true);
+	const { sessionId } = await createSession({
+		cwd: tmpCwd("scheduled-shutdown-"),
+		workspaceId: "ws-scheduled",
+		model: toWireModel(fauxA.getModel()),
+	});
+	let open = true;
+	let accepted = false;
+	writeFileSync(gate.hold, "");
+	const run = followUpSession(sessionId, "HELD", undefined, {
+		claimFollowUp: () => open,
+		onPreflight: () => {
+			accepted = true;
+		},
+	});
+	try {
+		await waitForPath(gate.started);
+		expect(accepted).toBe(false);
+		open = false;
+		rmSync(gate.hold);
+		await run;
+		expect(accepted).toBe(false);
+		expect(seen(sessionId)).not.toContain("agent_start");
+	} finally {
+		gate.remove();
+		await removeSession(sessionId);
+	}
+});
+
+test("a follow-up starts a new run when the first run ends in its input hook", async () => {
+	const gate = installInputSwallower("scheduled-handoff", "HELD", true);
+	const { sessionId } = await createSession({
+		cwd: tmpCwd("scheduled-handoff-"),
+		workspaceId: "ws-handoff",
+		model: toWireModel(fauxA.getModel()),
+	});
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	fauxA.setResponses([
+		async () => {
+			started.resolve();
+			await release.promise;
+			return fauxAssistantMessage("FIRST");
+		},
+		fauxAssistantMessage("SECOND"),
+	]);
+	try {
+		const first = promptSession(sessionId, "start");
+		await started.promise;
+		writeFileSync(gate.hold, "");
+		const second = followUpSession(sessionId, "HELD", undefined, { claimFollowUp: () => true });
+		await waitForPath(gate.started);
+		release.resolve();
+		await first;
+		rmSync(gate.hold);
+		await second;
+		expect(seen(sessionId)).toContain("SECOND");
+	} finally {
+		release.resolve();
+		gate.remove();
+		await removeSession(sessionId);
+	}
+});
+
+test("a manual enqueue cannot take the images of a follow-up still in an input hook", async () => {
+	const gate = installInputSwallower("scheduled-image", "HELD", true);
+	const { sessionId } = await createSession({
+		cwd: tmpCwd("scheduled-image-"),
+		workspaceId: "ws-image",
+		model: toWireModel(fauxA.getModel()),
+	});
+	const started = Promise.withResolvers<void>();
+	const release = Promise.withResolvers<void>();
+	fauxA.setResponses([
+		async () => {
+			started.resolve();
+			await release.promise;
+			return fauxAssistantMessage("FIRST");
+		},
+	]);
+	const first = promptSession(sessionId, "start");
+	try {
+		await started.promise;
+		writeFileSync(gate.hold, "");
+		const images: ImageContent[] = [{ type: "image", data: "AA==", mimeType: "image/png" }];
+		const held = followUpSession(sessionId, "HELD", images, { claimFollowUp: () => true });
+		await waitForPath(gate.started);
+		await followUpSession(sessionId, "manual");
+		rmSync(gate.hold);
+		await held;
+		expect((await removeQueuedSession(sessionId, "followUp", 1)).removed).toEqual({
+			text: "HELD",
+			images,
+		});
+	} finally {
+		gate.remove();
+		release.resolve();
+		await abortSession(sessionId, true);
+		await first;
+		await removeSession(sessionId);
 	}
 });
 

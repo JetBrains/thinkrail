@@ -48,6 +48,7 @@ import {
 	hasBusySession,
 	hasPendingInputSession,
 	hasSession,
+	hasSessionTranscript,
 	isHostResourceId,
 	isMcpLoginId,
 	isPiSessionId,
@@ -231,6 +232,15 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
+import {
+	type DeliveryOutcome,
+	forgetWorkspaceScheduledSends,
+	listScheduledSends,
+	type PersistedScheduledSend,
+	scheduleSend,
+	sendScheduledNow,
+	unscheduleSend,
+} from "../scheduled-sends";
 import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
@@ -452,6 +462,7 @@ function archiveWorkspace(id: string, reclaim = true): void {
 	removeWorkspaceReviews(ws.id);
 	forgetWorkspaceChanges(ws.id);
 	forgetWorkspaceTurns(ws.id);
+	forgetWorkspaceScheduledSends(ws.id);
 	removeWorkspaceArtifacts(ws.id);
 	stopWatch(ws.id);
 	closeWorkspaceTerminals(ws.id);
@@ -462,6 +473,10 @@ function removeSettledWorkspace(
 	id: string,
 	seenActiveAt: number | undefined,
 ): Promise<SettledRemovalResult> {
+	if (unstampedSchedules.has(id)) {
+		stampScheduledWork(id);
+		return Promise.resolve({ removed: false, reason: "changed" });
+	}
 	const known = Math.max(seenActiveAt ?? 0, observedWorkspaceActivity(id) ?? 0);
 	return withChangeLock(id, async (): Promise<SettledRemovalResult> => {
 		const current = () => listAllWorkspaceRecords().find((workspace) => workspace.id === id);
@@ -469,7 +484,9 @@ function removeSettledWorkspace(
 		if (!ws) return { removed: true };
 		if (ws.kind === "default" || isChatWorkspace(ws)) return { removed: false, reason: "unsafe" };
 		const changed = (record: Workspace, seen = known) =>
-			record.settledOverride === "active" || (record.lastActiveAt ?? 0) > seen;
+			record.settledOverride === "active" ||
+			unstampedSchedules.has(id) ||
+			(record.lastActiveAt ?? 0) > seen;
 		if (changed(ws, seenActiveAt ?? 0)) return { removed: false, reason: "changed" };
 		if (hasBusySession(id)) return { removed: false, reason: "running" };
 		try {
@@ -522,13 +539,19 @@ async function sendUserMessage(
 	text: string,
 	clientKey: string,
 	operation: (stage: StageInput) => Promise<void>,
+	acknowledge: (run: Promise<void>) => Promise<boolean> = async (run) => {
+		await ackSend(run);
+		return true;
+	},
 ): Promise<{ ok: true }> {
 	const workspaceId = getSessionWorkspaceId(sessionId);
 	if (workspaceId !== undefined) assertWorkspaceAcceptsInput(workspaceId);
 	const control = isControlMessage(text);
 	const provider = control ? undefined : sessionProviderAnalytics(sessionId);
-	await ackSend(runObservation.send(sessionId, control ? "internal" : "user", operation));
-	if (provider) {
+	const accepted = await acknowledge(
+		runObservation.send(sessionId, control ? "internal" : "user", operation),
+	);
+	if (provider && accepted) {
 		track({
 			name: "message_sent",
 			params: { mode, provider: provider.provider, auth_method: provider.auth_method },
@@ -536,6 +559,82 @@ async function sendUserMessage(
 		recordAcceptedMessage(clientKey);
 	}
 	return { ok: true };
+}
+
+/** A due scheduled send takes the composer's Send → Queue path: idle chats start a run, busy ones queue it. */
+export async function deliverScheduledSend(
+	send: PersistedScheduledSend,
+	isOpen: () => boolean,
+): Promise<DeliveryOutcome> {
+	const claimFollowUp = () => {
+		if (!isOpen()) return false;
+		try {
+			assertChatOpen(send.workspaceId);
+			getWorkspace(send.workspaceId);
+			assertWorkspaceAcceptsInput(send.workspaceId);
+			return hasSessionTranscript(send.sessionId);
+		} catch {
+			return false;
+		}
+	};
+	try {
+		assertChatOpen(send.workspaceId);
+		const { worktreePath } = getWorkspace(send.workspaceId);
+		if (!(await ensureSessionAttached(send.sessionId, send.workspaceId, worktreePath)))
+			return "retry";
+	} catch {
+		return "retry";
+	}
+	if (!claimFollowUp()) return isOpen() ? "retry" : "stopped";
+	const accepted = Promise.withResolvers<void>();
+	let admitted = false;
+	const onPreflight = () => {
+		admitted = true;
+		accepted.resolve();
+	};
+	await sendUserMessage(
+		"follow_up",
+		send.sessionId,
+		send.text,
+		"",
+		(stage) =>
+			followUpSession(send.sessionId, send.text, send.images, {
+				stage,
+				onPreflight,
+				claimFollowUp,
+			}),
+		async (run) => {
+			await Promise.race([run, accepted.promise]);
+			return admitted;
+		},
+	);
+	return admitted ? "sent" : isOpen() ? "retry" : "stopped";
+}
+
+/** Workspaces with a schedule whose activity stamp was not saved. */
+const unstampedSchedules = new Set<string>();
+
+/** A removal reviewed before a schedule must see new work. The schedule itself is already accepted here. */
+function stampScheduledWork(workspaceId: string): void {
+	try {
+		recordWorkspaceActivity(workspaceId);
+		unstampedSchedules.delete(workspaceId);
+	} catch (error) {
+		unstampedSchedules.add(workspaceId);
+		log.warn("workspace activity could not be saved after a schedule", error);
+	}
+}
+
+function scheduledSessionWorkspace(sessionId: string): string {
+	const workspaceId = getSessionWorkspaceId(sessionId);
+	if (workspaceId === undefined) throw new Error(`Unknown session: ${sessionId}`);
+	// A removed workspace is already gone while its sessions still abort.
+	getWorkspace(workspaceId);
+	assertChatOpen(workspaceId);
+	assertWorkspaceAcceptsInput(workspaceId);
+	if (!hasSessionTranscript(sessionId))
+		throw new CodedError("SCHEDULE_TRANSCRIPT", "Send a message in this chat before scheduling.");
+	return workspaceId;
 }
 
 const creationClients = new Map<string, string>();
@@ -1593,6 +1692,25 @@ const handlers: WsHandlers = {
 		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
 			followUpSession(p.sessionId, p.text, p.images, { stage }),
 		);
+	},
+	"session.schedule": (p) => {
+		const workspaceId = scheduledSessionWorkspace(p.sessionId);
+		const send = scheduleSend({
+			...(p.operationId ? { operationId: p.operationId } : {}),
+			sessionId: p.sessionId,
+			workspaceId,
+			text: p.text,
+			...(p.images ? { images: p.images } : {}),
+			sendAt: p.sendAt,
+		});
+		stampScheduledWork(workspaceId);
+		return send;
+	},
+	"session.listScheduled": (p) => listScheduledSends(p.sessionId),
+	"session.unschedule": (p) => unscheduleSend(p.sessionId, p.id, p.editBudget),
+	"session.sendScheduledNow": async (p) => {
+		await sendScheduledNow(p.sessionId, p.id);
+		return { ok: true } as const;
 	},
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
 	"session.removeQueued": (p) => removeQueuedSession(p.sessionId, p.kind, p.index),

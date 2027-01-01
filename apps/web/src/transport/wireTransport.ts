@@ -10,6 +10,7 @@ import type {
 	Project,
 	PullRequestFilter,
 	ReviewChangedPayload,
+	ScheduledSendsPayload,
 	ServerWelcome,
 	SessionCreatedPayload,
 	SessionDeletedPayload,
@@ -570,6 +571,11 @@ export function initTransport(): WsTransport {
 
 	transport.subscribe(WS_CHANNELS.workspaceUpdated, (data) => {
 		useAppStore.getState().updateWorkspace(data as Workspace);
+	});
+
+	transport.subscribe(WS_CHANNELS.sessionScheduled, (data) => {
+		const { sessionId, scheduled } = data as ScheduledSendsPayload;
+		useAppStore.getState().applyScheduledSends(sessionId, scheduled);
 	});
 
 	transport.subscribe(WS_CHANNELS.chatContinuation, (data) => {

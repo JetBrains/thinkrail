@@ -74,6 +74,8 @@ export interface PromptImagesController {
 	files: PromptFile[];
 	pending: number;
 	uploading: boolean;
+	scheduling: boolean;
+	markScheduling: (upload: AbortController) => void;
 	errors: PromptImageError[];
 	reserve: () => PendingWork | null;
 	addFiles: (files: File[]) => void;
@@ -191,7 +193,7 @@ export function usePromptImages(
 ): PromptImagesController {
 	const [local, setLocal] = useState(newPromptImagesState);
 	const localRef = useRef(local);
-	const { images, files, pending, upload, errors } = owner?.state ?? local;
+	const { images, files, pending, upload, errors, scheduling = false } = owner?.state ?? local;
 	const read = useCallback(() => owner?.read() ?? localRef.current, [owner]);
 	const update = useCallback(
 		(change: (current: PromptImagesState) => PromptImagesState) => {
@@ -361,12 +363,17 @@ export function usePromptImages(
 		(held: AbortController) => {
 			update((current) => ({ ...current, upload: held }));
 			return () =>
-				update((current) => (current.upload === held ? { ...current, upload: null } : current));
+				update((current) =>
+					current.upload === held ? { ...current, upload: null, scheduling: false } : current,
+				);
 		},
 		[update],
 	);
 
-	const cancelUpload = useCallback(() => read().upload?.abort(), [read]);
+	const cancelUpload = useCallback(() => {
+		const current = read();
+		if (!current.scheduling) current.upload?.abort();
+	}, [read]);
 
 	const markCopied = useCallback(
 		(id: string, path: string) => update((current) => withCopiedPromptFile(current, id, path)),
@@ -387,6 +394,9 @@ export function usePromptImages(
 		files,
 		pending,
 		uploading: upload !== null,
+		scheduling,
+		markScheduling: (held) =>
+			update((current) => (current.upload === held ? { ...current, scheduling: true } : current)),
 		errors,
 		reserve,
 		addFiles,
@@ -585,7 +595,7 @@ export function PromptImageChips({
 		}
 	};
 
-	if (!leading && items.length === 0 && pending === 0) return null;
+	if (!leading && items.length === 0 && pending === 0 && !uploading) return null;
 	const chip = (item: ChipItem, index: number) => {
 		const removeButton = (label: string) => (
 			<IconButton
@@ -708,7 +718,9 @@ export function PromptImageChips({
 					}
 				/>
 			) : null}
-			{uploading ? (
+			{controller.scheduling ? (
+				<FileChip data-testid="composer-scheduling" label={t("chat.sendLater.scheduling")} />
+			) : uploading ? (
 				<FileChip
 					data-testid="composer-files-uploading"
 					label={<span className="text-text-muted">{t("chat.attachments.uploading")}</span>}

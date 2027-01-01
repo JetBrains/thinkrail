@@ -19,12 +19,14 @@ import type {
 	Project,
 	ProviderStatusReport,
 	ProviderWarning,
+	QueuedMessageContent,
 	RefreshedModels,
 	ResourceKind,
 	ResourceMeta,
 	ResourceRecord,
 	ReviewChangedPayload,
 	ReviewSnapshot,
+	ScheduledSend,
 	SessionEventPayload,
 	SessionQueueState,
 	SessionResources,
@@ -112,6 +114,7 @@ import {
 	shallowEqualArrays,
 	tupleKey,
 	userText,
+	withRestoredDraft,
 } from "../lib";
 import type {
 	LayoutAuxiliaryRegion,
@@ -154,6 +157,7 @@ import {
 	selectLayoutIdentityPlacement,
 	selectLayoutResourcePlacement,
 	selectRepoProjects,
+	selectScheduledSendSupported,
 	selectSupportsMcp,
 	selectWorkspaceById,
 	selectWorkspaceNavTick,
@@ -1231,6 +1235,8 @@ interface AppState {
 	chatContinuations: Record<string, ChatContinuation>;
 	/** The operations this client started: the one that follows the new chat when the host reports `started`. */
 	initiatedContinuations: Record<string, true>;
+	/** Each chat's scheduled sends as the host last reported them (`session.scheduled`), in `sendAt` order. */
+	scheduledSends: Record<string, readonly ScheduledSend[]>;
 	expandedProjectIds: Record<string, true>;
 	collapsedPanelSections: Record<string, true>;
 	workspaceSettlingSupported: boolean;
@@ -1432,6 +1438,7 @@ interface AppState {
 	removeWorkspace: (projectId: string, workspaceId: string) => void;
 	applyWorkspaceRemoved: (projectId: string, workspaceId: string) => void;
 	applyChatContinuation: (continuation: ChatContinuation) => void;
+	applyScheduledSends: (sessionId: string, scheduled: readonly ScheduledSend[]) => void;
 	noteInitiatedContinuation: (operationId: string) => void;
 	forgetInitiatedContinuation: (operationId: string) => void;
 	selectProject: (projectId: string, opts?: { reveal?: boolean }) => void;
@@ -1725,6 +1732,11 @@ interface AppState {
 	setStats: (sessionId: string, stats: SessionStats) => void;
 	invalidateSessionStats: (sessionId: string) => void;
 	setCommands: (sessionId: string, commands: SlashCommandInfo[]) => void;
+	restoreScheduledDraft: (
+		sessionId: string,
+		generation: string,
+		message: QueuedMessageContent,
+	) => void;
 	setChatDraft: (sessionId: string, text: string) => void;
 	consumeComposerEdit: (sessionId: string, editId: string) => void;
 	pasteIntoComposer: (sessionId: string, text: string) => void;
@@ -2796,6 +2808,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	removedWorkspaceIds: nullProto<Record<string, true>>(),
 	chatContinuations: {},
 	initiatedContinuations: {},
+	scheduledSends: nullProto<Record<string, readonly ScheduledSend[]>>(),
 	expandedProjectIds: nullProto<Record<string, true>>(),
 	collapsedPanelSections: nullProto<Record<string, true>>(),
 	workspaceSettlingSupported: false,
@@ -3148,6 +3161,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 					? staleChatResources(state.resourceSnapshots)
 					: {},
 				mcpByWorkspace: selectSupportsMcp({ protocolVersion }) ? state.mcpByWorkspace : {},
+				scheduledSends: selectScheduledSendSupported({ protocolVersion })
+					? state.scheduledSends
+					: nullProto<Record<string, readonly ScheduledSend[]>>(),
 				projects: openProjects,
 				recentProjects: sortRecentProjects(recentProjects),
 				hostPlatform: hostPlatform ?? null,
@@ -3269,6 +3285,14 @@ export const useAppStore = create<AppState>((set, get) => ({
 		set((s) => ({
 			chatContinuations: { ...s.chatContinuations, [continuation.operationId]: continuation },
 		})),
+	applyScheduledSends: (sessionId, scheduled) =>
+		set((s) => {
+			const next = nullProto<Record<string, readonly ScheduledSend[]>>();
+			Object.assign(next, s.scheduledSends);
+			if (scheduled.length > 0) next[sessionId] = scheduled;
+			else delete next[sessionId];
+			return { scheduledSends: next };
+		}),
 	noteInitiatedContinuation: (operationId) =>
 		set((s) => ({ initiatedContinuations: { ...s.initiatedContinuations, [operationId]: true } })),
 	forgetInitiatedContinuation: (operationId) =>
@@ -5191,6 +5215,22 @@ export const useAppStore = create<AppState>((set, get) => ({
 		),
 	setCommands: (sessionId, commands) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, commands }))),
+	restoreScheduledDraft: (sessionId, generation, message) =>
+		set((s) =>
+			withRuntime(s, sessionId, (rt) => {
+				if (rt.promptImages.generation !== generation) return rt;
+				const images = (message.images ?? []).map((content, index) => ({
+					id: randomId("scheduled-image"),
+					name: `queued-image-${index + 1}`,
+					content,
+				}));
+				return {
+					...rt,
+					draft: withRestoredDraft(message.text, rt.draft),
+					promptImages: { ...rt.promptImages, images: [...images, ...rt.promptImages.images] },
+				};
+			}),
+		),
 	setChatDraft: (sessionId, draft) =>
 		set((s) => withRuntime(s, sessionId, (rt) => ({ ...rt, draft }))),
 	consumeComposerEdit: (sessionId, editId) =>

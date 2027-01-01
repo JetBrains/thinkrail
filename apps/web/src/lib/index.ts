@@ -4,6 +4,7 @@ export * from "./layoutAttention";
 export * from "./mcpState";
 export * from "./nativePageZoom";
 export * from "./nullProto";
+export * from "./restoredDraft";
 export * from "./skillInvocation";
 export * from "./tabNames";
 export * from "./treeMove";

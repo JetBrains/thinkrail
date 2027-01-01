@@ -28,6 +28,7 @@ export interface PromptImagesState {
 	pending: number;
 	errors: PromptImageError[];
 	upload: AbortController | null;
+	scheduling?: boolean;
 	generation: string;
 }
 

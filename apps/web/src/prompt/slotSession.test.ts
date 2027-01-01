@@ -8,6 +8,7 @@ import {
 	mirrorAllGroups,
 	mirrorSlotGroup,
 	parseTemplateSlots,
+	rebaseTemplateSlotSession,
 	shiftSlots,
 	stepTemplateSlotSession,
 	stripUntouchedSlots,
@@ -189,6 +190,22 @@ test("stripUntouchedSlots removes an unfilled marker and collapses the doubled w
 	const { text, slots } = parseTemplateSlots("a $1 b");
 	expect(text).toBe("a ⟨arg1⟩ b");
 	expect(stripUntouchedSlots(text, slots)).toBe("a b");
+});
+
+test("stripUntouchedSlots keeps indentation that no marker made", () => {
+	const text = "if x:\n    a\n        b\n\nReview ⟨file⟩ now";
+	const start = text.indexOf("⟨file⟩");
+	const slots = [{ start, end: start + "⟨file⟩".length, group: 1, filled: false }];
+	expect(stripUntouchedSlots(text, slots)).toBe("if x:\n    a\n        b\n\nReview now");
+});
+
+test("rebaseTemplateSlotSession moves slots below prepended text and ends on any other change", () => {
+	const session = { slots: [{ start: 7, end: 13, group: 1, filled: false }], activeIndex: 0 };
+	expect(rebaseTemplateSlotSession("Review ⟨file⟩", "hi\n\nReview ⟨file⟩", session)).toEqual({
+		slots: [{ start: 11, end: 17, group: 1, filled: false }],
+		activeIndex: 0,
+	});
+	expect(rebaseTemplateSlotSession("Review ⟨file⟩", "hi", session)).toBeNull();
 });
 
 test("stripUntouchedSlots leaves a filled default slot untouched", () => {
