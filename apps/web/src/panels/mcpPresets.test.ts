@@ -16,6 +16,7 @@ test("presets are valid, pinned, credential-free entries with unique names", () 
 		"deepwiki",
 		"linear",
 		"sentry",
+		"atomicmail",
 		"playwright",
 	]);
 	expect(new Set(MCP_PRESETS.map((preset) => preset.name)).size).toBe(MCP_PRESETS.length);
@@ -35,6 +36,8 @@ test("write-capable presets name what they can change, and the stdio preset is o
 	expect(byId.deepwiki?.modifiesData).toBeUndefined();
 	expect(byId.linear?.entry).toEqual({ url: "https://mcp.linear.app/mcp/readonly" });
 	expect(byId.sentry?.modifiesData && t(byId.sentry.modifiesData)).toBe("Sentry");
+	expect(byId.atomicmail?.entry).toEqual({ url: "https://mcp.atomicmail.ai/mcp" });
+	expect(byId.atomicmail?.modifiesData && t(byId.atomicmail.modifiesData)).toBe("Atomic Mail");
 	expect(byId.playwright).toMatchObject({
 		scope: "user",
 		optInPerProject: true,
