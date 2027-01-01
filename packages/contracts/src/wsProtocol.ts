@@ -1884,6 +1884,7 @@ export interface WsErrorReasons {
 		| "operation-running";
 	PROJECT_CLONE_FAILED: "parent-create-failed" | "destination-changed";
 	NOT_GIT: "not-repository";
+	RESOURCE_UNAVAILABLE: "review-snapshot" | "review-unstable";
 }
 
 export type WsErrorDetailFor<C extends WsErrorCode> = C extends keyof WsErrorReasons

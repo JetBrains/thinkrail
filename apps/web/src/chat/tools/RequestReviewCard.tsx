@@ -20,9 +20,18 @@ export function readPlanReview(raw: unknown): PlanReviewResult | null {
 	return isPlanReviewResult(raw) ? raw : null;
 }
 
-export function requestReviewSummary({ result }: ToolRenderProps, t: Translator): string {
+function receiptText(result: unknown, t: Translator): string {
+	const details =
+		result && typeof result === "object" && "details" in result ? result.details : result;
+	if (!details || typeof details !== "object" || !("reviewStatus" in details)) return "";
+	if (details.reviewStatus === "pending") return t("tools.requestReview.pending");
+	if (details.reviewStatus === "completed") return t("tools.requestReview.completed");
+	return "";
+}
+
+export function requestReviewSummary({ result, status }: ToolRenderProps, t: Translator): string {
 	const review = readPlanReview(result);
-	if (!review) return "";
+	if (!review) return status === "done" ? receiptText(result, t) : "";
 	if (review.verdict === "approve") {
 		const open = review.blockedByOpenFindings ?? 0;
 		return open > 0
@@ -51,7 +60,9 @@ export function RequestReviewCard({ toolCallId, result, status }: ToolRenderProp
 				{failure}
 			</pre>
 		) : (
-			<span className="tr-text-ui text-text-muted">{t("tools.requestReview.noVerdict")}</span>
+			<span className="tr-text-ui text-text-muted">
+				{(status === "done" && receiptText(result, t)) || t("tools.requestReview.noVerdict")}
+			</span>
 		);
 	}
 	const blocked = review.blockedByOpenFindings ?? 0;

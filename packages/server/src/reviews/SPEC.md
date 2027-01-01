@@ -211,7 +211,11 @@ lands can still finish its record; archived updates persist without publishing a
   status/lifecycle transitions, anchor capture + re-anchoring (pure, unit-tested `anchoring.ts`),
   package rendering (pure `packageRender.ts`), and the `review.changed` publisher seam
   (`setReviewPublisher`, installed by `host` — full-snapshot pushes, idempotent under last-value replay).
-- **Public surface (barrel):** `getReviewSnapshot`, `addComment`, `updateComment`, `deleteComment`
+- **Public surface (barrel):** `getReviewSnapshot`, `archivedReviewComments` (read-only historical
+  evidence for plan re-review, never active blockers), `agentVerifiedFindings` (synchronous read of
+  actual worker resolutions at step completion, using the host's approval blocker predicate for
+  active comments and requiring all delivered ids resolved by this worker in the originating review
+  without reanchoring or opening a review), `addComment`, `updateComment`, `deleteComment`
   (draft-only), `clearReview`, `markCommentsSent`, `rollbackSend` (undo `markCommentsSent` on a
   pre-turn send rejection), `markFileDone`, `fileReviewSession` + `reviewSessionKey`/`REVIEW_LEVEL_KEY` (the
   per-key chat pin), `resolveCommentFromAgent`, `reanchorWorkspace`, `sendableComments`,

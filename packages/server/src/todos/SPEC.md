@@ -26,13 +26,13 @@ Unlike the agent's own tools (which own status), the host's write surface is the
 stays agent-owned (see [[module-pi-todos]]). `todo.remove` is the user's queue-cancel action,
 constrained by `removeTodo`'s **done-guard**: pending / in_progress items can be removed (the UI
 shows a hover "Remove" button on them); a `done` item is rejected because completed steps are the
-plan's audit trail. The host also layers an active-review guard (`isItemUnderActiveReview`) so a
-mid-review cancellation can't strand review bookkeeping. The agent's own `todo_remove` tool goes
-through `TodoStore.remove` directly and does not run through this gate. A UI removal also drops the
-item's baseline, review record and auto-review cycle count. `updateTodo` unwraps the store's
-`TodoUpdateResult` (`{ todo, paused }` — `paused` = items auto-demoted to keep one `in_progress`); the
-wire response stays a bare `TodoItem` — the UI re-reads the whole plan on change, so demotions arrive
-with the next `todo.list`.
+plan's audit trail. UI removal rejects active review and prepares cleanup (verdict, demand and
+cycle) from that same snapshot before removal; apply it afterwards without rereading. Agent
+`todo_remove` bypasses these guards. `updateTodo` returns only the store result's `todo`; refetch
+for `paused` siblings. In the workspace queue, preflight windows before wire status writes and
+observe all resulting statuses synchronously. Discard interrupted ownership before persisting
+pauses/demotions (`beforeWrite`), or the whole window including its seal before UI removal. Failure
+rejects the edit; restore on plan failure, retaining failed restores in memory.
 
 This module does **not** push: a user edit isn't broadcast to other clients. The acting client updates
 optimistically; a second viewer reconciles on the next `pi.event`-driven refetch. Fine for a single-owner
@@ -41,14 +41,17 @@ host (the chat-plan UX this feeds: [[submodule-web-chat]]'s "Chat TODO plan").
 **Change artifacts (`artifacts.ts`) — a commit-based review map.** Status stays agent-owned, but the host
 *observes* the transitions to attach an item's code changes, so the plan becomes a durable review map.
 `host/server.ts` tees `isTodoToolEnd` off the session event stream and fires
-`maybeAttachChangeArtifacts(workspaceId, sessionId)` off the publish path (`void` — it runs git writes).
-Reconciles are **serialized per workspace** (a promise chain) so two quick `todo_*` ends can't race the
-index mid-commit. Every `maybeAttachChangeArtifacts` call first inspects the fresh plan and synchronously
-captures any newly `in_progress` window **before enqueueing**; that stays true when an older reconcile
-already occupies the queue or a done item precedes the active one. The queued pass never opens a missing
-window in production — missing means capture failed, so later completion degrades to the no-baseline
-path-list fallback rather than excluding work from a late baseline. The
-whole path is best-effort and never throws into the event stream. The same chain serializes **every host
+`maybeAttachChangeArtifacts(workspaceId, sessionId, event)` off the publish path. Before enqueueing,
+observe the fresh plan: invalidate paused owners, classify windowless completions, then capture
+starts synchronously even behind older work. Retry a failed read; fall back to a successful
+`todo_update`'s `todo` and `paused` observations. Reconcile and recheck with `TodoStore.tryRead()`:
+only a confirmed plan, even an empty one, authorizes orphan pruning.
+Never open late from the queue. Persist wire starts
+as owners without a Git baseline until pause/demotion, removal, completion or takeover by a successful
+`todo_update` with matching `details.startedId` (direct calls without an event assume a tool start).
+Takeover captures Git at tool start, not the earlier wire start. An idle queue can skip a pass
+with only the active owner and no seal or outstanding write. Otherwise serialize best-effort
+reconciliation per workspace with **every host
 plan/sidecar writer** — the UI's `todo.add` / `todo.update` and `session.delete`'s window removal
 enqueue behind any in-flight reconcile (`enqueueTodoMutation`) — a reconcile reads plan + baselines,
 awaits git, and ends with a whole-map baseline write; an unqueued write landing inside that window
@@ -61,19 +64,35 @@ agent tool's already-enqueued follow-up reconcile operates on the new plan. Each
 item checkpoints its baseline add/drop before the loop can await Git for the next item, so later drift
 cannot roll back an earlier item's completed window.
 
+**Closure.** Baselines v2 separate unique Git windows (also read v1 baselines), wire ownership,
+paused paths and seals. Before plan edits seal ordered commits and live path adds/removals, even
+for an empty verification. Retain failed checkpoints, including drift, for the original window only.
+Retry only missing attachments and closure, never attribution. A pause or reopen interrupts verification
+but still drains the seal, even alongside a new window; a seal alone owns nothing. Report done ids
+once, after durable closure and before review maintenance, retaining successes across later failures.
+Wire `done` reconciles only its own replacement/fix target or outstanding seal/candidates, including
+on retry; ordinary Git writes wait for tool end. Notify the host outside the mutation queue. Until
+closure, block review start and acceptance even on claim release.
+
+On tool or wire pause (including demotion), save only a reviewable exclusive window's newly dirty
+non-app paths independently of review state. Retry synchronous Git capture once. If baselines are
+unreadable, freeze pause-time dirt and subtract the exclusive baseline on recovery. If Git remains
+unreadable, reject the wire edit or mark the tool pause `unknown`, blocking receipts and approval
+until a clean resume. Retire clean candidates on either resume; at done attach only still-dirty
+candidates without pruning prior artifacts. They grant neither Git ownership nor verification.
+
 On `in_progress` it **opens the item's work window**: a baseline of the worktree's **uncommitted**
 changed-path set + the current `HEAD` sha, captured through the git module's deliberately synchronous
 `gitUncommittedPaths` leaf before the tool-end publisher returns, then **persisted** in a host-owned sidecar next to the todos JSON
 (`.thinkrail/context/todos/<sessionId>.baselines.json`, read-modify-write like the store) — so a host
 restart mid-item changes nothing; `head` is the range base for **in-window commit adoption** (below).
-A window opening while **another chat** already has one records `shared: true` and marks that other
-window shared too (`markOtherSessionWindowsShared`) — the flag is **sticky**, because "was this window
-exclusive for its whole life?" is what the gate needs and can't be re-derived once the other closed.
-(Two items of *one* plan can't overlap: `pi-todos` keeps exactly one item `in_progress` and a demoted
-item's window is dropped — pinned by a test, since the gate leans on it.) **Windows never outlive their
-owner**: a baseline whose item has vanished from the plan is pruned at the top of every reconcile,
-and `session.delete` removes the chat's whole sidecar (`removeSessionTodoWindows`) — an orphan would read
-as a permanently open foreign window and force every sibling chat into the fallback forever. On `done`:
+A new owner marks older windows shared even in the same plan (a queued done may overlap);
+across chats mark both sides. Sharing is sticky. Retry enumeration once; unknown ownership blocks
+commit/adoption. A failed mark or unreadable sibling requires a `.baselines.json.shared` marker
+(in memory if unwritable) until incorporated or removed. On failed enumeration at start, mark the
+workspace until a successful scan transfers sharing to all survivors. Prune missing plan items on
+reconcile and remove the sidecar on session deletion. Ignore failed deletions in sibling scans and
+retry only against the removed owners, never replacements. On `done`:
 
 - **Commit the item's delta.** `git.gitCommitPaths` commits **exactly the delta paths** — the item's own
   work, never "everything currently dirty" — `--no-verify` (the commit must not run/fail the
@@ -91,8 +110,7 @@ as a permanently open foreign window and force every sibling chat into the fallb
   step's revision history reads chronologically. Without this a subagent that commits its own work
   empties the delta at `done` — the step would show no change set and the work would leak to
   `adoptedCommits` (below) as an orphan. Adoption rides the **same exclusive-window gate** as the delta
-  commit (gate 3: never `shared`, no other chat mid-work), needs a recorded `base.head`, **and requires
-  the item's to be the sole same-session window in the pass**. The sole-window rule is load-bearing: the
+  commit (gate 3 below) and needs a recorded `base.head`. The sole-window rule is load-bearing: the
   range is `base.head..HEAD`, so on a linear branch an *earlier* item's range is a **superset** of a
   *later* item's window — if a done item reconciled while another same-session window was open (its own
   done-pass deferred behind the per-workspace queue while the next item started and its subagent
@@ -127,37 +145,20 @@ as a permanently open foreign window and force every sibling chat into the fallb
      bundled-done step.
   2. **No foreign dirt left** — every path dirty at the baseline is clean again by `done`. This is what
      quietly disables auto-commit in a Default workspace holding the user's WIP, the intended guard.
-  3. **A window never shared** (`shared` unset) and no other chat mid-work right now — concurrent windows
-     share one worktree, so their dirt can't be split between them.
+  3. **A window never shared** (`shared` unset), no other chat mid-work, and the **sole window**
+     of this plan at the start of the pass, with no other active step even if its capture failed.
+     Keep the gate closed for the entire pass: overlapping windows cannot split their dirt reliably.
   4. **A non-empty delta.**
 
-  Each committed item leaves the uncommitted set, so the memoized changed-path read is **dropped after
-  every commit** — otherwise a second item reconciled in the same pass would inherit the first's
-  already-committed paths as its own delta.
 - **Merge + append-on-redo.** The agent's `file`/`spec` artifacts are always kept. A `done` item already
   carrying a change set with **no fresh baseline** is a steady-state no-op (idempotent); a re-opened,
   re-worked item (fresh baseline present) gets its new `commit` **appended** to the existing ones — the
   artifact list is the item's **revision history** (1 TODO = N commits is first-class; each fix cycle is
-  one more commit, and the review watermark below diffs against the list) — while old `change` path-lists
-  are replaced (a live delta has no history to keep). A redo whose fresh attachment includes **any**
-  path-list `change` **drops the item's review record** (→ `unreviewed`): a live-path delta can't be
-  watermarked by sha and `reviewInfo` derives `unreviewedShas` from commits only, so a `change` riding
-  alongside adopted commits would be invisible to review state (a covered sha set could read fully
-  reviewed while the path delta went unseen) — so "review only the new delta" honestly degrades to
-  reviewing the change set afresh. The record is **kept only when the fresh attachment is entirely
-  SHA-backed** (pure in-window commit adoption, no leftover path-list): the adopted shas are
-  watermarkable, so the `unreviewedShas` delta flags them without discarding the prior verdict. The **auto-cycle
-  count survives that drop** — it is kept in a separate durable map (`reviews.ts`'s `autoCycles`, keyed
-  by item id, sibling to `items`/`pending`), not embedded in the review record, so dropping the record
-  for the sha-watermark reset above can never silently regrant a spent auto-fix cycle (a bug once fixed:
-  the fallback's `dropReviewRecord` used to wipe `autoCycles` along with the verdict, so a later manual
-  review read `spent` as 0 and granted a second automated cycle past the cap). `approveTodoReview` clears
-  it (a settled round resets the counter for the next one); `recordAgentChangesRequested` writes it
-  independently of the record it also writes; `todoReviewAutoCycles` is the read side. A value is the
-  number of fix rounds delivered, or `AUTO_CYCLES_TERMINAL` (-1, exported from the barrel) once the human
-  decides. The sidecar is `version: 2`; a version-1 file used `2` as its terminal mark, so reading one maps
-  any `>= 2` to terminal — otherwise a step that ended its cycle before the upgrade would be read as two
-  rounds spent and silently granted more (and an unasked re-review).
+  one more commit). Keep owned live paths across partial fixes. Only new dirt enters commit attribution;
+  review identity is independent. A changed live identity drops the verdict even after a pause;
+  pure adoption preserves the SHA watermark. Neither resets `autoCycles`, a separate count of fix
+  rounds delivered. Approval clears it. `AUTO_CYCLES_TERMINAL` (-1) leaves the decision to the human;
+  migrate v1 counts ≥2 to terminal on read.
 
 The host's own on-disk state (anything under `WORKSPACE_INTERNAL_DIR` = `.thinkrail/…`, e.g. the todos
 JSON under `context/todos/`) is filtered out of every change set — writing a todo shows up in `git status`
@@ -254,10 +255,48 @@ as the baselines: `session.delete` removes the file; orphan records are inert) �
 never flip a review decision. A record is `reviewed` or `changes_requested` plus **`reviewedShas`, the
 watermark**: the sha set the reviewer actually acted on. For a HUMAN action that is the item's commit
 shas at that moment; for the AGENT flow the pending mark carries the truth — **`startTodoReview` stamps
-the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas }`, durable in the
+the item's start-time sha list into the in-flight `pending` entry** (`{ at, shas, liveFingerprint?, automatic? }`, durable in the
 sidecar), and `approveTodoReview` / `recordAgentChangesRequested` prefer those over the current shas, so
 a commit the worker lands WHILE the reviewer's turn is streaming stays an unreviewed delta instead of
-being silently watermarked as read. `unreviewed` is the absence of a record.
+being silently watermarked as read. `unreviewed` is the absence of a current record. Receipts deduplicate
+only the same revision: `autoReReviewed` after an automatic follow-up by either claimant, and the
+assistant entry id for duplicate calls in a single response.
+
+**Live identity.** At dispatch, settlement, verdict, decoration, eligibility, prompt and receipt checks,
+compare sorted owned `change` paths by missing entry, link target bytes or file bytes + Git executable
+mode. Ordinary directory replacements and descendants blocked by a regular file count as missing;
+track replacements separately. Never infer deletion through symlinks or submodules. Stat stamps
+only key a bounded digest cache. Retry I/O once; unsafe, unreadable or oversized snapshots (>512 paths
+or 32 MiB) cannot start, certify or supply reusable receipts (`RESOURCE_UNAVAILABLE`, `review-snapshot`).
+Unknown identity neither proves change nor drops a watermark. Distinguish empty from unknown: legacy
+missing fingerprints match commit-only work; first-live seals establish prior emptiness even on a
+dropped watermark. Identical rewrites preserve approval.
+
+**Supersession.** At tool end, wire edit and pending checks, reopening (even to pending) supersedes
+pending live or automatic reviews regardless of bytes. External live changes and commits overtaking
+an automatic snapshot also supersede. Detached starts stamp automatic origin; tool starts use follow-up
+eligibility; buttons stay manual. Transfer pending to one `replacements` demand, clearing receipt
+markers but not the verdict. Demand costs no cycle and survives verification, blocked starts and
+exhausted immediate retries. Consume atomically with the next done start, or clear on verdict,
+cancellation (including transferred pending) or removal.
+
+`awaitingDone` arms one check for open replacements, unconsumed fix finding ids or a targeted
+completion overtaken by pause. A fresh provisional delta also warrants a check, never a bare count.
+Only demand grants review outright. Report a windowless done once, without attribution or verification;
+classify windows first, waiting for any seal to drain. On failed classification still observe reopens
+but retain done edges. Real closures consume any outstanding edge.
+
+**Recovery.** Read records and metadata together. Only missing or corrupt JSON is empty. Retry
+sidecar reads once (retry exhausted done classification within the observation); propagate unreadable
+receipts and preflight failures. Replay missed pauses, reopens, consumed edges and deferred failed-review
+cancellations by session/item against fresh state, even after unchanged done, until persisted or
+consumed by another write. Never sample later dirt on a missed pause. Retry review maintenance writes
+once with the same snapshot, not starts or verdicts. Replay unwritten `completedAt` and the
+first-live watermark transition independently, only against the matching fix round and finding ids,
+including on eligibility reads. An interrupted seal preserves first-live proof without stamping
+verification. Log persistent failures without blocking capture, suppressing completed ids
+or skipping siblings; boot skips unreadable sessions.
+
 The same `listTodos` decoration pass ships `TodoItem.review` (state, `revision` = commit count,
 `unreviewedShas` = commits appended since the watermark — the "changed since review" delta the UI
 re-reviews instead of the original diff — and the `feedback` echo) and `TodoPlan.summary` (the plan-level
@@ -316,21 +355,29 @@ partial failure between writes could otherwise strand an item `changes_requested
 its pending mark still set, which no cancel would undo. The auto-cycle mechanics — the
 host's **round cap** (`reviewAutoFixRounds`, default 3): each `request_changes` within the budget
 auto-sends the reviewer's findings to the worker (autoCycles = rounds delivered), each fixed revision
-auto-re-reviews (trigger requires autoCycles > 0 + a fresh
-delta — a sha appended past the watermark, OR the state reading `unreviewed` because the path-list
-fallback reset it, itself the delta signal a path-list item has no sha to carry — see the fallback's
-autoCycles durability above), and a `request_changes` past the budget records `AUTO_CYCLES_TERMINAL` —
+auto-re-reviews (trigger requires autoCycles > 0 + a completed verification or a fresh
+delta — a sha appended past the watermark or a changed live fingerprint), and a `request_changes`
+past the budget records `AUTO_CYCLES_TERMINAL` —
 the human decides; the cap is **short-circuited when the `reviewAutoFix` setting is off** —
 `host/requestReview` then records the verdict terminally with no send, so findings just wait for the human). The reviewer's
 findings are **agent-authored review comments** in the reviews module (`author: "agent"`), never a
-parallel store; orchestration/sends live in `host/requestReview.ts`. **Host-restart safety:** the
+parallel store; orchestration/sends live in `host/requestReview.ts`.
+
+When a positive round loses its verdict (live change or human dismissal), atomically retain its
+SHA/live identity and current `fix` in `droppedWatermarks` until verdict, termination or removal.
+Neither a missing watermark nor `unreviewed` proves a delta. Even an unchanged done work window
+stamps `fix.completedAt` against current finding ids on either watermark. The host verifies actual
+worker resolutions by that time. Consume evidence and stale receipts atomically at follow-up start
+so failure allows explicit retry, not repeated automatic dispatch on unchanged work.
+
+**Host-restart safety:** the
 in-flight bookkeeping is memory-only, so a `pending` mark from a review still running when the host last
 stopped would otherwise never clear — `clearAllPendingReviews(root)` sweeps every session's sidecar under
-a workspace and drops every `pending` entry unconditionally; `host/todoReview`'s
+a workspace and drops every `pending` entry, logging and skipping individual failures; `host/todoReview`'s
 `reconcilePendingReviewsOnBoot` calls it for every workspace once, at boot, before any client can observe
 the stale spinner (see host/SPEC.md). Only the spinner is cleared — the underlying review record, if any,
 is untouched. **Review All** (`todo.reviewAll`) is pure host orchestration over this same flow: it starts
-every unsettled reviewable item on the plan's serial chain (`host/planReviewQueue.ts`), so it adds no
+every unsettled reviewable item except deferred replacements on the plan's serial chain (`host/planReviewQueue.ts`), so it adds no
 state here (see host/SPEC.md).
 
 **The read barrier.** `listTodos` first awaits the workspace's in-flight reconciles
@@ -352,7 +399,17 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `session.list` handler attaches for client history/status presentation; a session with no todo file counts
   0),
   `addTodo(...) → TodoItem` (validates a non-empty title; tags `origin: "user"`),
-  `updateTodo(...) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
+  `updateTodo(params, onCompletion?) → TodoItem` (throws on unknown id → a `{ ok:false }` WS response),
+  `listStoredReviewStates(workspaceId, sessionId, completed?, verified?)` (synchronous follow-up eligibility
+  and titles for stored steps, with an optional completed-id filter and host-injected resolution check,
+  shared with `startTodoReview` so the host and tool classify a revision identically without Git reads;
+  a targeted completion overtaken by a pause retains one eligibility check. A `null` eligibility
+  defers snapshot retry or finding verification to start; it is not permission to dispatch),
+  `isDeferredReplacement(item, meta)` (shared batch exclusion and single-start guard),
+  `DeferredReplacementError` (skip an open replacement or a done item awaiting window closure
+  or an automatic candidate no longer eligible at start; batches skip these before marking pending),
+  `pendingReviewCurrent(...)` (validate or supersede the snapshot),
+  `alreadyAutoReReviewed(...)` (same automatic revision or duplicate tool call from one response),
   `approveTodoReview(...)` / `requestTodoFix(...) → { pkg, previous }` / `rollbackTodoFix(...)` + the
   pure `renderFixPackage` (the review ops; the send itself is `host`'s composition), and the
   `TodoReviewRecord` type. **Mapping only** — no plan logic; `TodoStore` owns disk.
@@ -368,7 +425,8 @@ before the already-enqueued replacement pass has reconciled the current plan.
   `gitCommitPaths` — the per-done-item delta commit; `gitHeadSha` — the baseline's head;
   `listCommits` — the `base..HEAD` enumeration behind `adoptedCommits` + the review resolver's
   synthetic-item reconstruction);
-  `contracts` (DTOs + `PiEvent` for `isTodoToolEnd`); `@thinkrail/shared/paths` (`WORKSPACE_INTERNAL_DIR`
+  `contracts` (DTOs + `PiEvent` for `isTodoToolEnd`); `@thinkrail/shared/codedError` (review input validation);
+  `@thinkrail/shared/paths` (`WORKSPACE_INTERNAL_DIR`
   — the app-state prefix filtered out of change sets); **`pi-todos/core`** (the pi-free read/write model — a sanctioned host-side
   value-import of the extension package, the same pattern as `spec` → `pi-spec-graph/core`); `log`.
 - **Forbidden:** `host`; sibling features other than `workspaces` + `git` + `log`; `pi-todos`' extension entry or

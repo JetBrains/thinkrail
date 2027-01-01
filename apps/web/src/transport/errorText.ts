@@ -5,6 +5,10 @@ import { wsErrorCode, wsErrorDetail } from "./requestError";
 
 const HOST_ERROR_KEYS: { [C in keyof WsErrorReasons]: Record<WsErrorReasons[C], MessageKey> } = {
 	NOT_GIT: { "not-repository": "hostErrors.notGit.notRepository" },
+	RESOURCE_UNAVAILABLE: {
+		"review-snapshot": "hostErrors.resourceUnavailable.reviewSnapshot",
+		"review-unstable": "hostErrors.resourceUnavailable.reviewUnstable",
+	},
 	PROJECT_CLONE_FAILED: {
 		"destination-changed": "hostErrors.projectCloneFailed.destinationChanged",
 		"parent-create-failed": "hostErrors.projectCloneFailed.parentCreateFailed",

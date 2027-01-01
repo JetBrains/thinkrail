@@ -23,6 +23,22 @@ test("a known host reason is worded in the interface language with its parameter
 	expect(errorText(urlInvalid)).toBe("Укажите корректный URL Git-репозитория.");
 });
 
+test.each(["zh-CN", "zh-TW"])("review snapshot limits are localized in %s", async (locale) => {
+	await applyLocale(locale, {});
+	const message = errorText(
+		new RequestError("RESOURCE_UNAVAILABLE", "fallback", {
+			reason: "review-snapshot",
+			params: { paths: 512, mib: 32 },
+		}),
+	);
+	expect(message).toContain(locale === "zh-CN" ? "评审快照" : "審查快照");
+	expect(message).toContain("512");
+	expect(message).toContain("32 MiB");
+	expect(
+		errorText(new RequestError("RESOURCE_UNAVAILABLE", "fallback", { reason: "review-unstable" })),
+	).toContain(locale === "zh-CN" ? "停止变化" : "停止變動");
+});
+
 test("a reason the table does not hold for that code keeps the host's message", async () => {
 	await applyLocale("ru", {});
 	for (const [code, reason] of [

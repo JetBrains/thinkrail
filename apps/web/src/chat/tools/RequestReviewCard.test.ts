@@ -57,6 +57,17 @@ describe("RequestReviewCard", () => {
 		expect(requestReviewSummary(props(undefined), currentTranslator())).toBe("");
 	});
 
+	it.each([
+		["pending", "A review is already queued or in progress."],
+		["completed", "This revision was already reviewed. See the plan for the outcome."],
+	])("renders a neutral %s receipt without a verdict", (reviewStatus, text) => {
+		const result = { details: { reviewStatus } };
+		expect(readPlanReview(result)).toBeNull();
+		expect(requestReviewSummary(props(result), currentTranslator())).toBe(text);
+		expect(render(result)).toContain(text);
+		expect(render(result)).not.toContain("data-verdict");
+	});
+
 	it("renders an approve verdict with no findings", () => {
 		const html = render({ details: APPROVE });
 		expect(html).toContain('data-verdict="approve"');
