@@ -192,22 +192,27 @@ test("chat uses the selected measure and optionally exceeds a narrow pane", asyn
 		const row = userMessage.locator('xpath=ancestor::*[@data-testid="chat-row"][1]');
 		// Poll the measure: the `--chat-transcript-width` custom property is applied via a ref callback and a
 		// native webview can flush its layout a frame later, so a single synchronous read is racy.
-		await expect
-			.poll(() =>
-				row.evaluate((element) => {
-					const probe = document.createElement("div");
-					probe.style.position = "fixed";
-					probe.style.width = "40ch";
-					document.body.append(probe);
-					const expectedTextWidth = probe.getBoundingClientRect().width;
-					probe.remove();
-					const gutter = Number.parseFloat(
-						getComputedStyle(document.documentElement).getPropertyValue("--chat-gutter"),
-					);
-					return Math.abs(element.getBoundingClientRect().width - (expectedTextWidth + 2 * gutter));
-				}),
-			)
-			.toBeLessThanOrEqual(2);
+		const expectMeasure = (columns: number) =>
+			expect
+				.poll(() =>
+					row.evaluate((element, columns) => {
+						const probe = document.createElement("div");
+						probe.className = "tr-text-chat";
+						probe.style.position = "fixed";
+						probe.style.width = `${columns}ch`;
+						document.body.append(probe);
+						const expectedTextWidth = probe.getBoundingClientRect().width;
+						probe.remove();
+						const gutter = Number.parseFloat(
+							getComputedStyle(document.documentElement).getPropertyValue("--chat-gutter"),
+						);
+						return Math.abs(
+							element.getBoundingClientRect().width - (expectedTextWidth + 2 * gutter),
+						);
+					}, columns),
+				)
+				.toBeLessThanOrEqual(2);
+		await expectMeasure(40);
 
 		await openLineWidthSettings(page, "chat");
 		await saveWidth(chat, 240);
@@ -230,6 +235,17 @@ test("chat uses the selected measure and optionally exceeds a narrow pane", asyn
 		await expect
 			.poll(() => transcriptScroll.evaluate((element) => element.scrollWidth > element.clientWidth))
 			.toBe(true);
+		for (const role of ["content", "chat"]) {
+			await page.evaluate(
+				(role) =>
+					document.documentElement.style.setProperty(
+						`--tr-font-size-${role}`,
+						role === "content" ? "20px" : "24px",
+					),
+				role,
+			);
+			await expectMeasure(240);
+		}
 		const overflow = await transcriptScroll.evaluate((element) => ({
 			clientWidth: element.clientWidth,
 			scrollLeft: element.scrollLeft,

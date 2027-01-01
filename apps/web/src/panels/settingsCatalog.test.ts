@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	CONTENT_FONT_SIZE_PROTOCOL_VERSION,
 	FONTS_PROTOCOL_VERSION,
 	MCP_USER_SERVERS_PROTOCOL_VERSION,
 	PROTOCOL_VERSION,
@@ -113,6 +114,20 @@ describe("availableSettings", () => {
 		expect(none).not.toContain("chat-model");
 		expect(none).not.toContain("software-updates");
 		expect(none).toContain("feedback-discord");
+	});
+
+	test("content and all prose sizes share one host capability", () => {
+		const older = ids({ ...LATEST, protocolVersion: CONTENT_FONT_SIZE_PROTOCOL_VERSION - 1 });
+		expect(older).toEqual(expect.arrayContaining(["code-size", "terminal-font-size"]));
+		for (const id of [
+			"content-font-size",
+			"chat-font-size",
+			"writing-font-size",
+			"document-font-size",
+		]) {
+			expect(ids(LATEST)).toContain(id);
+			expect(older).not.toContain(id);
+		}
 	});
 
 	test("the terminal font size is offered only by a host that stores it, beside the code size", () => {

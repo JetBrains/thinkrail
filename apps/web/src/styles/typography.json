@@ -127,11 +127,11 @@
 	"rootStyle": {
 		"$ref": "ui.default"
 	},
-	"codeSize": {
-		"fontSize": "s13"
+	"contentSize": {
+		"fontSize": "s14"
 	},
 	"codeRow": {
-		"fontSize": "s11",
+		"fontSize": "s12",
 		"lineHeight": "default"
 	},
 	"textStyles": {
@@ -276,6 +276,24 @@
 			}
 		},
 		"body": {
+			"chat": {
+				"fontFamily": "interface",
+				"fontSize": "chat",
+				"fontWeight": "light",
+				"lineHeight": "reading",
+				"letterSpacing": "normal",
+				"textTransform": "none",
+				"fontStyle": "normal"
+			},
+			"writing": {
+				"fontFamily": "interface",
+				"fontSize": "writing",
+				"fontWeight": "light",
+				"lineHeight": "ui",
+				"letterSpacing": "normal",
+				"textTransform": "none",
+				"fontStyle": "normal"
+			},
 			"reading": {
 				"fontFamily": "interface",
 				"fontSize": "s14",
@@ -355,7 +373,7 @@
 	"proseSystems": {
 		"chat": {
 			"body": {
-				"$ref": "body.reading"
+				"$ref": "body.chat"
 			},
 			"h1": {
 				"$ref": "heading.md"
@@ -394,10 +412,10 @@
 				"$ref": "code.block"
 			},
 			"blockquote": {
-				"$ref": "body.reading"
+				"$ref": "body.chat"
 			},
 			"list": {
-				"$ref": "body.reading"
+				"$ref": "body.chat"
 			},
 			"tableBody": {
 				"$ref": "ui.metadata"
@@ -411,7 +429,13 @@
 		},
 		"doc": {
 			"body": {
-				"$ref": "body.reading"
+				"fontFamily": "interface",
+				"fontSize": "document",
+				"fontWeight": "light",
+				"lineHeight": "reading",
+				"letterSpacing": "normal",
+				"textTransform": "none",
+				"fontStyle": "normal"
 			},
 			"h1": {
 				"$ref": "heading.xl"
@@ -444,13 +468,13 @@
 				"$ref": "code.document"
 			},
 			"blockquote": {
-				"$ref": "body.reading"
+				"$ref": "doc.body"
 			},
 			"list": {
-				"$ref": "body.reading"
+				"$ref": "doc.body"
 			},
 			"tableBody": {
-				"$ref": "body.reading"
+				"$ref": "doc.body"
 			},
 			"tableHeader": {
 				"$ref": "title.dialog"

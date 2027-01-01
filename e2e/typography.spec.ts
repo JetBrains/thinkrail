@@ -88,12 +88,12 @@ test("Monaco and xterm render the generated code family and size", async ({ page
 	await expect(editor).toBeVisible({ timeout: 30_000 });
 	const editorType = await typeOf(editor);
 	expect(editorType.family).toMatch(CODE_FACE);
-	expect(editorType.size).toBe("11px");
+	expect(editorType.size).toBe("12px");
 
 	await waitTerminalReady(page);
 	const termType = await typeOf(visibleTerminalScreen(page));
 	expect(termType.family).toMatch(CODE_FACE);
-	expect(termType.size).toBe("13px");
+	expect(termType.size).toBe("14px");
 	const termLigatures = () =>
 		visibleTerminalScreen(page).evaluate((el) => getComputedStyle(el).fontVariantLigatures);
 	expect(await termLigatures()).toBe("none");
@@ -123,7 +123,7 @@ test("Pierre diffs take the dense code size, the code row and the code ligatures
 
 	const row = await typeOf(line);
 	expect(row.family).toMatch(CODE_FACE);
-	expect(row).toMatchObject({ size: "11px", lineHeight: "14px" });
+	expect(row).toMatchObject({ size: "12px", lineHeight: "16px" });
 	expect(await ligatures()).toBe("none");
 
 	await page.evaluate(() =>
@@ -190,7 +190,7 @@ test("document headings are larger than document body text", async ({ page }) =>
 		expect(measured.h[i], `h${i + 1} <= h${i}`).toBeLessThanOrEqual(measured.h[i - 1] as number);
 	for (const [i, w] of measured.hWeight.entries())
 		expect(Number(w), `h${i + 1} weight`).toBeGreaterThanOrEqual(600);
-	expect(measured.pre).toBe(13);
+	expect(measured.pre).toBe(14);
 	expect(measured.inline).toBe(13);
 	expect(measured.ligatures).toEqual(["none", "none", "none"]);
 });
@@ -202,7 +202,8 @@ test("the chat prose system stays compact", async ({ page }) => {
 	const measured = await page.evaluate(() => {
 		const host = document.createElement("div");
 		host.className = "tr-prose-chat";
-		host.innerHTML = "<h1>h1</h1><h2>h2</h2><h3>h3</h3><p>body</p><pre><code>code</code></pre>";
+		host.innerHTML =
+			"<h1>h1</h1><h2>h2</h2><h3>h3</h3><h6>h6</h6><p>body</p><table><tr><td>x <code>y</code></td></tr></table><pre><code>code</code></pre>";
 		document.body.appendChild(host);
 		const size = (sel: string) =>
 			Number.parseFloat(getComputedStyle(host.querySelector(sel) as Element).fontSize);
@@ -215,11 +216,21 @@ test("the chat prose system stays compact", async ({ page }) => {
 			preLigatures: getComputedStyle(host.querySelector("pre code") as Element)
 				.fontVariantLigatures,
 		};
+		const scales = [10, 48].map((px) => {
+			host.style.setProperty("--tr-font-size-chat", `${px}px`);
+			return { px, sizes: ["h1", "h3", "h6", "td", "td code"].map(size), block: size("pre code") };
+		});
 		host.remove();
-		return out;
+		return { out, scales };
 	});
 
-	expect(measured).toEqual({ body: 14, h1: 18, h2: 14, h3: 12, pre: 13, preLigatures: "none" });
+	expect(measured.out).toEqual({ body: 14, h1: 18, h2: 14, h3: 12, pre: 14, preLigatures: "none" });
+	for (const { px, sizes, block } of measured.scales) {
+		for (const [index, base] of [18, 12, 10, 12, 11].entries()) {
+			expect(sizes[index]).toBeCloseTo((base * px) / 14);
+		}
+		expect(block).toBe(14);
+	}
 });
 
 test("the user-adjustable tokens on :root reach exactly the surfaces they govern", async ({
@@ -273,7 +284,7 @@ test("the user-adjustable tokens on :root reach exactly the surfaces they govern
 	expect(defaults.chatBlock.family).toMatch(CODE_FACE);
 	expect(
 		[defaults.chatBlock, defaults.docBlock, defaults.document, defaults.editor].map((s) => s.size),
-	).toEqual(["13px", "13px", "13px", "11px"]);
+	).toEqual(["14px", "14px", "14px", "12px"]);
 
 	await page.evaluate(() => {
 		const root = document.documentElement.style;

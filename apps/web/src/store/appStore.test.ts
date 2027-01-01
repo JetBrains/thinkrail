@@ -4673,7 +4673,7 @@ test("applyConfig installs the terminal's own font size, an older host's absence
 
 	useAppStore.getState().applyConfig({
 		...DEFAULT_CONFIG,
-		terminalFontSize: 40,
+		terminalFontSize: 49,
 	} as unknown as AppConfig);
 	expect(useAppStore.getState().terminalFontSize).toBeNull();
 });

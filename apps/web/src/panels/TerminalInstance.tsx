@@ -152,7 +152,7 @@ export default function TerminalInstance({ tabKey, workspaceId, initialCommand }
 		const term = new XTerm({
 			allowProposedApi: true,
 			cursorBlink: true,
-			fontSize: font.size || 13,
+			fontSize: font.size || 14,
 			fontFamily: font.family || "monospace",
 			fontWeight: font.weight || "normal",
 			theme: readTheme(),

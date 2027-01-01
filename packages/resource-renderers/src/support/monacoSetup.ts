@@ -125,7 +125,7 @@ export function fileEditorOptions(
 		minimap: { enabled: false },
 		scrollBeyondLastLine: false,
 		automaticLayout: true,
-		fontSize: font.size || 11,
+		fontSize: font.size || 12,
 		fontFamily: font.family || "monospace",
 		fontWeight: String(font.weight || 400),
 		fontLigatures: font.ligatures,

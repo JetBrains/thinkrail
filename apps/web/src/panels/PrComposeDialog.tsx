@@ -210,7 +210,7 @@ function ComposeForm({
 					onChange={(e) => setBody(e.target.value)}
 					disabled={working !== null}
 					rows={14}
-					className="min-h-160 flex-1 resize-y tr-code-text"
+					className="min-h-160 flex-1 resize-y"
 				/>
 			</div>
 			{source ? (

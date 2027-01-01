@@ -38,6 +38,32 @@ afterAll(() => {
 	}
 });
 
+test("inherited code updates dense rows and explicit defaults stay pinned", () => {
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, contentFontSize: 24, chatFontSize: 14 });
+	expect(tokens.get("--tr-font-size-content")).toBe("24px");
+	expect(tokens.get("--tr-font-size-chat")).toBe("14px");
+	expect(tokens.has("--tr-font-size-code")).toBe(false);
+	expect(tokens.get("--tr-code-row-height")).toBe("17px");
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, contentFontSize: 24, codeFontSize: 14 });
+	expect(tokens.get("--tr-font-size-code")).toBe("14px");
+	expect(tokens.has("--tr-code-row-height")).toBe(false);
+	applyFontPreference(DEFAULT_FONT_PREFERENCE);
+	expect(tokens.has("--tr-font-size-content")).toBe(false);
+});
+
+test("chat and writing tokens change and reset independently", () => {
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, chatFontSize: 21, writingFontSize: 48 });
+	const revision = root.dataset.fonts;
+	expect(tokens.get("--tr-font-size-chat")).toBe("21px");
+	expect(tokens.get("--tr-font-size-writing")).toBe("48px");
+	applyFontPreference({ ...DEFAULT_FONT_PREFERENCE, writingFontSize: 48 });
+	expect(root.dataset.fonts).not.toBe(revision);
+	expect(tokens.has("--tr-font-size-chat")).toBe(false);
+	expect(tokens.get("--tr-font-size-writing")).toBe("48px");
+	applyFontPreference(DEFAULT_FONT_PREFERENCE);
+	expect(tokens.has("--tr-font-size-writing")).toBe(false);
+});
+
 test("a terminal size of its own is written as a token, and null removes it to follow the code size", () => {
 	applyFontPreference(DEFAULT_FONT_PREFERENCE);
 	const followsCode = root.dataset.fonts;

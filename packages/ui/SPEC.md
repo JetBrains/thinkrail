@@ -219,7 +219,7 @@ searches; it lines up with an L `Button` beside it), `hero` 48 / 12 — and `tex
 `data-slot="input"` and `data-size`. Call sites pass layout only (width, `min-w-0`, an icon's padding,
 `tr-code-text`). Not fields: inline borderless renames, the 48px palette search bars that own their
 layout, cmdk's `CommandInput` (borderless, 32px), checkboxes, radios, ranges and the composer editor.
-`Textarea` builds on `fieldChrome` with its own padding. `apps/web/src/styles/controlSizeUsage.test.ts`
+`Textarea` builds on `fieldChrome` with its own padding and `tr-text-writing` for long-form prose. Technical editors explicitly use `tr-code-text` instead. `apps/web/src/styles/controlSizeUsage.test.ts`
 checks class tokens, local constants included. It rejects field chrome spelled on an `<input>`, `<textarea>`
 or `<Input>`, and a fixed height on `<Input>`. Exempt: inline renames (`data-editing`) and non-text inputs.
 

@@ -29,6 +29,10 @@ const ASSISTANT_TEXT = [
 	"```ts",
 	NARROW_LINE,
 	"```",
+	"",
+	"```",
+	`${"x".repeat(50)}suffix`,
+	"```",
 ].join("\n");
 
 function seedTranscript(): void {
@@ -230,6 +234,17 @@ test("wide code blocks and tool results grow past the chat column only while it 
 		await expect
 			.poll(() => wideOutput.locator("pre").evaluate((pre) => pre.scrollWidth > pre.clientWidth))
 			.toBe(true);
+
+		const plain = assistant.locator("pre").filter({ hasText: "suffix" });
+		await plain.evaluate((pre) => pre.style.setProperty("--tr-font-size-code", "48px"));
+		await expectWithinPane(plain);
+		await expect(plain).toHaveCSS("overflow-x", "auto");
+		expect(
+			await plain.evaluate((pre) => {
+				pre.scrollLeft = pre.scrollWidth;
+				return pre.scrollLeft > 0 && pre.scrollLeft + pre.clientWidth >= pre.scrollWidth - 1;
+			}),
+		).toBe(true);
 
 		await setFitToPane(page, false);
 		for (const block of [wideCode, card, wideOutput, narrowCode]) await expectParentWidth(block);

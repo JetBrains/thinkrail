@@ -1516,8 +1516,8 @@ test("settings.update keeps the terminal size through an older client's font sav
 	)) as AppConfig;
 	expect(config).toMatchObject({ codeFontSize: 16, terminalFontSize: 18, codeLigatures: true });
 	await expect(
-		handleRequest("settings.update", { config: { terminalFontSize: 30 } }, current),
-	).rejects.toThrow("terminalFontSize must be a whole number from 10 to 24, or null");
+		handleRequest("settings.update", { config: { terminalFontSize: 49 } }, current),
+	).rejects.toThrow("terminalFontSize must be a whole number from 10 to 48, or null");
 	const cleared = (await handleRequest(
 		"settings.update",
 		{ config: { terminalFontSize: null } },

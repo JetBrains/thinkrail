@@ -233,11 +233,13 @@ test("a diff composer stays shown while a scroll-up shrinks the virtual window t
 	await row(page, "draft-long.ts").dblclick();
 	const diff = page.getByTestId("diff-view");
 	await expect(pierreLines(diff, "value3 =").last()).toBeVisible();
-	await expect(async () => {
-		await diff.hover();
-		await page.mouse.wheel(0, 300);
-		await expect(pierreLines(diff, "value404 =").last()).toBeInViewport({ timeout: 300 });
-	}).toPass();
+	const rowHeight = await pierreLines(diff, "value3 =")
+		.last()
+		.evaluate((line) => line.getBoundingClientRect().height);
+	await diff.evaluate((scroller, height) => {
+		scroller.scrollTop = 404 * height - scroller.clientHeight / 2;
+	}, rowHeight);
+	await expect(pierreLines(diff, "value404 =").last()).toBeInViewport();
 	await selectPierreLine(diff, "value404 =");
 	await page.getByTestId("review-composer-input").fill("Keep me on line 405");
 	const sweep = await diff.evaluate(async (scroller, text) => {

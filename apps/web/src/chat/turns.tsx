@@ -142,7 +142,7 @@ function ChatTurnViewImpl({
 				>
 					<div
 						className={cn(
-							"tr-text-reading text-text-default",
+							"tr-text-chat text-text-default",
 							isFinalAnswer &&
 								"w-full min-w-0 pl-24 [&>div>*:last-child]:mb-0 [&_ol]:list-inside [&_ul]:list-inside [&_li>p:first-child]:inline",
 						)}
@@ -210,7 +210,7 @@ function userAttachments(content: WireUserMessage["content"], names?: string[]) 
 }
 
 const USER_BUBBLE_BASE =
-	"whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-bubble-user-border bg-clip-padding bg-bubble-user-bg px-12 py-8 tr-text-reading text-text-muted";
+	"whitespace-pre-wrap [overflow-wrap:anywhere] rounded-lg border border-bubble-user-border bg-clip-padding bg-bubble-user-bg px-12 py-8 tr-text-chat text-text-muted";
 const USER_BUBBLE = cn("max-w-[85%]", USER_BUBBLE_BASE);
 
 // In unbounded chat-width mode the transcript row is a fixed measure that can be far wider than the
@@ -481,13 +481,13 @@ function ReviewFixCard({ id, details }: { id: string; details: ReviewFixDetails 
 			data-testid="review-fix-card"
 			className="max-w-[85%] overflow-hidden rounded-lg border border-bubble-user-border bg-clip-padding bg-bubble-user-bg px-12 py-8"
 		>
-			<span data-testid="review-fix-summary" className="block tr-text-reading text-text-default">
+			<span data-testid="review-fix-summary" className="block tr-text-chat text-text-default">
 				{summary}
 			</span>
 			{details.note ? (
 				<p
 					data-testid="review-fix-note"
-					className="mt-4 whitespace-pre-wrap tr-text-reading text-text-muted"
+					className="mt-4 whitespace-pre-wrap tr-text-chat text-text-muted"
 				>
 					{details.note}
 				</p>
@@ -529,7 +529,7 @@ function ContinuationRequestCard({ details }: { details: ContinueInWorkspaceRequ
 			: null;
 	return (
 		<div data-testid="continuation-card" data-phase={phase} className={HOST_CARD_CLASS}>
-			<span className="block tr-text-reading text-text-default">
+			<span className="block tr-text-chat text-text-default">
 				{t("chat.turn.continuation.title", { project: details.projectName })}
 			</span>
 			<p
@@ -573,14 +573,14 @@ function HandoffCard({ details }: { details: ChatHandoffDetails }) {
 	const actions = useChatActions();
 	return (
 		<div data-testid="handoff-card" className={HOST_CARD_CLASS}>
-			<span className="block tr-text-reading text-text-default">
+			<span className="block tr-text-chat text-text-default">
 				{details.sourceTitle
 					? t("chat.turn.handoff.titled", { title: details.sourceTitle })
 					: t("chat.turn.handoff.title")}
 			</span>
 			<div
 				data-testid="handoff-summary"
-				className="mt-4 tr-text-reading text-text-muted [&>div>*:last-child]:mb-0"
+				className="mt-4 tr-text-chat text-text-muted [&>div>*:last-child]:mb-0"
 			>
 				<Markdown text={details.summary} />
 			</div>
@@ -702,7 +702,7 @@ function CompactionTurn({
 				<span className="h-px flex-1 bg-border-default" />
 			</button>
 			{open ? (
-				<div className="tr-text-reading text-text-muted">
+				<div className="tr-text-chat text-text-muted">
 					<Markdown text={summary} />
 				</div>
 			) : null}
