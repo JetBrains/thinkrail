@@ -46,51 +46,59 @@ export async function downloadVerified(
 		if (opts.signal.aborted) throw err;
 		throw failed(`request failed: ${err instanceof Error ? err.message : String(err)}`);
 	}
-	if (response.status === 200) {
-		offset = 0;
-	} else if (response.status === 206 && offset > 0) {
-		await hashPrefix(partial, hasher);
-	} else if (response.status === 416 && offset === artifact.bytes) {
-		await hashPrefix(partial, hasher);
-	} else {
-		throw failed(`unexpected HTTP status ${response.status}`);
-	}
-	const handle = await open(partial, offset === 0 ? "w" : "a");
-	let received = offset;
-	opts.onProgress(received);
+	const reader = response.body?.getReader();
 	try {
-		if (response.status !== 416 && response.body) {
-			const reader = response.body.getReader();
-			while (true) {
-				const chunk = await reader.read().catch((err: unknown) => {
-					if (opts.signal.aborted) throw err;
-					throw failed(`transfer interrupted: ${err instanceof Error ? err.message : String(err)}`);
-				});
-				if (chunk.done) break;
-				received += chunk.value.byteLength;
-				if (received > artifact.bytes) {
-					await reader.cancel().catch(() => {});
-					throw new CodedError("SPEECH_CHECKSUM_MISMATCH", "download is larger than pinned");
-				}
-				hasher.update(chunk.value);
-				await handle.write(chunk.value);
-				opts.onProgress(received);
-			}
+		if (response.status === 200) {
+			offset = 0;
+		} else if (response.status === 206 && offset > 0) {
+			await hashPrefix(partial, hasher);
+		} else if (response.status === 416 && offset === artifact.bytes) {
+			await hashPrefix(partial, hasher);
+		} else {
+			throw failed(`unexpected HTTP status ${response.status}`);
 		}
+		const handle = await open(partial, offset === 0 ? "w" : "a");
+		let received = offset;
+		try {
+			opts.onProgress(received);
+			if (response.status !== 416 && reader) {
+				while (true) {
+					const chunk = await reader.read().catch((err: unknown) => {
+						if (opts.signal.aborted) throw err;
+						throw failed(
+							`transfer interrupted: ${err instanceof Error ? err.message : String(err)}`,
+						);
+					});
+					if (chunk.done) break;
+					received += chunk.value.byteLength;
+					if (received > artifact.bytes) {
+						throw new CodedError("SPEECH_CHECKSUM_MISMATCH", "download is larger than pinned");
+					}
+					hasher.update(chunk.value);
+					await handle.write(chunk.value);
+					opts.onProgress(received);
+				}
+			}
+		} finally {
+			await handle.close();
+		}
+		if (received !== artifact.bytes) {
+			throw failed(`download ended at ${received} of ${artifact.bytes} bytes`);
+		}
+		if (hasher.digest("hex") !== artifact.sha256) {
+			throw new CodedError(
+				"SPEECH_CHECKSUM_MISMATCH",
+				"download does not match its pinned SHA-256",
+			);
+		}
+		await rename(partial, dest);
 	} catch (err) {
-		await handle.close();
 		if (err instanceof CodedError && err.code === "SPEECH_CHECKSUM_MISMATCH") {
 			await rm(partial, { force: true });
 		}
 		throw err;
+	} finally {
+		await reader?.cancel().catch(() => {});
+		reader?.releaseLock();
 	}
-	await handle.close();
-	if (received !== artifact.bytes) {
-		throw failed(`download ended at ${received} of ${artifact.bytes} bytes`);
-	}
-	if (hasher.digest("hex") !== artifact.sha256) {
-		await rm(partial, { force: true });
-		throw new CodedError("SPEECH_CHECKSUM_MISMATCH", "download does not match its pinned SHA-256");
-	}
-	await rename(partial, dest);
 }
