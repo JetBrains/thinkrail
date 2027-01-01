@@ -131,7 +131,7 @@ IDE shell.
   system-follow, legacy `darcula`/`gruvbox` values normalize to dark); the inline FOUC guard in
   BaseHead is its declared twin — a behavior change updates both.
 - **A colour with a contrast floor gets a `:root` token, never the region-inherited `--accent`.**
-  A region may re-point `--accent` (the light theme's kicker pill does; the hero once did), so
+  A region may re-point `--accent` (the hero once did), so
   descendants reading it can inherit a value chosen for another surface. `--link` and `--focus-ring`
   are declared once on `:root` as `var(--accent)`, which resolves against the *root* accent —
   per-theme, but out of reach of a region override.
