@@ -21,7 +21,8 @@ the root `packageManager` field, not a second pin here.
 Bun 1.4.4 → 1.5.0 (through 1.4.5), every entry. Probes ran under both binaries on macOS arm64 and, for the
 Linux entries, in the `oven/bun` images. Windows outcomes are source, issue and pull-request evidence only.
 
-**Gates met, workaround removed** (see *Removed*): shared Linux watch paths, `--outdir` for one output file.
+**Gates met, workaround removed** (see *Removed*): shared Linux watch paths (new watches only), `--outdir` for
+one output file.
 
 **Gate met, code kept by choice:** *account name*. `USER=fake` now prints the real account on both platforms;
 the reasons to keep `id -un` are in [[submodule-server-terminal]], and it is no longer listed as a workaround.
@@ -108,8 +109,10 @@ goes. The step-by-step procedure is the repo skill `.agents/skills/upgrading-cor
 
 - **Linux watchers never share a path.** Through 1.4, a second `fs.watch` joined an open watcher by path and
   stayed on the old inode when the folder was deleted and made again. 1.5.0 joins only on the same inode
-  ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)). The Linux tests in `tree.test.ts` and
-  `watch.test.ts` stay as the contract ([[submodule-server-watch]]).
+  ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)). That covers new watches only: one already
+  open stays on a replaced directory, which is inotify behavior and not a Bun defect, so the host restarts a
+  workspace whose root was replaced. The Linux tests in `tree.test.ts` and `watch.test.ts` stay as the
+  contract ([[submodule-server-watch]]).
 - **`--outdir` plus `--entry-naming` for one file.** Through 1.4, `bun build` refused an external source map
   with `--outfile`. 1.5.0 writes both files.
 

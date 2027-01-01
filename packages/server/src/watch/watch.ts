@@ -1,5 +1,5 @@
-import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { type FSWatcher, readdirSync, readFileSync, realpathSync, statSync, watch } from "node:fs";
+import { isAbsolute, join, resolve, sep } from "node:path";
 import type {
 	WorkspaceFsChangedPayload,
 	WorkspaceSkillChange,
@@ -24,6 +24,8 @@ const IGNORED_SEGMENTS = new Set([".git", "node_modules"]);
 const IGNORED_NAMES = new Set([".DS_Store"]);
 const REPO_META_DEBOUNCE_MS = 300;
 const WATCH_EACH_DIRECTORY = process.platform === "linux";
+const HAS_BIRTH_TIME =
+	process.platform !== "linux" || statSync("/proc", { throwIfNoEntry: false })?.birthtimeMs === 0;
 const STARTED = Promise.resolve();
 const WATCHED_GIT_DIRS = new Set(["refs", "reftable", "info", "modules"]);
 const SKIPPED_SUBMODULE_DIRS = new Set(["objects", "logs", "lfs", "hooks"]);
@@ -341,7 +343,8 @@ interface WatchEntry {
 	watcher: TreeWatcher;
 	coalescer: Coalescer;
 	rootPath: string;
-	rootIno: number;
+	realRoot: string;
+	rootIdentity: string;
 	nudgeTimer: ReturnType<typeof setTimeout> | null;
 	ready: Promise<WorkspaceWatchReadyResult>;
 	resolveReady: (result: WorkspaceWatchReadyResult) => void;
@@ -355,18 +358,43 @@ interface WatchEntry {
 const entries = new Map<string, WatchEntry>();
 const retries = new Map<
 	string,
-	{ rootPath: string; rootIno: number; delayMs: number; retryAt: number }
+	{ rootPath: string; rootIdentity: string; delayMs: number; retryAt: number }
 >();
 
-function failWatch(workspaceId: string, rootPath: string, rootIno: number, error: unknown): void {
+function failWatch(
+	workspaceId: string,
+	rootPath: string,
+	rootIdentity: string,
+	error: unknown,
+): void {
 	const previous = retries.get(workspaceId);
 	stopWatch(workspaceId);
 	if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOSPC") return;
 	const delayMs =
-		previous?.rootPath === rootPath && previous.rootIno === rootIno
+		previous?.rootPath === rootPath && previous.rootIdentity === rootIdentity
 			? Math.min(previous.delayMs * 2, WATCH_RETRY_MAX_MS)
 			: WATCH_RETRY_INITIAL_MS;
-	retries.set(workspaceId, { rootPath, rootIno, delayMs, retryAt: Date.now() + delayMs });
+	retries.set(workspaceId, { rootPath, rootIdentity, delayMs, retryAt: Date.now() + delayMs });
+}
+
+function identityOf(root: string): string | null {
+	try {
+		const { ino, birthtimeMs } = statSync(root);
+		return HAS_BIRTH_TIME ? `${ino}:${birthtimeMs}` : `${ino}`;
+	} catch {
+		return null;
+	}
+}
+
+function restartReplacedRoots(outerId: string): void {
+	const outer = entries.get(outerId);
+	if (!outer) return;
+	for (const [id, entry] of [...entries]) {
+		if (entry !== outer && !entry.realRoot.startsWith(join(outer.realRoot, sep))) continue;
+		const identity = identityOf(entry.rootPath);
+		if (identity === null || identity === entry.rootIdentity) continue;
+		deliver("watch restart", id, () => void ensureWatch(id, { prewarm: entry.prewarmOnly }));
+	}
 }
 
 function settleReady(entry: WatchEntry): void {
@@ -393,15 +421,13 @@ export function ensureWatch(
 	const ws = workspaces.find((w) => w.id === workspaceId);
 	if (!ws) return alreadyReady;
 
-	let rootIno: number;
-	try {
-		rootIno = statSync(ws.worktreePath).ino;
-	} catch {
+	const rootIdentity = identityOf(ws.worktreePath);
+	if (rootIdentity === null) {
 		stopWatch(workspaceId);
 		return startupFallback;
 	}
 	const existing = entries.get(workspaceId);
-	if (existing && existing.rootPath === ws.worktreePath && existing.rootIno === rootIno) {
+	if (existing && existing.rootPath === ws.worktreePath && existing.rootIdentity === rootIdentity) {
 		if (!prewarm) existing.prewarmOnly = false;
 		else if (existing.prewarmOnly) {
 			entries.delete(workspaceId);
@@ -413,7 +439,7 @@ export function ensureWatch(
 	if (existing) stopWatch(workspaceId);
 	const retry = retries.get(workspaceId);
 	if (retry) {
-		if (retry.rootPath !== ws.worktreePath || retry.rootIno !== rootIno)
+		if (retry.rootPath !== ws.worktreePath || retry.rootIdentity !== rootIdentity)
 			retries.delete(workspaceId);
 		else if (Date.now() < retry.retryAt) return startupFallback;
 	}
@@ -430,6 +456,7 @@ export function ensureWatch(
 	});
 
 	try {
+		const realRoot = realpathSync(ws.worktreePath);
 		const skillChangeOf = (rel: string): WorkspaceSkillChange =>
 			isSkillPath === null ? "unknown" : isSkillPath(rel) ? "detected" : "none";
 		const onEvent = (rel: string | null) => {
@@ -441,12 +468,13 @@ export function ensureWatch(
 		const onError = (error: unknown) => {
 			if (entries.get(workspaceId)?.watcher !== watcher) return;
 			log.warn(`worktree watcher failed for workspace ${workspaceId}`);
-			failWatch(workspaceId, ws.worktreePath, rootIno, error);
+			failWatch(workspaceId, ws.worktreePath, rootIdentity, error);
 		};
 		const watcher = WATCH_EACH_DIRECTORY
 			? watchTree(ws.worktreePath, {
 					onEvent,
 					onError,
+					onSettled: () => restartReplacedRoots(workspaceId),
 					skipDir: isSkippedDir,
 					ignoredDirs: (paths) => ignoredWorktreeDirs(ws.worktreePath, paths),
 				})
@@ -459,7 +487,8 @@ export function ensureWatch(
 			watcher,
 			coalescer,
 			rootPath: ws.worktreePath,
-			rootIno,
+			realRoot,
+			rootIdentity,
 			nudgeTimer: null,
 			ready,
 			resolveReady,
@@ -497,7 +526,7 @@ export function ensureWatch(
 		}
 		return ready;
 	} catch (error) {
-		failWatch(workspaceId, ws.worktreePath, rootIno, error);
+		failWatch(workspaceId, ws.worktreePath, rootIdentity, error);
 		coalescer.dispose();
 		log.warn(`could not watch worktree for workspace ${workspaceId}`);
 		return startupFallback;

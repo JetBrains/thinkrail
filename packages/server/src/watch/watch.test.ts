@@ -6,6 +6,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -617,27 +618,17 @@ test.if(process.platform === "linux")(
 	},
 );
 
+function seedNestedWorkspace(): string {
+	const inner = join(worktree, "p", "in");
+	mkdirSync(inner, { recursive: true });
+	seedWorkspaces({ ws1: worktree, ws2: inner });
+	return inner;
+}
+
 test.if(process.platform === "linux")(
 	"on Linux a nested workspace's start makes the outer one refetch without a skill change",
 	async () => {
-		const inner = join(worktree, "p", "in");
-		mkdirSync(inner, { recursive: true });
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify(
-				[
-					{ id: "ws1", path: worktree },
-					{ id: "ws2", path: inner },
-				].map(({ id, path }) => ({
-					id,
-					projectId: "p1",
-					name: id,
-					branch: id,
-					worktreePath: path,
-					baseBranch: "main",
-				})),
-			),
-		);
+		const inner = seedNestedWorkspace();
 		await ensureWatch("ws1");
 		payloads.length = 0;
 		writeFileSync(join(inner, "before.ts"), "x\n");
@@ -651,24 +642,8 @@ test.if(process.platform === "linux")(
 test.if(process.platform === "linux")(
 	"on Linux an outer workspace's start leaves a nested one undisturbed and still hearing skill edits",
 	async () => {
-		const inner = join(worktree, "p", "in");
+		const inner = seedNestedWorkspace();
 		mkdirSync(join(inner, ".claude", "skills", "s"), { recursive: true });
-		writeFileSync(
-			join(dataDir, "workspaces.json"),
-			JSON.stringify(
-				[
-					{ id: "ws1", path: worktree },
-					{ id: "ws2", path: inner },
-				].map(({ id, path }) => ({
-					id,
-					projectId: "p1",
-					name: id,
-					branch: id,
-					worktreePath: path,
-					baseBranch: "main",
-				})),
-			),
-		);
 		await ensureWatch("ws2");
 		payloads.length = 0;
 		await ensureWatch("ws1");
@@ -677,6 +652,111 @@ test.if(process.platform === "linux")(
 		await waitFor(() =>
 			payloads.some((p) => p.workspaceId === "ws2" && !p.truncated && p.skillChange === "detected"),
 		);
+	},
+);
+
+const heardBy = (workspaceId: string, path: string) =>
+	payloads.some((p) => p.workspaceId === workspaceId && p.paths.includes(path));
+const nudged = (workspaceId: string) =>
+	payloads.some((p) => p.workspaceId === workspaceId && p.truncated);
+
+test
+	.if(process.platform === "linux")
+	.each(["parent moved away", "parent deleted", "root moved away", "root deleted"] as const)(
+	"on Linux a nested workspace follows its replaced root: %s",
+	async (change) => {
+		const inner = seedNestedWorkspace();
+		mkdirSync(join(inner, "src"));
+		await ensureWatch("ws1");
+		await ensureWatch("ws2");
+		const replaced = change.startsWith("parent") ? join(worktree, "p") : inner;
+		const away = join(worktree, "away");
+		if (change.endsWith("deleted")) rmSync(replaced, { recursive: true });
+		else renameSync(replaced, away);
+		await sleep(300);
+		payloads.length = 0;
+		mkdirSync(join(inner, "src"), { recursive: true });
+		await waitFor(() => nudged("ws2"));
+		payloads.length = 0;
+		writeFileSync(join(inner, "a.ts"), "x\n");
+		writeFileSync(join(inner, "src", "b.ts"), "x\n");
+		await waitFor(() => ["a.ts", "src/b.ts"].every((path) => heardBy("ws2", path)));
+		await waitFor(() => heardBy("ws1", "p/in/a.ts"));
+		if (change.endsWith("deleted")) return;
+		const stale = change === "parent moved away" ? join(away, "in") : away;
+		writeFileSync(join(stale, "stale.ts"), "x\n");
+		await waitFor(() => payloads.some((p) => p.paths.some((path) => path.endsWith("stale.ts"))));
+		await sleep(400);
+		expect(heardBy("ws2", "stale.ts")).toBe(false);
+	},
+);
+
+test.if(process.platform === "linux")(
+	"on Linux folder changes around a nested workspace leave it undisturbed",
+	async () => {
+		seedNestedWorkspace();
+		await ensureWatch("ws1");
+		await ensureWatch("ws2");
+		payloads.length = 0;
+		mkdirSync(join(worktree, "p", "sibling", "deep"), { recursive: true });
+		renameSync(join(worktree, "p", "sibling"), join(worktree, "p", "renamed"));
+		await waitFor(() => heardBy("ws1", "p/renamed/deep"));
+		await sleep(1200);
+		expect(payloads.filter((p) => p.workspaceId === "ws2")).toEqual([]);
+		expect(await ensureWatch("ws2")).toEqual({ startupNudge: false });
+	},
+);
+
+test.if(process.platform === "linux")(
+	"on Linux a prewarmed nested workspace stays evictable after its root is replaced",
+	async () => {
+		const inner = seedNestedWorkspace();
+		const fillers = seedRoots(Array.from({ length: 8 }, (_, i) => `f${i + 1}`));
+		seedWorkspaces({ ws1: worktree, ws2: inner, ...fillers });
+		await ensureWatch("ws1");
+		await ensureWatch("ws2", { prewarm: true });
+		payloads.length = 0;
+		rmSync(inner, { recursive: true });
+		await sleep(300);
+		mkdirSync(inner);
+		await waitFor(() => nudged("ws2"));
+		for (const id of Object.keys(fillers)) void ensureWatch(id, { prewarm: true });
+		expect(await ensureWatch("ws2")).toEqual({ startupNudge: true });
+	},
+);
+
+test.if(process.platform === "linux")(
+	"on Linux a root recreated on the same inode is re-watched on the next read",
+	async () => {
+		await ensureWatch("ws1");
+		const { ino } = statSync(worktree);
+		rmSync(worktree, { recursive: true });
+		await sleep(300);
+		let candidate = worktree;
+		for (let index = 0; index < 500; index++) {
+			candidate = join(dataDir, `candidate-${index}`);
+			mkdirSync(candidate);
+			if (statSync(candidate).ino === ino) break;
+		}
+		renameSync(candidate, worktree);
+		expect(await ensureWatch("ws1")).toEqual({ startupNudge: true });
+		payloads.length = 0;
+		writeFileSync(join(worktree, "reborn.ts"), "x\n");
+		await waitFor(() => heardBy("ws1", "reborn.ts"));
+	},
+);
+
+test.if(process.platform === "linux")(
+	"on Linux a root replaced at once is re-watched without a read or an outer workspace",
+	async () => {
+		await ensureWatch("ws1");
+		payloads.length = 0;
+		rmSync(worktree, { recursive: true });
+		mkdirSync(worktree);
+		await waitFor(() => nudged("ws1"));
+		payloads.length = 0;
+		writeFileSync(join(worktree, "reborn.ts"), "x\n");
+		await waitFor(() => heardBy("ws1", "reborn.ts"));
 	},
 );
 
@@ -761,26 +841,25 @@ test("a deleted-and-recreated worktree root (same path, new inode) is re-watched
 	);
 });
 
-function seedWorkspaces(ids: string[]): Map<string, string> {
-	const roots = new Map<string, string>();
-	for (const id of ids) {
-		const root = join(dataDir, `worktree-${id}`);
-		mkdirSync(root, { recursive: true });
-		roots.set(id, root);
-	}
+function seedWorkspaces(roots: Record<string, string>): void {
 	writeFileSync(
 		join(dataDir, "workspaces.json"),
 		JSON.stringify(
-			ids.map((id) => ({
+			Object.entries(roots).map(([id, worktreePath]) => ({
 				id,
 				projectId: "p1",
 				name: id,
 				branch: id,
-				worktreePath: roots.get(id),
+				worktreePath,
 				baseBranch: "main",
 			})),
 		),
 	);
+}
+
+function seedRoots(ids: string[]): Record<string, string> {
+	const roots = Object.fromEntries(ids.map((id) => [id, join(dataDir, `worktree-${id}`)]));
+	for (const root of Object.values(roots)) mkdirSync(root, { recursive: true });
 	return roots;
 }
 
@@ -789,7 +868,7 @@ const isSettled = (promise: Promise<unknown>): Promise<boolean> =>
 
 test("prewarm-only watchers are globally capped: the oldest is evicted, real watchers never are", async () => {
 	const prewarmIds = Array.from({ length: 9 }, (_, i) => `p${i + 1}`);
-	seedWorkspaces(["real1", ...prewarmIds]);
+	seedWorkspaces(seedRoots(["real1", ...prewarmIds]));
 	const realReady = ensureWatch("real1");
 	const readies = new Map(
 		prewarmIds.slice(0, 8).map((id) => [id, ensureWatch(id, { prewarm: true })]),
@@ -807,7 +886,7 @@ test("prewarm-only watchers are globally capped: the oldest is evicted, real wat
 
 test("a real read promotes a prewarmed watcher out of prewarm eviction", async () => {
 	const prewarmIds = Array.from({ length: 10 }, (_, i) => `p${i + 1}`);
-	seedWorkspaces(prewarmIds);
+	seedWorkspaces(seedRoots(prewarmIds));
 	const promoted = ensureWatch("p1", { prewarm: true });
 	expect(ensureWatch("p1")).toBe(promoted);
 	const readies = new Map(
@@ -823,7 +902,7 @@ test("a real read promotes a prewarmed watcher out of prewarm eviction", async (
 
 test("re-prewarming an alive prewarm-only watcher refreshes its eviction recency", async () => {
 	const prewarmIds = Array.from({ length: 9 }, (_, i) => `p${i + 1}`);
-	seedWorkspaces(prewarmIds);
+	seedWorkspaces(seedRoots(prewarmIds));
 	const first = ensureWatch("p1", { prewarm: true });
 	const readies = new Map(
 		prewarmIds.slice(1, 8).map((id) => [id, ensureWatch(id, { prewarm: true })]),

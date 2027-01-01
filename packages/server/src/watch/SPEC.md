@@ -60,7 +60,7 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   bounded pool instead of accumulating watchers for one host lifetime. Any **real** call promotes the
   entry out of the tier for good — a watcher activated by a real workspace read or skill-load preflight
   is never evicted — while a prewarm hit on a live prewarm-only entry only refreshes its eviction
-  recency, and a prewarm can never demote a real watcher (including across an inode-change
+  recency, and a prewarm can never demote a real watcher (including across a replaced-root
   re-creation). Correctness under eviction rides the existing recovery paths: the next real call
   re-creates the watcher and its fresh conservative startup nudge covers the blind window.
 - **On macOS a fresh watcher may report writes made just before it started.** FSEvents coalesces over a
@@ -95,12 +95,24 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   as its own workspace) each open their own watcher on a shared folder. Through Bun 1.4 a second `fs.watch`
   joined an open one by path, so a folder deleted or moved away and made again got a dead watch, and every
   open had to close and re-open the other trees' watchers on that path. Bun 1.5.0 joins only on the same
-  inode ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)), so that machinery is gone; the
-  Linux-only overlap tests in `tree.test.ts` guard it. Cost for 22.8k folders: about 50 MB RSS against
-  2-4 MB for one recursive watch and a 0.3-0.5 s walk in slices under 50 ms. Known limit: old and new
+  inode ([oven-sh/bun#50001](https://github.com/oven-sh/bun/pull/50001)), which fixes **new** watches only, so
+  that machinery is gone; the Linux-only overlap tests in `tree.test.ts` guard it. It had also re-bound a
+  nested tree whose root was replaced, which the replaced-root check below now does.
+  Cost for 22.8k folders: about 50 MB RSS against 2-4 MB for one recursive watch and a 0.3-0.5 s walk in slices under 50 ms. Known limit: old and new
   watches coexist until the queue drains (about 10 s after switching eight such trees), so near the limit
   new trees grow only as fast as old ones close, and another program of the same user can hit `ENOSPC`
   meanwhile.
+- **On Linux a replaced root restarts its watcher without waiting for a read.** An open watch stays on the
+  directory it was opened on, so after a workspace root (or a parent of it) is deleted or moved away and made
+  again, its own watcher is silent for the new directory and still reports a moved-away one. Whenever a tree
+  settles (its first walk, or a batch of folder changes), the identity of every watched root at or below it is
+  compared, and only a changed one restarts through `ensureWatch`, in its own prewarm tier; unchanged nested
+  workspaces are not disturbed. A root missing at that moment is left alone, since the enclosing tree settles
+  again when it returns. The tree's own root is included because Bun reports its deletion or move as an event
+  on itself; moving a *parent* emits nothing on the child, so only an enclosing tree sees that. Known limits,
+  healed by the next read only: a root replaced with no enclosing tree watching its parent folders (none open,
+  or they are ignored there), unless it is already back when its own event is handled; and a root whose
+  watcher a read stopped while it was missing.
 - **Repo-metadata nudge (second seam):** a git-metadata write is *metadata, not content*, so it never
   becomes an `fsChanged` path (the `.git` blackout stands — plumbing storms must not turn into frames). It
   instead arms a separately debounced (300ms), **pathless** `setRepoMetaPublisher(workspaceId)` nudge. This
@@ -168,13 +180,16 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   `agent`'s pure project-skill path classifier and `git`'s ignore check at wiring time (the publisher-tee
   pattern). A missing classifier degrades concrete events to `skillChange: "unknown"`, never false-clean.
 - **Self-healing per read (out-of-band worktree churn is normal — e2e resets, `rm -rf` in a terminal):**
-  every `ensureWatch` re-stats the root and **re-creates the watcher when its path or inode changed** (a
-  deleted+recreated path leaves the old stream silently following a dead inode), **reaps zombie
-  watchers** whose workspace record no longer exists (a resurrected path-based stream would keep
+  every `ensureWatch` re-stats the root and **re-creates the watcher when its path or identity changed** (a
+  deleted+recreated path leaves the old stream silently following a dead inode). Identity is the inode **and
+  the birth time**: ext4 and overlay give a recreated directory the freed inode again, so the inode alone
+  misses it. Where a file system has no birth time, or Linux `statx` is blocked (an old container sandbox:
+  Bun then reports ctime, which every change to the root moves), the inode alone decides.
+  It also **reaps zombie watchers** whose workspace record no longer exists (a resurrected path-based stream would keep
   publishing for a forgotten id), and **retries a failed start on the next read**, except when the
   watcher quota is exhausted. A watcher that errors mid-flight is warn-logged and dropped — panels
   fall back to read-on-demand until a later read re-creates it. **ENOSPC uses one per-workspace
-  cooldown for the same root path and inode:** 30 seconds after the first failed attempt, doubled on
+  cooldown for the same root path and identity:** 30 seconds after the first failed attempt, doubled on
   repeated failures up to five minutes. Reads during that interval return the existing conservative
   startup fallback immediately; they do not start a watcher, walk the tree or emit another failure
   warning. There is no background retry timer: the first read after the deadline retries. The error
@@ -187,7 +202,7 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
 - **Watch-started nudge (third seam):** the moment a watcher entry is created (real or prewarm), before any
   event can reach the repo-metadata nudge, `setWatchStartedPublisher(workspaceId)` fires once — the host
   uses it to take the worktree's HEAD baseline, so the first git-metadata event of a watcher is judged
-  against a known sha instead of being spent on seeding. A re-created watcher (inode change, prewarm
+  against a known sha instead of being spent on seeding. A re-created watcher (replaced root, prewarm
   re-admission) fires it again; the consumer compares with its retained baseline, so a HEAD move made
   while unwatched still records activity, while an unchanged HEAD is a no-op. It runs inside the registration's guarded
   region, and a throw there — from it or from anything after `entries.set` — tears the fresh entry down

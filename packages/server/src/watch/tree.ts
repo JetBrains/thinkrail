@@ -7,6 +7,7 @@ export type TreeWatcher = { ready: Promise<void>; close: () => void; recheck: ()
 export type TreeWatchOptions = {
 	onEvent: (relPath: string | null) => void;
 	onError: (error: unknown) => void;
+	onSettled?: () => void;
 	skipDir: (relPath: string) => boolean;
 	ignoredDirs: (relPaths: string[]) => Promise<ReadonlySet<string>>;
 };
@@ -246,6 +247,8 @@ export function watchTree(root: string, options: TreeWatchOptions): TreeWatcher 
 
 	function settle(): void {
 		flushing = false;
+		if (closed) return;
+		options.onSettled?.();
 		if (changed.size > 0 || recheckQueued) schedule();
 	}
 
