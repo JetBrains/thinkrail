@@ -1,0 +1,31 @@
+{
+	"name": "@thinkrail/ext-claude-mem",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		"./server": "./server/index.ts",
+		"./web": "./web/index.ts",
+		"./package.json": "./package.json"
+	},
+	"scripts": {
+		"test": "bun test",
+		"typecheck": "tsc --noEmit"
+	},
+	"dependencies": {
+		"react": "catalog:",
+		"typebox": "catalog:"
+	},
+	"devDependencies": {
+		"@earendil-works/pi-coding-agent": "catalog:",
+		"@thinkrail/extension-sdk": "workspace:*",
+		"@types/bun": "catalog:",
+		"@types/react": "catalog:",
+		"typescript": "catalog:"
+	},
+	"pi": {
+		"skills": [
+			"./skills"
+		]
+	}
+}

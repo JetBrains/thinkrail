@@ -1,4 +1,5 @@
 import askUserQuestion from "@thinkrail/ext-ask-user-question/web";
+import claudeMem from "@thinkrail/ext-claude-mem/web";
 import hintMode from "@thinkrail/ext-hint-mode/web";
 import nextSteps from "@thinkrail/ext-next-steps/web";
 import outputs from "@thinkrail/ext-outputs/web";
@@ -15,4 +16,5 @@ export const webExtensions: readonly RegisteredExtension[] = [
 	outputs,
 	sessionInsights,
 	webAccess,
+	claudeMem,
 ];

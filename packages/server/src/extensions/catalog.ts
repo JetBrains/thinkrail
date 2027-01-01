@@ -3,6 +3,7 @@ import type { ExtensionCatalogEntry, ExtensionSettingDescriptor } from "@thinkra
 import type { ServerExtension } from "@thinkrail/extension-api/server";
 import {
 	dropAnswer,
+	type ExtensionSettingValue,
 	extensionSessionServices,
 	type HostSessionServices,
 	isFactoryList,
@@ -52,10 +53,13 @@ const inertSession: HostSessionServices = {
 
 type ExtensionDescription = Omit<ExtensionCatalogEntry, "enabled">;
 
-function inertSessionFactories(extension: ServerExtension): ExtensionFactory[] {
+function inertSessionFactories(
+	extension: ServerExtension,
+	settingValue?: ExtensionSettingValue,
+): ExtensionFactory[] {
 	try {
 		const factories = extension.sessionExtensions?.(
-			extensionSessionServices(extension, inertSession),
+			extensionSessionServices(extension, inertSession, settingValue),
 		);
 		if (isFactoryList(factories)) return factories;
 		dropAnswer(factories);
@@ -73,7 +77,17 @@ function publishes(extension: ServerExtension, protectedTools?: ReadonlySet<stri
 
 async function describe(extension: ServerExtension): Promise<ExtensionDescription> {
 	const factories = [...extension.extensions, ...inertSessionFactories(extension)];
-	const tools = (await Promise.all(factories.map(recordToolNames))).flat();
+	let tools = (await Promise.all(factories.map(recordToolNames))).flat();
+	if (
+		tools.length === 0 &&
+		extension.settings?.enabled?.default === false &&
+		extension.sessionExtensions
+	) {
+		const enabledFactories = inertSessionFactories(extension, (_ext, key) =>
+			key === "enabled" ? true : undefined,
+		);
+		tools = (await Promise.all(enabledFactories.map(recordToolNames))).flat();
+	}
 	const settings = Object.entries(extension.settings ?? {}).map(
 		([key, setting]): ExtensionSettingDescriptor => ({
 			key,

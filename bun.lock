@@ -68,6 +68,7 @@
         "@remixicon/react": "catalog:",
         "@thinkrail/contracts": "workspace:*",
         "@thinkrail/ext-ask-user-question": "workspace:*",
+        "@thinkrail/ext-claude-mem": "workspace:*",
         "@thinkrail/ext-hint-mode": "workspace:*",
         "@thinkrail/ext-next-steps": "workspace:*",
         "@thinkrail/ext-outputs": "workspace:*",
@@ -406,6 +407,7 @@
         "@stroncium/procfs": "1.2.1",
         "@thinkrail/contracts": "workspace:*",
         "@thinkrail/ext-ask-user-question": "workspace:*",
+        "@thinkrail/ext-claude-mem": "workspace:*",
         "@thinkrail/ext-next-steps": "workspace:*",
         "@thinkrail/ext-outputs": "workspace:*",
         "@thinkrail/ext-session-insights": "workspace:*",
@@ -579,6 +581,21 @@
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "react-dom": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "thinkrail-extensions/claude-mem": {
+      "name": "@thinkrail/ext-claude-mem",
+      "version": "0.0.0",
+      "dependencies": {
+        "react": "catalog:",
+        "typebox": "catalog:",
+      },
+      "devDependencies": {
+        "@earendil-works/pi-coding-agent": "catalog:",
+        "@thinkrail/extension-sdk": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -1412,6 +1429,8 @@
     "@thinkrail/example-extension-palette": ["@thinkrail/example-extension-palette@workspace:extension-examples/palette"],
 
     "@thinkrail/ext-ask-user-question": ["@thinkrail/ext-ask-user-question@workspace:thinkrail-extensions/ask-user-question"],
+
+    "@thinkrail/ext-claude-mem": ["@thinkrail/ext-claude-mem@workspace:thinkrail-extensions/claude-mem"],
 
     "@thinkrail/ext-hint-mode": ["@thinkrail/ext-hint-mode@workspace:thinkrail-extensions/hint-mode"],
 
