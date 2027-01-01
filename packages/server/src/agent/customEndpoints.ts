@@ -150,6 +150,8 @@ export function parseModelList(payload: unknown): CustomEndpointModel[] | null {
 		if (output.length > 0 && !output.includes("text")) continue;
 		const meta = isObject(entry.meta) ? entry.meta : {};
 		const input = strings(architecture.input_modalities);
+		const rapidMlx = entry.owned_by === "rapid-mlx" ? strings(entry.capabilities) : [];
+		if (rapidMlx.length > 0 && !rapidMlx.includes("text")) continue;
 		seen.add(entry.id);
 		models.push({
 			id: entry.id,
@@ -160,8 +162,13 @@ export function parseModelList(payload: unknown): CustomEndpointModel[] | null {
 				positiveInt(meta.n_ctx),
 			maxTokens: positiveInt(entry.max_output_tokens),
 			reasoning: null,
-			vision: input.length > 0 ? input.includes("image") : null,
-			tools: null,
+			vision:
+				input.length > 0
+					? input.includes("image")
+					: rapidMlx.length > 0
+						? rapidMlx.includes("vision")
+						: null,
+			tools: rapidMlx.length > 0 ? rapidMlx.includes("tools") : null,
 			chatTemplateThinking: null,
 		});
 	}
