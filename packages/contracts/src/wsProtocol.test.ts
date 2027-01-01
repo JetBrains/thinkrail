@@ -52,6 +52,7 @@ import {
 	FS_MUTATIONS_PROTOCOL_VERSION,
 	FS_OPEN_EXTERNALLY_PROTOCOL_VERSION,
 	FS_REVEAL_PROTOCOL_VERSION,
+	FUZZY_HISTORY_PROTOCOL_VERSION,
 	GITHUB_STAR_PROTOCOL_VERSION,
 	HOST_ENVIRONMENT_PROTOCOL_VERSION,
 	HOST_UPDATE_RUN_PROTOCOL_VERSION,
@@ -132,6 +133,7 @@ import {
 	type WsErrorCode,
 	type WsErrorDetailFor,
 	type WsErrorReasons,
+	type WsParams,
 	type WsResponse,
 } from "./wsProtocol";
 
@@ -1008,4 +1010,15 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("fuzzy history search is pinned to v150", () => {
+	expect(PROTOCOL_VERSION).toBe(150);
+	expect(FUZZY_HISTORY_PROTOCOL_VERSION).toBe(150);
+	const params: WsParams<"history.search"> = {
+		query: "gtcm",
+		scope: { kind: "all" },
+		sort: "recency",
+	};
+	expect(params.sort).toBe("recency");
 });

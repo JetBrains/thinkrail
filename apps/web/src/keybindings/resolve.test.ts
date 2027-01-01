@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { platformFamily } from "../lib";
 import {
 	actsIn,
 	type ExtensionCommandSet,
@@ -13,6 +14,7 @@ import {
 	resolveKeybindings,
 	SHORTCUT_CATALOG,
 } from ".";
+import { chordSignature, heldSignatures } from "./chord";
 
 const MAC = "MacIntel";
 const LINUX = "Linux x86_64";
@@ -437,12 +439,11 @@ describe("local commands", () => {
 		for (const platform of PLATFORMS) {
 			const resolved = resolveKeybindings({ platform, extensions: [card()] });
 			expect([platform, resolved.conflicts]).toEqual([platform, []]);
-			const globals = new Set(
-				resolved.active.map(({ chord }) => (chord.typed ? "" : formatChord(chord))),
-			);
+			const apple = platformFamily(platform) === "apple";
+			const globals = new Set(resolved.active.flatMap(({ chord }) => heldSignatures(chord, apple)));
 			for (const [scope, active] of resolved.local) {
 				for (const { id, chord } of active) {
-					expect([platform, scope, id, globals.has(formatChord(chord))]).toEqual([
+					expect([platform, scope, id, globals.has(chordSignature(chord, apple))]).toEqual([
 						platform,
 						scope,
 						id,

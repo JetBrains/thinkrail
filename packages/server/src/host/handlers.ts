@@ -1911,6 +1911,7 @@ const handlers: WsHandlers = {
 			filter,
 			labels,
 			limit: clampLimit(p.limit),
+			...(p.sort === "recency" ? { sort: "recency" } : {}),
 		});
 	},
 

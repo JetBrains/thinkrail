@@ -1,6 +1,7 @@
 import type {
 	HistoryScope,
 	HistorySearchResult,
+	HistorySort,
 	MessageHit,
 	PromptHit,
 } from "@thinkrail/contracts";
@@ -18,6 +19,7 @@ export interface HistorySearchState {
 	stage: HistoryStage;
 	query: string;
 	scope: HistoryScope;
+	sort: HistorySort;
 	result: HistorySearchResult | null;
 	selected: number;
 	error: boolean;
@@ -94,6 +96,7 @@ export function useHistorySearch(
 	setQuery: (q: string) => void;
 	cycleScope: () => void;
 	setScope: (kind: ScopeKind) => void;
+	toggleSort: () => void;
 	toggleStage: () => void;
 	moveSelection: (delta: number) => void;
 	openMessage: (target: ChatLocationRequest) => void;
@@ -102,6 +105,7 @@ export function useHistorySearch(
 	const [stage, setStage] = useState<HistoryStage>("compact");
 	const [query, setQueryState] = useState("");
 	const [scopeKind, setScopeKind] = useState<ScopeKind>("workspace");
+	const [sort, setSort] = useState<HistorySort>("relevance");
 	const [result, setResult] = useState<HistorySearchResult | null>(null);
 	const [selected, setSelected] = useState(0);
 	const [error, setError] = useState(false);
@@ -117,7 +121,7 @@ export function useHistorySearch(
 		if (!open) return;
 		const timer = setTimeout(() => {
 			getTransport()
-				.request("history.search", { query, scope, limit: 50 })
+				.request("history.search", { query, scope, sort, limit: 50 })
 				.then((res) => {
 					if (tokenRef.current !== token) return;
 					setResult(res);
@@ -129,7 +133,7 @@ export function useHistorySearch(
 				});
 		}, 100);
 		return () => clearTimeout(timer);
-	}, [open, query, scope]);
+	}, [open, query, scope, sort]);
 
 	const retryTokenRef = useRef(0);
 	useEffect(() => {
@@ -137,7 +141,7 @@ export function useHistorySearch(
 		if (!open || !result?.indexing) return;
 		const timer = setTimeout(() => {
 			getTransport()
-				.request("history.search", { query, scope, limit: 50 })
+				.request("history.search", { query, scope, sort, limit: 50 })
 				.then((res) => {
 					if (retryTokenRef.current !== token) return;
 					setResult(res);
@@ -149,7 +153,7 @@ export function useHistorySearch(
 				});
 		}, 300);
 		return () => clearTimeout(timer);
-	}, [open, result, query, scope]);
+	}, [open, result, query, scope, sort]);
 
 	useEffect(() => {
 		setSelected((s) => {
@@ -162,6 +166,7 @@ export function useHistorySearch(
 		setOpen(true);
 		setStage("compact");
 		setScopeKind("workspace");
+		setSort("relevance");
 		setQueryState(seedQuery);
 		setSelected(0);
 		setResult(null);
@@ -196,6 +201,11 @@ export function useHistorySearch(
 		},
 		[resetForParamsChange],
 	);
+
+	const toggleSort = useCallback(() => {
+		setSort((s) => (s === "relevance" ? "recency" : "relevance"));
+		resetForParamsChange();
+	}, [resetForParamsChange]);
 
 	const toggleStage = useCallback(() => {
 		setStage((s) => (s === "compact" ? "zoomed" : "compact"));
@@ -235,8 +245,8 @@ export function useHistorySearch(
 	);
 
 	const state = useMemo<HistorySearchState>(
-		() => ({ open, stage, query, scope, result, selected, error }),
-		[open, stage, query, scope, result, selected, error],
+		() => ({ open, stage, query, scope, sort, result, selected, error }),
+		[open, stage, query, scope, sort, result, selected, error],
 	);
 
 	return {
@@ -246,6 +256,7 @@ export function useHistorySearch(
 		setQuery,
 		cycleScope,
 		setScope,
+		toggleSort,
 		toggleStage,
 		moveSelection,
 		openMessage,
