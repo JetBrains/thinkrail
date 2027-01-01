@@ -34,9 +34,10 @@ afterEach(() => {
 });
 
 test("readDir reports worktree-relative paths with forward slashes on every platform", () => {
-	expect(readDir("w1", ".").map((node) => node.path)).toEqual(["src"]);
-	expect(readDir("w1", "src").map((node) => node.path)).toEqual(["src/auth"]);
-	expect(readDir("w1", "src/auth").map((node) => node.path)).toEqual(["src/auth/login.ts"]);
+	const workspace = { worktreePath: root };
+	expect(readDir(workspace, ".").map((node) => node.path)).toEqual(["src"]);
+	expect(readDir(workspace, "src").map((node) => node.path)).toEqual(["src/auth"]);
+	expect(readDir(workspace, "src/auth").map((node) => node.path)).toEqual(["src/auth/login.ts"]);
 });
 
 test("workspaceRelativePath names a contained path worktree-relative with / separators", () => {
@@ -65,7 +66,8 @@ symlinkTest("readDir classifies symlinks by target and refuses escaping ones", (
 	symlinkSync(join(root, "real", "a.ts"), join(root, "filelink"));
 	symlinkSync(join(root, "missing"), join(root, "dangling"));
 	symlinkSync(join(dataDir, "outside"), join(root, "escape"));
-	const kinds = Object.fromEntries(readDir("w1", ".").map((n) => [n.name, n.kind]));
+	const workspace = { worktreePath: root };
+	const kinds = Object.fromEntries(readDir(workspace, ".").map((n) => [n.name, n.kind]));
 	expect(kinds).toMatchObject({
 		real: "dir",
 		dirlink: "dir",
@@ -73,8 +75,8 @@ symlinkTest("readDir classifies symlinks by target and refuses escaping ones", (
 		dangling: "file",
 		escape: "file",
 	});
-	expect(readDir("w1", "dirlink").map((n) => n.path)).toEqual(["dirlink/a.ts"]);
-	expect(() => readDir("w1", "escape")).toThrow("escapes");
+	expect(readDir(workspace, "dirlink").map((n) => n.path)).toEqual(["dirlink/a.ts"]);
+	expect(() => readDir(workspace, "escape")).toThrow("escapes");
 });
 
 test("readableFileSize answers a regular file's size and missing for what readFile would not serve", () => {
@@ -267,7 +269,7 @@ symlinkTest("a .git symlink is refused by name, wherever it points", async () =>
 	writeFileSync(join(root, ".repo", "x.git", "config"), "[core]\n");
 	symlinkSync(join(root, ".repo", "x.git"), join(root, ".git"));
 	await refused(() => readFile("w1", ".git/config"));
-	await refused(() => readDir("w1", ".git"));
+	await refused(() => readDir({ worktreePath: root }, ".git"));
 });
 
 symlinkTest(

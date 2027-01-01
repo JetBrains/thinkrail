@@ -394,20 +394,47 @@ additions remain visible; the host never rewrites the user's repository or globa
   `null`. Returning the canonical sha lets the adopted-commit review resolver reject an abbreviated /
   non-canonical id, and the shared cap guarantees it never accepts a commit past the newest
   `COMMIT_LIST_MAX` — for which no adopted item is ever emitted. Kept in lock-step with `listCommits`.
-  **`ignoredPaths(worktreePath, paths)`** → the subset git ignores (tracked files never count, and a path
-  inside an ignored folder does). Every path is passed as `./<path>`, so `:!x` is never read as pathspec
-  magic, which would fail the run (`check-ignore` refuses `--literal-pathspecs`). One `--no-index` run
-  reads every path from `--stdin -z`; only its matches get the index check, which takes them as arguments
-  (one index pass per run, about 3× faster than `--stdin`, which rescans the index per path) in batches
-  of at most 512 paths and 24,000 characters, four at a time, each with its own 10 s deadline. That
-  check's output C-quotes a name with a `"`, `\` or control character (`-z` needs `--stdin`), so each
-  line is unquoted before use. A sparse checkout skips the `--no-index` run, which doesn't read a
-  `.gitignore` that exists only in the index (skip-worktree); its mark is `info/sparse-checkout` in the
-  worktree's git dir, which `git sparse-checkout disable` leaves behind, costing only speed. The host uses
-  it to mark `fs.readDir` nodes `gitignored`, so the Files tree can dim them. It never throws: a non-repository, a failure or a
-  timeout adds only what git printed before it stopped, so a path git refuses (inside a submodule, beyond
-  a symlink) drops its whole index batch. Known limit: the index check still reads glob characters, so
-  `a*` is not reported while a tracked `ab` exists.
+  **`ignoredPaths(worktreePath, paths)`** returns the subset Git ignores, including paths inside
+  ignored folders and excluding tracked files. Files uses the result to dim `gitignored` nodes.
+  Paths start with `./` to neutralize leading pathspec magic such as `:!x`. Git refuses
+  `--literal-pathspecs` here and still reads glob characters, so a tracked `ab` can mask `a*`.
+  Unquote Git's C-quoted output for names with quotes, backslashes or control characters.
+  - **Index safety.** A `--no-index --stdin -z` rule pass can miss an index-only `.gitignore`.
+    New repositories without an index and ordinary v2 indexes can use it directly. Extended flags
+    require v3 or later. A complete small v2 index without a `link` extension cannot be split.
+    Before filtering a wide v4 listing, ask Git once for the status of all
+    tracked `.gitignore` files from the repository root, including ancestors of a nested workspace.
+    Match the root and nested names separately to avoid a recursive glob across the index.
+    With overridden Git glob settings, use an explicit recursive glob to preserve the same scope.
+    Use the filter only if that check succeeds and every entry is ordinary (no skip-worktree).
+    Sparse, split (including v2 deltas), redirected and uncertain indexes use indexed checks.
+    Look for the enclosing Git directory in nested workspaces. With no known root, one indexed
+    stdin pass lets Git discover a parent or reject a plain directory. No index state is cached.
+  - **Scheduling.** `prepareSiblingIgnores` returns a lookup for each sibling listing. A small
+    group normally uses one indexed command. For indexes of at least 1 MiB, prefer a safe rule
+    pass unless a name or simple glob in the first 4 KiB of the root ignore file suggests a match.
+    When only some sibling directories look likely to match, start the indexed check first.
+    Only if no other sibling group is preparing and no ignore check is active, run one
+    parallel rule pass on the other listings.
+    Release them early only when Git returns an explicit non-match record for every path.
+    A match, incomplete output or failure uses the original indexed result. No probe is queued
+    or retried.
+    For tiny groups, a gitlink mode and matching directory name in the index prefix can schedule
+    a separate check. For wide v4 listings, go straight to indexed checks when the root hint
+    matches every path and the batches fit in one parallel wave. Balance standalone batches
+    within the argument limits. A single likely match never selects this route for its siblings.
+    These hints only affect scheduling. Git decides every path's status.
+  - **Limits.** After a successful filter, clean listings return immediately. Pack candidates by
+    whole directory so a multi-command directory can finish independently. Indexed checks pass
+    arguments in batches of 1,024 paths or 24,000 characters to avoid rescanning the index per
+    stdin path. Up to four commands run per group. All checks including retries and the Linux
+    watcher share eight FIFO slots per host process. Each command's 10 s timeout starts on dispatch.
+  - **Recovery.** A failed filter cannot rule out any listing, even with partial output. A clear
+    repository discovery failure without output ends the group. Otherwise a diagnostic can isolate
+    one directory while the rest share at most one retry. Each unresolved listing gets its own
+    best-effort check. For standalone checks, including Linux watcher walks, retry only the
+    affected batch once without the path Git explicitly refused. Keep matches from successful
+    batches and partial output. Timeouts and launch failures never trigger this retry.
 - **Public surface (barrel):** `git`, `gitAsync`, `gitAsyncBytes`, `gitAsyncStream`, `gitRunHook`, `nonInteractiveGitEnv`, `SLOW_GIT_TIMEOUT_MS`, `INDEX_WRITE_TIMEOUT_MS`, `throwOnTimeout`,
   `setSyncGitTimeoutForTests`,
   `remoteRefOid`, `remoteRefOidAsync`, `remoteTrackingRef`, `gitStatus`,
@@ -420,7 +447,7 @@ additions remain visible; the host never rewrites the user's repository or globa
   `resolveDiffRange`, `changedFileArgs`, `diffBaseRef`, `resolveCommitOid`, `DiffRange`, `isSafeRef`,
   `assertSafeRef`, `listBranches`, `resolveDefaultBranch`, `tryCurrentBranch`, `currentBranch`,
   `canonicalPath`, `resolveListedCommit`, `prefetchBranch`, `countPushDivergence`, `listRemotes`, `remoteNameOf`,
-  `snapshotWorktree`, `ignoredPaths`.
+  `snapshotWorktree`, `ignoredPaths`, `prepareSiblingIgnores`.
 - **Allowed deps:** `persistence` (workspace + project lookup), `log`; `fs` (`resourceMeta`/`decodeText` —
   the one content classification, so a diff side's metadata cannot disagree with `fs.readFile`'s);
   `contracts` (`Git*`/`BranchList`/`ResourceMeta` types, and `SLOW_GIT_TIMEOUT_MS`, defined there so a client can

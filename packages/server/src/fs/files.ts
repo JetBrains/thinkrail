@@ -13,7 +13,7 @@ import {
 	statSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { FileNode, ResourceMeta } from "@thinkrail/contracts";
+import type { FileNode, ResourceMeta, Workspace } from "@thinkrail/contracts";
 import { CodedError } from "@thinkrail/shared/codedError";
 import { loadWorkspaces } from "../persistence";
 import { decodeText, resourceMeta } from "./content";
@@ -166,8 +166,9 @@ export function worktreeEntryKind(root: string, path: string): FileNode["kind"] 
 	}
 }
 
-export function readDir(workspaceId: string, path: string): FileNode[] {
-	const { root, abs } = resolveInWorktree(workspaceId, path, true);
+export function readDir(workspace: Pick<Workspace, "worktreePath">, path: string): FileNode[] {
+	const root = workspace.worktreePath;
+	const { abs } = resolveUnderRoot(root, path, true);
 
 	return readdirSync(abs, { withFileTypes: true })
 		.filter((entry) => entry.name !== ".git")

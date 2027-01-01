@@ -37,6 +37,7 @@ import type {
 	WorkspaceFsChangedPayload,
 	WorkspacePathMatch,
 	WorkspaceWatchReadyResult,
+	WsResult,
 } from "@thinkrail/contracts";
 import {
 	BRANCH_STATUS_PROTOCOL_VERSION,
@@ -75,7 +76,7 @@ import { getConfig, resetConfigCache, setSettingsPublisher, updateConfig } from 
 import { listTerminals, resetTerminalState } from "../terminal";
 import { todoReviewRecord } from "../todos";
 import { setTrashImplementationForTests } from "../trash";
-import { setWatchPublisher, stopAllWatches } from "../watch";
+import { setWatchPublisher, setWatchStartedPublisher, stopAllWatches } from "../watch";
 import {
 	awaitWorkspaceCreation,
 	getWorkspace,
@@ -290,6 +291,81 @@ test.skipIf(process.platform === "win32")(
 		}
 	},
 );
+
+test("fs.readDir shares Git checks across child listings and refreshes after a rule change", async () => {
+	writeFileSync(
+		join(dataDir, "workspaces.json"),
+		JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath: repo, createdAt: 1 }]),
+	);
+	for (const name of ["a", "b", "empty"]) mkdirSync(join(repo, name));
+	for (const name of ["a", "b"]) writeFileSync(join(repo, name, "same.log"), "");
+	git(repo, "add", "b/same.log");
+	writeFileSync(join(repo, ".gitignore"), "*.log\n");
+	const list = (path: string) =>
+		handleRequest("fs.readDir", { workspaceId: "w1", path }, CTX) as Promise<
+			WsResult<"fs.readDir">
+		>;
+	await handleRequest("workspace.watchReady", { workspaceId: "w1" }, CTX);
+	const spy = spyOn(Bun, "spawn");
+	onTestFinished(() => {
+		spy.mockRestore();
+	});
+	const [a, b, again, empty] = await Promise.all([list("a"), list("b"), list("a"), list("empty")]);
+	expect(a).toEqual([{ path: "a/same.log", name: "same.log", kind: "file", gitignored: true }]);
+	expect(b).toEqual([{ path: "b/same.log", name: "same.log", kind: "file" }]);
+	expect(again).toEqual(a);
+	expect(empty).toEqual([]);
+	const checks = spy.mock.calls.filter(
+		([args]) => Array.isArray(args) && args.includes("check-ignore"),
+	);
+	expect(checks).toHaveLength(1);
+	writeFileSync(join(repo, ".gitignore"), "");
+	expect((await list("a"))[0]?.gitignored).toBeUndefined();
+});
+
+test("fs.readDir shares one workspace snapshot with the watcher and refreshes it on each request", async () => {
+	const records = join(dataDir, "workspaces.json");
+	const moved = join(dataDir, "moved");
+	mkdirSync(moved);
+	const setRoot = (worktreePath: string) =>
+		writeFileSync(
+			records,
+			JSON.stringify([{ id: "w1", projectId: "p1", name: "w1", worktreePath, createdAt: 1 }]),
+		);
+	const list = () => handleRequest("fs.readDir", { workspaceId: "w1", path: "." }, CTX);
+	setRoot(repo);
+	const started: string[] = [];
+	setWatchStartedPublisher((id) => {
+		started.push(id);
+		if (started.length === 1) setRoot(moved);
+	});
+	onTestFinished(() => setWatchStartedPublisher(null));
+
+	expect(await list()).toEqual([{ path: "README.md", name: "README.md", kind: "file" }]);
+	expect(await list()).toEqual([]);
+	writeFileSync(records, "[]");
+	await expect(list()).rejects.toThrow("Unknown workspace: w1");
+	setRoot(moved);
+	expect(await list()).toEqual([]);
+	expect(started).toEqual(["w1", "w1", "w1"]);
+});
+
+test("fs.readDir keeps identical relative paths in different worktrees independent", async () => {
+	const other = join(dataDir, "other");
+	git(repo, "worktree", "add", "-b", "other", other);
+	const workspaces = [repo, other].map((worktreePath, index) => {
+		mkdirSync(join(worktreePath, "src"));
+		writeFileSync(join(worktreePath, "src", "out.tmp"), "");
+		return { id: `w${index}`, projectId: "p1", name: `w${index}`, worktreePath, createdAt: 1 };
+	});
+	writeFileSync(join(repo, ".gitignore"), "src/out.tmp\n");
+	writeFileSync(join(dataDir, "workspaces.json"), JSON.stringify(workspaces));
+	const results = await Promise.all(
+		workspaces.map(({ id }) => handleRequest("fs.readDir", { workspaceId: id, path: "src" }, CTX)),
+	);
+	const node = { path: "src/out.tmp", name: "out.tmp", kind: "file" };
+	expect(results).toEqual([[{ ...node, gitignored: true }], [node]]);
+});
 
 test("file mutation handlers invalidate watcher-ignored paths after success", async () => {
 	const directory = join(repo, "node_modules", "demo");

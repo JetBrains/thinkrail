@@ -174,7 +174,6 @@ import {
 	countPushTargetDivergence,
 	gitDiffFile,
 	gitStatus,
-	ignoredPaths,
 	listBranches,
 	listCommits,
 	originUrls,
@@ -323,6 +322,7 @@ import {
 	seesChats,
 } from "./chats";
 import { continuationStatus, startContinuation } from "./continuations";
+import { markIgnoredNodes } from "./directoryIgnores";
 import { extensionHostServices } from "./extensionHost";
 import {
 	extensionsBrowse,
@@ -1178,17 +1178,13 @@ const handlers: WsHandlers = {
 	"dialog.selectDirectory": () =>
 		observeSetupAction("directory_pick", selectDirectory, directoryPickOutcome),
 	"fs.readDir": async (p) => {
-		void ensureWatch(p.workspaceId);
-		const nodes = readDir(p.workspaceId, p.path);
-		const workspace = getWorkspace(p.workspaceId);
+		const workspaces = listAllWorkspaceRecords();
+		void ensureWatch(p.workspaceId, { workspaces });
+		const workspace = workspaces.find((row) => row.id === p.workspaceId);
+		if (!workspace) throw new Error(`Unknown workspace: ${p.workspaceId}`);
+		const nodes = readDir(workspace, p.path);
 		if (isChatWorkspace(workspace)) return nodes;
-		const ignored = await ignoredPaths(
-			workspace.worktreePath,
-			nodes.map((node) => node.path),
-		);
-		return ignored.size === 0
-			? nodes
-			: nodes.map((node) => (ignored.has(node.path) ? { ...node, gitignored: true } : node));
+		return markIgnoredNodes(workspace.worktreePath, nodes);
 	},
 	"fs.readFile": (p) => {
 		void ensureWatch(p.workspaceId);

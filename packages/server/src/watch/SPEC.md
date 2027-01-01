@@ -26,7 +26,9 @@ truth) and visible-panel polling (laggy, wasteful over Tailscale).
   **self-healing**; returns the live watcher's shared readiness promise; started lazily by `host` when a
   workspace read or a `workspace.watchReady` preflight lands — the read is the "a client is looking"
   signal — and as a **prewarm** watch for the root a `search.query` resolved;
-  readiness reports whether the watcher was already known ready), `stopWatch(workspaceId)` (called
+  readiness reports whether the watcher was already known ready). Callers may pass a fresh, complete
+  `options.workspaces` snapshot for pruning and lookup. The watcher still checks the root's identity.
+  `stopWatch(workspaceId)` (called
   in `workspace.remove`'s fast path),
   `stopAllWatches()` (called in `server.stop()`); the ignore filter (any path segment `.git` or
   `node_modules`, plus `.DS_Store`); per-workspace coalescing (deduped relative paths, flushed after

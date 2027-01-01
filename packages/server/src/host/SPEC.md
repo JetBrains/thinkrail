@@ -795,6 +795,15 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
     plan/baseline writes land before the reclaim that sweeps them, never after it into a resurrected dir. Best-effort by contract —
     a failed background teardown is warn-logged, never thrown into the void (nothing awaits it). **Archive keeps the branch but not the chat:** the git branch stays (code is
     recoverable), yet chat history is purged with the worktree — a deliberate scope choice, not a leak.
+- **Files shares Git ignore checks across concurrent directory listings.** Each `fs.readDir` request
+  reads workspace records once for the watcher, contained listing and Git lookup. The root listing starts
+  immediately so the tree can paint. Sibling listings in one worktree collect distinct paths until the
+  next event loop turn, capped at 4,096 entries and 128 requests.
+  Listings over 512 entries group separately to keep wide directories off the critical path for
+  small ones. This scheduling threshold is independent of Git's per-command argument budget.
+  Overlapping listings count only new paths toward the group limit. Each response marks only its own nodes. Detach the
+  group before starting Git so a refresh always gets a fresh check, even while a prior one runs.
+  Chat workspaces and empty listings skip Git. The Linux watcher keeps its own scheduling.
 - **Change mutations are serialized per workspace, on their own chain** (`reviewLock.ts`'s
   `createKeyedLock` mints both): `change.revert`/`change.undo` run under **`withChangeLock(workspaceId)`**
   so two reverts cannot interleave their load→verify→write passes — and the Files tree's `fs.copy` (on the
