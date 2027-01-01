@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PlanReviewResult } from "@thinkrail/contracts";
-import { composeText, parseVerdict } from "./requestReview";
+import { composeText, parseVerdict, reviewFailureDetail } from "./requestReview";
 
 const ID = "t_1";
 const TITLE = "Wire login redirect";
@@ -117,4 +117,53 @@ test("parseVerdict defaults a finding's kind and drops absent location fields", 
 		TITLE,
 	);
 	expect(result?.findings[0]).toEqual({ id: "f1", kind: "inline", body: "no location" });
+});
+
+test("reviewFailureDetail names the provider status behind a recognised prefix, not its prose", () => {
+	const detail = reviewFailureDetail(
+		{ status: "error", errorMessage: "  provider returned 529 overloaded: upstream refused  " },
+		undefined,
+	);
+	expect(detail).toBe(" HTTP 529");
+});
+
+test("reviewFailureDetail keeps allowlisted codes, including the ones with no underscore", () => {
+	expect(
+		reviewFailureDetail({ status: "error", errorMessage: "gateway code: timeout" }, undefined),
+	).toBe(" timeout");
+	expect(
+		reviewFailureDetail(
+			{ status: "error", errorMessage: "request failed: rate_limit_error from the gateway" },
+			undefined,
+		),
+	).toBe(" rate_limit_error");
+});
+
+test("reviewFailureDetail ignores a diagnostic that only appears inside a quoted payload", () => {
+	const echoed = 'invalid_request_error: the body "model_not_found" was rejected';
+	expect(reviewFailureDetail({ status: "error", errorMessage: echoed }, undefined)).toBe(
+		" invalid_request_error",
+	);
+});
+
+test("reviewFailureDetail never carries file contents or credentials a provider echoed back", () => {
+	const echoed = 'read returned export const TOKEN = "sk-live-abc123def456";';
+	expect(reviewFailureDetail({ status: "error", errorMessage: echoed }, undefined)).toBe("");
+	expect(reviewFailureDetail({ status: "error" }, undefined)).toBe("");
+	expect(reviewFailureDetail({ status: "aborted", errorMessage: "   " }, undefined)).toBe("");
+});
+
+test("reviewFailureDetail buckets a custom reviewer id instead of printing a path", () => {
+	const detail = reviewFailureDetail(
+		{ status: "error" },
+		{ provider: "private-provider", id: "/Users/someone/models/reviewer.gguf" },
+	);
+	expect(detail).toBe(" reviewer custom/custom");
+	expect(detail).not.toContain("/Users");
+});
+
+test("reviewFailureDetail reads only a bounded prefix of a huge echoed value", () => {
+	const started = performance.now();
+	expect(reviewFailureDetail({ status: "error", errorMessage: "a".repeat(41_000) }, null)).toBe("");
+	expect(performance.now() - started).toBeLessThan(50);
 });
