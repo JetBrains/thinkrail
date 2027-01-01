@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../test/builders.ts";
 import { LABEL_RULES } from "./core.ts";
@@ -184,6 +184,51 @@ describe("the labels store", () => {
 			),
 		);
 		expect([...(await readLabels(labels)).sessions.keys()].sort()).toEqual(["a", "b", "c", "d"]);
+	});
+
+	test("a document that cannot be parsed is never overwritten by a set", async () => {
+		const { store: labels, dir } = store();
+		const damaged =
+			'{"version":1,"sessions":{"a":{"labels":["good"],"note":"keep"},"b":{"labels":["slow"]}},}';
+		writeFileSync(join(dir, LABELS_DOCUMENT), damaged);
+		await expect(
+			setSessionLabels(
+				labels,
+				parseLabelsSetParams({ sessionId: "c", labels: ["urgent"], note: null }),
+			),
+		).rejects.toThrow();
+		expect(readFileSync(join(dir, LABELS_DOCUMENT), "utf8")).toBe(damaged);
+		expect(readdirSync(dir)).toEqual([LABELS_DOCUMENT]);
+	});
+
+	test("a document that cannot be read is never overwritten by a set", async () => {
+		const { store: labels, dir } = store();
+		mkdirSync(join(dir, LABELS_DOCUMENT));
+		await expect(
+			setSessionLabels(
+				labels,
+				parseLabelsSetParams({ sessionId: "c", labels: ["urgent"], note: null }),
+			),
+		).rejects.toThrow();
+		expect(readdirSync(dir)).toEqual([LABELS_DOCUMENT]);
+		expect(readdirSync(join(dir, LABELS_DOCUMENT))).toEqual([]);
+	});
+
+	test("a cache document may opt in to resetting an unreadable file", async () => {
+		const { store: labels, dir } = store();
+		writeFileSync(join(dir, LABELS_DOCUMENT), "{damaged");
+		const written = await labels.update(
+			LABELS_DOCUMENT,
+			parseLabelsDocument,
+			() => ({ sessions: new Map() }),
+			() => ({ version: 1, sessions: {} }),
+			{ resetUnreadable: true },
+		);
+		expect(written.sessions.size).toBe(0);
+		expect(JSON.parse(readFileSync(join(dir, LABELS_DOCUMENT), "utf8"))).toEqual({
+			version: 1,
+			sessions: {},
+		});
 	});
 
 	test("a malformed or missing document reads as what it can, never fatal", () => {

@@ -667,7 +667,7 @@ post-export secret check, redaction, and the provenance of every figure it repor
   `labelChars` — and an optional note (`noteChars`, line breaks kept, control characters dropped). Empty
   labels and note forget the session; a new session past `LABEL_RULES.sessions` is refused (`LABELS_FULL`),
   which keeps `labels.get` (every labelled session's labels, notes only for up to `notesPerRequest` asked
-  ids, the vocabulary most used first) bounded. A malformed document reads as what it can. Labels reach
+  ids, the vocabulary most used first) bounded. A malformed document reads as what it can, but a set never overwrites a document that cannot be read or parsed: the update rejects and the file is left untouched, so one damaged `labels.json` cannot silently delete every other session's labels and notes. Labels reach
   the statistics through `StatsInput.labelsOf`: search's `label:` (exact, any case, `label:none`), its
   vocabulary, and the slice comparison by label (B the rest when empty; the options are the scope's
   labels). They leave the machine in no export unless the request asks (`includeLabels`).

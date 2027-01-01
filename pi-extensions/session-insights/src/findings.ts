@@ -201,24 +201,32 @@ export async function rememberTally(
 	tally: FindingsTally,
 	at: number,
 ): Promise<void> {
-	await store.update(FINDINGS_TALLY, parseTallies, (current) => {
-		const kept = current.projects.find((item) => item.projectId === projectId);
-		if (
-			kept &&
-			kept.total === tally.total &&
-			kept.error === tally.error &&
-			kept.warning === tally.warning &&
-			kept.info === tally.info &&
-			at - kept.at < TALLY_REWRITE_MS
-		)
-			return current;
-		const others = current.projects.filter((item) => item.projectId !== projectId);
-		return {
-			projects: [{ projectId, ...tally, at }, ...others]
-				.sort((a, b) => b.at - a.at || byText(a.projectId, b.projectId))
-				.slice(0, TALLY_PROJECTS),
-		};
-	});
+	// The tally is a recomputable cache, not user data: a damaged one resets instead of
+	// failing the count that was about to answer from warm digests.
+	await store.update(
+		FINDINGS_TALLY,
+		parseTallies,
+		(current) => {
+			const kept = current.projects.find((item) => item.projectId === projectId);
+			if (
+				kept &&
+				kept.total === tally.total &&
+				kept.error === tally.error &&
+				kept.warning === tally.warning &&
+				kept.info === tally.info &&
+				at - kept.at < TALLY_REWRITE_MS
+			)
+				return current;
+			const others = current.projects.filter((item) => item.projectId !== projectId);
+			return {
+				projects: [{ projectId, ...tally, at }, ...others]
+					.sort((a, b) => b.at - a.at || byText(a.projectId, b.projectId))
+					.slice(0, TALLY_PROJECTS),
+			};
+		},
+		(value) => value,
+		{ resetUnreadable: true },
+	);
 }
 
 type Draft = Omit<Finding, "group" | "severity" | "heuristic" | "hidden">;
