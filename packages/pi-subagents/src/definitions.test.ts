@@ -61,6 +61,195 @@ Body.`,
 	expect(parsed?.tools).toEqual(["read", "grep"]);
 });
 
+test("block-sequence tools and skills register like the inline forms", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - grep
+skills:
+- alpha
+- beta
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha", "beta"]);
+});
+
+test("a present-but-empty tools limit fails closed instead of granting every tool", () => {
+	const parsed = parseAgentDefinition(
+		definitionFile("reader", "tools:\nmodel: claude-haiku-4-5\n"),
+		"project",
+	);
+	expect(parsed?.tools).toEqual([]);
+	expect(parsed?.model).toBe("claude-haiku-4-5");
+});
+
+test("words in block-sequence comments never become tool or skill names", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - grep # never enable edit, write, bash
+skills:
+  - alpha # not beta, gamma
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha"]);
+});
+
+test("blank and comment-only lines do not end a block sequence", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+# reader only
+  - grep
+
+  - read
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["grep", "read"]);
+});
+
+test("quoted block-sequence items keep their name when a comment follows the quote", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - "read" # inspect files
+  - 'grep' # search
+skills:
+  - 'alpha' # helper
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+	expect(parsed?.skills).toEqual(["alpha"]);
+});
+
+test("indented tools examples and nested mappings never grant tools", () => {
+	const inDescription = parseAgentDefinition(
+		`---
+name: reader
+description: |
+  Example of a forbidden pattern:
+  tools:
+    - write
+tools:
+  - read
+---
+
+Body.`,
+		"project",
+	);
+	expect(inDescription?.tools).toEqual(["read"]);
+	const nested = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+metadata:
+  disallowed:
+    tools:
+      - write
+---
+
+Body.`,
+		"project",
+	);
+	expect(nested?.tools).toEqual(["read"]);
+});
+
+test("a uniformly indented root mapping still registers its fields", () => {
+	const parsed = parseAgentDefinition(
+		`---
+  name: reader
+  description: Read-only helper
+  tools:
+    - read
+    - grep
+---
+
+Body.`,
+		"personal",
+	);
+	expect(parsed?.name).toBe("reader");
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+});
+
+test("nested items under a block-sequence entry never become names", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - disallowed:
+      - write
+      - bash
+  - |
+    - edit
+  - grep
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep"]);
+});
+
+test("a hash inside a quoted bracket-list item is not a comment", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools: [read, "write # disabled", grep]
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "write # disabled", "grep"]);
+});
+
+test("a comment after the sequence dash keeps the continuation item", () => {
+	const parsed = parseAgentDefinition(
+		`---
+name: reader
+description: Read-only helper
+tools:
+  - read
+  - # search
+    grep
+  - find
+---
+
+Body.`,
+		"project",
+	);
+	expect(parsed?.tools).toEqual(["read", "grep", "find"]);
+});
+
 test("a blank model field leaves the definition unpinned", () => {
 	for (const extra of ["model:\n", 'model: ""\n', "model: '  '\n"]) {
 		const parsed = parseAgentDefinition(definitionFile("blank", extra), "personal");
