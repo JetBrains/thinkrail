@@ -26,10 +26,13 @@ export const DESKTOP_MENU_KEYS = [
 ] as const satisfies readonly (keyof EnglishCatalog)[];
 
 export const DESKTOP_DIALOG_KEYS = [
+	"desktop.dialog.connectFailed",
 	"desktop.dialog.quit",
+	"desktop.dialog.retry",
 	"desktop.dialog.startFailed",
 	"desktop.dialog.updateRestartFailed",
 	"desktop.dialog.updateRestartFailedTitle",
+	"desktop.splash.connecting",
 	"desktop.splash.finishingUpdate",
 	"desktop.splash.starting",
 ] as const satisfies readonly (keyof EnglishCatalog)[];

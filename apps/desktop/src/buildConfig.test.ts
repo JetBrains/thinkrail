@@ -56,6 +56,7 @@ test("selects real Bun and preserves the physical runtime resources without reti
 		linux: { bundleCEF: false, icon: "../../packages/shared/assets/icon.png" },
 		win: { bundleCEF: false, icon: "../../packages/shared/assets/icon.ico" },
 	});
+	expect(config.build.win).not.toHaveProperty("autoGrantPermissions");
 	expect(config.scripts).toEqual({ preBuild: "preBuild.ts", postBuild: "postBuild.ts" });
 	expect(config.build).not.toHaveProperty("bunVersion");
 	expect(config.build).not.toHaveProperty("useAsar");
@@ -126,6 +127,8 @@ test("generated server runtime threads the opener and desktop proxies explicit r
 	const launcher = readFileSync(resolve(desktopDir, "src/index.ts"), "utf8");
 	expect(launcher).toContain('mainWindow.webview.on("dom-ready"');
 	expect(launcher).toContain("host.server.startAttributionClaim()");
+	const postBuild = readFileSync(resolve(desktopDir, "postBuild.ts"), "utf8");
+	expect(postBuild).toContain("patchElectrobunLauncherArgv");
 });
 
 test("the desktop entry installs the deep-link bootstrap before the launcher", () => {

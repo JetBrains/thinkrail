@@ -119,6 +119,18 @@ stays the list of what it re-checks.
 
 ## Window and shell
 
+- **Launcher arguments reach the Bun main-process worker.** Owner [[module-desktop]],
+  `postBuild.ts`, `launcherArgvPatch.ts`. Electrobun 2.0.8's
+  [`package/src/launcher/main.ts`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/launcher/main.ts)
+  starts the app entry with `new Worker(appEntrypointPath, {})`, and Bun 1.4.4 omits the launcher flags
+  from that worker's `process.argv`, so desktop target arguments never reach startup. `postBuild` patches
+  the copied `Resources/main.js` to `new Worker(appEntrypointPath, { argv: process.argv.slice(2) })`; it
+  is idempotent and fails the build if the expected call is absent or ambiguous. Hutch 0.31.0 re-runs
+  the hook at `postWrap` for the self-extracting macOS wrapper with `ELECTROBUN_WRAPPER_BUNDLE_PATH`
+  set; that tree has no `main.js`, so the argv patch is skipped there and the plist edit still runs.
+  **Removal gate:** Electrobun forwards launcher arguments to the main-process worker itself. Verify
+  `launcherArgvPatch.test.ts`, `postBuildHook.test.ts` and the packaged desktop smoke's `--url`
+  remote-target launch.
 - **Preload `window.open` routing.** Owner [[module-desktop]], `externalNavigation.ts`, `preload.ts`.
   WebKitGTK sends `window.open` to its `create` signal, which Electrobun 2.0.8 does not connect (it handles
   [`decide-policy`](https://github.com/blackboardsh/electrobun/blob/3a618ef823e6d7755326b8783ca5b9e14b94a209/package/src/native/linux/nativeWrapper.cpp#L3641-L3654) only), so a script-opened

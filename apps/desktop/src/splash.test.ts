@@ -52,6 +52,8 @@ test("the splash message names a pending update target or a plain start", () => 
 	});
 	expect(splashMessage(translated, "0.4.0")).toBe("Update auf 0.4.0 wird abgeschlossen…");
 	expect(splashMessage(translated, null)).toBe("ThinkRail startet…");
+	expect(splashMessage(DEFAULT_DIALOG_LABELS, null, true)).toBe("Connecting to ThinkRail…");
+	expect(splashMessage(DEFAULT_DIALOG_LABELS, "0.4.0", true)).toBe("Finishing update to 0.4.0…");
 	expect(splashDocument("<b>&")).toContain("&lt;b&gt;&amp;");
 	expect(splashDocument("x")).toContain("prefers-color-scheme: light");
 });

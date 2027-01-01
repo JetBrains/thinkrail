@@ -78,9 +78,12 @@ same face across the whole range.
 
 Verified in Chromium and Firefox (unit, e2e, and per-pixel weight checks); WebKit — WKWebView, WebKitGTK —
 is unconfirmed for `font-weight: calc(<base> + var(--tr-font-weight-offset))` and the `FontFace` `display`
-descriptor, both specified there. `sharesHostFonts()` is true in the
-desktop shell and on a loopback origin, where an installed family that does not render Latin is a symbol
-font rather than a missing one.
+descriptor, both specified there. `sharesHostFonts()` is true in a native window whose desktop preload
+reports an embedded host (`__THINKRAIL_DESKTOP_EMBEDDED_HOST__`) and, in a browser without that signal,
+on a loopback origin, where a host-installed family that does not render Latin is a symbol font rather
+than a missing one. A remote-target native window reports false even though it carries the stable
+preference adapter, so installed families that do not render here stay listed and badged as not on this
+device.
 
 The first-paint hint (`thinkrail-fonts`, version 1) holds the preference and only the custom files it
 names, in the stable preference adapter (localStorage in a browser); `initializeFonts` applies it before

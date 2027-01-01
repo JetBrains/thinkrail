@@ -24,6 +24,7 @@ export interface ElectrobunUpdateControllerOptions {
 	platform: NodeJS.Platform;
 	arch: string;
 	userData: string;
+	allowUpdates?: boolean;
 	restartToUpdate(): Promise<boolean>;
 }
 
@@ -118,6 +119,7 @@ export async function createElectrobunUpdateController(
 	const journal = updateJournal(options.userData);
 	if (local === null) settleInstallWithoutUpdater(journal, options.version);
 	const enabled =
+		options.allowUpdates !== false &&
 		local !== null &&
 		nativeUpdatesEnabled({
 			isPackaged: options.isPackaged,

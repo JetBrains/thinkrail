@@ -15,6 +15,7 @@ import {
 	NATIVE_CLIPBOARD_GLOBAL,
 	needsNativeClipboard,
 } from "./clipboardBridge";
+import { EMBEDDED_HOST_GLOBAL, INITIAL_EMBEDDED_HOST_GLOBAL } from "./embeddedHost";
 import { installExternalOpenRouting } from "./externalNavigation";
 import {
 	createPageZoomBridge,
@@ -45,6 +46,7 @@ interface DesktopPreferenceAdapter {
 }
 
 const initialWindowChrome = takePreloadGlobal(INITIAL_WINDOW_CHROME_GLOBAL);
+const embeddedHost = takePreloadGlobal(INITIAL_EMBEDDED_HOST_GLOBAL) === true;
 const windowChromeStyle = createWindowChromeStyleWriter(() => document.documentElement ?? null);
 document.addEventListener("DOMContentLoaded", windowChromeStyle.flush, { once: true });
 windowChromeStyle.update(initialWindowChrome);
@@ -105,6 +107,12 @@ installPageZoomGestures(window, navigator.platform, (gesture) => {
 	electroview.rpc?.send.pageZoomGestureRequested(gesture);
 });
 const globals = globalThis as typeof globalThis & Record<string, unknown>;
+Object.defineProperty(globals, EMBEDDED_HOST_GLOBAL, {
+	value: embeddedHost,
+	writable: false,
+	configurable: false,
+	enumerable: false,
+});
 const updateBridge: NativeUpdateBridge = Object.freeze({
 	getState: () => rpc.request.getUpdateState(),
 	checkForUpdates: () => rpc.request.checkForUpdates(),

@@ -345,6 +345,84 @@ async function launchDesktop(
 	}
 }
 
+async function verifyRemoteDesktopLaunch(origin: string): Promise<void> {
+	const id = sequence++;
+	const readyPath = join(root, `${id}-remote.ready.json`);
+	const controlPath = join(root, `${id}-remote.control`);
+	const userDataPath = join(root, `${id}-remote-user-data`);
+	const homePath = join(root, `${id}-remote-home`);
+	mkdirSync(homePath, { recursive: true });
+	const appEnv = hostEnvironment(
+		{
+			HOME: homePath,
+			USERPROFILE: homePath,
+			THINKRAIL_DESKTOP_READY_FILE: readyPath,
+			THINKRAIL_DESKTOP_CONTROL_FILE: controlPath,
+			THINKRAIL_DESKTOP_USER_DATA: userDataPath,
+			THINKRAIL_DESKTOP_HIDDEN: "1",
+			THINKRAIL_NO_ANALYTICS: "1",
+			CI: "1",
+			PI_OFFLINE: "1",
+		},
+		["THINKRAIL_DESKTOP_E2E_HOST"],
+	);
+	const command =
+		process.platform === "darwin"
+			? [
+					"/usr/bin/sandbox-exec",
+					"-p",
+					`(version 1)(allow default)(deny file-read* (subpath ${JSON.stringify(repoRoot)}))`,
+					launcher,
+					"--url",
+					origin,
+				]
+			: [launcher, "--url", origin];
+	const proc = Bun.spawn(command, {
+		env: appEnv,
+		cwd: root,
+		stdout: "inherit",
+		stderr: "inherit",
+	});
+	try {
+		const exitedEarly = (code: number) =>
+			new Error(`remote desktop target exited early with ${code}`);
+		let readyDocument: unknown;
+		await pollUntil(
+			() => {
+				readyDocument = readSettledJson(readyPath);
+				return readyDocument !== undefined;
+			},
+			{
+				timeoutMs: DESKTOP_READY_TIMEOUT_MS,
+				what: "remote desktop target ready",
+				exited: proc.exited,
+				exitError: exitedEarly,
+			},
+		);
+		const ready = readyDocument as {
+			origin?: unknown;
+			windowUrl?: unknown;
+			mode?: unknown;
+		};
+		if (ready.origin !== origin) {
+			throw new Error(
+				`remote target launched a local host at ${String(ready.origin)} instead of ${origin}`,
+			);
+		}
+		if (ready.windowUrl !== `${origin}/#/v1` || ready.mode !== "ui") {
+			throw new Error(
+				`remote target window reported an unexpected URL or mode: ${String(ready.windowUrl)} ${String(ready.mode)}`,
+			);
+		}
+		writeFileSync(controlPath, "stop");
+		const code = await within(proc.exited, 15_000, "remote desktop target shutdown");
+		if (code !== 0) throw new Error(`remote desktop target shutdown exited ${code}`);
+	} catch (error) {
+		await terminateProcess(proc, error);
+		throw error;
+	}
+}
+
 const adapter: ArtifactHostAdapter = {
 	name: "electrobun-desktop",
 	launch: (env, label) => launchDesktop(env, label, "host"),
@@ -399,6 +477,7 @@ async function runMutedSmoke(): Promise<void> {
 		if (ui.applicationMenuInstalled !== applicationMenuExpected) {
 			throw new Error("desktop native application menu registration did not match this platform");
 		}
+		await verifyRemoteDesktopLaunch(ui.origin);
 	} finally {
 		if (ui) await ui.stop();
 	}

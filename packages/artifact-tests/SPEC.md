@@ -88,7 +88,9 @@ The resource-directory walk is local because `pe-library` refuses Bun's `.bun` s
 `resedit` parses the icon-group and version structures.
 Native desktop smoke loads the real UI and verifies route/preload messaging, the remembered page zoom (the UI
 launch seeds `page-zoom.json` at 80% beside its `routes.json`, and the launcher's page-zoom probe must read
-back 0.8 after the `dom-ready` restore), plus the production external
+back 0.8 after the `dom-ready` restore), then launches the same packaged app with `--url <live host origin>`
+and requires its ready document to report that remote origin and `#/v1` route (proving packaged argument
+forwarding, the probe and the remote profile with no second local host), plus the production external
 navigation path against a cross-origin loopback server that stands in for the internet. A scripted
 navigation, a plain link, a `_blank` link and `window.open` must each record exactly one external open and
 no main-frame commit (`did-commit-navigation`) to their URL, so the window never left its origin. A request
