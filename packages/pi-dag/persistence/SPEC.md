@@ -98,6 +98,8 @@ and returns a fresh path hint without copying/exporting bytes or performing a di
 needing integrity-checked bytes use `load`. Private snapshot paths are never representable by a
 StoredFile. All public failures are domain DagError values.
 
+On Windows, `rename` over a `state.json` that a reader holds open fails with EPERM or EBUSY. The replacing rename is retried briefly on those two errors, re-running the ownership check and `beforePublish` before every attempt so a revoked binding stays a definite failure. Only for these retryable errors does a failed rename leave the predecessor current; a lost confirmation after a successful replacement stays `commit-unknown`.
+
 ## Verification
 
 Focused Bun tests exercise CAS and detached version-consistent snapshots, immutable payloads and
