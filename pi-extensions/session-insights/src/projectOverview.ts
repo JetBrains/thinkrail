@@ -18,7 +18,6 @@ import {
 	type ProjectUsageWindow,
 	SEQUENCE_RULES,
 	SESSION_INSIGHTS_API_VERSION,
-	type SessionListRow,
 } from "./core.ts";
 import { digestsComplete, type StatsInput, type StatsScope, statsScope } from "./crossSession.ts";
 import { localDay } from "./day.ts";
@@ -29,7 +28,6 @@ import type { Redactor } from "./redact.ts";
 import { buildSequences } from "./sequences.ts";
 import { byText, dayRange } from "./stats.ts";
 import type { JsonStore } from "./store.ts";
-import type { SessionSummary } from "./summary.ts";
 import { addTotals, costOrigin, emptySpend, tokensOf, tokenTotals } from "./totals.ts";
 
 const R = PROJECT_OVERVIEW_RULES;
@@ -47,10 +45,7 @@ export interface ProjectOverviewInput extends StatsInput {
 	sliceMs?: number;
 }
 
-interface Entry {
-	row: SessionListRow;
-	summary: SessionSummary;
-}
+type Entry = StatsScope["placed"][number];
 
 function counted(value: number | null): Figure {
 	return { value, origin: "counted" };
@@ -61,14 +56,20 @@ function window(entries: readonly Entry[]): ProjectUsageWindow {
 	const outside = { cost: 0, tokens: 0 };
 	let unmeasured = false;
 	const calls = new Map<string, number>();
-	for (const { row, summary } of entries) {
-		addTotals(spend, summary.spend);
-		outside.cost += row.subagentsOutside.value?.cost ?? 0;
-		outside.tokens += row.subagentsOutside.value?.tokens ?? 0;
-		if (row.subagentsOutside.origin === "notMeasured" && (row.subagents.value ?? 0) > 0)
+	for (const { row, summary, rewindJoin } of entries) {
+		addTotals(spend, summary.rewindUsage?.spend ?? summary.spend);
+		const attributed = rewindJoin?.outside ?? row.subagentsOutside.value;
+		outside.cost += attributed?.cost ?? 0;
+		outside.tokens += attributed?.tokens ?? 0;
+		if (rewindJoin ? !rewindJoin.measured : row.subagentsOutside.origin === "notMeasured")
 			unmeasured = true;
-		for (const [model, use] of Object.entries(summary.models))
-			calls.set(model, (calls.get(model) ?? 0) + use.messages);
+		if (summary.rewindUsage) {
+			for (const [model, count] of Object.entries(summary.rewindUsage.modelCalls))
+				calls.set(model, (calls.get(model) ?? 0) + count);
+		} else {
+			for (const [model, use] of Object.entries(summary.models))
+				calls.set(model, (calls.get(model) ?? 0) + use.messages);
+		}
 	}
 	const total = [...calls.values()].reduce((sum, value) => sum + value, 0);
 	const share = (value: number): Figure => counted(total > 0 ? value / total : null);
@@ -108,8 +109,9 @@ function usageOf(entries: readonly Entry[], now: number): ProjectUsage {
 		const index = start === null ? undefined : at.get(localDay(start));
 		if (index === undefined) return false;
 		sessions[index] = (sessions[index] ?? 0) + 1;
-		tokens[index] = (tokens[index] ?? 0) + tokensOf(summary.spend);
-		cost[index] = (cost[index] ?? 0) + summary.spend.cost;
+		const spend = summary.rewindUsage?.spend ?? summary.spend;
+		tokens[index] = (tokens[index] ?? 0) + tokensOf(spend);
+		cost[index] = (cost[index] ?? 0) + spend.cost;
 		return true;
 	});
 	return {

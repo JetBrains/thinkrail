@@ -110,8 +110,9 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   switchable extension, labels everything clickable so a typed label presses it
   ([[module-ext-hint-mode]]); sidebar trees search their rows on `S`.
 - **Chats** — concurrent `pi` sessions per workspace, each with its own model, pi-reported token/cost,
-  steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search
-  ([[submodule-web-chat]], [[submodule-server-agent]]); a Context tool beside the TODO list shows live what
+  steering and follow-ups mid-run, skill and prompt-template autocomplete, and history search.
+  Rewind a project chat to retry an earlier text prompt in a new conversation without changing workspace
+  files or losing the original chat ([[submodule-web-chat]], [[submodule-server-agent]]). A Context tool beside the TODO list shows live what
   fills the active chat's context window — system prompt, tools, skills, project context, messages, free
   space and the auto-compact reserve — and compacts it on demand ([[submodule-web-panels]]); an opt-in, never-blocking hint offers to save a
   prompt the user keeps sending across sessions as a skill, a template or an `AGENTS.md` rule

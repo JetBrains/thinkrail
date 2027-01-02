@@ -52,6 +52,7 @@ import {
 import { deriveMessageActions } from "./messageActions";
 import { openWorkspace } from "./openWorkspace";
 import { usePendingExtUi } from "./pendingExtUi";
+import type { RewindTarget } from "./RewindDialog";
 import { estimateChatRowHeights, readActivityRowHeight } from "./rowHeightEstimates";
 import {
 	type ChatRow,
@@ -216,6 +217,7 @@ const ChatTranscript = forwardRef<
 		openSubagentTranscript: ChatActions["openSubagentTranscript"];
 		resultOpener: ChatActions["resultOpener"];
 		onTryAgain: () => void;
+		onRewindFrom?: ((target: RewindTarget) => void) | undefined;
 		historyOpen: boolean;
 		latestEdgeCovered: boolean;
 		stillRunning: StillRunning | undefined;
@@ -239,6 +241,7 @@ const ChatTranscript = forwardRef<
 		openSubagentTranscript,
 		resultOpener,
 		onTryAgain,
+		onRewindFrom,
 		historyOpen,
 		latestEdgeCovered,
 		stillRunning,
@@ -878,6 +881,7 @@ const ChatTranscript = forwardRef<
 														onReveal={onReveal}
 														onReviewTurn={onReviewTurn}
 														onTryAgain={onTryAgain}
+														onRewindFrom={onRewindFrom}
 														stillRunning={row.id === latestDividerRowId ? stillRunning : undefined}
 													/>
 													{chatMessageOrder === "newest-first" &&

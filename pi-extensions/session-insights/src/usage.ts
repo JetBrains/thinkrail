@@ -407,10 +407,9 @@ function projectRows(
 			days: new Map(),
 		}));
 		draftRow.sessions.push(index);
-		draftRow.outside.cost += row.subagentsOutside.value?.cost ?? 0;
-		draftRow.outside.tokens += row.subagentsOutside.value?.tokens ?? 0;
-		if (row.subagentsOutside.origin === "notMeasured" && (join?.count ?? 0) > 0)
-			draftRow.unmeasured = true;
+		draftRow.outside.cost += join?.outside.cost ?? 0;
+		draftRow.outside.tokens += join?.outside.tokens ?? 0;
+		if (join && !join.measured) draftRow.unmeasured = true;
 		for (const [model, use] of digest.models)
 			draftRow.models.set(model, (draftRow.models.get(model) ?? 0) + tokensOf(use.spend));
 		for (const [day, bucket] of digest.days) {
@@ -589,10 +588,10 @@ export async function buildUsage(
 		}
 	const outsideTotal = { cost: 0, tokens: 0 };
 	let unmeasured = false;
-	for (const { row, join } of sessions) {
-		outsideTotal.cost += row.subagentsOutside.value?.cost ?? 0;
-		outsideTotal.tokens += row.subagentsOutside.value?.tokens ?? 0;
-		if (row.subagentsOutside.origin === "notMeasured" && (join?.count ?? 0) > 0) unmeasured = true;
+	for (const { join } of sessions) {
+		outsideTotal.cost += join?.outside.cost ?? 0;
+		outsideTotal.tokens += join?.outside.tokens ?? 0;
+		if (join && !join.measured) unmeasured = true;
 	}
 	const commandEntries = sessions.flatMap(({ index, digest }) =>
 		[...digest.commands].map(([key, command]) => ({ session: index, key, digest: command })),

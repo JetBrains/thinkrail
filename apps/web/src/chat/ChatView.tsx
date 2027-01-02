@@ -1,6 +1,7 @@
 import {
 	type PromptHit,
 	type QueueLane,
+	SESSION_REWIND_PROTOCOL_VERSION,
 	type SessionQueueContent,
 	sameModel,
 	type TemplateInfo,
@@ -40,6 +41,7 @@ import {
 	selectPickerModels,
 	selectPromptMayQueue,
 	selectQuestionMayClaimFocus,
+	selectRewindBlocked,
 	selectSkillsStale,
 	selectSupportsMcp,
 	selectSupportsServerFallbackRepair,
@@ -97,6 +99,7 @@ import type { PromptImagesOwner } from "./promptImages";
 import { isPullRequestArgumentComplete } from "./pullRequestArguments";
 import { usePullRequestCompletion } from "./pullRequestCompletion";
 import { RepeatHintSlot } from "./RepeatHintSlot";
+import { RewindDialog, type RewindTarget } from "./RewindDialog";
 import { deriveRecentPrompts } from "./recentPrompts";
 import { openResourceTab } from "./resourceTabs";
 import { SkillsDialog } from "./SkillsDialog";
@@ -140,6 +143,7 @@ export default function ChatView({
 	suggestionShortcuts,
 	composerKeys = NO_KEYS,
 	chatActions = NO_CHAT_ACTIONS,
+	prepareRewind,
 }: {
 	sessionId: string;
 	workspaceId: string;
@@ -148,6 +152,7 @@ export default function ChatView({
 	suggestionShortcuts: readonly SuggestionShortcut[];
 	composerKeys?: readonly string[];
 	chatActions?: readonly ChatAction[];
+	prepareRewind: (entryId: string) => Promise<() => Promise<boolean>>;
 }) {
 	const t = useT();
 	const sessionExists = useAppStore((s) => s.sessions[sessionId] !== undefined);
@@ -205,6 +210,14 @@ export default function ChatView({
 	const canRenameChat = useAppStore(selectCanRenameChat);
 	const supportsMcp = useAppStore(selectSupportsMcp);
 	const supportsFallbackRepair = useAppStore(selectSupportsServerFallbackRepair);
+	const hostSupportsRewind = useAppStore(
+		(s) => (s.protocolVersion ?? 0) >= SESSION_REWIND_PROTOCOL_VERSION,
+	);
+	const [rewindTarget, setRewindTarget] = useState<RewindTarget | null | undefined>();
+	const loadRewindPoints = useCallback(
+		() => getTransport().request("session.rewindPoints", { workspaceId, sessionId }),
+		[workspaceId, sessionId],
+	);
 	const composerGrowthLimit = useAppStore((state) => state.composerGrowthLimit);
 	const questionPanelHeight = useAppStore((state) => state.questionPanelHeight);
 	const [dockTarget, setDockTarget] = useState<HTMLDivElement | null>(null);
@@ -454,6 +467,9 @@ export default function ChatView({
 		};
 	}, [slashActive, workspaceId]);
 
+	const supportsRewind = hostSupportsRewind && repositoryProjectId !== null;
+	const rewindBlocked = useAppStore((s) => selectRewindBlocked(s, sessionId));
+	const canRewind = supportsRewind && status === "connected" && !rewindBlocked;
 	const prArgument = slashArgument(draft, commands);
 	const pullRequests = usePullRequestCompletion(
 		repositoryProjectId,
@@ -472,8 +488,9 @@ export default function ChatView({
 					...templates.map(templateToSlashCommand),
 				],
 				canRenameChat,
+				supportsRewind,
 			),
-		[canRenameChat, commands, t, templates],
+		[canRenameChat, commands, supportsRewind, t, templates],
 	);
 
 	useEffect(() => {
@@ -694,7 +711,14 @@ export default function ChatView({
 		files: PromptFile[],
 		upload: ComposerUpload,
 	): ComposerSubmitDisposition | Promise<ComposerSubmitDisposition> => {
-		const nativeCommand = parseNativeChatCommand(text, canRenameChat);
+		const nativeCommand = parseNativeChatCommand(text, canRenameChat, supportsRewind);
+		if (nativeCommand?.kind === "rewind") {
+			if (attachments.length > 0 || files.length > 0)
+				return { accepted: false, reason: t("chat.rewind.attachmentError") };
+			if (!canRewind) return { accepted: false, reason: t("chat.rewind.busy") };
+			setRewindTarget(null);
+			return { accepted: true };
+		}
 		if (nativeCommand?.kind === "compact") {
 			const submissionError = compactSubmissionError(
 				attachments.length > 0,
@@ -1113,6 +1137,7 @@ export default function ChatView({
 					openSubagentTranscript={openSubagentTranscript}
 					resultOpener={resultOpener}
 					onTryAgain={onTryAgain}
+					onRewindFrom={canRewind ? setRewindTarget : undefined}
 					historyOpen={historyState.open}
 					latestEdgeCovered={resourcesCard.coversLatest}
 					stillRunning={stillRunning}
@@ -1131,6 +1156,15 @@ export default function ChatView({
 				{composerAtTop ? null : historyOverlay}
 				{composerAtTop ? null : composer}
 			</div>
+			{rewindTarget !== undefined ? (
+				<RewindDialog
+					target={rewindTarget}
+					load={loadRewindPoints}
+					prepareRewind={prepareRewind}
+					canRewind={canRewind}
+					onClose={() => setRewindTarget(undefined)}
+				/>
+			) : null}
 			<TemplateEditorDialog
 				open={saveAsTemplateHit != null}
 				onOpenChange={(open) => {

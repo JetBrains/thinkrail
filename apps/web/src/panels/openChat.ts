@@ -85,7 +85,7 @@ export async function openChatInTab(
 	sessionId: string,
 	requestedNavigation?: CenterNavigationStamp | null,
 	background = false,
-): Promise<void> {
+): Promise<boolean> {
 	const initial = useAppStore.getState();
 	const requestConnectionGeneration =
 		initial.status === "connected" ? initial.connectionGeneration : null;
@@ -93,7 +93,7 @@ export async function openChatInTab(
 		initial.removedWorkspaceIds[workspaceId] ||
 		initial.deletedSessionsByWorkspace[workspaceId]?.[sessionId]
 	) {
-		return;
+		return false;
 	}
 	const navigation =
 		requestedNavigation === undefined
@@ -104,19 +104,21 @@ export async function openChatInTab(
 	const options: LayoutOpenOptions = background
 		? { ...routedOptions, activate: false }
 		: routedOptions;
-	const tab = (store.tabsByWorkspace[workspaceId] ?? []).find(
-		(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
-	);
+	const findTab = (state: typeof store) =>
+		state.tabsByWorkspace[workspaceId]?.find(
+			(candidate) => candidate.kind === "chat" && candidate.sessionId === sessionId,
+		);
+	const tab = findTab(store);
 	if (tab) {
 		store.openTab(tab, "keep", true, options);
-		return;
+		return true;
 	}
 	if (
 		store.sessions[sessionId] &&
 		store.closedChatsByWorkspace[workspaceId]?.some((chat) => chat.sessionId === sessionId)
 	) {
 		store.reopenChat(workspaceId, sessionId, options);
-		return;
+		if (findTab(useAppStore.getState())) return true;
 	}
 	store.beginChatStart(workspaceId);
 	try {
@@ -145,11 +147,7 @@ export async function openChatInTab(
 			effectiveOptions,
 		);
 		const settled = useAppStore.getState();
-		const installed =
-			settled.sessions[sessionId] !== undefined &&
-			(settled.tabsByWorkspace[workspaceId] ?? []).some(
-				(tab) => tab.kind === "chat" && tab.sessionId === sessionId,
-			);
+		const installed = settled.sessions[sessionId] !== undefined && Boolean(findTab(settled));
 		if (
 			!installed &&
 			effectiveOptions.activate !== false &&
@@ -158,6 +156,7 @@ export async function openChatInTab(
 		) {
 			toast.error(t("panels.openChat.restoreFailed"), t("panels.openChat.openFailed"));
 		}
+		return installed;
 	} catch (err) {
 		const current = useAppStore.getState();
 		if (
@@ -168,6 +167,31 @@ export async function openChatInTab(
 		) {
 			toast.error(errorText(err), t("panels.openChat.openFailed"));
 		}
+		return false;
+	} finally {
+		useAppStore.getState().endChatStart(workspaceId);
+	}
+}
+
+export async function prepareRewoundChat(
+	workspaceId: string,
+	sessionId: string,
+	entryId: string,
+): Promise<() => Promise<boolean>> {
+	const store = useAppStore.getState();
+	const navigation = store.beginCenterNavigation(workspaceId);
+	store.beginChatStart(workspaceId);
+	try {
+		const fork = await getTransport().request("session.rewind", {
+			workspaceId,
+			sessionId,
+			entryId,
+		});
+		return async () => {
+			if (!(await openChatInTab(workspaceId, fork.sessionId, navigation))) return false;
+			useAppStore.getState().setChatDraft(fork.sessionId, fork.text);
+			return true;
+		};
 	} finally {
 		useAppStore.getState().endChatStart(workspaceId);
 	}

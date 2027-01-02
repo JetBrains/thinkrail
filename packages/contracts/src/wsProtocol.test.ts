@@ -102,6 +102,7 @@ import {
 	SEARCH_PROTOCOL_VERSION,
 	SERVER_FALLBACK_PROTOCOL_VERSION,
 	SESSION_RENAME_PROTOCOL_VERSION,
+	SESSION_REWIND_PROTOCOL_VERSION,
 	SESSION_STATE_PROTOCOL_VERSION,
 	SESSION_TITLE_MAX_LENGTH,
 	SETTLED_REMOVAL_PROTOCOL_VERSION,
@@ -1008,4 +1009,11 @@ test("the Resources layout tool is pinned to v147", () => {
 test("settling past attention and coordinated read/unread overrides are pinned to v148", () => {
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(148);
 	expect(WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION).toBe(148);
+});
+
+test("conversation rewind is pinned to v149", () => {
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(149);
+	expect(SESSION_REWIND_PROTOCOL_VERSION).toBe(149);
+	expect(WS_METHODS.sessionRewindPoints).toBe("session.rewindPoints");
+	expect(WS_METHODS.sessionRewind).toBe("session.rewind");
 });
