@@ -52,8 +52,9 @@ one pull request by number in any state, as `PullRequestSummary` rows. Not keyed
   with its size through `gh pr view`. `pr.authors` pages the same open-PR search 100 at a time
   asking only for `author { login }`, so the Author filter lists everyone with an open PR — not only the
   authors of the rows already loaded — and is cached like a page.
-- **Successful answers are kept 60 s** — pages per (worktree, search, cursor), sizes per (repository,
-  number) — so reopening the completion or paging back is instant. Failures are never kept, and
+- **Successful answers are kept 60 s** — pages per (worktree, remote name, search, cursor), sizes per
+  (repository, number). The page includes the local remote name in `baseRef`, even when the slug stays
+  the same. Failures are never kept, and
   expired entries are pruned whenever a new one is stored, so per-keystroke queries never accumulate.
 - **One budget per call.** Remote inspection, the query and the diagnosis share `LOOKUP_TIMEOUT_MS`
   from the first call.

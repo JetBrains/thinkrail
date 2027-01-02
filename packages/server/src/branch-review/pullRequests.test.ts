@@ -198,6 +198,16 @@ test("prefers the upstream GitHub remote, as gh does, and builds the base ref on
 	expect(page.pullRequests[0]?.baseRef).toBe("upstream/release");
 });
 
+test("a remote rename updates the base ref even within the page cache lifetime", async () => {
+	const cwd = repo({ origin: "git@github.com:acme/app.git" });
+	const { run } = runner(() => ({ ok: true, out: searchAnswer([node(1)]) }));
+	const page = () => listPullRequests(cwd, { filter: ALL }, { run, now: () => 1000 });
+	expect((await page()).pullRequests[0]?.baseRef).toBe("origin/main");
+	const rename = Bun.spawnSync(["git", "remote", "rename", "origin", "upstream"], { cwd });
+	expect(rename.success).toBe(true);
+	expect((await page()).pullRequests[0]?.baseRef).toBe("upstream/main");
+});
+
 test("answers are kept for a minute per filter, query and cursor", async () => {
 	const cwd = repo({ origin: "git@github.com:acme/app.git" });
 	let clock = 1_000;
