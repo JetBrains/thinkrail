@@ -480,7 +480,10 @@ re-opened transcripts provider-valid.
     and must never initialize a new session or change the original session's receipts.
     Match Pi's file loader by skipping falsy JSON values. For v1 and unversioned files, persist
     Pi's one-time ID migration from the complete validated transcript before deriving receipts.
-    Never publish a migration over a detected file change or derive it from a cached projection.
+    Reject missing or non-string session IDs before migration. Require write access to the original
+    file and abandon migration on a detected change. Never migrate from a cached projection.
+    During startup, log and skip individual detached read or migration failures so healthy siblings
+    still establish their baseline. Subsequent strict and partial reads reject those failures.
     Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
     install, or a file persistence set aside as unreadable, which is logged): it marks existing completion
     ids handled but never suppresses unresolved input. Because it runs before serving, it is the one

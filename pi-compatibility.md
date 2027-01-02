@@ -533,7 +533,8 @@ restart and toggle-reload regressions on upgrades.
   never from a cached projection. Remove this adapter when Pi exposes a non-initializing snapshot
   reader with file-loader parsing parity and stable IDs across reads and attachment. On upgrades run
   the manager's partial hydration and detached transcript tests for truncation during discovery,
-  malformed or falsy lines, identity changes, and v1/unversioned receipts across cold reads and attach.
+  malformed or falsy lines, invalid IDs, identity changes, read-only files, failed baseline
+  migrations, and v1/unversioned receipts across cold reads and attach.
 - **Context edits on summarized display turns** — [[submodule-server-history]], `displayTranscript.ts`
   (`projectContextEntry`). The display projection puts the turns the latest compaction summarized back
   in front of its marker, and they must carry the branch's latest `context_edit` the way pi projects kept

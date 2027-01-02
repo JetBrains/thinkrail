@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
 import {
+	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -6302,6 +6304,74 @@ test("detached transcript reads skip falsy JSON like Pi without rewriting the fi
 		expect(readFileSync(path, "utf8")).toBe(content);
 		writeFileSync(path, `null\nfalse\n0\n${content}`);
 		expect((await listSessionStates([workspace]))[0]?.state).toEqual(state);
+	}));
+
+test("detached transcript reads reject invalid header IDs without migrating the file", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-invalid-id-");
+		const workspace = { id: "invalid", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8");
+		for (const id of [undefined, 42]) {
+			const header = JSON.stringify({
+				type: "session",
+				cwd,
+				id,
+				timestamp: new Date().toISOString(),
+			});
+			const content = header + original.slice(original.indexOf("\n"));
+			writeFileSync(path, content);
+			await expect(listSessionStates([workspace])).rejects.toThrow("malformed");
+			await expect(listSessionStates([workspace], () => {})).rejects.toThrow("malformed");
+			expect(readFileSync(path, "utf8")).toBe(content);
+		}
+	}));
+
+test("a failed legacy migration leaves healthy siblings baselined and later reads strict", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-linked-");
+		const workspace = { id: "linked", projectId: "p", cwd };
+		const { dir } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const legacy = readFileSync(path, "utf8").replace('"version":3,', "");
+		writeFileSync(path, legacy);
+		const link = join(dir, "original.bak");
+		linkSync(path, link);
+		const healthy = writeFinishedDiskSession(cwd);
+		await initializeSessionStates([workspace]);
+		await expect(listSessionStates([workspace])).rejects.toThrow("linked transcript");
+		await expect(listSessionStates([workspace], () => {})).rejects.toThrow("linked transcript");
+		expect(readFileSync(link, "utf8")).toBe(legacy);
+		rmSync(path);
+		expect(await listSessionStates([workspace])).toMatchObject([
+			{
+				sessionId: healthy.id,
+				state: { completionUnread: false, completion: { outcome: "succeeded" } },
+			},
+		]);
+	}));
+
+test("a read-only legacy transcript cannot be replaced through its writable directory", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-read-only-");
+		const workspace = { id: "read-only", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const legacy = `${readFileSync(path, "utf8").replace('"version":3,', "")}\n{"torn":`;
+		writeFileSync(path, legacy);
+		chmodSync(path, 0o444);
+		try {
+			await expect(listSessionStates([workspace])).rejects.toThrow();
+			expect(readFileSync(path, "utf8")).toBe(legacy);
+		} finally {
+			chmodSync(path, 0o644);
+		}
 	}));
 
 test("detached transcript migration abandons a changed file and cleans up staging", () =>

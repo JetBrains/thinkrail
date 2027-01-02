@@ -1,8 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
+	closeSync,
 	createReadStream,
 	existsSync,
 	lstatSync,
+	openSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -11,7 +13,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
@@ -682,17 +684,24 @@ function persistLegacyEntryIds(path: string, original: string, manager: SessionM
 	const file = lstatSync(path);
 	if (!file.isFile() || file.nlink !== 1)
 		throw new Error(`Cannot migrate linked transcript: ${path}`);
-	const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+	// Rename only checks the directory. Require permission to update the source without truncating it.
+	if ((file.mode & 0o222) === 0) throw new Error(`Cannot migrate read-only transcript: ${path}`);
+	const temporary = join(dirname(path), `.${crypto.randomUUID()}.tmp`);
 	try {
 		const migrated = [manager.getHeader(), ...manager.getEntries()];
 		writeFileSync(temporary, `${migrated.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
 			flag: "wx",
 			mode: file.mode & 0o777,
 		});
-		const current = readFileSync(path, "utf8");
-		if (!current.length) throw new EmptyTranscriptError(`Empty session transcript: ${path}`);
-		if (current !== original)
-			throw new Error(`Session transcript changed during migration: ${path}`);
+		const source = openSync(path, "r+");
+		try {
+			const current = readFileSync(source, "utf8");
+			if (!current.length) throw new EmptyTranscriptError(`Empty session transcript: ${path}`);
+			if (current !== original)
+				throw new Error(`Session transcript changed during migration: ${path}`);
+		} finally {
+			closeSync(source);
+		}
 		renameSync(temporary, path);
 	} finally {
 		rmSync(temporary, { force: true });
@@ -707,7 +716,12 @@ function readDiskSnapshot(info: SessionInfo): DiskSessionSnapshot {
 		// Pi's file loader skips falsy JSON values, while its string parser retains them.
 		const entries = parseSessionEntries(content).filter(Boolean);
 		const header = entries[0];
-		if (header?.type !== "session" || header.id !== info.id || (header.cwd ?? "") !== info.cwd) {
+		if (
+			header?.type !== "session" ||
+			typeof header.id !== "string" ||
+			header.id !== info.id ||
+			(header.cwd ?? "") !== info.cwd
+		) {
 			throw new Error(`Session transcript changed or is malformed: ${info.path}`);
 		}
 		const needsIds = (header.version ?? 1) < 2;
@@ -2027,9 +2041,8 @@ async function readSessionFileIdentity(path: string): Promise<SessionFileIdentit
 				throw new Error("first parsed entry is not an object");
 			}
 			const id = Reflect.get(entry, "id");
-			if (Reflect.get(entry, "type") !== "session" || typeof id !== "string") {
-				return null;
-			}
+			if (Reflect.get(entry, "type") !== "session") return null;
+			if (typeof id !== "string") throw new Error("session header ID must be a string");
 			const headerCwd = Reflect.get(entry, "cwd");
 			return { id, cwd: typeof headerCwd === "string" ? headerCwd : "" };
 		}
@@ -2236,10 +2249,12 @@ async function collectSessionStateSources(
 			try {
 				snapshot = readDiskSnapshot(info);
 			} catch (error) {
-				if (!(error instanceof EmptyTranscriptError)) throw error;
-				if (baseline) log.warn(`session baseline is skipping ${info.path}`, error);
-				else if (reportIncomplete) reportIncomplete(workspace.id, error);
-				else throw error;
+				if (baseline) {
+					log.warn(`session baseline is skipping ${info.path}`, error);
+					continue;
+				}
+				if (!reportIncomplete || !(error instanceof EmptyTranscriptError)) throw error;
+				reportIncomplete(workspace.id, error);
 				continue;
 			}
 			const record = diskStateRecord(info.id, workspace, snapshot, baseline);
