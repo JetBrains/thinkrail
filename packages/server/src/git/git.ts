@@ -7,7 +7,8 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { lstat, open, readlink } from "node:fs/promises";
+import { lstat, mkdtemp, open, readlink, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import type {
 	BranchList,
@@ -48,6 +49,7 @@ import {
 	gitBytes,
 	INDEX_WRITE_TIMEOUT_MS,
 	nonInteractiveGitEnv,
+	pathArgBatches,
 	SLOW_GIT_TIMEOUT_MS,
 	throwOnTimeout,
 } from "./gitExec";
@@ -359,11 +361,20 @@ function mapStatus(code: string): GitFileStatus {
 	return "modified";
 }
 
-async function trackedChanges(worktreePath: string, range: DiffRange): Promise<GitFileChange[]> {
+const SCRATCH_INDEX_ARGS = ["-c", "core.splitIndex=false"];
+
+async function trackedChanges(
+	worktreePath: string,
+	range: DiffRange,
+	batch?: { paths: string[]; env: Record<string, string | undefined> },
+): Promise<GitFileChange[]> {
+	const args = changedFileArgs(range, ["--raw", "--numstat"], true);
+	if (batch) {
+		args.unshift(...SCRATCH_INDEX_ARGS, "-c", "diff.autoRefreshIndex=true", "--literal-pathspecs");
+		args.push(...batch.paths);
+	}
 	const counts = new Map<string, { added: number; removed: number }>();
-	const out = await gitAsync(worktreePath, changedFileArgs(range, ["--raw", "--numstat"], true), {
-		raw: true,
-	});
+	const out = await gitAsync(worktreePath, args, { raw: true, ...(batch && { env: batch.env }) });
 	if (!out.ok) throw diffFailure(out.err);
 	const fields = nulFields(out.out);
 	const changes: GitFileChange[] = [];
@@ -391,6 +402,28 @@ async function trackedChanges(worktreePath: string, range: DiffRange): Promise<G
 		counts.set(path, { added, removed });
 	}
 	return changes.map((change) => ({ ...change, ...counts.get(change.path) }));
+}
+
+async function diffReplacements(cwd: string, range: DiffRange, replacements: Set<string>) {
+	const scratch = await mkdtemp(join(tmpdir(), "thinkrail-diff-"));
+	try {
+		const env = nonInteractiveGitEnv();
+		env.GIT_INDEX_FILE = join(scratch, "index");
+		delete env.GIT_GLOB_PATHSPECS;
+		delete env.GIT_NOGLOB_PATHSPECS;
+		delete env.GIT_ICASE_PATHSPECS;
+		const base = await gitAsync(cwd, [...SCRATCH_INDEX_ARGS, "read-tree", ...range.listRevs], {
+			env,
+		});
+		if (!base.ok) throw diffFailure(base.err);
+		const changes: GitFileChange[] = [];
+		for (const paths of pathArgBatches(replacements)) {
+			changes.push(...(await trackedChanges(cwd, range, { paths, env })));
+		}
+		return changes;
+	} finally {
+		await rm(scratch, { recursive: true, force: true });
+	}
 }
 
 function lineCount(content: string): number {
@@ -492,12 +525,24 @@ export function gitUncommittedPaths(workspaceId: string): string[] {
 export async function gitStatus(workspaceId: string, scope?: GitDiffScope): Promise<GitStatus> {
 	const ws = workspace(workspaceId);
 	const range = await resolveDiffRange(ws, scope);
-	const changes = await trackedChanges(ws.worktreePath, range);
+	if (range.modifiedRef === null && range.resolvedOriginalOid) {
+		range.listRevs = [range.resolvedOriginalOid];
+	}
+	let changes = await trackedChanges(ws.worktreePath, range);
 
 	if (range.untracked) {
 		const untracked = await gitAsync(ws.worktreePath, UNTRACKED_FILE_ARGS, { raw: true });
 		if (!untracked.ok) throw diffFailure(untracked.err);
-		const paths = nulFields(untracked.out).filter((path) => path !== "");
+		const loose = new Set(nulFields(untracked.out));
+		const replacements = new Set<string>();
+		for (const change of changes) {
+			if (change.status === "deleted" && loose.delete(change.path)) replacements.add(change.path);
+		}
+		if (replacements.size) {
+			changes = changes.filter((change) => !replacements.has(change.path));
+			changes = changes.concat(await diffReplacements(ws.worktreePath, range, replacements));
+		}
+		const paths = [...loose];
 		const counts = await untrackedLineCounts(ws.worktreePath, paths);
 		for (const path of paths) {
 			const added = counts.get(path);
