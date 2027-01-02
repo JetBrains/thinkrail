@@ -33,7 +33,9 @@ Producer → queue → consumer, so the decision to notify is deferred to the mo
   gates on `sessionStateClock` before rebuilding candidates — streaming deltas never touch attention.
   The rising-edge decision itself is the pure `attentionObserver` (over `detectAttention`): it primes
   silently on the first installed snapshot and on every reconnect (`connectionGeneration` change) so a
-  fresh `installSessionStateSnapshot` never storms.
+  fresh `installSessionStateSnapshot` never storms. On a later snapshot, silently baseline records
+  recovered from previously incomplete workspaces. Buffered pushes merged into that same snapshot
+  and live pushes between scans remain eligible for notifications.
 - **Engine** (`attentionNotificationEngine`): a DOM-free queue with one global collection window
   (`ATTENTION_WINDOW_MS`, 1s). Accumulated edges flush as one batch; the latest event per session wins.
 - **Consumer** (flush): emits only when every gate passes — master toggle on, channel permission granted,

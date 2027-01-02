@@ -193,7 +193,26 @@ function applySessionStateRecord(record: SessionStateRecord): void {
 	}
 }
 
-function hydrateSessionStates(connectionGeneration: number): void {
+export function receiveSessionState(record: SessionStateRecord): void {
+	const hydration = sessionStateHydration;
+	const current = useAppStore.getState();
+	if (hydration && hydration.generation !== current.connectionGeneration) return;
+	if (hydration && !hydration.installed && isConnectedGeneration(current, hydration.generation)) {
+		if (hydration.buffered.length >= SESSION_STATE_BUFFER_LIMIT) {
+			hydrateSessionStates(hydration.generation);
+			sessionStateHydration?.buffered.push(record);
+		} else {
+			hydration.buffered.push(record);
+		}
+		return;
+	}
+	applySessionStateRecord(record);
+}
+
+export function hydrateSessionStates(
+	connectionGeneration: number,
+	read = () => getTransport().request("session.stateList", { allowPartial: true }),
+): void {
 	const hydration: SessionStateHydration = {
 		generation: connectionGeneration,
 		installed: false,
@@ -212,8 +231,7 @@ function hydrateSessionStates(connectionGeneration: number): void {
 	const attempt = (): void => {
 		if (!active()) return;
 		hydration.installed = false;
-		void getTransport()
-			.request("session.stateList", { allowPartial: true })
+		void read()
 			.then((records) => {
 				const current = useAppStore.getState();
 				if (!active()) return;
@@ -222,7 +240,11 @@ function hydrateSessionStates(connectionGeneration: number): void {
 					hydration.buffered,
 					current.sessionStateByWorkspace,
 				);
-				current.installSessionStateSnapshot(ordered);
+				current.installSessionStateSnapshot(
+					ordered,
+					Array.isArray(records) ? [] : records.incompleteWorkspaceIds,
+					hydration.buffered,
+				);
 				for (const record of ordered) {
 					if (record.state.needsInput?.kind === "dialog") {
 						current.applyExtUi(record.state.needsInput.request);
@@ -232,7 +254,19 @@ function hydrateSessionStates(connectionGeneration: number): void {
 				hydration.buffered = [];
 				if (!Array.isArray(records)) retry();
 			})
-			.catch(retry);
+			.catch(() => {
+				if (!active()) return;
+				if (useAppStore.getState().sessionStateSnapshot) {
+					const buffered = hydration.buffered;
+					hydration.buffered = [];
+					hydration.installed = true;
+					for (const record of buffered) {
+						if (!active()) return;
+						applySessionStateRecord(record);
+					}
+				}
+				retry();
+			});
 	};
 	attempt();
 }
@@ -481,22 +515,9 @@ export function initTransport(): WsTransport {
 		useAppStore.getState().deleteChat(workspaceId, sessionId, false);
 	});
 
-	transport.subscribe(WS_CHANNELS.sessionState, (data) => {
-		const record = data as SessionStateRecord;
-		const hydration = sessionStateHydration;
-		const current = useAppStore.getState();
-		if (hydration && hydration.generation !== current.connectionGeneration) return;
-		if (hydration && !hydration.installed && isConnectedGeneration(current, hydration.generation)) {
-			if (hydration.buffered.length >= SESSION_STATE_BUFFER_LIMIT) {
-				hydrateSessionStates(hydration.generation);
-				sessionStateHydration?.buffered.push(record);
-			} else {
-				hydration.buffered.push(record);
-			}
-			return;
-		}
-		applySessionStateRecord(record);
-	});
+	transport.subscribe(WS_CHANNELS.sessionState, (data) =>
+		receiveSessionState(data as SessionStateRecord),
+	);
 
 	transport.subscribe(WS_CHANNELS.providerLogin, (data) => {
 		const push = data as LoginPush;

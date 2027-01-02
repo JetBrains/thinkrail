@@ -7,6 +7,9 @@ export interface AttentionObserverInput {
 	/** Advances on (re)connect; a change re-primes so a fresh snapshot never storms. */
 	connectionGeneration: number;
 	candidates: readonly AttentionCandidate[];
+	recovery?:
+		| { workspaceIds: ReadonlySet<string>; bufferedSessionIds: ReadonlySet<string> }
+		| undefined;
 }
 
 export interface AttentionObserver {
@@ -34,7 +37,14 @@ export function createAttentionObserver(
 			}
 			const { events, litNow } = diffAttention(prevLit, input.candidates);
 			prevLit = litNow;
-			for (const event of events) onEdge(event);
+			for (const event of events) {
+				if (
+					input.recovery?.workspaceIds.has(event.workspaceId) &&
+					!input.recovery.bufferedSessionIds.has(event.sessionId)
+				)
+					continue;
+				onEdge(event);
+			}
 		},
 	};
 }

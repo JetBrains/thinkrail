@@ -60,6 +60,29 @@ describe("createAttentionObserver", () => {
 		expect(events.map((e) => e.sessionId)).toEqual(["s2"]);
 	});
 
+	test("a recovered unread row is silent while buffered and subsequent live pushes notify", () => {
+		const { events, observer } = harness();
+		const base = { snapshotInstalled: true, connectionGeneration: 1 };
+		observer.observe({ ...base, candidates: [] });
+		const recovered = candidate(
+			"restored",
+			state({
+				completion: { completionId: "old", outcome: "succeeded" },
+				completionUnread: true,
+			}),
+		);
+		const buffered = candidate("buffered", lit);
+		const other = { ...candidate("other", lit), workspaceId: "w2" };
+		observer.observe({
+			...base,
+			candidates: [recovered, buffered, other],
+			recovery: { workspaceIds: new Set(["w1"]), bufferedSessionIds: new Set(["buffered"]) },
+		});
+		expect(events.map((event) => event.sessionId)).toEqual(["buffered", "other"]);
+		observer.observe({ ...base, candidates: [recovered, buffered, other, candidate("live", lit)] });
+		expect(events.map((event) => event.sessionId)).toEqual(["buffered", "other", "live"]);
+	});
+
 	test("a reconnect re-primes so the fresh snapshot never storms", () => {
 		const { events, observer } = harness();
 		observer.observe({

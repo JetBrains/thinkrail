@@ -150,6 +150,66 @@ function record(sessionId: string, completionId: string): SessionStateRecord {
 	};
 }
 
+test("a failed refresh drains buffered questions and delivers live pushes during backoff", async () => {
+	const initial = useAppStore.getState();
+	const refresh = Promise.withResolvers<SessionStateRecord[]>();
+	const started = Promise.withResolvers<void>();
+	const question = (id: string) => {
+		const row = record("healthy", id);
+		row.state.needsInput = { kind: "tool-response", interactionId: id, toolCallId: id };
+		return row;
+	};
+	const pending = () =>
+		useAppStore.getState().sessionStateByWorkspace.workspace?.healthy?.state.needsInput
+			?.interactionId;
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		let reads = 0;
+		wireTransport.hydrateSessionStates(generation, async () => {
+			if (++reads === 1) return { records: [], incompleteWorkspaceIds: ["broken"] };
+			started.resolve();
+			return refresh.promise;
+		});
+		await started.promise;
+		wireTransport.receiveSessionState(question("first"));
+		wireTransport.receiveSessionState(question("second"));
+		expect(pending()).toBeUndefined();
+		refresh.reject(new Error("read failed"));
+		await Bun.sleep(0);
+		expect(pending()).toBe("second");
+		wireTransport.receiveSessionState(question("live"));
+		expect(pending()).toBe("live");
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
+test("initial failures keep pushes pending and stale refresh failures cannot publish them", async () => {
+	const initial = useAppStore.getState();
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		wireTransport.hydrateSessionStates(generation, () => Promise.reject(new Error("initial")));
+		wireTransport.receiveSessionState(record("held", "one"));
+		await Bun.sleep(0);
+		expect(useAppStore.getState().sessionStateByWorkspace.workspace?.held).toBeUndefined();
+
+		initial.installSessionStateSnapshot([], ["broken"]);
+		const stale = Promise.withResolvers<SessionStateRecord[]>();
+		wireTransport.hydrateSessionStates(generation, () => stale.promise);
+		wireTransport.receiveSessionState(record("stale", "two"));
+		wireTransport.hydrateSessionStates(generation, async () => [record("current", "three")]);
+		stale.reject(new Error("superseded"));
+		await Bun.sleep(0);
+		expect(Object.keys(useAppStore.getState().sessionStateByWorkspace.workspace ?? {})).toEqual([
+			"current",
+		]);
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
 test("partial hydration retains only affected rows and lets fresh records and pushes win", () => {
 	const previous = {
 		workspace: { kept: record("kept", "old"), changed: record("changed", "old") },

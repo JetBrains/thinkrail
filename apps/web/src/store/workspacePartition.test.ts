@@ -512,6 +512,30 @@ test("only rows the shelf took on its own count toward the first-move notice", (
 	).toEqual([]);
 });
 
+test("partial state excludes only incomplete workspaces from removal until a complete scan", () => {
+	const initial = useAppStore.getState();
+	const candidates = () =>
+		selectSettledRemovalCandidates(useAppStore.getState(), NOW).map((row) => row.workspace.id);
+	try {
+		useAppStore.setState({
+			...base,
+			workspaces: {
+				p1: ["healthy", "unknown"].map((id) => ws(id, { lastActiveAt: NOW - 60 * DAY })),
+			},
+			settledRemovalDays: 30,
+			protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
+		});
+		initial.installSessionStateSnapshot([], ["unknown"]);
+		expect(candidates()).toEqual(["healthy"]);
+		initial.installSessionStateSnapshot([]);
+		expect(candidates().sort()).toEqual(["healthy", "unknown"]);
+		initial.setStatus("disconnected");
+		expect(candidates()).toEqual([]);
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
 test("removal candidates are rows settled for at least settledRemovalDays, by when they reached the shelf", () => {
 	const workspaces = {
 		p1: [
@@ -535,7 +559,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 		toolCallId: "q1",
 		blocksTurn: true as const,
 	};
-	const ids = (settledRemovalDays: number | null, sessionStateSnapshotInstalled = true) =>
+	const ids = (settledRemovalDays: number | null, installed = true) =>
 		selectSettledRemovalCandidates(
 			{
 				...base,
@@ -546,7 +570,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				workspaces,
 				settledRemovalDays,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION,
-				sessionStateSnapshotInstalled,
+				sessionStateSnapshot: installed ? { incompleteWorkspaceIds: new Set() } : null,
 			},
 			NOW,
 		).map((row) => row.workspace.id);
@@ -561,7 +585,7 @@ test("removal candidates are rows settled for at least settledRemovalDays, by wh
 				workspaces,
 				settledRemovalDays: 30,
 				protocolVersion: SETTLED_REMOVAL_PROTOCOL_VERSION - 1,
-				sessionStateSnapshotInstalled: true,
+				sessionStateSnapshot: { incompleteWorkspaceIds: new Set() },
 			},
 			NOW,
 		),

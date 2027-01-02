@@ -689,7 +689,7 @@ export function selectSettledRemovalCandidates(
 		workspaces: Record<string, Workspace[]>;
 		settledRemovalDays: number | null;
 		protocolVersion: number | null;
-		sessionStateSnapshotInstalled: boolean;
+		sessionStateSnapshot: { incompleteWorkspaceIds: ReadonlySet<string> } | null;
 	},
 	now: number,
 ): SettledRow[] {
@@ -697,12 +697,13 @@ export function selectSettledRemovalCandidates(
 	if (
 		days === null ||
 		!supportsSettledRemoval(state.protocolVersion) ||
-		!state.sessionStateSnapshotInstalled
+		!state.sessionStateSnapshot
 	)
 		return [];
 	const candidates: SettledRow[] = [];
 	for (const projectId of Object.keys(state.workspaces)) {
 		for (const row of selectWorkspacePartition(state, projectId, now).settled) {
+			if (state.sessionStateSnapshot.incompleteWorkspaceIds.has(row.workspace.id)) continue;
 			if (selectWorkspaceHasNeedsInput(state, row.workspace.id)) continue;
 			const since = settledSince(row, state.settleIdleDays);
 			if (since !== null && now - since >= days * DAY_MS) candidates.push(row);
