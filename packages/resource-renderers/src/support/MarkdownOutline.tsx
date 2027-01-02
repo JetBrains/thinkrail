@@ -44,7 +44,11 @@ function useActiveHeading(
 		};
 		measure();
 		scroller.addEventListener("scroll", schedule, { passive: true });
+		const resize = new ResizeObserver(schedule);
+		const content = scroller.querySelector("article") ?? scroller.firstElementChild;
+		resize.observe(content ?? scroller);
 		return () => {
+			resize.disconnect();
 			scroller.removeEventListener("scroll", schedule);
 			cancelAnimationFrame(frame);
 		};

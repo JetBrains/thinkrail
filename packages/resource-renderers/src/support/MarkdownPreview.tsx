@@ -21,6 +21,11 @@ import { MarkdownOutline } from "./MarkdownOutline";
 import { alertComponents, remarkGithubAlerts } from "./markdownAlerts";
 import { documentRehypePlugins } from "./markdownHtml";
 import { documentComponents, remarkHeadingIds } from "./markdownLinks";
+import {
+	MARKDOWN_MEASURE_PROPERTY,
+	markdownArticleClassName,
+	markdownMeasure,
+} from "./markdownMeasure";
 import { MARKDOWN_OUTLINE_NARROW_WIDTH, useStampedHeadings } from "./outlineHeadings";
 import {
 	type ComposerInsert,
@@ -191,6 +196,7 @@ export default function MarkdownPreview({
 	const { workspaceId, path } = resource;
 	const text = content.kind === "text" ? content.text : "";
 	const { markdown: Markdown, bytesUrl, openFile } = useResourceHost();
+	const { fileLineWidth, fileLineWidthBounded } = useResourcePreferences();
 	const links = useMemo(() => ({ bytesUrl, openFile }), [bytesUrl, openFile]);
 	const components = useMemo(
 		() => documentComponents({ workspaceId, path }, links),
@@ -209,6 +215,14 @@ export default function MarkdownPreview({
 		[attach],
 	);
 	const articleRef = useRef<HTMLElement>(null);
+	const attachArticle = useCallback<RefCallback<HTMLElement>>(
+		(node) => {
+			articleRef.current = node;
+			node?.style.setProperty(MARKDOWN_MEASURE_PROPERTY, markdownMeasure(fileLineWidth));
+		},
+		[fileLineWidth],
+	);
+	const articleClassName = markdownArticleClassName(fileLineWidthBounded);
 	const reading = useReadingSurface({ label: path });
 	const revealLine = reveal?.line;
 	const revealTick = reveal?.tick;
@@ -227,7 +241,7 @@ export default function MarkdownPreview({
 					{...reading}
 					className={`${PREVIEW_SCROLLER} ${READING_SURFACE_CLASS}`}
 				>
-					<article ref={articleRef} className="mx-auto max-w-[78ch] px-24 py-16">
+					<article ref={attachArticle} className={articleClassName}>
 						<MarkdownDocument
 							content={text}
 							workspaceId={workspaceId}
@@ -286,7 +300,7 @@ export default function MarkdownPreview({
 						: cards;
 					const segments = splicedSegments(stripped, rawOffset, inserts);
 					return (
-						<article ref={articleRef} className="mx-auto max-w-[78ch] px-24 py-16">
+						<article ref={attachArticle} className={articleClassName}>
 							{segments.map((segment) => (
 								<div key={segment.key}>
 									{segment.text && (

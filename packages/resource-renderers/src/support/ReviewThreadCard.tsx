@@ -65,6 +65,18 @@ export function ReviewThreadCard({
 		const el = editRef.current;
 		if (el && el.value === draftText) grow(el);
 	}, [draftText]);
+	useEffect(() => {
+		const el = editRef.current;
+		if (!el) return;
+		let width = el.clientWidth;
+		const observer = new ResizeObserver(() => {
+			if (el.clientWidth === width) return;
+			width = el.clientWidth;
+			grow(el);
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
+	}, [thread.status]);
 	const returnFocus = () => {
 		const card = cardRef.current;
 		if (!card) return;
