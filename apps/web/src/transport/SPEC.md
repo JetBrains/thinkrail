@@ -108,7 +108,8 @@ batches high-frequency Pi events without allowing later wire messages to overtak
   rows again. Buffered full-record replacements apply in arrival order before each map is installed.
   A failed refresh after an install drains its buffered pushes in order, then delivers new pushes
   immediately during backoff. Before the first install the buffer stays pending across failures.
-  Only the current hydration on the connected generation may drain it.
+  After an install, a same-generation restart delivers pending live pushes before the replacement
+  read so notifications survive the restart. Discard superseded results and disconnected pushes.
   A record is installed whole — its `title` and `firstPrompt` travel with it — so a chat's name needs no
   parallel title sync: a rename republishes the record, and a missed one is repaired by the next snapshot.
   Current-generation failures retain the previous map while retrying with capped backoff; overflowing the

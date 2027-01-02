@@ -213,6 +213,7 @@ export function hydrateSessionStates(
 	connectionGeneration: number,
 	read = () => getTransport().request("session.stateList", { allowPartial: true }),
 ): void {
+	const previous = sessionStateHydration;
 	const hydration: SessionStateHydration = {
 		generation: connectionGeneration,
 		installed: false,
@@ -223,6 +224,16 @@ export function hydrateSessionStates(
 	const active = () =>
 		sessionStateHydration === hydration &&
 		isConnectedGeneration(useAppStore.getState(), connectionGeneration);
+	// Publish live pushes before the next read, without overlaying them on a newer snapshot.
+	if (
+		previous?.generation === connectionGeneration &&
+		useAppStore.getState().sessionStateSnapshot
+	) {
+		for (const record of previous.buffered) {
+			if (!active()) return;
+			applySessionStateRecord(record);
+		}
+	}
 	const retry = () => {
 		if (!active()) return;
 		setTimeout(attempt, retryDelay);

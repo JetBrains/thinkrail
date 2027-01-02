@@ -185,6 +185,40 @@ test("a failed refresh drains buffered questions and delivers live pushes during
 	}
 });
 
+test("a same-generation restart delivers buffered questions once and ignores the superseded scan", async () => {
+	const initial = useAppStore.getState();
+	const stale = Promise.withResolvers<SessionStateRecord[]>();
+	const question = record("healthy", "one");
+	question.state.needsInput = { kind: "tool-response", interactionId: "ask", toolCallId: "ask" };
+	const live: string[] = [];
+	const unsubscribe = useAppStore.subscribe((state, previous) => {
+		if (state.sessionStateClock === previous.sessionStateClock) return;
+		const row = state.sessionStateByWorkspace.workspace?.healthy;
+		if (row?.state.needsInput && state.sessionStateSnapshot === previous.sessionStateSnapshot)
+			live.push(row.sessionId);
+	});
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		initial.installSessionStateSnapshot([], ["workspace"]);
+		wireTransport.hydrateSessionStates(generation, () => stale.promise);
+		wireTransport.receiveSessionState(question);
+		expect(live).toEqual([]);
+		wireTransport.hydrateSessionStates(generation, async () => [
+			question,
+			record("restored", "old"),
+		]);
+		await Bun.sleep(0);
+		stale.resolve([]);
+		await Bun.sleep(0);
+		expect(live).toEqual(["healthy"]);
+		expect(useAppStore.getState().sessionStateByWorkspace.workspace?.healthy).toEqual(question);
+	} finally {
+		unsubscribe();
+		useAppStore.setState(initial, true);
+	}
+});
+
 test("initial failures keep pushes pending and stale refresh failures cannot publish them", async () => {
 	const initial = useAppStore.getState();
 	try {

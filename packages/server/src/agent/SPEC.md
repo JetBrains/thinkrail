@@ -475,6 +475,9 @@ re-opened transcripts provider-valid.
     is reconstructed from the complete active branch; a file read/parse failure fails the all-workspace
     snapshot rather than omitting a row. Only a state reader supplying an incomplete-workspace callback
     may continue past a zero-byte file. Report its workspace even if no other sessions exist there.
+    Skip a path for the whole scan if preflight saw it empty, even if it reappears during listing.
+    Load detached state from a read-only snapshot. An empty read after listing follows the same rule
+    and must never initialize a new session or change the original session's receipts.
     Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
     install, or a file persistence set aside as unreadable, which is logged): it marks existing completion
     ids handled but never suppresses unresolved input. Because it runs before serving, it is the one

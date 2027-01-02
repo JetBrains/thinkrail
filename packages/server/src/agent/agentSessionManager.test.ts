@@ -6140,7 +6140,7 @@ test("disk snapshot cache reuses pi parsing while workspace receipts remain live
 		const cwd = tmpCwd("trpi-cache-receipts-");
 		const { id } = writeFinishedDiskSession(cwd);
 		const workspace = { id: "ws-cache-receipts", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const initial = await listSessionStates([workspace]);
@@ -6159,9 +6159,9 @@ test("disk snapshot cache reuses pi parsing while workspace receipts remain live
 			expect((await listSessionStates([workspace]))[0]?.state.completionUnread).toBe(true);
 			expect((await markWorkspaceRead(workspace))[0]?.state.completionUnread).toBe(false);
 			expect((await listSessionStates([workspace]))[0]?.state.completionUnread).toBe(false);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6179,7 +6179,7 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 		});
 		utimesSync(path, 1_000, 1_000);
 		const workspace = { id: "ws-cache-rewrites", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			expect((await listSessionStates([workspace]))[0]?.title).toBe("First");
@@ -6202,9 +6202,9 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 			utimesSync(replacement, 1_000, 1_000);
 			renameSync(replacement, path);
 			expect((await listSessionStates([workspace]))[0]?.title).toBe("Third");
-			expect(open).toHaveBeenCalledTimes(3);
+			expect(parse).toHaveBeenCalledTimes(3);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6238,6 +6238,50 @@ test("partial hydration keeps healthy sessions visible until a zero-byte transcr
 		expect(rows.find((row) => row.sessionId === restored.id)?.state.completionUnread).toBe(true);
 	}));
 
+test("partial hydration skips paths empty at preflight or truncated after listing without writing", () =>
+	withFreshDataDir(async () => {
+		const a = { id: "a", projectId: "p", cwd: tmpCwd("trpi-late-empty-") };
+		const b = { id: "b", projectId: "p", cwd: tmpCwd("trpi-early-empty-") };
+		const c = { id: "c", projectId: "p", cwd: tmpCwd("trpi-list-empty-") };
+		await initializeSessionStates([a, b, c]);
+		const first = writeFinishedDiskSession(a.cwd);
+		const second = writeFinishedDiskSession(b.cwd);
+		const pathA = (await SessionManager.list(a.cwd))[0]?.path;
+		const pathB = (await SessionManager.list(b.cwd))[0]?.path;
+		const third = writeFinishedDiskSession(c.cwd);
+		const pathC = (await SessionManager.list(c.cwd))[0]?.path;
+		if (!pathA || !pathB || !pathC) throw new Error("fixture transcripts missing");
+		const originalC = readFileSync(pathC);
+		const originalA = readFileSync(pathA);
+		const originalB = readFileSync(pathB);
+		writeFileSync(pathB, "");
+		const list = SessionManager.list.bind(SessionManager);
+		const spy = jest.spyOn(SessionManager, "list").mockImplementation(async (...args) => {
+			if (args[0] === b.cwd) writeFileSync(pathB, originalB);
+			if (args[0] === c.cwd) writeFileSync(pathC, "");
+			const infos = await list(...args);
+			if (args[0] === a.cwd) writeFileSync(pathA, "");
+			return infos;
+		});
+		const incomplete = new Set<string>();
+		const scan = () => listSessionStates([a, b, c], (id) => incomplete.add(id));
+		try {
+			const rows = await scan();
+			expect(statSync(pathA).size).toBe(0);
+			expect(incomplete).toEqual(new Set(["a", "b", "c"]));
+			expect(rows).toEqual([]);
+		} finally {
+			spy.mockRestore();
+		}
+		writeFileSync(pathA, originalA);
+		writeFileSync(pathC, originalC);
+		incomplete.clear();
+		const recovered = await scan();
+		expect(incomplete.size).toBe(0);
+		expect(recovered.map((row) => row.sessionId)).toEqual([first.id, second.id, third.id]);
+		expect(recovered.every((row) => row.state.completionUnread)).toBe(true);
+	}));
+
 test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts", () =>
 	withFreshDataDir(async () => {
 		const cwd = tmpCwd("trpi-cache-strict-");
@@ -6246,24 +6290,24 @@ test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts"
 		if (!path) throw new Error("fixture transcript missing");
 		const original = readFileSync(path, "utf8");
 		const workspace = { id: "ws-cache-strict", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			writeFileSync(join(dir, "extension-sidecar.jsonl"), '{"type":"extension-log"}\n');
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 			writeFileSync(path, "");
 			await expect(listSessionStates([workspace])).rejects.toThrow("unreadable or malformed");
 			writeFileSync(path, original);
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(2);
+			expect(parse).toHaveBeenCalledTimes(2);
 			rmSync(path);
 			expect(await listSessionStates([workspace])).toEqual([]);
 			writeFileSync(path, original);
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(3);
+			expect(parse).toHaveBeenCalledTimes(3);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6293,7 +6337,7 @@ test("disk snapshot cache re-derives pending questions when the enabled tool reg
 		const workspace = { id: "ws-cache-registry", projectId: "p-cache", cwd };
 		let disabled = new Set<string>();
 		setDisabledExtensionsResolver(() => disabled);
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			expect((await listSessionStates([workspace]))[0]?.state.needsInput).toMatchObject({
@@ -6308,9 +6352,9 @@ test("disk snapshot cache re-derives pending questions when the enabled tool reg
 			expect((await listSessionStates([workspace]))[0]?.state.needsInput).toMatchObject({
 				toolCallId: "cached-question",
 			});
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 			setDisabledExtensionsResolver(() => new Set());
 		}
 	}));
@@ -6357,7 +6401,7 @@ test("disk snapshot cache keeps non-message branch activity when choosing the la
 		});
 		SessionManager.open(older.path).appendSessionInfo("Recently renamed");
 		const workspace = { id: "ws-cache-activity", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const unread = await markWorkspaceUnread(workspace);
@@ -6366,9 +6410,9 @@ test("disk snapshot cache keeps non-message branch activity when choosing the la
 				title: "Recently renamed",
 				state: { completionUnread: true },
 			});
-			expect(open).toHaveBeenCalledTimes(2);
+			expect(parse).toHaveBeenCalledTimes(2);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6396,7 +6440,7 @@ test("disk snapshot cache preserves an unfamiliar persisted message role without
 				"\n",
 		);
 		const workspace = { id: "ws-cache-unknown-role", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const initial = await listSessionStates([workspace]);
@@ -6409,8 +6453,8 @@ test("disk snapshot cache preserves an unfamiliar persisted message role without
 				}),
 			]);
 			expect(await listSessionStates([workspace])).toEqual(initial);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));

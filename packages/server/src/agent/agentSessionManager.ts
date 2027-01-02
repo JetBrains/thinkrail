@@ -1,5 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
+import {
+	createReadStream,
+	existsSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	truncateSync,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,6 +21,7 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
+	parseSessionEntries,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -665,8 +673,18 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	};
 }
 
-function readDiskSnapshot(path: string): DiskSessionSnapshot {
-	return diskSessionCache.read(path, () => diskSnapshot(SessionManager.open(path)));
+function readDiskSnapshot(info: SessionInfo): DiskSessionSnapshot {
+	return diskSessionCache.read(info.path, () => {
+		// Pi's open() initializes empty files. Parse the exact bytes we checked, without persistence.
+		const content = readFileSync(info.path, "utf8");
+		if (!content.length) throw new EmptyTranscriptError(`Empty session transcript: ${info.path}`);
+		const entries = parseSessionEntries(content);
+		const header = entries[0];
+		if (header?.type !== "session" || header.id !== info.id || (header.cwd ?? "") !== info.cwd) {
+			throw new Error(`Session transcript changed or is malformed: ${info.path}`);
+		}
+		return diskSnapshot(SessionManager.inMemory(info.cwd, undefined, entries));
+	});
 }
 
 function stateFromDisk(
@@ -2031,19 +2049,27 @@ async function listSessionInfosStrict(
 	onEmpty?: (error: Error) => void,
 ): Promise<SessionInfo[]> {
 	const scanned = await scanSessionFiles(cwd, excludedPaths);
+	const emptyPaths = new Set<string>();
 	for (const file of scanned) {
 		if (file.ok) continue;
 		if (!onEmpty || !(file.error.cause instanceof EmptyTranscriptError)) throw file.error;
+		emptyPaths.add(resolve(file.path));
 		onEmpty(file.error);
 	}
-	const infos = await SessionManager.list(cwd);
+	const infos = (await SessionManager.list(cwd)).filter(
+		(info) => !emptyPaths.has(resolve(info.path)),
+	);
 	const listedByPath = new Map(infos.map((info) => [resolve(info.path), info]));
-	const omitted = scanned.find((file) => {
-		if (!file.ok) return false;
+	for (const file of scanned) {
+		if (!file.ok) continue;
 		const listed = listedByPath.get(resolve(file.path));
-		return !listed || listed.id !== file.identity.id || listed.cwd !== file.identity.cwd;
-	});
-	if (omitted) throw new Error(`Session transcript could not be listed: ${omitted.path}`);
+		if (listed && listed.id === file.identity.id && listed.cwd === file.identity.cwd) continue;
+		if (!listed && onEmpty && statSync(file.path, { throwIfNoEntry: false })?.size === 0) {
+			onEmpty(new EmptyTranscriptError(`Empty session transcript: ${file.path}`));
+			continue;
+		}
+		throw new Error(`Session transcript could not be listed: ${file.path}`);
+	}
 	diskSessionCache.retainDirectory(
 		defaultSessionDirectory(cwd),
 		new Set(infos.map((info) => resolve(info.path))),
@@ -2069,7 +2095,7 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 				info.cwd === cwd && !liveIds.has(info.id) && !isSessionDeleted(info.id, workspaceId),
 		)
 		.map((info) => {
-			const snapshot = readDiskSnapshot(info.path);
+			const snapshot = readDiskSnapshot(info);
 			return {
 				sessionId: info.id,
 				workspaceId,
@@ -2175,7 +2201,16 @@ async function collectSessionStateSources(
 			) {
 				continue;
 			}
-			const snapshot = readDiskSnapshot(info.path);
+			let snapshot: DiskSessionSnapshot;
+			try {
+				snapshot = readDiskSnapshot(info);
+			} catch (error) {
+				if (!(error instanceof EmptyTranscriptError)) throw error;
+				if (baseline) log.warn(`session baseline is skipping ${info.path}`, error);
+				else if (reportIncomplete) reportIncomplete(workspace.id, error);
+				else throw error;
+				continue;
+			}
 			const record = diskStateRecord(info.id, workspace, snapshot, baseline);
 			records.push({
 				record,
