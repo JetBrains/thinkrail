@@ -173,9 +173,10 @@ export type TemplateReadLocation =
 	| { projectId: string; workspaceId?: never; baseRef?: string }
 	| { workspaceId?: never; projectId?: never; baseRef?: never };
 
-export const PROTOCOL_VERSION = 148;
+export const PROTOCOL_VERSION = 149;
 export const WORKSPACE_SETTLE_ATTENTION_PROTOCOL_VERSION = 148;
 export const RESOURCES_TOOL_PROTOCOL_VERSION = 147;
+export const STEP_DETAILS_PROTOCOL_VERSION = 149;
 export const CONTEXT_BREAKDOWN_PROTOCOL_VERSION = 146;
 export const WORKTREE_DIRECTORY_PROTOCOL_VERSION = 145;
 export const SETTLED_REMOVAL_PROTOCOL_VERSION = 144;

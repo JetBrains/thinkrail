@@ -6,6 +6,7 @@ import { errorText, getTransport, hostUrl, wsErrorCode } from "@/transport";
 import { ChatActionsContext } from "./ChatActions";
 import { ChatMediaContext } from "./ChatImage";
 import { startDetailPolling } from "./detailPolling";
+import { StepDetailsProvider } from "./foldState";
 import { messagesToRuntime } from "./hydrate";
 import { deriveInteractionStates, InteractionStatesContext } from "./interactionState";
 import { deriveMessageActions } from "./messageActions";
@@ -109,39 +110,42 @@ function useSubagentTranscript({ workspaceId, parentSessionId, childSessionId }:
 
 export function SubagentTranscriptPane(scope: TranscriptScope) {
 	const t = useT();
+	const showStepDetails = useAppStore((state) => state.showStepDetails);
 	const { messages, polls, live, error, rows, messageActions, interactionContext } =
 		useSubagentTranscript(scope);
 	return (
 		<ChatMediaContext.Provider value={{ resolveUrl: hostUrl, retryEpoch: polls }}>
 			<ChatActionsContext.Provider value={null}>
 				<InteractionStatesContext.Provider value={interactionContext}>
-					<div
-						data-testid="subagent-transcript"
-						data-live={live || undefined}
-						className="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto"
-					>
-						{error ? (
-							<span role="alert" className="text-feedback-error tr-text-ui">
-								{error}
-							</span>
-						) : messages === null ? (
-							<span className="text-text-muted tr-text-metadata">{t("common.loading")}</span>
-						) : rows.length === 0 ? (
-							<span className="text-text-muted tr-text-metadata italic">
-								{t("chat.subagentTranscript.empty")}
-							</span>
-						) : (
-							rows.map((row) => (
-								<div key={row.id}>
-									<ChatTurnView
-										row={row}
-										agentResponded={messageActions.agentRespondedByUserId.get(row.id) ?? false}
-										isFinalAnswer={messageActions.finalAnswerRowIds.has(row.id)}
-									/>
-								</div>
-							))
-						)}
-					</div>
+					<StepDetailsProvider defaultExpanded={showStepDetails}>
+						<div
+							data-testid="subagent-transcript"
+							data-live={live || undefined}
+							className="relative flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto"
+						>
+							{error ? (
+								<span role="alert" className="text-feedback-error tr-text-ui">
+									{error}
+								</span>
+							) : messages === null ? (
+								<span className="text-text-muted tr-text-metadata">{t("common.loading")}</span>
+							) : rows.length === 0 ? (
+								<span className="text-text-muted tr-text-metadata italic">
+									{t("chat.subagentTranscript.empty")}
+								</span>
+							) : (
+								rows.map((row) => (
+									<div key={row.id}>
+										<ChatTurnView
+											row={row}
+											agentResponded={messageActions.agentRespondedByUserId.get(row.id) ?? false}
+											isFinalAnswer={messageActions.finalAnswerRowIds.has(row.id)}
+										/>
+									</div>
+								))
+							)}
+						</div>
+					</StepDetailsProvider>
 				</InteractionStatesContext.Provider>
 			</ChatActionsContext.Provider>
 		</ChatMediaContext.Provider>

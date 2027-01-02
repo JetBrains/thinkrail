@@ -12,7 +12,7 @@ import { useEffect, useInsertionEffect, useState } from "react";
 import { LOCAL_KEY_DEFAULTS } from "@/keybindings";
 import { copyText, resolveTreeMove } from "@/lib";
 import { activityBreadcrumbHeight } from "./activityBreadcrumbs";
-import { foldOverride } from "./foldState";
+import { effectiveDetailExpanded } from "./foldState";
 import { type ChatRow, rowIdForToolCall } from "./rows";
 import type { TranscriptMenu, TranscriptMenuAction, TranscriptNavigation } from "./TranscriptItem";
 import {
@@ -28,6 +28,7 @@ import type { ChatScroll } from "./useChatScroll";
 
 export interface TranscriptNavigationOptions {
 	rows: readonly ChatRow[];
+	detailDefaultExpanded: boolean;
 	newestRowId: string | null;
 	latestRowId: string | null;
 	revealRow: ChatScroll["revealRow"];
@@ -144,8 +145,14 @@ export function createTranscriptNavigation(): TranscriptNavigationController {
 		Array.from(item.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
 			(control) => control.closest(ITEM) === item && focusable(control),
 		);
-	const items = () =>
-		options ? transcriptItems(options.rows, (id) => foldOverride(id) === true) : [];
+	const items = () => {
+		const current = options;
+		return current
+			? transcriptItems(current.rows, (id) =>
+					effectiveDetailExpanded(id, current.detailDefaultExpanded),
+				)
+			: [];
+	};
 	const latestRowIds = () => (options ? [options.newestRowId, options.latestRowId] : []);
 	const park = () => feed()?.focus({ preventScroll: true });
 	const cancel = () => {

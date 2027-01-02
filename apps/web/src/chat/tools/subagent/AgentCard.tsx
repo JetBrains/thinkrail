@@ -8,7 +8,7 @@ import {
 import { resultText, strArg, type ToolRenderProps } from "@thinkrail/extension-api/web";
 import { useT } from "@thinkrail/locales/react";
 import { useChatActions } from "../../ChatActions";
-import { useFold } from "../../foldState";
+import { useDetailFold } from "../../foldState";
 import { Markdown } from "../../Markdown";
 import { RunModelLabel } from "../../ModelEffortLabel";
 import { Collapsible, countLines } from "../Collapsible";
@@ -24,7 +24,7 @@ export function AgentCard({ toolCallId, args, result, status }: ToolRenderProps)
 	const backgroundAck = args.run_in_background === true && details !== undefined && !terminal;
 	const counters = details ? runCounters(t, details, "split") : [];
 	const output = resultText(result);
-	const [reportOpen, toggleReport, reportToggleRef] = useFold(`${toolCallId}:report`, false);
+	const [reportOpen, toggleReport, reportToggleRef] = useDetailFold(`${toolCallId}:report`, false);
 
 	return (
 		<div data-testid="tool-agent" data-chat-fold-root className="flex flex-col gap-4">

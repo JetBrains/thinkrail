@@ -425,6 +425,18 @@ test("otherAgentSkills stays on for a config that predates it; opting out round-
 	expect(() => updateConfig(invalid)).toThrow("otherAgentSkills must be a boolean");
 });
 
+test("showStepDetails is off for a config that predates it, round-trips, and rejects a non-boolean", () => {
+	expect(DEFAULT_CONFIG.showStepDetails).toBe(false);
+	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
+	resetConfigCache();
+	expect(getConfig().showStepDetails).toBe(false);
+	expect(updateConfig({ showStepDetails: true }).showStepDetails).toBe(true);
+	resetConfigCache();
+	expect(getConfig().showStepDetails).toBe(true);
+	const invalid = { showStepDetails: "yes" } as unknown as AppConfigUpdate;
+	expect(() => updateConfig(invalid)).toThrow("showStepDetails must be a boolean");
+});
+
 test("onboardingDismissed defaults off; an old config loads the default; dismissing round-trips; non-boolean rejected", () => {
 	writeFileSync(join(dataDir, "config.json"), JSON.stringify({ theme: "dark" }));
 	resetConfigCache();

@@ -5,6 +5,7 @@ import { TooltipProvider } from "@thinkrail/ui/tooltip";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { type ChatActions, ChatActionsContext } from "../../ChatActions";
+import { StepDetailsProvider } from "../../foldState";
 import { ToolRendererBody } from "../../ToolRendererBody";
 import { DefaultToolRenderer, getToolRenderer, getToolSummary } from "../../toolRegistry";
 import "./register";
@@ -161,6 +162,25 @@ describe("MCP card", () => {
 		expect(html).not.toContain('data-testid="mcp-json-tree"');
 		expect(html).not.toContain('data-testid="mcp-full-output"');
 		expect(html).not.toContain('data-testid="mcp-cli-action"');
+	});
+
+	it("opens the structured output fold from the step-details default", () => {
+		const html = render(
+			createElement(StepDetailsProvider, {
+				defaultExpanded: true,
+				children: createElement(
+					TooltipProvider,
+					null,
+					createElement(ToolRendererBody, {
+						...props("mcp__fixture__rich", { verbose: true, label: "x" }, RICH_RESULT),
+						imageLabel: "tool output",
+					}),
+				),
+			}),
+		);
+		expect(html).toContain('data-testid="mcp-structured-toggle"');
+		expect(html).toContain('aria-expanded="true"');
+		expect(html).toContain('data-testid="mcp-json-tree"');
 	});
 
 	it("draws structured content as a JSON tree that expands small values", () => {

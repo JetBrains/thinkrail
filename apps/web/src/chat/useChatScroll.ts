@@ -15,7 +15,7 @@ import type { VirtuosoHandle } from "react-virtuoso";
 import type { ChatReadingAnchor } from "@/store";
 import type { ChatRevealOptions } from "./ChatActions";
 import type { ChatMessageOrder } from "./chatPreferences";
-import type { FoldAnchorResolver } from "./foldState";
+import type { FoldAnchorResolver, FoldChangeProvenance } from "./foldState";
 import {
 	createReadingBandController,
 	headerHeightScrollTarget,
@@ -73,7 +73,7 @@ export interface ChatScroll {
 	) => () => void;
 	prepareFoldChange: (
 		resolveTarget: FoldAnchorResolver,
-		provenance?: "user" | "automatic",
+		provenance?: FoldChangeProvenance,
 	) => () => void;
 	runwayActive: boolean;
 	followState: "following" | "detached";
@@ -203,6 +203,50 @@ function topVisibleRow(scroller: HTMLElement): { id: string; top: number } | nul
 		}
 	}
 	return null;
+}
+
+function centeredVisibleRow(scroller: HTMLElement): { id: string; top: number } | null {
+	const viewport = scroller.getBoundingClientRect();
+	const center = viewport.top + viewport.height / 2;
+	for (const row of scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")) {
+		const rect = row.getBoundingClientRect();
+		if (row.dataset.chatRowId && rect.height > 0 && rect.top <= center && rect.bottom >= center) {
+			return { id: row.dataset.chatRowId, top: rect.top - viewport.top };
+		}
+	}
+	return topVisibleRow(scroller);
+}
+
+interface CenterTranscriptItem {
+	readonly itemId: string;
+	readonly itemTop: number;
+	readonly rowId?: string | undefined;
+	readonly rowTop?: number | undefined;
+}
+
+function centeredTranscriptItem(scroller: HTMLElement): CenterTranscriptItem | null {
+	const viewport = scroller.getBoundingClientRect();
+	const center = viewport.top + viewport.height / 2;
+	let best: { element: HTMLElement; depth: number } | null = null;
+	for (const element of scroller.querySelectorAll<HTMLElement>("[data-transcript-item]")) {
+		const id = element.dataset.transcriptItem;
+		if (!id) continue;
+		const rect = element.getBoundingClientRect();
+		if (rect.height <= 0 || rect.top > center || rect.bottom < center) continue;
+		let depth = 0;
+		for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+			if (parent.hasAttribute("data-transcript-item")) depth += 1;
+		}
+		if (!best || depth > best.depth) best = { element, depth };
+	}
+	if (!best) return null;
+	const row = best.element.closest<HTMLElement>("[data-chat-row-id]");
+	return {
+		itemId: best.element.dataset.transcriptItem ?? "",
+		itemTop: best.element.getBoundingClientRect().top,
+		rowId: row?.dataset.chatRowId,
+		rowTop: row?.getBoundingClientRect().top,
+	};
 }
 
 function rowAlignmentTarget(
@@ -559,7 +603,7 @@ export function useChatScroll(
 	}, [cancelRowReveal, clearReturnIntent, controller]);
 
 	const prepareFoldChange = useCallback(
-		(resolveTarget: FoldAnchorResolver, provenance?: "user" | "automatic") => {
+		(resolveTarget: FoldAnchorResolver, provenance?: FoldChangeProvenance) => {
 			let afterChange = false;
 			const complete = () => {
 				afterChange = true;
@@ -607,7 +651,10 @@ export function useChatScroll(
 			const targetRect = target.getBoundingClientRect();
 			const disclosure = target.closest<HTMLElement>("[data-chat-fold-root]") ?? changedRow;
 			const disclosureRect = disclosure?.getBoundingClientRect() ?? targetRect;
-			const targetVisible = targetRect.top >= unobscuredTop && targetRect.bottom <= viewport.bottom;
+			const targetVisible =
+				provenance !== "detailDefault" &&
+				targetRect.top >= unobscuredTop &&
+				targetRect.bottom <= viewport.bottom;
 			const disclosureAboveViewport = disclosureRect.bottom <= unobscuredTop;
 			const disclosureBelowViewport = disclosureRect.top >= viewport.bottom;
 			const initialScrollTop = boundedScrollTop(scroller);
@@ -634,15 +681,35 @@ export function useChatScroll(
 			const survivorTop = survivor?.getBoundingClientRect().top ?? 0;
 			const survivorOffset = centerY - survivorTop;
 			const survivorInsideDisclosure = Boolean(survivor && disclosure?.contains(survivor));
-			const visibleRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
-			const visibleRowId = visibleRow?.dataset.chatRowId;
-			const visibleRowTop = visibleRow?.getBoundingClientRect().top ?? 0;
-			const resolveVisibleRow = () =>
-				visibleRowId
+			const survivorRow = survivor?.closest<HTMLElement>("[data-chat-row-id]");
+			const fallbackItem =
+				survivorRow || provenance !== "detailDefault" ? null : centeredTranscriptItem(scroller);
+			const fallbackRow =
+				survivorRow || fallbackItem || provenance !== "detailDefault"
+					? null
+					: centeredVisibleRow(scroller);
+			const visibleRowId =
+				survivorRow?.dataset.chatRowId ?? fallbackItem?.rowId ?? fallbackRow?.id ?? undefined;
+			const visibleItemId = fallbackItem?.itemId;
+			const visibleRowTop =
+				survivorRow?.getBoundingClientRect().top ??
+				fallbackItem?.rowTop ??
+				(fallbackRow ? viewport.top + fallbackRow.top : 0);
+			const visibleItemTop = fallbackItem?.itemTop ?? visibleRowTop;
+			const resolveVisibleRow = (): { element: HTMLElement; top: number } | null => {
+				if (visibleItemId) {
+					const item = scroller.querySelector<HTMLElement>(
+						`[data-transcript-item="${CSS.escape(visibleItemId)}"]`,
+					);
+					if (item) return { element: item, top: visibleItemTop };
+				}
+				const row = visibleRowId
 					? (Array.from(scroller.querySelectorAll<HTMLElement>("[data-chat-row-id]")).find(
-							(row) => row.dataset.chatRowId === visibleRowId,
+							(candidate) => candidate.dataset.chatRowId === visibleRowId,
 						) ?? null)
 					: null;
+				return row ? { element: row, top: visibleRowTop } : null;
+			};
 			const alignToTop = targetRect.top < unobscuredTop;
 			controller.stabilizeAnchor(() => {
 				if (controller.getSnapshot().following) return null;
@@ -657,7 +724,11 @@ export function useChatScroll(
 				if (!survivorInsideDisclosure) {
 					const currentVisibleRow = resolveVisibleRow();
 					if (currentVisibleRow) {
-						return bounds.scrollTop + currentVisibleRow.getBoundingClientRect().top - visibleRowTop;
+						return (
+							bounds.scrollTop +
+							currentVisibleRow.element.getBoundingClientRect().top -
+							currentVisibleRow.top
+						);
 					}
 				}
 				if (disclosureAboveViewport) {

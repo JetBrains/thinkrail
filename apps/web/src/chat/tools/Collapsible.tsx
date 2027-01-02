@@ -1,6 +1,6 @@
 import { useT } from "@thinkrail/locales/react";
 import type { ReactNode } from "react";
-import { useFold } from "../foldState";
+import { useDetailFold } from "../foldState";
 
 const THRESHOLD = 24;
 
@@ -16,7 +16,7 @@ export function Collapsible({
 	fadeClass?: string;
 }) {
 	const t = useT();
-	const [expanded, toggle, toggleRef] = useFold(id);
+	const [expanded, toggle, toggleRef] = useDetailFold(id);
 
 	if (lines <= THRESHOLD) return <>{children}</>;
 

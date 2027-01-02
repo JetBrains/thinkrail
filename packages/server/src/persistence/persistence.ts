@@ -828,6 +828,10 @@ export function loadConfig(): AppConfig {
 		otherAgentSkills: typeof value.otherAgentSkills === "boolean" ? value.otherAgentSkills : true,
 		repeatHints:
 			typeof value.repeatHints === "boolean" ? value.repeatHints : DEFAULT_CONFIG.repeatHints,
+		showStepDetails:
+			typeof value.showStepDetails === "boolean"
+				? value.showStepDetails
+				: DEFAULT_CONFIG.showStepDetails,
 		disabledPackages: storedNameList(value.disabledPackages),
 		locale: isLocalePreference(value.locale) ? value.locale : DEFAULT_CONFIG.locale,
 		onboardingDismissed: value.onboardingDismissed === true,

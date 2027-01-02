@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { currentTranslator } from "@thinkrail/locales/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { summarizeSteps } from "./ActivityGroup";
+import { ActivityGroup, summarizeSteps } from "./ActivityGroup";
+import { StepDetailsProvider } from "./foldState";
 import type { ChatRow, RoutineToolStep } from "./rows";
 import { ChatTurnView } from "./turns";
 
@@ -79,4 +80,21 @@ describe("activity disclosure summaries", () => {
 		);
 		expect(liveMarkup).toContain('data-activity-node-label="4 steps"');
 	});
+});
+
+it("renders an activity group open when the step-details default is on", () => {
+	const steps = [tool("detail-a", "read"), tool("detail-b", "bash")];
+	const closed = renderToStaticMarkup(
+		<StepDetailsProvider defaultExpanded={false}>
+			<ActivityGroup id="activity:detail-closed" steps={steps} live={false} />
+		</StepDetailsProvider>,
+	);
+	expect(closed).toContain('data-expanded="false"');
+
+	const open = renderToStaticMarkup(
+		<StepDetailsProvider defaultExpanded>
+			<ActivityGroup id="activity:detail-open" steps={steps} live={false} />
+		</StepDetailsProvider>,
+	);
+	expect(open).toContain('data-expanded="true"');
 });
