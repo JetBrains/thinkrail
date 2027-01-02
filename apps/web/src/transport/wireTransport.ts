@@ -29,6 +29,7 @@ import type {
 import {
 	CHANGE_MUTATIONS_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
+	EXTENSION_ENABLEMENT_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
@@ -69,6 +70,19 @@ export function supportsUserThemes(protocolVersion: number | null): boolean {
 
 export function supportsExtensionSettings(protocolVersion: number | null): boolean {
 	return protocolVersion !== null && protocolVersion >= EXTENSION_SETTINGS_PROTOCOL_VERSION;
+}
+
+export async function setExtensionEnabled(name: string, enabled: boolean): Promise<void> {
+	const { protocolVersion, disabledExtensions } = useAppStore.getState();
+	const transport = getTransport();
+	if (protocolVersion !== null && protocolVersion >= EXTENSION_ENABLEMENT_PROTOCOL_VERSION) {
+		await transport.request("extension.setEnabled", { name, enabled });
+		return;
+	}
+	const without = disabledExtensions.filter((candidate) => candidate !== name);
+	await transport.request("settings.update", {
+		config: { disabledExtensions: enabled ? without : [...without, name] },
+	});
 }
 
 export function supportsPullRequestReview(protocolVersion: number | null): boolean {

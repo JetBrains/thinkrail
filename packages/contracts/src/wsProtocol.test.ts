@@ -45,6 +45,7 @@ import {
 	EXTENSION_BROWSE_PROTOCOL_VERSION,
 	EXTENSION_CATALOG_PROTOCOL_VERSION,
 	EXTENSION_EDITOR_TEXT_PROTOCOL_VERSION,
+	EXTENSION_ENABLEMENT_PROTOCOL_VERSION,
 	EXTENSION_QUERY_PROTOCOL_VERSION,
 	EXTENSION_SETTINGS_PROTOCOL_VERSION,
 	FEEDBACK_SURVEY_PROTOCOL_VERSION,
@@ -947,6 +948,12 @@ test("keybinding overrides are pinned to v123 and default to none", () => {
 	expect(KEYBINDINGS_PROTOCOL_VERSION).toBe(123);
 	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(KEYBINDINGS_PROTOCOL_VERSION);
 	expect(DEFAULT_CONFIG.keybindings).toEqual({});
+});
+
+test("extension enablement is pinned to v149", () => {
+	expect(EXTENSION_ENABLEMENT_PROTOCOL_VERSION).toBe(149);
+	expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(EXTENSION_ENABLEMENT_PROTOCOL_VERSION);
+	expect(WS_METHODS.extensionSetEnabled).toBe("extension.setEnabled");
 });
 
 test("extension settings are pinned to v105", () => {

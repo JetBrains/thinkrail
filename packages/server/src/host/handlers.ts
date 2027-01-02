@@ -231,7 +231,13 @@ import {
 	sendableComments,
 	updateComment,
 } from "../reviews";
-import { getConfig, noteRecentModel, setSubagentEnabled, updateConfig } from "../settings";
+import {
+	getConfig,
+	noteRecentModel,
+	setExtensionEnabled,
+	setSubagentEnabled,
+	updateConfig,
+} from "../settings";
 import { evictSpecIndex, evictSpecRoot, projectHasSpecs, specGraph } from "../spec";
 import { cancelSpeechInstall, installSpeech, removeSpeech } from "../speech";
 import {
@@ -1482,6 +1488,10 @@ const handlers: WsHandlers = {
 		return listSubagentCatalog(ws.worktreePath, admission.piResourceTrusted);
 	},
 	"extension.list": () => listExtensionCatalog(new Set(getConfig().disabledExtensions)),
+	"extension.setEnabled": (p) => {
+		setExtensionEnabled(p?.name, p?.enabled);
+		return { ok: true } as const;
+	},
 	"extension.query": (p) => extensionQueries.query(p),
 	"packages.list": (p) => packagesList(p),
 	"packages.install": (p) => packagesInstall(p),
