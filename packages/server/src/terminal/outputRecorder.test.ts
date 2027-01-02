@@ -59,6 +59,13 @@ describe("outputRecorder", () => {
 			expect(/^[0-9;]*m/.test(text)).toBe(false);
 		});
 
+		test("trimming an oversized line does not strand a split color suffix", () => {
+			const recorder = createOutputRecorder({ maxChars: 16 });
+			recorder.push(`${"x".repeat(16)}${ESC}[31`);
+			recorder.push("mvisible\r\n");
+			expect(recorder.snapshot()).toBe("");
+		});
+
 		test("drops everything rather than emitting a fragment when no line boundary survives", () => {
 			const recorder = createOutputRecorder({ maxChars: 4 });
 			recorder.push("no-newlines-at-all-anywhere");
@@ -102,6 +109,42 @@ describe("outputRecorder", () => {
 			expect(text).toContain("before");
 			expect(text).toContain("after");
 			expect(text).not.toContain("VIM SCREEN");
+		});
+
+		test("combined entry and exit work at every read boundary", () => {
+			const modes = `${ESC}[?1049;1000;1006;2004`;
+			const stream = `before${modes}hhidden${modes}lafter`;
+			for (let i = 1; i < stream.length; i++) {
+				const recorder = createOutputRecorder();
+				recorder.push(stream.slice(0, i));
+				recorder.push(stream.slice(i));
+				expect(recorder.snapshot()).toBe(`${ESC}[0m${ESC}[?2004lbeforeafter`);
+			}
+		});
+
+		test("the 32nd private parameter survives a split, later ones are ignored", () => {
+			const recorder = createOutputRecorder();
+			recorder.push(`${ESC}[?1049;${"1000;".repeat(30)}20`);
+			recorder.push(`04;25hhidden${ESC}[?1049lplain`);
+			expect(recorder.snapshot()).toBe(`${ESC}[0m${ESC}[?2004hplain`);
+		});
+
+		test("a reset past xterm's parameter limit cannot expose alternate-screen output", () => {
+			const prefix = `${ESC}[?${"0;".repeat(32)}`;
+			const suffix = `1049lHIDDEN${ALT_OFF}plain`;
+			for (const chunks of [[prefix + suffix], [prefix, suffix], [...(prefix + suffix)]]) {
+				const recorder = createOutputRecorder();
+				recorder.push(ALT_ON);
+				for (const chunk of chunks) recorder.push(chunk);
+				expect(recorder.snapshot()).toBe(`${ESC}[0mplain`);
+			}
+		});
+
+		test("a long list of ignored modes ending at a separator never enters the body", () => {
+			const recorder = createOutputRecorder();
+			recorder.push(`${ESC}[?${"1000;".repeat(100)}`);
+			recorder.push("hplain");
+			expect(recorder.snapshot()).toBe(`${ESC}[0mplain`);
 		});
 
 		test("enter and exit inside one read keep both sides of it", () => {
