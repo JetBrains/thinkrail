@@ -403,6 +403,7 @@ export function approveTodoReview(
 export function startTodoReview(params: { workspaceId: string; sessionId: string; id: string }): {
 	pkg: string;
 	reviewedSha: string;
+	shas: string[];
 } {
 	const { root, item } = reviewableItem(params);
 	const record = readReviewRecords(root, params.sessionId)[params.id];
@@ -411,7 +412,17 @@ export function startTodoReview(params: { workspaceId: string; sessionId: string
 	return {
 		pkg: renderReviewPackage(item, params.sessionId, record),
 		reviewedSha: shas.at(-1) ?? "",
+		shas,
 	};
+}
+
+/** The commit shas the item's change set covers right now. */
+export function todoReviewShas(params: {
+	workspaceId: string;
+	sessionId: string;
+	id: string;
+}): string[] {
+	return commitShas(reviewableItem(params).item);
 }
 
 export function reviewedShaSuperseded(
