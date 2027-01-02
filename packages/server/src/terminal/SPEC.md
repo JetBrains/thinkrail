@@ -235,6 +235,8 @@ identities. A tab's shell outlives every client that looks at it; each frontend 
   instead of copying it** — the persisted string is a `snapshot()`, so a verbatim copy moves its mode preamble
   into the body, where it stops being a re-derivable summary and becomes literal bytes that every later
   snapshot replays and re-persists: one bad mode then outlives the run that observed it, across restarts.
+  The generated leading SGR reset belongs to the preamble, not the recording budget. Restoring a snapshot
+  without new output preserves the body, including any resets printed by the shell.
 - Attach hands back the recording and then **discards** held batcher output — the replay already contains it.
 - Pending output is capped in UTF-16 code units. Trimming the oldest output must drop an entire surrogate
   pair when the boundary bisects it, so the delivered tail never gains an orphaned low surrogate.

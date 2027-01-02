@@ -12,6 +12,7 @@ const TRACKED_MODES: ReadonlySet<number> = new Set([
 const ALT_BUFFER_MODES: ReadonlySet<number> = new Set([47, 1047, 1049]);
 
 const ESC = "\u001b";
+const RESET = `${ESC}[0m`;
 
 const PRIVATE_MODE_RE = new RegExp(`${ESC}\\[\\?([0-9;]+)([hl])`, "g");
 
@@ -91,8 +92,7 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 		},
 		snapshot() {
 			if (recorded === "") return "";
-			const prefix: string[] = [];
-			prefix.push("\x1b[0m");
+			const prefix = [RESET];
 			for (const [mode, enabled] of modes) prefix.push(`\x1b[?${mode}${enabled ? "h" : "l"}`);
 			return `${prefix.join("")}${recorded}`;
 		},
@@ -100,7 +100,7 @@ export function createOutputRecorder(options: OutputRecorderOptions = {}): Outpu
 			if (disposed || maxChars <= 0) return;
 			// Parse, never copy: a verbatim snapshot puts its mode preamble in the body — see SPEC.md.
 			recorded = "";
-			consume(previous);
+			consume(previous.startsWith(RESET) ? previous.slice(RESET.length) : previous);
 			inAltBuffer = false;
 		},
 		dispose() {

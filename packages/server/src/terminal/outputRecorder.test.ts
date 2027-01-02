@@ -233,8 +233,19 @@ describe("outputRecorder", () => {
 			second.restore(first.snapshot());
 			const third = createOutputRecorder();
 			third.restore(second.snapshot());
-			expect(third.snapshot().split(`${ESC}[?2004h`).length - 1).toBe(1);
+			expect(third.snapshot()).toBe(`${ESC}[0m${ESC}[?2004h$ `);
 		});
+
+		test.each(["abcdefgh", "abc\ndefg", `${ESC}[0mtext`])(
+			"a full body survives restore: %j",
+			(text) => {
+				const first = createOutputRecorder({ maxChars: text.length });
+				first.push(text);
+				const second = createOutputRecorder({ maxChars: text.length });
+				second.restore(first.snapshot());
+				expect(second.snapshot()).toBe(`${ESC}[0m${text}`);
+			},
+		);
 	});
 
 	test("dispose stops recording and forgets what it held", () => {
