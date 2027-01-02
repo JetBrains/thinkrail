@@ -479,12 +479,15 @@ re-opened transcripts provider-valid.
     Load detached state from a read-only snapshot. An empty read after listing follows the same rule
     and must never initialize a new session or change the original session's receipts.
     Decode UTF-8 incrementally from one read-only descriptor. Preserve split characters and the
-    last unterminated line. Never build a whole-file string, including when staging and rechecking
+    last unterminated line. Check the descriptor before reading and at EOF. An empty file at EOF
+    follows the zero-byte policy even after a non-empty prefix. Reject other short or changed reads.
+    Never build a whole-file string, including when staging and rechecking
     legacy migrations. Current-format tool result bodies are not needed for state or first prompts.
     Match Pi's file loader by skipping falsy JSON values. For v1 and unversioned files, persist
     Pi's one-time ID migration from the complete validated transcript before deriving receipts.
     Reject missing or non-string session IDs before migration. Require write access to the original
-    file and abandon migration on a detected change. Never migrate from a cached projection.
+    file and abandon migration on a detected change. Immediately before replacement, require the path
+    to still identify the verified, unchanged single-link file. Never migrate from a cached projection.
     During startup, log and skip individual detached read or migration failures so healthy siblings
     still establish their baseline. Subsequent strict and partial reads reject those failures.
     Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
@@ -511,8 +514,8 @@ re-opened transcripts provider-valid.
     and a working set over the budget would miss on every file. Past the budget, hits degrade to roughly
     budget ÷ working set instead. Each read checks
     the resolved path's device, inode, size, nanosecond modification/change times and mode; changed,
-    missing or unreadable files discard their entry. A parse that changes its own file (pi migration) or
-    overlaps an external write is returned for that read but never cached under an old stamp. Directory
+    missing or unreadable files discard their entry. A completed read whose stamp changes before
+    cache insertion (including a Pi migration) is never cached under an old stamp. Directory
     discovery prunes deleted entries, trash/workspace removal forgets their snapshots, and disposal
     clears the cache. This removes repeated `SessionManager.open`/branch projection work, not pi's
     remaining per-scan listing cost or cold-start parsing.

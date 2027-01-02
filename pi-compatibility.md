@@ -535,7 +535,8 @@ restart and toggle-reload regressions on upgrades.
   reader with file-loader parsing parity and stable IDs across reads and attachment. On upgrades run
   the manager's partial hydration and detached transcript tests for truncation during discovery,
   multi-chunk UTF-8 and unterminated lines, large tool results, malformed or falsy lines, invalid IDs,
-  identity changes, read-only files, failed baseline migrations, and v1/unversioned receipts across
+  mid-read truncation, path replacement during verification, read-only files, failed baseline
+  migrations, and v1/unversioned receipts across
   cold reads and attach.
 - **Context edits on summarized display turns** — [[submodule-server-history]], `displayTranscript.ts`
   (`projectContextEntry`). The display projection puts the turns the latest compaction summarized back

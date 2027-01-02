@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
+import * as fs from "node:fs";
 import {
 	chmodSync,
 	existsSync,
@@ -6283,6 +6284,105 @@ test("partial hydration skips paths empty at preflight or truncated after listin
 		expect(recovered.map((row) => row.sessionId)).toEqual([first.id, second.id, third.id]);
 		expect(recovered.every((row) => row.state.completionUnread)).toBe(true);
 	}));
+
+// Change only the fixture being read, after its first chunk on the requested pass.
+function onTranscriptChunk(id: string, pass: number, change: (fd: number) => void) {
+	const read = fs.readSync;
+	let seen = 0;
+	return jest
+		.spyOn(fs, "readSync")
+		.mockImplementation((fd: number, buffer: NodeJS.ArrayBufferView, ...rest: unknown[]) => {
+			const bytes: number = Reflect.apply(read, fs, [fd, buffer, ...rest]);
+			if (
+				bytes &&
+				Buffer.isBuffer(buffer) &&
+				buffer.subarray(0, Math.min(bytes, 256)).includes(id) &&
+				++seen === pass
+			)
+				change(fd);
+			return bytes;
+		});
+}
+
+test("partial hydration never publishes a mid-read prefix as a finished scan", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-prefix-");
+		const workspace = { id: "prefix", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8").replace('"hi"', `"${"x".repeat(140_000)}"`);
+		const incomplete: string[] = [];
+		const scan = () => listSessionStates([workspace], (wid) => incomplete.push(wid));
+		for (const size of [0, 70_000]) {
+			writeFileSync(path, original);
+			const spy = onTranscriptChunk(id, 1, () => fs.truncateSync(path, size));
+			try {
+				if (size === 0) {
+					expect(await scan()).toEqual([]);
+					expect(incomplete).toEqual([workspace.id]);
+				} else {
+					await expect(scan()).rejects.toThrow("changed");
+				}
+				expect(statSync(path).size).toBe(size);
+			} finally {
+				spy.mockRestore();
+			}
+		}
+		writeFileSync(path, original);
+		incomplete.length = 0;
+		expect(await scan()).toMatchObject([{ sessionId: id, state: { completionUnread: true } }]);
+		expect(incomplete).toEqual([]);
+	}));
+
+for (const change of ["replacement", "deletion", "rewrite"] as const) {
+	test(`detached transcript migration rejects ${change} during the verification pass`, () =>
+		withFreshDataDir(async () => {
+			const cwd = tmpCwd("trpi-verify-");
+			const workspace = { id: "verify", projectId: "p", cwd };
+			await initializeSessionStates([workspace]);
+			const { id, dir } = writeFinishedDiskSession(cwd);
+			const path = (await SessionManager.list(cwd))[0]?.path;
+			if (!path) throw new Error("fixture transcript missing");
+			const repaired = readFileSync(path, "utf8").replace('"hi"', `"${"x".repeat(140_000)}"`);
+			const legacy = repaired.replace('"version":3', '"version":1');
+			writeFileSync(path, legacy);
+			const incoming = join(dir, "incoming.tmp");
+			utimesSync(path, 1_000, 1_000);
+			if (change === "replacement") {
+				writeFileSync(incoming, repaired);
+				utimesSync(incoming, 1_000, 1_000);
+			}
+			// Windows can deny a rename while the source is open. Swap it immediately after close.
+			let verification: number | undefined;
+			const spy = onTranscriptChunk(id, 2, (fd) => {
+				verification = fd;
+			});
+			const close = fs.closeSync;
+			const closed = jest.spyOn(fs, "closeSync").mockImplementation((fd) => {
+				close(fd);
+				if (fd === verification) {
+					verification = undefined;
+					if (change === "replacement") renameSync(incoming, path);
+					else if (change === "deletion") rmSync(path);
+					else writeFileSync(path, repaired);
+				}
+			});
+			try {
+				await expect(listSessionStates([workspace], () => {})).rejects.toThrow("changed");
+				if (change === "deletion") expect(existsSync(path)).toBe(false);
+				else expect(readFileSync(path, "utf8")).toBe(repaired);
+				expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+			} finally {
+				closed.mockRestore();
+				spy.mockRestore();
+			}
+			expect((await listSessionStates([workspace])).map((row) => row.sessionId)).toEqual(
+				change === "deletion" ? [] : [id],
+			);
+		}));
+}
 
 test("detached transcript reads preserve split UTF-8, long lines and an unterminated tail", () =>
 	withFreshDataDir(async () => {
