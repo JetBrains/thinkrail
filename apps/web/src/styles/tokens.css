@@ -89,7 +89,7 @@
 	--settings-group-gap: var(--space-40);
 }
 
-@supports (left: round(50%, 1px)) {
+@supports (left: round(50%, 1px)) and (not (-webkit-text-zoom: normal)) {
 	:root {
 		--dialog-center: round(50%, 1px);
 	}
