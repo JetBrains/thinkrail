@@ -2,10 +2,13 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import {
 	createReadStream,
 	existsSync,
+	lstatSync,
 	readFileSync,
+	renameSync,
 	rmSync,
 	statSync,
 	truncateSync,
+	writeFileSync,
 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -673,17 +676,44 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	};
 }
 
+// Pi assigns random IDs when migrating a linear v1 transcript. Persist the complete migration
+// once so later cold reads and writable attachments use the same run and completion IDs.
+function persistLegacyEntryIds(path: string, original: string, manager: SessionManager): void {
+	const file = lstatSync(path);
+	if (!file.isFile() || file.nlink !== 1)
+		throw new Error(`Cannot migrate linked transcript: ${path}`);
+	const temporary = `${path}.${crypto.randomUUID()}.tmp`;
+	try {
+		const migrated = [manager.getHeader(), ...manager.getEntries()];
+		writeFileSync(temporary, `${migrated.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
+			flag: "wx",
+			mode: file.mode & 0o777,
+		});
+		const current = readFileSync(path, "utf8");
+		if (!current.length) throw new EmptyTranscriptError(`Empty session transcript: ${path}`);
+		if (current !== original)
+			throw new Error(`Session transcript changed during migration: ${path}`);
+		renameSync(temporary, path);
+	} finally {
+		rmSync(temporary, { force: true });
+	}
+}
+
 function readDiskSnapshot(info: SessionInfo): DiskSessionSnapshot {
 	return diskSessionCache.read(info.path, () => {
-		// Pi's open() initializes empty files. Parse the exact bytes we checked, without persistence.
+		// Pi's open() initializes empty files. Parse the exact bytes we checked in memory.
 		const content = readFileSync(info.path, "utf8");
 		if (!content.length) throw new EmptyTranscriptError(`Empty session transcript: ${info.path}`);
-		const entries = parseSessionEntries(content);
+		// Pi's file loader skips falsy JSON values, while its string parser retains them.
+		const entries = parseSessionEntries(content).filter(Boolean);
 		const header = entries[0];
 		if (header?.type !== "session" || header.id !== info.id || (header.cwd ?? "") !== info.cwd) {
 			throw new Error(`Session transcript changed or is malformed: ${info.path}`);
 		}
-		return diskSnapshot(SessionManager.inMemory(info.cwd, undefined, entries));
+		const needsIds = (header.version ?? 1) < 2;
+		const manager = SessionManager.inMemory(info.cwd, undefined, entries);
+		if (needsIds) persistLegacyEntryIds(info.path, content, manager);
+		return diskSnapshot(manager);
 	});
 }
 
@@ -1992,7 +2022,8 @@ async function readSessionFileIdentity(path: string): Promise<SessionFileIdentit
 			} catch {
 				continue;
 			}
-			if (typeof entry !== "object" || entry === null) {
+			if (!entry) continue;
+			if (typeof entry !== "object") {
 				throw new Error("first parsed entry is not an object");
 			}
 			const id = Reflect.get(entry, "id");

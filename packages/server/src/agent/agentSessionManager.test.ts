@@ -6282,6 +6282,104 @@ test("partial hydration skips paths empty at preflight or truncated after listin
 		expect(recovered.every((row) => row.state.completionUnread)).toBe(true);
 	}));
 
+test("detached transcript reads skip falsy JSON like Pi without rewriting the file", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-falsy-");
+		const workspace = { id: "falsy", projectId: "p", cwd };
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8");
+		const content = `${original}\nnull\nfalse\n""\nmalformed\n0\n`;
+		writeFileSync(path, content);
+		await initializeSessionStates([workspace]);
+		const state = (await listSessionStates([workspace]))[0]?.state;
+		expect(state).toMatchObject({
+			runId: `${id}-m0`,
+			completion: { completionId: `completion:${id}-m1`, outcome: "succeeded" },
+			completionUnread: false,
+		});
+		expect(readFileSync(path, "utf8")).toBe(content);
+		writeFileSync(path, `null\nfalse\n0\n${content}`);
+		expect((await listSessionStates([workspace]))[0]?.state).toEqual(state);
+	}));
+
+test("detached transcript migration abandons a changed file and cleans up staging", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-migration-race-");
+		const workspace = { id: "race", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		const { dir } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const replacement = readFileSync(path, "utf8");
+		writeFileSync(path, replacement.replace('"version":3', '"version":1'));
+		const parse = SessionManager.inMemory.bind(SessionManager);
+		const spy = jest.spyOn(SessionManager, "inMemory").mockImplementationOnce((...args) => {
+			const manager = parse(...args);
+			writeFileSync(path, replacement);
+			return manager;
+		});
+		try {
+			await expect(listSessionStates([workspace])).rejects.toThrow("changed during migration");
+			expect(readFileSync(path, "utf8")).toBe(replacement);
+			expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+		} finally {
+			spy.mockRestore();
+		}
+	}));
+
+for (const version of [1, undefined]) {
+	test(`detached transcript migration preserves ${version ? "v1" : "unversioned"} receipts across cold reads and attach`, () =>
+		withFreshDataDir(async () => {
+			const cwd = tmpCwd("trpi-legacy-");
+			const workspace = { id: "legacy", projectId: "p", cwd };
+			const { id } = writeFinishedDiskSession(cwd);
+			const path = (await SessionManager.list(cwd))[0]?.path;
+			if (!path) throw new Error("fixture transcript missing");
+			const legacy = readFileSync(path, "utf8")
+				.trim()
+				.split("\n")
+				.map((line, index) => {
+					const entry = JSON.parse(line);
+					if (index === 0) entry.version = version;
+					else {
+						delete entry.id;
+						delete entry.parentId;
+					}
+					return JSON.stringify(entry);
+				});
+			writeFileSync(path, `${legacy.join("\n")}\n`);
+			await initializeSessionStates([workspace]);
+			const read = async () => (await listSessionStates([workspace]))[0]?.state;
+			const baseline = await read();
+			expect(baseline).toMatchObject({
+				completion: { outcome: "succeeded" },
+				completionUnread: false,
+			});
+			const coldRead = async () => {
+				await withFreshDataDir(async () => initializeSessionStates([]));
+				await initializeSessionStates([workspace]);
+				return read();
+			};
+			expect(await coldRead()).toEqual(baseline);
+			await markWorkspaceUnread(workspace);
+			expect((await coldRead())?.completionUnread).toBe(true);
+			await markWorkspaceRead(workspace);
+			expect(await coldRead()).toEqual(baseline);
+			try {
+				expect(await ensureSessionAttached(id, workspace.id, cwd)).toBe(true);
+				expect(getSessionState(id)).toMatchObject({
+					runId: baseline?.runId,
+					completion: baseline?.completion,
+					completionUnread: false,
+				});
+			} finally {
+				await removeSession(id);
+			}
+		}));
+}
+
 test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts", () =>
 	withFreshDataDir(async () => {
 		const cwd = tmpCwd("trpi-cache-strict-");

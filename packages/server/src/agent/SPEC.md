@@ -478,6 +478,9 @@ re-opened transcripts provider-valid.
     Skip a path for the whole scan if preflight saw it empty, even if it reappears during listing.
     Load detached state from a read-only snapshot. An empty read after listing follows the same rule
     and must never initialize a new session or change the original session's receipts.
+    Match Pi's file loader by skipping falsy JSON values. For v1 and unversioned files, persist
+    Pi's one-time ID migration from the complete validated transcript before deriving receipts.
+    Never publish a migration over a detected file change or derive it from a cached projection.
     Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
     install, or a file persistence set aside as unreadable, which is logged): it marks existing completion
     ids handled but never suppresses unresolved input. Because it runs before serving, it is the one
