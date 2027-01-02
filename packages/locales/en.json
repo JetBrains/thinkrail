@@ -719,6 +719,7 @@
 	"findInFiles.caseToggle": "Aa",
 	"findInFiles.counts": "{{matches}} in {{files}}",
 	"findInFiles.failed": "Search failed — try again.",
+	"findInFiles.fileLimit": "Search stopped at the file limit. Some files in this chat folder weren’t searched.",
 	"findInFiles.files_one": "{{count}} file",
 	"findInFiles.files_other": "{{count}} files",
 	"findInFiles.hint.keep": "open and keep",

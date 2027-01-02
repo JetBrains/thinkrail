@@ -15,6 +15,7 @@ import {
 	matchRanges,
 	searchText,
 	type TextQuery,
+	type TextSearchOptions,
 } from "./text";
 
 async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
@@ -23,9 +24,14 @@ async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
 
 const isText = (bytes: Uint8Array) => classifyBytes(bytes).text;
 
-async function collect(root: SearchRoot, query: TextQuery, signal = new AbortController().signal) {
+async function collect(
+	root: SearchRoot,
+	query: TextQuery,
+	signal = new AbortController().signal,
+	options: TextSearchOptions = { isText },
+) {
 	const batches: Omit<TextSearchBatch, "seq">[] = [];
-	await searchText(root, query, (batch) => batches.push(batch), signal, { isText });
+	await searchText(root, query, (batch) => batches.push(batch), signal, options);
 	const files = new Map<string, TextSearchMatch[]>();
 	for (const batch of batches) {
 		for (const file of batch.files)
@@ -205,6 +211,28 @@ describe("searchText", () => {
 		const { files, done } = await collect(root, query("repeat"));
 		expect(done).toEqual({ reason: "limit", files: 1, lines: TEXT_SEARCH_LIMITS.lines });
 		expect(files.get("many.txt")?.length).toBe(TEXT_SEARCH_LIMITS.lines);
+	});
+
+	test("an incomplete chat file walk reports the file limit with or without matches", async () => {
+		const chat = { ...root, root: plain, git: false };
+		const search = (term: string, truncated: boolean) =>
+			collect(chat, query(term), undefined, {
+				isText,
+				files: async () => ({ paths: ["a.txt"], truncated }),
+			});
+		const partial = await search("needle", true);
+		expect([...partial.files.keys()]).toEqual(["a.txt"]);
+		expect(partial.done).toEqual({ reason: "file-limit", files: 1, lines: 1 });
+		expect((await search("unmatched", true)).done).toEqual({
+			reason: "file-limit",
+			files: 0,
+			lines: 0,
+		});
+		expect((await search("unmatched", false)).done).toEqual({
+			reason: "complete",
+			files: 0,
+			lines: 0,
+		});
 	});
 
 	test("case and whole-word flags reach git", async () => {

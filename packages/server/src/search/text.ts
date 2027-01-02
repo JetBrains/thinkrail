@@ -313,6 +313,7 @@ export async function searchText(
 		let failure: CodedError | null = null;
 		try {
 			const list = await (options.files ?? ((dir) => listRootFiles(dir, false)))(root.root);
+			if (list.truncated) reason = "file-limit";
 			for await (const record of walkedRecords(
 				root.root,
 				list.paths,
