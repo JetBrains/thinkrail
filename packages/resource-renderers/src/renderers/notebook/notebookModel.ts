@@ -302,10 +302,6 @@ function tokenSimilarity(left: SourceTokens, right: SourceTokens): number {
 	return shared / Math.max(left.lines.length, right.lines.length, 1);
 }
 
-export function notebookSourceSimilarity(left: string, right: string): number {
-	return tokenSimilarity(sourceTokens(left), sourceTokens(right));
-}
-
 interface CellMatch {
 	original: number;
 	modified: number;

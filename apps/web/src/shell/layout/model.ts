@@ -49,7 +49,6 @@ export const LAYOUT_LIMITS = {
 } as const;
 
 export type LayoutSide = "left" | "right";
-export type LayoutAuxiliary = LayoutAuxiliaryRegion;
 export type CenterSplitDirection = "left" | "right" | "up" | "down";
 export type LayoutGroupLocation =
 	| { area: "center"; groupId: string }
@@ -231,14 +230,6 @@ export function findAuxiliaryGroup(
 	groupId: string,
 ): LayoutSideGroup | null {
 	return document[region].groups.find((group) => group.id === groupId) ?? null;
-}
-
-export function findSideGroup(
-	document: WorkspaceLayoutDocument,
-	side: LayoutSide,
-	groupId: string,
-): LayoutSideGroup | null {
-	return findAuxiliaryGroup(document, side, groupId);
 }
 
 export function primaryCenterGroupId(document: WorkspaceLayoutDocument): string {
