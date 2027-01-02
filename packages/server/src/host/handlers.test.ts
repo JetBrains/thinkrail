@@ -794,6 +794,10 @@ test("workspace.removeSettled refuses a workspace with a disk-only unanswered qu
 	const transcript = sm.getSessionFile();
 	if (!transcript) throw new Error("Expected a disk transcript");
 	writeFileSync(transcript, "");
+	expect(await handleRequest("session.stateList", { allowPartial: true }, CTX)).toMatchObject({
+		incompleteWorkspaceIds: [ws.id],
+		records: expect.arrayContaining([expect.objectContaining({ sessionId: other.getSessionId() })]),
+	});
 	await expect(handleRequest("session.stateList", {}, CTX)).rejects.toThrow(
 		"unreadable or malformed",
 	);

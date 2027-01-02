@@ -159,7 +159,7 @@ beforeEach(() => {
 		sessions: {},
 		sessionStateByWorkspace: {},
 		sessionStateClock: 0,
-		sessionStateSnapshotInstalled: false,
+		sessionStateSnapshot: null,
 		renderedCompletionBySession: {},
 		obscuredChatSessions: {},
 		extUiOrphans: [],

@@ -188,7 +188,7 @@ export function ProjectTree({
 	const supportsCreate = useAppStore(selectSupportsOnboarding);
 	const supportsSettling = useAppStore((s) => s.workspaceSettlingSupported);
 	const supportsSettleAttention = useAppStore((s) => s.workspaceSettleAttentionSupported);
-	const sessionStateSnapshotInstalled = useAppStore((s) => s.sessionStateSnapshotInstalled);
+	const sessionStateSnapshot = useAppStore((s) => s.sessionStateSnapshot);
 	const sessionStateByWorkspace = useAppStore((s) => s.sessionStateByWorkspace);
 	const settleIdleDays = useAppStore((s) => s.settleIdleDays);
 	const settledRemovalDays = useAppStore((s) => s.settledRemovalDays);
@@ -275,7 +275,7 @@ export function ProjectTree({
 	}, [autoSettledKey]);
 
 	const removalCandidates = selectSettledRemovalCandidates(
-		{ ...partitionState, settledRemovalDays, protocolVersion, sessionStateSnapshotInstalled },
+		{ ...partitionState, settledRemovalDays, protocolVersion, sessionStateSnapshot },
 		now,
 	);
 

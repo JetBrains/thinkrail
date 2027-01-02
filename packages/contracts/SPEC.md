@@ -1789,7 +1789,11 @@ attribution plus the chat's `title` and `firstPrompt`; `SessionSummary.state` ca
 session's state.
 
 `session.stateList` is an authoritative all-workspace snapshot of every top-level live or disk session and
-fails rather than returning an incomplete scan. `session.state` pushes a full record after the causative Pi
+returns an array on success. Only callers sending `allowPartial: true` can also receive
+`{ records, incompleteWorkspaceIds }` when a zero-byte transcript prevents a complete scan. Absence in
+those workspaces is inconclusive. Keep previous rows there, apply the available records and retry until
+complete. Older hosts return arrays or fail as before. Other scan errors still reject the request.
+`session.state` pushes a full record after the causative Pi
 event. `session.acknowledgeCompletion` compare-and-sets one exact completion id; needs-input is never
 acknowledgeable. `session.nudge` atomically no-ops for needs-input, queues while the agent can drain
 input, and prompts an idle session. During settlement hooks nudges and composer input remain cancellable

@@ -473,7 +473,24 @@ re-opened transcripts provider-valid.
     transcript only as an acknowledged call (repair ack), while disk state still reads an unanswered
     dangling call, which attach-time repair will ack. Disk state
     is reconstructed from the complete active branch; a file read/parse failure fails the all-workspace
-    snapshot rather than omitting a row. Receipt initialization runs unless both metadata files load (first
+    snapshot rather than omitting a row. Only a state reader supplying an incomplete-workspace callback
+    may continue past a zero-byte file. Report its workspace even if no other sessions exist there.
+    Skip a path for the whole scan if preflight saw it empty, even if it reappears during listing.
+    Load detached state from a read-only snapshot. An empty read after listing follows the same rule
+    and must never initialize a new session or change the original session's receipts.
+    Decode UTF-8 incrementally from one read-only descriptor. Preserve split characters and the
+    last unterminated line. Check the descriptor before reading and at EOF. An empty file at EOF
+    follows the zero-byte policy even after a non-empty prefix. Reject other short or changed reads.
+    Never build a whole-file string, including when staging and rechecking
+    legacy migrations. Current-format tool result bodies are not needed for state or first prompts.
+    Match Pi's file loader by skipping falsy JSON values. For v1 and unversioned files, persist
+    Pi's one-time ID migration from the complete validated transcript before deriving receipts.
+    Reject missing or non-string session IDs before migration. Require write access to the original
+    file and abandon migration on a detected change. Immediately before replacement, require the path
+    to still identify the verified, unchanged single-link file. Never migrate from a cached projection.
+    During startup, log and skip individual detached read or migration failures so healthy siblings
+    still establish their baseline. Subsequent strict and partial reads reject those failures.
+    Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
     install, or a file persistence set aside as unreadable, which is logged): it marks existing completion
     ids handled but never suppresses unresolved input. Because it runs before serving, it is the one
     best-effort reader: an unreadable transcript or session directory is logged and left unbaselined
@@ -497,8 +514,8 @@ re-opened transcripts provider-valid.
     and a working set over the budget would miss on every file. Past the budget, hits degrade to roughly
     budget ÷ working set instead. Each read checks
     the resolved path's device, inode, size, nanosecond modification/change times and mode; changed,
-    missing or unreadable files discard their entry. A parse that changes its own file (pi migration) or
-    overlaps an external write is returned for that read but never cached under an old stamp. Directory
+    missing or unreadable files discard their entry. A completed read whose stamp changes before
+    cache insertion (including a Pi migration) is never cached under an old stamp. Directory
     discovery prunes deleted entries, trash/workspace removal forgets their snapshots, and disposal
     clears the cache. This removes repeated `SessionManager.open`/branch projection work, not pi's
     remaining per-scan listing cost or cold-start parsing.

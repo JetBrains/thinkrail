@@ -1480,7 +1480,12 @@ export interface WsMethodMap {
 		result: Ack;
 	};
 	"session.list": { params: { workspaceId: string }; result: SessionSummary[] };
-	"session.stateList": { params: Record<string, never>; result: SessionStateRecord[] };
+	"session.stateList": {
+		params: { allowPartial?: boolean };
+		result:
+			| SessionStateRecord[]
+			| { records: SessionStateRecord[]; incompleteWorkspaceIds: string[] };
+	};
 	"session.acknowledgeCompletion": {
 		params: { sessionId: string; completionId: string };
 		result: { acknowledged: boolean; record: SessionStateRecord };

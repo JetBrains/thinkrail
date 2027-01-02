@@ -88,11 +88,21 @@ export function useAttentionNotifications(): void {
 		// Cheap gate: the store notifies on every mutation (streaming deltas included), but attention
 		// only moves when sessionStateClock advances, so skip the candidate rebuild otherwise.
 		let lastClock: number | null = null;
-		const evaluate = (state: AppState) => {
+		const evaluate = (state: AppState, previous?: AppState) => {
 			if (state.sessionStateClock === lastClock) return;
 			lastClock = state.sessionStateClock;
+			const snapshot = state.sessionStateSnapshot;
+			const prior = previous?.sessionStateSnapshot;
 			observer.observe({
-				snapshotInstalled: state.sessionStateSnapshotInstalled,
+				snapshotInstalled: snapshot !== null,
+				recovery:
+					snapshot && prior && snapshot !== prior
+						? {
+								workspaceIds: prior.incompleteWorkspaceIds,
+								bufferedSessionIds: snapshot.bufferedSessionIds,
+								clearedSessionIds: snapshot.clearedSessionIds,
+							}
+						: undefined,
 				connectionGeneration: state.connectionGeneration,
 				candidates: collectCandidates(state),
 			});

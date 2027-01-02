@@ -911,7 +911,9 @@ file is written first, so a reload that throws (a closed or unknown chat) is log
   this is a catalog invalidation, never an output broadcast. Resource ownership and teardown stay in agent.
 - **Session-state composition:** before serving, the host supplies every workspace `{id,cwd}`, initializes
   lifecycle/receipt metadata, and installs the workspace→project resolver. `session.stateList` returns the
-  complete all-workspace snapshot.
+  complete all-workspace snapshot. A shared scan records workspaces with zero-byte transcripts.
+  Only opted-in clients receive partial records and the affected workspace ids, filtered by socket
+  visibility. Legacy requests still fail on an incomplete scan.
   - **Coalescing.** Concurrent requests share scans through `trailingSingleFlight`
     (`sessionStateList.ts`): a request never joins a scan that began before it arrived. Such a scan
     could miss a state change the page applied just before asking, and then overwrite it with an older

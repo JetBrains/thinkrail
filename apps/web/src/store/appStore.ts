@@ -160,6 +160,7 @@ import {
 	selectWorkspaceSessionIds,
 	selectWorkspaceSettledReason,
 	selectWorkspaceTick,
+	sessionNeedsAttention,
 	supportsChatResources,
 	supportsWorkspaceSettlePastAttention,
 	supportsWorkspaceSettling,
@@ -1274,7 +1275,11 @@ interface AppState {
 	sessions: Record<string, SessionRuntime>;
 	sessionStateByWorkspace: Record<string, Record<string, SessionStateRecord>>;
 	sessionStateClock: number;
-	sessionStateSnapshotInstalled: boolean;
+	sessionStateSnapshot: {
+		incompleteWorkspaceIds: ReadonlySet<string>;
+		bufferedSessionIds: ReadonlySet<string>;
+		clearedSessionIds: ReadonlySet<string>;
+	} | null;
 	renderedCompletionBySession: Record<string, string>;
 	markingUnreadWorkspaces: Record<string, PendingMarkUnread>;
 	markedUnreadBySession: Record<string, MarkedUnread>;
@@ -1665,7 +1670,11 @@ interface AppState {
 		baselineSessionIds: readonly string[],
 		authoritativeSessionIds: readonly string[],
 	) => void;
-	installSessionStateSnapshot: (records: readonly SessionStateRecord[]) => void;
+	installSessionStateSnapshot: (
+		records: readonly SessionStateRecord[],
+		incompleteWorkspaceIds?: readonly string[],
+		buffered?: readonly SessionStateRecord[],
+	) => void;
 	applySessionState: (record: SessionStateRecord) => void;
 	noteRenderedCompletion: (sessionId: string, completionId: string) => void;
 	beginMarkWorkspaceUnread: (workspaceId: string) => boolean;
@@ -2836,7 +2845,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 	sessions: {},
 	sessionStateByWorkspace: {},
 	sessionStateClock: 0,
-	sessionStateSnapshotInstalled: false,
+	sessionStateSnapshot: null,
 	renderedCompletionBySession: {},
 	markingUnreadWorkspaces: {},
 	markedUnreadBySession: {},
@@ -3125,7 +3134,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			resourceSnapshots: staleChatResources(state.resourceSnapshots),
 			connectionGeneration:
 				status === "connected" ? state.connectionGeneration + 1 : state.connectionGeneration,
-			sessionStateSnapshotInstalled: false,
+			sessionStateSnapshot: null,
 		})),
 	installWelcomeSnapshot: (
 		protocolVersion,
@@ -4579,7 +4588,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 			}
 			return next;
 		}),
-	installSessionStateSnapshot: (records) =>
+	installSessionStateSnapshot: (records, incompleteWorkspaceIds = [], buffered = []) =>
 		set((s) => {
 			const sessionStateByWorkspace: Record<string, Record<string, SessionStateRecord>> = {};
 			const stateBySession = new Map<string, SessionState>();
@@ -4610,7 +4619,15 @@ export const useAppStore = create<AppState>((set, get) => ({
 				sessions,
 				extUiOrphans,
 				sessionStateClock: s.sessionStateClock + 1,
-				sessionStateSnapshotInstalled: true,
+				sessionStateSnapshot: {
+					incompleteWorkspaceIds: new Set(incompleteWorkspaceIds),
+					bufferedSessionIds: new Set(buffered.map((record) => record.sessionId)),
+					clearedSessionIds: new Set(
+						buffered
+							.filter((record) => !sessionNeedsAttention(record.state))
+							.map((record) => record.sessionId),
+					),
+				},
 			};
 		}),
 	applySessionState: (record) =>

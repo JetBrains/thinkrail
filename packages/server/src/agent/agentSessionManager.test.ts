@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, expect, jest, test } from "bun:test";
+import * as fs from "node:fs";
 import {
+	chmodSync,
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -6140,7 +6143,7 @@ test("disk snapshot cache reuses pi parsing while workspace receipts remain live
 		const cwd = tmpCwd("trpi-cache-receipts-");
 		const { id } = writeFinishedDiskSession(cwd);
 		const workspace = { id: "ws-cache-receipts", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const initial = await listSessionStates([workspace]);
@@ -6159,9 +6162,9 @@ test("disk snapshot cache reuses pi parsing while workspace receipts remain live
 			expect((await listSessionStates([workspace]))[0]?.state.completionUnread).toBe(true);
 			expect((await markWorkspaceRead(workspace))[0]?.state.completionUnread).toBe(false);
 			expect((await listSessionStates([workspace]))[0]?.state.completionUnread).toBe(false);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6179,7 +6182,7 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 		});
 		utimesSync(path, 1_000, 1_000);
 		const workspace = { id: "ws-cache-rewrites", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			expect((await listSessionStates([workspace]))[0]?.title).toBe("First");
@@ -6202,11 +6205,406 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 			utimesSync(replacement, 1_000, 1_000);
 			renameSync(replacement, path);
 			expect((await listSessionStates([workspace]))[0]?.title).toBe("Third");
-			expect(open).toHaveBeenCalledTimes(3);
+			expect(parse).toHaveBeenCalledTimes(3);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
+
+test("partial hydration keeps healthy sessions visible until a zero-byte transcript returns", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-partial-");
+		const workspace = { id: "partial", projectId: "p", cwd };
+		const healthy = writeFinishedDiskSession(cwd);
+		await initializeSessionStates([workspace]);
+		const restored = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd)).find((info) => info.id === restored.id)?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const content = readFileSync(path);
+		writeFileSync(path, "");
+		const skipped = new Set<string>();
+		const scan = () => listSessionStates([workspace], (id) => skipped.add(id));
+		await expect(listSessions(workspace.id, cwd)).rejects.toThrow("unreadable or malformed");
+		await expect(listSessionStates([workspace])).rejects.toThrow("unreadable or malformed");
+		for (let i = 0; i < 2; i++) {
+			skipped.clear();
+			expect((await scan()).map((row) => row.sessionId)).toEqual([healthy.id]);
+			expect([...skipped]).toEqual([workspace.id]);
+		}
+		writeFileSync(path, "truncated");
+		await expect(scan()).rejects.toThrow("unreadable or malformed");
+		writeFileSync(path, content);
+		skipped.clear();
+		const rows = await scan();
+		expect(skipped.size).toBe(0);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.sessionId === restored.id)?.state.completionUnread).toBe(true);
+	}));
+
+test("partial hydration skips paths empty at preflight or truncated after listing without writing", () =>
+	withFreshDataDir(async () => {
+		const a = { id: "a", projectId: "p", cwd: tmpCwd("trpi-late-empty-") };
+		const b = { id: "b", projectId: "p", cwd: tmpCwd("trpi-early-empty-") };
+		const c = { id: "c", projectId: "p", cwd: tmpCwd("trpi-list-empty-") };
+		await initializeSessionStates([a, b, c]);
+		const first = writeFinishedDiskSession(a.cwd);
+		const second = writeFinishedDiskSession(b.cwd);
+		const pathA = (await SessionManager.list(a.cwd))[0]?.path;
+		const pathB = (await SessionManager.list(b.cwd))[0]?.path;
+		const third = writeFinishedDiskSession(c.cwd);
+		const pathC = (await SessionManager.list(c.cwd))[0]?.path;
+		if (!pathA || !pathB || !pathC) throw new Error("fixture transcripts missing");
+		const originalC = readFileSync(pathC);
+		const originalA = readFileSync(pathA);
+		const originalB = readFileSync(pathB);
+		writeFileSync(pathB, "");
+		const list = SessionManager.list.bind(SessionManager);
+		const spy = jest.spyOn(SessionManager, "list").mockImplementation(async (...args) => {
+			if (args[0] === b.cwd) writeFileSync(pathB, originalB);
+			if (args[0] === c.cwd) writeFileSync(pathC, "");
+			const infos = await list(...args);
+			if (args[0] === a.cwd) writeFileSync(pathA, "");
+			return infos;
+		});
+		const incomplete = new Set<string>();
+		const scan = () => listSessionStates([a, b, c], (id) => incomplete.add(id));
+		try {
+			const rows = await scan();
+			expect(statSync(pathA).size).toBe(0);
+			expect(incomplete).toEqual(new Set(["a", "b", "c"]));
+			expect(rows).toEqual([]);
+		} finally {
+			spy.mockRestore();
+		}
+		writeFileSync(pathA, originalA);
+		writeFileSync(pathC, originalC);
+		incomplete.clear();
+		const recovered = await scan();
+		expect(incomplete.size).toBe(0);
+		expect(recovered.map((row) => row.sessionId)).toEqual([first.id, second.id, third.id]);
+		expect(recovered.every((row) => row.state.completionUnread)).toBe(true);
+	}));
+
+// Change only the fixture being read, after its first chunk on the requested pass.
+function onTranscriptChunk(id: string, pass: number, change: (fd: number) => void) {
+	const read = fs.readSync;
+	let seen = 0;
+	return jest
+		.spyOn(fs, "readSync")
+		.mockImplementation((fd: number, buffer: NodeJS.ArrayBufferView, ...rest: unknown[]) => {
+			const bytes: number = Reflect.apply(read, fs, [fd, buffer, ...rest]);
+			if (
+				bytes &&
+				Buffer.isBuffer(buffer) &&
+				buffer.subarray(0, Math.min(bytes, 256)).includes(id) &&
+				++seen === pass
+			)
+				change(fd);
+			return bytes;
+		});
+}
+
+test("partial hydration never publishes a mid-read prefix as a finished scan", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-prefix-");
+		const workspace = { id: "prefix", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8").replace('"hi"', `"${"x".repeat(140_000)}"`);
+		const incomplete: string[] = [];
+		const scan = () => listSessionStates([workspace], (wid) => incomplete.push(wid));
+		for (const size of [0, 70_000]) {
+			writeFileSync(path, original);
+			const spy = onTranscriptChunk(id, 1, () => fs.truncateSync(path, size));
+			try {
+				if (size === 0) {
+					expect(await scan()).toEqual([]);
+					expect(incomplete).toEqual([workspace.id]);
+				} else {
+					await expect(scan()).rejects.toThrow("changed");
+				}
+				expect(statSync(path).size).toBe(size);
+			} finally {
+				spy.mockRestore();
+			}
+		}
+		writeFileSync(path, original);
+		incomplete.length = 0;
+		expect(await scan()).toMatchObject([{ sessionId: id, state: { completionUnread: true } }]);
+		expect(incomplete).toEqual([]);
+	}));
+
+for (const change of ["replacement", "deletion", "rewrite"] as const) {
+	test(`detached transcript migration rejects ${change} during the verification pass`, () =>
+		withFreshDataDir(async () => {
+			const cwd = tmpCwd("trpi-verify-");
+			const workspace = { id: "verify", projectId: "p", cwd };
+			await initializeSessionStates([workspace]);
+			const { id, dir } = writeFinishedDiskSession(cwd);
+			const path = (await SessionManager.list(cwd))[0]?.path;
+			if (!path) throw new Error("fixture transcript missing");
+			const repaired = readFileSync(path, "utf8").replace('"hi"', `"${"x".repeat(140_000)}"`);
+			const legacy = repaired.replace('"version":3', '"version":1');
+			writeFileSync(path, legacy);
+			const incoming = join(dir, "incoming.tmp");
+			utimesSync(path, 1_000, 1_000);
+			if (change === "replacement") {
+				writeFileSync(incoming, repaired);
+				utimesSync(incoming, 1_000, 1_000);
+			}
+			// Windows can deny a rename while the source is open. Swap it immediately after close.
+			let verification: number | undefined;
+			const spy = onTranscriptChunk(id, 2, (fd) => {
+				verification = fd;
+			});
+			const close = fs.closeSync;
+			const closed = jest.spyOn(fs, "closeSync").mockImplementation((fd) => {
+				close(fd);
+				if (fd === verification) {
+					verification = undefined;
+					if (change === "replacement") renameSync(incoming, path);
+					else if (change === "deletion") rmSync(path);
+					else writeFileSync(path, repaired);
+				}
+			});
+			try {
+				await expect(listSessionStates([workspace], () => {})).rejects.toThrow("changed");
+				if (change === "deletion") expect(existsSync(path)).toBe(false);
+				else expect(readFileSync(path, "utf8")).toBe(repaired);
+				expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+			} finally {
+				closed.mockRestore();
+				spy.mockRestore();
+			}
+			expect((await listSessionStates([workspace])).map((row) => row.sessionId)).toEqual(
+				change === "deletion" ? [] : [id],
+			);
+		}));
+}
+
+test("detached transcript reads preserve split UTF-8, long lines and an unterminated tail", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-chunks-");
+		const workspace = { id: "chunks", projectId: "p", cwd };
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8").trimEnd();
+		const start = original.indexOf('"hi"') + 1;
+		const padding = " ".repeat(64 * 1024 - 1 - Buffer.byteLength(original.slice(0, start)));
+		const content =
+			padding + original.replace('"hi"', '"你好🌍"').replace('"done"', `"${"x".repeat(150_000)}"`);
+		writeFileSync(path, content);
+		await initializeSessionStates([workspace]);
+		expect(await listSessionStates([workspace])).toMatchObject([
+			{
+				sessionId: id,
+				firstPrompt: "你好🌍",
+				state: { completion: { outcome: "succeeded" }, completionUnread: false },
+			},
+		]);
+		expect(readFileSync(path, "utf8")).toBe(content);
+	}));
+
+test("detached transcript reads skip falsy JSON like Pi without rewriting the file", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-falsy-");
+		const workspace = { id: "falsy", projectId: "p", cwd };
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8");
+		const content = `${original}\nnull\nfalse\n""\nmalformed\n0\n`;
+		writeFileSync(path, content);
+		await initializeSessionStates([workspace]);
+		const state = (await listSessionStates([workspace]))[0]?.state;
+		expect(state).toMatchObject({
+			runId: `${id}-m0`,
+			completion: { completionId: `completion:${id}-m1`, outcome: "succeeded" },
+			completionUnread: false,
+		});
+		expect(readFileSync(path, "utf8")).toBe(content);
+		writeFileSync(path, `null\nfalse\n0\n${content}`);
+		expect((await listSessionStates([workspace]))[0]?.state).toEqual(state);
+	}));
+
+test("detached transcript reads reject invalid header IDs without migrating the file", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-invalid-id-");
+		const workspace = { id: "invalid", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8");
+		for (const id of [undefined, 42]) {
+			const header = JSON.stringify({
+				type: "session",
+				cwd,
+				id,
+				timestamp: new Date().toISOString(),
+			});
+			const content = header + original.slice(original.indexOf("\n"));
+			writeFileSync(path, content);
+			await expect(listSessionStates([workspace])).rejects.toThrow("malformed");
+			await expect(listSessionStates([workspace], () => {})).rejects.toThrow("malformed");
+			expect(readFileSync(path, "utf8")).toBe(content);
+		}
+	}));
+
+test("a failed legacy migration leaves healthy siblings baselined and later reads strict", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-linked-");
+		const workspace = { id: "linked", projectId: "p", cwd };
+		const { dir } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const legacy = readFileSync(path, "utf8").replace('"version":3,', "");
+		writeFileSync(path, legacy);
+		const link = join(dir, "original.bak");
+		linkSync(path, link);
+		const healthy = writeFinishedDiskSession(cwd);
+		await initializeSessionStates([workspace]);
+		await expect(listSessionStates([workspace])).rejects.toThrow("linked transcript");
+		await expect(listSessionStates([workspace], () => {})).rejects.toThrow("linked transcript");
+		expect(readFileSync(link, "utf8")).toBe(legacy);
+		rmSync(path);
+		expect(await listSessionStates([workspace])).toMatchObject([
+			{
+				sessionId: healthy.id,
+				state: { completionUnread: false, completion: { outcome: "succeeded" } },
+			},
+		]);
+	}));
+
+test("a read-only legacy transcript cannot be replaced through its writable directory", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-read-only-");
+		const workspace = { id: "read-only", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const legacy = `${readFileSync(path, "utf8").replace('"version":3,', "")}\n{"torn":`;
+		writeFileSync(path, legacy);
+		chmodSync(path, 0o444);
+		try {
+			await expect(listSessionStates([workspace])).rejects.toThrow();
+			expect(readFileSync(path, "utf8")).toBe(legacy);
+		} finally {
+			chmodSync(path, 0o644);
+		}
+	}));
+
+test("detached transcript migration retains multi-chunk tool output and metadata", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-migration-output-");
+		const workspace = { id: "output", projectId: "p", cwd };
+		const { dir } = writeFinishedDiskSession(cwd);
+		const content = [{ type: "text" as const, text: "工具输出🌍".repeat(12_000) }];
+		const { path, id } = writeFixtureSession(dir, {
+			cwd,
+			messages: [
+				{ role: "user", text: "read", timestamp: 10 },
+				{
+					role: "toolResult",
+					toolCallId: "call",
+					toolName: "read",
+					content,
+					isError: false,
+					details: { source: "fixture" },
+					timestamp: 11,
+				},
+				{ role: "assistant", text: "done", stopReason: "stop", timestamp: 12 },
+			],
+		});
+		writeFileSync(path, readFileSync(path, "utf8").replace('"version":3', '"version":1').trimEnd());
+		await initializeSessionStates([workspace]);
+		const records = await listSessionStates([workspace]);
+		expect(records.find((row) => row.sessionId === id)?.state.completionUnread).toBe(false);
+		const tool = SessionManager.open(path)
+			.getBranch()
+			.find((entry) => entry.type === "message" && entry.message.role === "toolResult");
+		expect(tool).toMatchObject({ message: { content, details: { source: "fixture" } } });
+	}));
+
+test("detached transcript migration abandons a changed file and cleans up staging", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-migration-race-");
+		const workspace = { id: "race", projectId: "p", cwd };
+		await initializeSessionStates([workspace]);
+		const { dir } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const replacement = readFileSync(path, "utf8");
+		writeFileSync(path, replacement.replace('"version":3', '"version":1'));
+		const parse = SessionManager.inMemory.bind(SessionManager);
+		const spy = jest.spyOn(SessionManager, "inMemory").mockImplementationOnce((...args) => {
+			const manager = parse(...args);
+			writeFileSync(path, replacement);
+			return manager;
+		});
+		try {
+			await expect(listSessionStates([workspace])).rejects.toThrow("changed during migration");
+			expect(readFileSync(path, "utf8")).toBe(replacement);
+			expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+		} finally {
+			spy.mockRestore();
+		}
+	}));
+
+for (const version of [1, undefined]) {
+	test(`detached transcript migration preserves ${version ? "v1" : "unversioned"} receipts across cold reads and attach`, () =>
+		withFreshDataDir(async () => {
+			const cwd = tmpCwd("trpi-legacy-");
+			const workspace = { id: "legacy", projectId: "p", cwd };
+			const { id } = writeFinishedDiskSession(cwd);
+			const path = (await SessionManager.list(cwd))[0]?.path;
+			if (!path) throw new Error("fixture transcript missing");
+			const legacy = readFileSync(path, "utf8")
+				.trim()
+				.split("\n")
+				.map((line, index) => {
+					const entry = JSON.parse(line);
+					if (index === 0) entry.version = version;
+					else {
+						delete entry.id;
+						delete entry.parentId;
+					}
+					return JSON.stringify(entry);
+				});
+			writeFileSync(path, `${legacy.join("\n")}\n`);
+			await initializeSessionStates([workspace]);
+			const read = async () => (await listSessionStates([workspace]))[0]?.state;
+			const baseline = await read();
+			expect(baseline).toMatchObject({
+				completion: { outcome: "succeeded" },
+				completionUnread: false,
+			});
+			const coldRead = async () => {
+				await withFreshDataDir(async () => initializeSessionStates([]));
+				await initializeSessionStates([workspace]);
+				return read();
+			};
+			expect(await coldRead()).toEqual(baseline);
+			await markWorkspaceUnread(workspace);
+			expect((await coldRead())?.completionUnread).toBe(true);
+			await markWorkspaceRead(workspace);
+			expect(await coldRead()).toEqual(baseline);
+			try {
+				expect(await ensureSessionAttached(id, workspace.id, cwd)).toBe(true);
+				expect(getSessionState(id)).toMatchObject({
+					runId: baseline?.runId,
+					completion: baseline?.completion,
+					completionUnread: false,
+				});
+			} finally {
+				await removeSession(id);
+			}
+		}));
+}
 
 test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts", () =>
 	withFreshDataDir(async () => {
@@ -6216,24 +6614,24 @@ test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts"
 		if (!path) throw new Error("fixture transcript missing");
 		const original = readFileSync(path, "utf8");
 		const workspace = { id: "ws-cache-strict", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			writeFileSync(join(dir, "extension-sidecar.jsonl"), '{"type":"extension-log"}\n');
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 			writeFileSync(path, "");
 			await expect(listSessionStates([workspace])).rejects.toThrow("unreadable or malformed");
 			writeFileSync(path, original);
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(2);
+			expect(parse).toHaveBeenCalledTimes(2);
 			rmSync(path);
 			expect(await listSessionStates([workspace])).toEqual([]);
 			writeFileSync(path, original);
 			expect(await listSessionStates([workspace])).toHaveLength(1);
-			expect(open).toHaveBeenCalledTimes(3);
+			expect(parse).toHaveBeenCalledTimes(3);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6263,7 +6661,7 @@ test("disk snapshot cache re-derives pending questions when the enabled tool reg
 		const workspace = { id: "ws-cache-registry", projectId: "p-cache", cwd };
 		let disabled = new Set<string>();
 		setDisabledExtensionsResolver(() => disabled);
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			expect((await listSessionStates([workspace]))[0]?.state.needsInput).toMatchObject({
@@ -6278,9 +6676,9 @@ test("disk snapshot cache re-derives pending questions when the enabled tool reg
 			expect((await listSessionStates([workspace]))[0]?.state.needsInput).toMatchObject({
 				toolCallId: "cached-question",
 			});
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 			setDisabledExtensionsResolver(() => new Set());
 		}
 	}));
@@ -6327,7 +6725,7 @@ test("disk snapshot cache keeps non-message branch activity when choosing the la
 		});
 		SessionManager.open(older.path).appendSessionInfo("Recently renamed");
 		const workspace = { id: "ws-cache-activity", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const unread = await markWorkspaceUnread(workspace);
@@ -6336,9 +6734,9 @@ test("disk snapshot cache keeps non-message branch activity when choosing the la
 				title: "Recently renamed",
 				state: { completionUnread: true },
 			});
-			expect(open).toHaveBeenCalledTimes(2);
+			expect(parse).toHaveBeenCalledTimes(2);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));
 
@@ -6366,7 +6764,7 @@ test("disk snapshot cache preserves an unfamiliar persisted message role without
 				"\n",
 		);
 		const workspace = { id: "ws-cache-unknown-role", projectId: "p-cache", cwd };
-		const open = jest.spyOn(SessionManager, "open");
+		const parse = jest.spyOn(SessionManager, "inMemory");
 		try {
 			await initializeSessionStates([workspace]);
 			const initial = await listSessionStates([workspace]);
@@ -6379,8 +6777,8 @@ test("disk snapshot cache preserves an unfamiliar persisted message role without
 				}),
 			]);
 			expect(await listSessionStates([workspace])).toEqual(initial);
-			expect(open).toHaveBeenCalledTimes(1);
+			expect(parse).toHaveBeenCalledTimes(1);
 		} finally {
-			open.mockRestore();
+			parse.mockRestore();
 		}
 	}));

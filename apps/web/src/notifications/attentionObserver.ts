@@ -7,6 +7,13 @@ export interface AttentionObserverInput {
 	/** Advances on (re)connect; a change re-primes so a fresh snapshot never storms. */
 	connectionGeneration: number;
 	candidates: readonly AttentionCandidate[];
+	recovery?:
+		| {
+				workspaceIds: ReadonlySet<string>;
+				bufferedSessionIds: ReadonlySet<string>;
+				clearedSessionIds: ReadonlySet<string>;
+		  }
+		| undefined;
 }
 
 export interface AttentionObserver {
@@ -32,9 +39,20 @@ export function createAttentionObserver(
 				prevLit = new Map(input.candidates.map((c) => [c.sessionId, isLit(c.state)]));
 				return;
 			}
+			// Only the final row is installed. A buffered clear still ends the previous lit interval.
+			if (input.recovery) {
+				for (const id of input.recovery.clearedSessionIds) prevLit.delete(id);
+			}
 			const { events, litNow } = diffAttention(prevLit, input.candidates);
 			prevLit = litNow;
-			for (const event of events) onEdge(event);
+			for (const event of events) {
+				if (
+					input.recovery?.workspaceIds.has(event.workspaceId) &&
+					!input.recovery.bufferedSessionIds.has(event.sessionId)
+				)
+					continue;
+				onEdge(event);
+			}
 		},
 	};
 }

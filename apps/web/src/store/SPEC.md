@@ -171,8 +171,9 @@ roster's catalog reads ([[submodule-web-panels]]).
   otherwise idle longer than **`settleIdleDays`** (mirrored from `AppConfig`, `null` = never) settles.
   `settledSince` dates a settled row (override `settledAt`, review `changedAt`, idle `lastActiveAt +
   settleIdleDays`), and `selectSettledRemovalCandidates` returns rows settled at least
-  **`settledRemovalDays`** (mirrored, `null` = never) — returning nothing until `sessionStateSnapshotInstalled`
-  is true for the current connection and excluding rows with any session awaiting input (`needsInput !== null`),
+  **`settledRemovalDays`** (mirrored, `null` = never) — returning nothing until the current connection has a
+  `sessionStateSnapshot`, then excluding incomplete workspaces and rows with any session awaiting input
+  (`needsInput !== null`),
   so removal notices, counts, and the dialog never treat an unloaded snapshot as question-free and agree with
   the host's `hasBusySession` / `hasPendingInputSession` guards — and only on a host at
   `SETTLED_REMOVAL_PROTOCOL_VERSION` (`supportsSettledRemoval`; a rolled-back host can still carry the
@@ -418,8 +419,11 @@ roster's catalog reads ([[submodule-web-panels]]).
   the same presentation rule to the persisted copy (`chat/hydrate.ts` hides retried attempts — an
   errored assistant followed by another assistant message), so live and reloaded clients agree.
   - **Normalized session state** (`sessionStateByWorkspace`) is the full host-authored state record per
-    workspace/session. Snapshot hydration replaces the map only on a complete current-generation read;
-    ordered pushes fold one record, and deletion removes it. Shared selectors derive needs-input, working
+    workspace/session. A current-generation snapshot replaces complete workspaces and retains missing
+    rows in incomplete ones. Install the map and `sessionStateSnapshot` metadata atomically. The latter
+    is null before hydration and on disconnect, and records incomplete workspace IDs and which sessions
+    came from buffered pushes for notification delivery. Record which sessions lost attention during
+    that buffer, even when a later push lights them again. Ordered pushes fold one record, and deletion removes it. Shared selectors derive needs-input, working
     (contracts' `isSessionWorking`, so a chat idle on background commands or subagents still reads as
     running),
     unread-finished, and project/workspace rollups—no stored precedence or second running slice.

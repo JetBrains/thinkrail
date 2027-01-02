@@ -15,7 +15,7 @@ interface CachedSnapshot {
 	chars: number;
 }
 
-function sameFile(a: BigIntStats, b: BigIntStats): boolean {
+export function sameFile(a: BigIntStats, b: BigIntStats): boolean {
 	return (
 		a.dev === b.dev &&
 		a.ino === b.ino &&

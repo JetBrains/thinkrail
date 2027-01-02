@@ -526,8 +526,18 @@ restart and toggle-reload regressions on upgrades.
   state derivation uses. Pi's own listing and the host's strict preflight remain authoritative. Remove
   this cache when pi offers a cached/indexed read API that supplies the branch facts without reopening
   unchanged files. On upgrades run `diskSessionCache.test.ts`, both full-branch and projected cases in
-  `sessionState.test.ts`, and the manager's disk-cache/strict-listing regressions; no model context or
-  session file is rewritten from the cached projection.
+  `sessionState.test.ts`, and the manager's disk-cache/strict-listing regressions.
+  **Detached reads** in `detachedTranscript.ts` use `parseSessionEntries` and `SessionManager.inMemory`.
+  Read and verify in chunks, and stage legacy entries line by line to avoid whole-file strings.
+  Pi 1.11.0's `open` initializes empty files even after a successful preflight. Skip falsy JSON values
+  like Pi's file loader. Persist Pi's randomly assigned v1 entry IDs once from the full verified file,
+  never from a cached projection. Remove this adapter when Pi exposes a non-initializing snapshot
+  reader with file-loader parsing parity and stable IDs across reads and attachment. On upgrades run
+  the manager's partial hydration and detached transcript tests for truncation during discovery,
+  multi-chunk UTF-8 and unterminated lines, large tool results, malformed or falsy lines, invalid IDs,
+  mid-read truncation, path replacement during verification, read-only files, failed baseline
+  migrations, and v1/unversioned receipts across
+  cold reads and attach.
 - **Context edits on summarized display turns** — [[submodule-server-history]], `displayTranscript.ts`
   (`projectContextEntry`). The display projection puts the turns the latest compaction summarized back
   in front of its marker, and they must carry the branch's latest `context_edit` the way pi projects kept

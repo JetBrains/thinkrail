@@ -150,6 +150,151 @@ function record(sessionId: string, completionId: string): SessionStateRecord {
 	};
 }
 
+test("a failed refresh drains buffered questions and delivers live pushes during backoff", async () => {
+	const initial = useAppStore.getState();
+	const refresh = Promise.withResolvers<SessionStateRecord[]>();
+	const started = Promise.withResolvers<void>();
+	const question = (id: string) => {
+		const row = record("healthy", id);
+		row.state.needsInput = { kind: "tool-response", interactionId: id, toolCallId: id };
+		return row;
+	};
+	const pending = () =>
+		useAppStore.getState().sessionStateByWorkspace.workspace?.healthy?.state.needsInput
+			?.interactionId;
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		let reads = 0;
+		wireTransport.hydrateSessionStates(generation, async () => {
+			if (++reads === 1) return { records: [], incompleteWorkspaceIds: ["broken"] };
+			started.resolve();
+			return refresh.promise;
+		});
+		await started.promise;
+		wireTransport.receiveSessionState(question("first"));
+		wireTransport.receiveSessionState(question("second"));
+		expect(pending()).toBeUndefined();
+		refresh.reject(new Error("read failed"));
+		await Bun.sleep(0);
+		expect(pending()).toBe("second");
+		wireTransport.receiveSessionState(question("live"));
+		expect(pending()).toBe("live");
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
+test("a successful retry remembers only the buffered sessions that cleared attention", async () => {
+	const initial = useAppStore.getState();
+	const scan = Promise.withResolvers<SessionStateRecord[]>();
+	const question = record("answered", "before");
+	question.state.needsInput = { kind: "tool-response", interactionId: "ask", toolCallId: "ask" };
+	question.state.completionUnread = false;
+	const cleared = record("answered", "before");
+	cleared.state.completionUnread = false;
+	const done = record("answered", "after");
+	try {
+		initial.setStatus("connected");
+		initial.installSessionStateSnapshot([question], ["workspace"]);
+		wireTransport.hydrateSessionStates(
+			useAppStore.getState().connectionGeneration,
+			() => scan.promise,
+		);
+		wireTransport.receiveSessionState(cleared);
+		wireTransport.receiveSessionState(done);
+		wireTransport.receiveSessionState(record("continuous", "other"));
+		scan.resolve([question, record("restored", "old")]);
+		await Bun.sleep(0);
+		const current = useAppStore.getState();
+		expect(current.sessionStateByWorkspace.workspace?.answered).toEqual(done);
+		expect(current.sessionStateSnapshot?.clearedSessionIds).toEqual(new Set(["answered"]));
+		expect(current.sessionStateSnapshot?.bufferedSessionIds).toEqual(
+			new Set(["answered", "continuous"]),
+		);
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
+test("a same-generation restart delivers buffered questions once and ignores the superseded scan", async () => {
+	const initial = useAppStore.getState();
+	const stale = Promise.withResolvers<SessionStateRecord[]>();
+	const question = record("healthy", "one");
+	question.state.needsInput = { kind: "tool-response", interactionId: "ask", toolCallId: "ask" };
+	const live: string[] = [];
+	const unsubscribe = useAppStore.subscribe((state, previous) => {
+		if (state.sessionStateClock === previous.sessionStateClock) return;
+		const row = state.sessionStateByWorkspace.workspace?.healthy;
+		if (row?.state.needsInput && state.sessionStateSnapshot === previous.sessionStateSnapshot)
+			live.push(row.sessionId);
+	});
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		initial.installSessionStateSnapshot([], ["workspace"]);
+		wireTransport.hydrateSessionStates(generation, () => stale.promise);
+		wireTransport.receiveSessionState(question);
+		expect(live).toEqual([]);
+		wireTransport.hydrateSessionStates(generation, async () => [
+			question,
+			record("restored", "old"),
+		]);
+		await Bun.sleep(0);
+		stale.resolve([]);
+		await Bun.sleep(0);
+		expect(live).toEqual(["healthy"]);
+		expect(useAppStore.getState().sessionStateByWorkspace.workspace?.healthy).toEqual(question);
+	} finally {
+		unsubscribe();
+		useAppStore.setState(initial, true);
+	}
+});
+
+test("initial failures keep pushes pending and stale refresh failures cannot publish them", async () => {
+	const initial = useAppStore.getState();
+	try {
+		initial.setStatus("connected");
+		const generation = useAppStore.getState().connectionGeneration;
+		wireTransport.hydrateSessionStates(generation, () => Promise.reject(new Error("initial")));
+		wireTransport.receiveSessionState(record("held", "one"));
+		await Bun.sleep(0);
+		expect(useAppStore.getState().sessionStateByWorkspace.workspace?.held).toBeUndefined();
+
+		initial.installSessionStateSnapshot([], ["broken"]);
+		const stale = Promise.withResolvers<SessionStateRecord[]>();
+		wireTransport.hydrateSessionStates(generation, () => stale.promise);
+		wireTransport.receiveSessionState(record("stale", "two"));
+		wireTransport.hydrateSessionStates(generation, async () => [record("current", "three")]);
+		stale.reject(new Error("superseded"));
+		await Bun.sleep(0);
+		expect(Object.keys(useAppStore.getState().sessionStateByWorkspace.workspace ?? {})).toEqual([
+			"current",
+		]);
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
+test("partial hydration retains only affected rows and lets fresh records and pushes win", () => {
+	const previous = {
+		workspace: { kept: record("kept", "old"), changed: record("changed", "old") },
+		other: { gone: { ...record("gone", "old"), workspaceId: "other" } },
+	};
+	const fresh = record("changed", "fresh");
+	const pushed = record("pushed", "latest");
+	const partial = {
+		records: [fresh, record("pushed", "stale")],
+		incompleteWorkspaceIds: ["workspace"],
+	};
+	expect(mergeSessionStateRecords(partial, [pushed], previous)).toEqual([
+		previous.workspace.kept,
+		fresh,
+		pushed,
+	]);
+	expect(mergeSessionStateRecords([fresh], [], previous)).toEqual([fresh]);
+});
+
 test("buffered state replaces its stale snapshot row before activation binding", () => {
 	const other = record("other", "completion:other");
 	expect(

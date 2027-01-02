@@ -109,6 +109,7 @@ import {
 	stopSessionChildren,
 	subagentsFor,
 } from "./delegation";
+import { EmptyTranscriptError, readSessionForState } from "./detachedTranscript";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
 import {
 	buildResourceLoader,
@@ -665,8 +666,8 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	};
 }
 
-function readDiskSnapshot(path: string): DiskSessionSnapshot {
-	return diskSessionCache.read(path, () => diskSnapshot(SessionManager.open(path)));
+function readDiskSnapshot(info: SessionInfo): DiskSessionSnapshot {
+	return diskSessionCache.read(info.path, () => diskSnapshot(readSessionForState(info)));
 }
 
 function stateFromDisk(
@@ -1972,17 +1973,18 @@ async function readSessionFileIdentity(path: string): Promise<SessionFileIdentit
 			} catch {
 				continue;
 			}
-			if (typeof entry !== "object" || entry === null) {
+			if (!entry) continue;
+			if (typeof entry !== "object") {
 				throw new Error("first parsed entry is not an object");
 			}
 			const id = Reflect.get(entry, "id");
-			if (Reflect.get(entry, "type") !== "session" || typeof id !== "string") {
-				return null;
-			}
+			if (Reflect.get(entry, "type") !== "session") return null;
+			if (typeof id !== "string") throw new Error("session header ID must be a string");
 			const headerCwd = Reflect.get(entry, "cwd");
 			return { id, cwd: typeof headerCwd === "string" ? headerCwd : "" };
 		}
-		throw new Error("session header is missing");
+		const HeaderError = input.bytesRead === 0 ? EmptyTranscriptError : Error;
+		throw new HeaderError("session header is missing");
 	} catch (error) {
 		throw new Error(`Session transcript is unreadable or malformed: ${path}`, { cause: error });
 	} finally {
@@ -2025,18 +2027,30 @@ async function scanSessionFiles(
 async function listSessionInfosStrict(
 	cwd: string,
 	excludedPaths: ReadonlySet<string> = new Set(),
+	onEmpty?: (error: Error) => void,
 ): Promise<SessionInfo[]> {
 	const scanned = await scanSessionFiles(cwd, excludedPaths);
-	const broken = scanned.find((file) => !file.ok);
-	if (broken && !broken.ok) throw broken.error;
-	const infos = await SessionManager.list(cwd);
+	const emptyPaths = new Set<string>();
+	for (const file of scanned) {
+		if (file.ok) continue;
+		if (!onEmpty || !(file.error.cause instanceof EmptyTranscriptError)) throw file.error;
+		emptyPaths.add(resolve(file.path));
+		onEmpty(file.error);
+	}
+	const infos = (await SessionManager.list(cwd)).filter(
+		(info) => !emptyPaths.has(resolve(info.path)),
+	);
 	const listedByPath = new Map(infos.map((info) => [resolve(info.path), info]));
-	const omitted = scanned.find((file) => {
-		if (!file.ok) return false;
+	for (const file of scanned) {
+		if (!file.ok) continue;
 		const listed = listedByPath.get(resolve(file.path));
-		return !listed || listed.id !== file.identity.id || listed.cwd !== file.identity.cwd;
-	});
-	if (omitted) throw new Error(`Session transcript could not be listed: ${omitted.path}`);
+		if (listed && listed.id === file.identity.id && listed.cwd === file.identity.cwd) continue;
+		if (!listed && onEmpty && statSync(file.path, { throwIfNoEntry: false })?.size === 0) {
+			onEmpty(new EmptyTranscriptError(`Empty session transcript: ${file.path}`));
+			continue;
+		}
+		throw new Error(`Session transcript could not be listed: ${file.path}`);
+	}
 	diskSessionCache.retainDirectory(
 		defaultSessionDirectory(cwd),
 		new Set(infos.map((info) => resolve(info.path))),
@@ -2062,7 +2076,7 @@ async function listSessionsInternal(workspaceId: string, cwd: string): Promise<S
 				info.cwd === cwd && !liveIds.has(info.id) && !isSessionDeleted(info.id, workspaceId),
 		)
 		.map((info) => {
-			const snapshot = readDiskSnapshot(info.path);
+			const snapshot = readDiskSnapshot(info);
 			return {
 				sessionId: info.id,
 				workspaceId,
@@ -2105,16 +2119,22 @@ interface CollectedSessionState {
 	publish: () => SessionStateRecord;
 }
 
+type ReportIncomplete = (workspaceId: string, error: Error) => void;
+
 async function collectSessionStates(
 	workspaces: readonly SessionStateWorkspace[],
 	baseline: boolean,
+	reportIncomplete?: ReportIncomplete,
 ): Promise<SessionStateRecord[]> {
-	return (await collectSessionStateSources(workspaces, baseline)).map(({ record }) => record);
+	return (await collectSessionStateSources(workspaces, baseline, reportIncomplete)).map(
+		({ record }) => record,
+	);
 }
 
 async function collectSessionStateSources(
 	workspaces: readonly SessionStateWorkspace[],
 	baseline: boolean,
+	reportIncomplete?: ReportIncomplete,
 ): Promise<CollectedSessionState[]> {
 	const discovered: { workspace: SessionStateWorkspace; infos: SessionInfo[] }[] = [];
 	for (const workspace of workspaces) {
@@ -2122,7 +2142,11 @@ async function collectSessionStateSources(
 			workspace,
 			infos: baseline
 				? await listBaselineSessionInfos(workspace.cwd)
-				: await listSessionInfosStrict(workspace.cwd),
+				: await listSessionInfosStrict(
+						workspace.cwd,
+						undefined,
+						reportIncomplete && ((error) => reportIncomplete(workspace.id, error)),
+					),
 		});
 	}
 	const records: CollectedSessionState[] = [];
@@ -2158,7 +2182,18 @@ async function collectSessionStateSources(
 			) {
 				continue;
 			}
-			const snapshot = readDiskSnapshot(info.path);
+			let snapshot: DiskSessionSnapshot;
+			try {
+				snapshot = readDiskSnapshot(info);
+			} catch (error) {
+				if (baseline) {
+					log.warn(`session baseline is skipping ${info.path}`, error);
+					continue;
+				}
+				if (!reportIncomplete || !(error instanceof EmptyTranscriptError)) throw error;
+				reportIncomplete(workspace.id, error);
+				continue;
+			}
 			const record = diskStateRecord(info.id, workspace, snapshot, baseline);
 			records.push({
 				record,
@@ -2315,9 +2350,10 @@ export async function initializeSessionStates(
 
 export async function listSessionStates(
 	workspaces: readonly SessionStateWorkspace[],
+	reportIncomplete?: ReportIncomplete,
 ): Promise<SessionStateRecord[]> {
 	if (!receipts()?.baselineComplete) throw new Error("Session state is not initialized");
-	return collectSessionStates(workspaces, false);
+	return collectSessionStates(workspaces, false, reportIncomplete);
 }
 
 const sessionFileOperations = new Map<string, Promise<void>>();

@@ -335,6 +335,39 @@ test("long-settled workspaces are suggested for removal, reviewed, and only clea
 	await setSettledRemovalDays(baseURL, null);
 });
 
+test("a blank transcript leaves other attention visible and recovers without reloading", async ({
+	page,
+}) => {
+	await openFixtureProject(page);
+	const healthy = await createWorkspaceViaDialog(page);
+	const recovering = await createWorkspaceViaDialog(page);
+	await createWorkspaceViaDialog(page);
+	const seed = (path: string) =>
+		seedWorkspaceSession(path, {
+			messages: [
+				{ role: "user", text: "Finish the task.", timestamp: Date.now() - 2_000 },
+				{ role: "assistant", text: "All done.", timestamp: Date.now() - 1_000 },
+			],
+		});
+	const first = seed(healthy.worktreePath);
+	const second = seed(recovering.worktreePath);
+	const transcript = readFileSync(second.path);
+	try {
+		writeFileSync(second.path, "");
+		await page.reload();
+		const row = (name: string) => worktreeRows(page).filter({ hasText: name });
+		await expect(row(healthy.name)).toHaveAttribute("data-attention", "true");
+		await expect(row(recovering.name)).not.toHaveAttribute("data-attention", "true");
+		writeFileSync(second.path, transcript);
+		await expect(row(recovering.name)).toHaveAttribute("data-attention", "true", {
+			timeout: 15_000,
+		});
+	} finally {
+		rmSync(first.path, { force: true });
+		rmSync(second.path, { force: true });
+	}
+});
+
 test("workspaces with unread results or unanswered questions can be settled from the rail checkmark", async ({
 	page,
 }) => {
