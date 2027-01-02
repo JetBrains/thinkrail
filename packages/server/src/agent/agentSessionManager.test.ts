@@ -6284,6 +6284,30 @@ test("partial hydration skips paths empty at preflight or truncated after listin
 		expect(recovered.every((row) => row.state.completionUnread)).toBe(true);
 	}));
 
+test("detached transcript reads preserve split UTF-8, long lines and an unterminated tail", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-chunks-");
+		const workspace = { id: "chunks", projectId: "p", cwd };
+		const { id } = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd))[0]?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const original = readFileSync(path, "utf8").trimEnd();
+		const start = original.indexOf('"hi"') + 1;
+		const padding = " ".repeat(64 * 1024 - 1 - Buffer.byteLength(original.slice(0, start)));
+		const content =
+			padding + original.replace('"hi"', '"你好🌍"').replace('"done"', `"${"x".repeat(150_000)}"`);
+		writeFileSync(path, content);
+		await initializeSessionStates([workspace]);
+		expect(await listSessionStates([workspace])).toMatchObject([
+			{
+				sessionId: id,
+				firstPrompt: "你好🌍",
+				state: { completion: { outcome: "succeeded" }, completionUnread: false },
+			},
+		]);
+		expect(readFileSync(path, "utf8")).toBe(content);
+	}));
+
 test("detached transcript reads skip falsy JSON like Pi without rewriting the file", () =>
 	withFreshDataDir(async () => {
 		const cwd = tmpCwd("trpi-falsy-");
@@ -6372,6 +6396,38 @@ test("a read-only legacy transcript cannot be replaced through its writable dire
 		} finally {
 			chmodSync(path, 0o644);
 		}
+	}));
+
+test("detached transcript migration retains multi-chunk tool output and metadata", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-migration-output-");
+		const workspace = { id: "output", projectId: "p", cwd };
+		const { dir } = writeFinishedDiskSession(cwd);
+		const content = [{ type: "text" as const, text: "工具输出🌍".repeat(12_000) }];
+		const { path, id } = writeFixtureSession(dir, {
+			cwd,
+			messages: [
+				{ role: "user", text: "read", timestamp: 10 },
+				{
+					role: "toolResult",
+					toolCallId: "call",
+					toolName: "read",
+					content,
+					isError: false,
+					details: { source: "fixture" },
+					timestamp: 11,
+				},
+				{ role: "assistant", text: "done", stopReason: "stop", timestamp: 12 },
+			],
+		});
+		writeFileSync(path, readFileSync(path, "utf8").replace('"version":3', '"version":1').trimEnd());
+		await initializeSessionStates([workspace]);
+		const records = await listSessionStates([workspace]);
+		expect(records.find((row) => row.sessionId === id)?.state.completionUnread).toBe(false);
+		const tool = SessionManager.open(path)
+			.getBranch()
+			.find((entry) => entry.type === "message" && entry.message.role === "toolResult");
+		expect(tool).toMatchObject({ message: { content, details: { source: "fixture" } } });
 	}));
 
 test("detached transcript migration abandons a changed file and cleans up staging", () =>

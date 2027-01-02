@@ -8,7 +8,11 @@ export interface AttentionObserverInput {
 	connectionGeneration: number;
 	candidates: readonly AttentionCandidate[];
 	recovery?:
-		| { workspaceIds: ReadonlySet<string>; bufferedSessionIds: ReadonlySet<string> }
+		| {
+				workspaceIds: ReadonlySet<string>;
+				bufferedSessionIds: ReadonlySet<string>;
+				clearedSessionIds: ReadonlySet<string>;
+		  }
 		| undefined;
 }
 
@@ -34,6 +38,10 @@ export function createAttentionObserver(
 				primedGeneration = input.connectionGeneration;
 				prevLit = new Map(input.candidates.map((c) => [c.sessionId, isLit(c.state)]));
 				return;
+			}
+			// Only the final row is installed. A buffered clear still ends the previous lit interval.
+			if (input.recovery) {
+				for (const id of input.recovery.clearedSessionIds) prevLit.delete(id);
 			}
 			const { events, litNow } = diffAttention(prevLit, input.candidates);
 			prevLit = litNow;

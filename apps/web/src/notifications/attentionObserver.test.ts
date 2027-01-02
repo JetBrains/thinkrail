@@ -76,11 +76,41 @@ describe("createAttentionObserver", () => {
 		observer.observe({
 			...base,
 			candidates: [recovered, buffered, other],
-			recovery: { workspaceIds: new Set(["w1"]), bufferedSessionIds: new Set(["buffered"]) },
+			recovery: {
+				workspaceIds: new Set(["w1"]),
+				bufferedSessionIds: new Set(["buffered"]),
+				clearedSessionIds: new Set(),
+			},
 		});
 		expect(events.map((event) => event.sessionId)).toEqual(["buffered", "other"]);
 		observer.observe({ ...base, candidates: [recovered, buffered, other, candidate("live", lit)] });
 		expect(events.map((event) => event.sessionId)).toEqual(["buffered", "other", "live"]);
+	});
+
+	test("a buffered answer followed by completion emits once while continuous and restored dots stay silent", () => {
+		const { events, observer } = harness();
+		const base = { snapshotInstalled: true, connectionGeneration: 1 };
+		observer.observe({
+			...base,
+			candidates: [candidate("answered", lit), candidate("continuous", lit)],
+		});
+		const done = state({
+			completion: { completionId: "new", outcome: "succeeded" },
+			completionUnread: true,
+		});
+		const candidates = ["answered", "continuous", "restored"].map((id) => candidate(id, done));
+		const recovery = {
+			workspaceIds: new Set(["w1"]),
+			bufferedSessionIds: new Set(["answered", "continuous"]),
+			clearedSessionIds: new Set(["answered"]),
+		};
+		observer.observe({ ...base, candidates, recovery });
+		observer.observe({ ...base, candidates });
+		expect(events.map((event) => [event.sessionId, event.reason.kind])).toEqual([
+			["answered", "completed"],
+		]);
+		observer.observe({ ...base, candidates, recovery, connectionGeneration: 2 });
+		expect(events).toHaveLength(1);
 	});
 
 	test("a reconnect re-primes so the fresh snapshot never storms", () => {

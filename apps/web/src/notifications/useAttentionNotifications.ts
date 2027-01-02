@@ -96,10 +96,11 @@ export function useAttentionNotifications(): void {
 			observer.observe({
 				snapshotInstalled: snapshot !== null,
 				recovery:
-					snapshot && prior && snapshot !== prior && prior.incompleteWorkspaceIds.size > 0
+					snapshot && prior && snapshot !== prior
 						? {
 								workspaceIds: prior.incompleteWorkspaceIds,
 								bufferedSessionIds: snapshot.bufferedSessionIds,
+								clearedSessionIds: snapshot.clearedSessionIds,
 							}
 						: undefined,
 				connectionGeneration: state.connectionGeneration,

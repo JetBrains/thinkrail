@@ -422,7 +422,8 @@ roster's catalog reads ([[submodule-web-panels]]).
     workspace/session. A current-generation snapshot replaces complete workspaces and retains missing
     rows in incomplete ones. Install the map and `sessionStateSnapshot` metadata atomically. The latter
     is null before hydration and on disconnect, and records incomplete workspace IDs and which sessions
-    came from buffered pushes for notification delivery. Ordered pushes fold one record, and deletion removes it. Shared selectors derive needs-input, working
+    came from buffered pushes for notification delivery. Record which sessions lost attention during
+    that buffer, even when a later push lights them again. Ordered pushes fold one record, and deletion removes it. Shared selectors derive needs-input, working
     (contracts' `isSessionWorking`, so a chat idle on background commands or subagents still reads as
     running),
     unread-finished, and project/workspace rollups—no stored precedence or second running slice.

@@ -478,6 +478,9 @@ re-opened transcripts provider-valid.
     Skip a path for the whole scan if preflight saw it empty, even if it reappears during listing.
     Load detached state from a read-only snapshot. An empty read after listing follows the same rule
     and must never initialize a new session or change the original session's receipts.
+    Decode UTF-8 incrementally from one read-only descriptor. Preserve split characters and the
+    last unterminated line. Never build a whole-file string, including when staging and rechecking
+    legacy migrations. Current-format tool result bodies are not needed for state or first prompts.
     Match Pi's file loader by skipping falsy JSON values. For v1 and unversioned files, persist
     Pi's one-time ID migration from the complete validated transcript before deriving receipts.
     Reject missing or non-string session IDs before migration. Require write access to the original

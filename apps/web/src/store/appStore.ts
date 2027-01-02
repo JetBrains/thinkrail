@@ -160,6 +160,7 @@ import {
 	selectWorkspaceSessionIds,
 	selectWorkspaceSettledReason,
 	selectWorkspaceTick,
+	sessionNeedsAttention,
 	supportsChatResources,
 	supportsWorkspaceSettlePastAttention,
 	supportsWorkspaceSettling,
@@ -1277,6 +1278,7 @@ interface AppState {
 	sessionStateSnapshot: {
 		incompleteWorkspaceIds: ReadonlySet<string>;
 		bufferedSessionIds: ReadonlySet<string>;
+		clearedSessionIds: ReadonlySet<string>;
 	} | null;
 	renderedCompletionBySession: Record<string, string>;
 	markingUnreadWorkspaces: Record<string, PendingMarkUnread>;
@@ -4620,6 +4622,11 @@ export const useAppStore = create<AppState>((set, get) => ({
 				sessionStateSnapshot: {
 					incompleteWorkspaceIds: new Set(incompleteWorkspaceIds),
 					bufferedSessionIds: new Set(buffered.map((record) => record.sessionId)),
+					clearedSessionIds: new Set(
+						buffered
+							.filter((record) => !sessionNeedsAttention(record.state))
+							.map((record) => record.sessionId),
+					),
 				},
 			};
 		}),

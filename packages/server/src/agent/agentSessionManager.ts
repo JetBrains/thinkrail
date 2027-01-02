@@ -1,19 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import {
-	closeSync,
-	createReadStream,
-	existsSync,
-	lstatSync,
-	openSync,
-	readFileSync,
-	renameSync,
-	rmSync,
-	statSync,
-	truncateSync,
-	writeFileSync,
-} from "node:fs";
+import { createReadStream, existsSync, rmSync, statSync, truncateSync } from "node:fs";
 import { readdir } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { clampThinkingLevel, getSupportedThinkingLevels, type Usage } from "@earendil-works/pi-ai";
 import {
@@ -26,7 +14,6 @@ import {
 	type ExtensionUIContext,
 	getAgentDir,
 	type McpServerConfig,
-	parseSessionEntries,
 	type RegisteredMcpServer,
 	type SessionEntry,
 	type SessionInfo,
@@ -122,6 +109,7 @@ import {
 	stopSessionChildren,
 	subagentsFor,
 } from "./delegation";
+import { EmptyTranscriptError, readSessionForState } from "./detachedTranscript";
 import { DiskSessionCache, type DiskSessionSnapshot } from "./diskSessionCache";
 import {
 	buildResourceLoader,
@@ -678,57 +666,8 @@ function diskSnapshot(manager: SessionManager): DiskSessionSnapshot {
 	};
 }
 
-// Pi assigns random IDs when migrating a linear v1 transcript. Persist the complete migration
-// once so later cold reads and writable attachments use the same run and completion IDs.
-function persistLegacyEntryIds(path: string, original: string, manager: SessionManager): void {
-	const file = lstatSync(path);
-	if (!file.isFile() || file.nlink !== 1)
-		throw new Error(`Cannot migrate linked transcript: ${path}`);
-	// Rename only checks the directory. Require permission to update the source without truncating it.
-	if ((file.mode & 0o222) === 0) throw new Error(`Cannot migrate read-only transcript: ${path}`);
-	const temporary = join(dirname(path), `.${crypto.randomUUID()}.tmp`);
-	try {
-		const migrated = [manager.getHeader(), ...manager.getEntries()];
-		writeFileSync(temporary, `${migrated.map((entry) => JSON.stringify(entry)).join("\n")}\n`, {
-			flag: "wx",
-			mode: file.mode & 0o777,
-		});
-		const source = openSync(path, "r+");
-		try {
-			const current = readFileSync(source, "utf8");
-			if (!current.length) throw new EmptyTranscriptError(`Empty session transcript: ${path}`);
-			if (current !== original)
-				throw new Error(`Session transcript changed during migration: ${path}`);
-		} finally {
-			closeSync(source);
-		}
-		renameSync(temporary, path);
-	} finally {
-		rmSync(temporary, { force: true });
-	}
-}
-
 function readDiskSnapshot(info: SessionInfo): DiskSessionSnapshot {
-	return diskSessionCache.read(info.path, () => {
-		// Pi's open() initializes empty files. Parse the exact bytes we checked in memory.
-		const content = readFileSync(info.path, "utf8");
-		if (!content.length) throw new EmptyTranscriptError(`Empty session transcript: ${info.path}`);
-		// Pi's file loader skips falsy JSON values, while its string parser retains them.
-		const entries = parseSessionEntries(content).filter(Boolean);
-		const header = entries[0];
-		if (
-			header?.type !== "session" ||
-			typeof header.id !== "string" ||
-			header.id !== info.id ||
-			(header.cwd ?? "") !== info.cwd
-		) {
-			throw new Error(`Session transcript changed or is malformed: ${info.path}`);
-		}
-		const needsIds = (header.version ?? 1) < 2;
-		const manager = SessionManager.inMemory(info.cwd, undefined, entries);
-		if (needsIds) persistLegacyEntryIds(info.path, content, manager);
-		return diskSnapshot(manager);
-	});
+	return diskSessionCache.read(info.path, () => diskSnapshot(readSessionForState(info)));
 }
 
 function stateFromDisk(
@@ -2001,8 +1940,6 @@ function summaryOf(sessionId: string, entry: Entry): SessionSummary {
 		...(state.queuedCount > 0 ? { queue: queueStateOf(entry) } : {}),
 	};
 }
-
-class EmptyTranscriptError extends Error {}
 
 interface SessionFileIdentity {
 	id: string;

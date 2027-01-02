@@ -185,6 +185,38 @@ test("a failed refresh drains buffered questions and delivers live pushes during
 	}
 });
 
+test("a successful retry remembers only the buffered sessions that cleared attention", async () => {
+	const initial = useAppStore.getState();
+	const scan = Promise.withResolvers<SessionStateRecord[]>();
+	const question = record("answered", "before");
+	question.state.needsInput = { kind: "tool-response", interactionId: "ask", toolCallId: "ask" };
+	question.state.completionUnread = false;
+	const cleared = record("answered", "before");
+	cleared.state.completionUnread = false;
+	const done = record("answered", "after");
+	try {
+		initial.setStatus("connected");
+		initial.installSessionStateSnapshot([question], ["workspace"]);
+		wireTransport.hydrateSessionStates(
+			useAppStore.getState().connectionGeneration,
+			() => scan.promise,
+		);
+		wireTransport.receiveSessionState(cleared);
+		wireTransport.receiveSessionState(done);
+		wireTransport.receiveSessionState(record("continuous", "other"));
+		scan.resolve([question, record("restored", "old")]);
+		await Bun.sleep(0);
+		const current = useAppStore.getState();
+		expect(current.sessionStateByWorkspace.workspace?.answered).toEqual(done);
+		expect(current.sessionStateSnapshot?.clearedSessionIds).toEqual(new Set(["answered"]));
+		expect(current.sessionStateSnapshot?.bufferedSessionIds).toEqual(
+			new Set(["answered", "continuous"]),
+		);
+	} finally {
+		useAppStore.setState(initial, true);
+	}
+});
+
 test("a same-generation restart delivers buffered questions once and ignores the superseded scan", async () => {
 	const initial = useAppStore.getState();
 	const stale = Promise.withResolvers<SessionStateRecord[]>();

@@ -465,7 +465,7 @@ export function selectSessionState(
 	return state.sessionStateByWorkspace[workspaceId]?.[sessionId]?.state ?? null;
 }
 
-function sessionNeedsAttention(state: SessionState | null): boolean {
+export function sessionNeedsAttention(state: SessionState | null): boolean {
 	return state !== null && (state.needsInput !== null || state.completionUnread);
 }
 
