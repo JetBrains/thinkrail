@@ -72,6 +72,7 @@ import {
 	isSettleIdleDays,
 	isSubagentCompletionMessage,
 	isSubagentMaxConcurrent,
+	isSubagentMentionMessage,
 	isTerminalWindowsShell,
 	isTodoReviewFixMessage,
 	isWorktreeDirectory,
@@ -979,6 +980,20 @@ export function reduceSessionEvent(rt: SessionRuntime, event: PiEvent): SessionR
 						...rt.turns,
 						{
 							kind: "continuationRequest",
+							id: randomUuid(),
+							details: event.message.details,
+							timestamp: event.message.timestamp,
+						},
+					],
+				};
+			}
+			if (isSubagentMentionMessage(event.message)) {
+				return {
+					...rt,
+					turns: [
+						...rt.turns,
+						{
+							kind: "mentionRecord",
 							id: randomUuid(),
 							details: event.message.details,
 							timestamp: event.message.timestamp,

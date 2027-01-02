@@ -42,6 +42,7 @@ import type {
 } from "@thinkrail/contracts";
 import {
 	isRefImage,
+	isSubagentMentionMessage,
 	readToolResponseMessage,
 	TOOL_RESPONSE_CUSTOM_TYPE,
 } from "@thinkrail/contracts";
@@ -89,7 +90,9 @@ import {
 	renameSession,
 	requestSessionReload,
 	respondToTool,
+	type StageInput,
 	sendHostMessageToSession,
+	sendWithSubagentMentions,
 	sessionCompletionOf,
 	sessionImageSource,
 	setAgentReviewEnabledResolver,
@@ -954,6 +957,70 @@ test.each([
 			}
 		}),
 );
+
+test("a tag removed with its queued message never reaches a later message with the same text", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-mention-queue-");
+		const workspaceId = "ws-mention-queue";
+		const { sessionId } = await createSession({
+			cwd,
+			workspaceId,
+			model: toWireModel(fauxA.getModel()),
+		});
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<void>();
+		const requests: string[] = [];
+		fauxA.setResponses([
+			async () => {
+				started.resolve();
+				await finish.promise;
+				return fauxAssistantMessage("FIRST");
+			},
+			...Array.from({ length: 4 }, () => (context: { messages: unknown[] }) => {
+				requests.push(JSON.stringify(context.messages));
+				return fauxAssistantMessage("NEXT");
+			}),
+		]);
+		const stage: StageInput = () => ({
+			run: (submit) => submit(),
+			bindExtensionSend: (send) => send,
+			queueExtension: () => undefined,
+			claim: () => {},
+			finish: () => {},
+		});
+		const tagged = (name: string, text: string) =>
+			sendWithSubagentMentions(sessionId, [{ name, system: "thinkrail" }], stage, (input) =>
+				followUpSession(sessionId, text, undefined, { stage: input }),
+			);
+		const turn = promptSession(sessionId, "start");
+		try {
+			await started.promise;
+			await tagged("worker", "@worker fix");
+			await tagged("scout", "@scout map");
+			await removeQueuedSession(sessionId, "followUp", 0);
+			await followUpSession(sessionId, "@worker fix");
+			finish.resolve();
+			await turn;
+			await waitForNextSettlement(sessionId, 1);
+			const { messages } = await getSessionMessages(sessionId, workspaceId, cwd);
+			const records = messages.filter(isSubagentMentionMessage);
+			const scoutMessage = messages.find(
+				(message) =>
+					message.role === "user" && JSON.stringify(message.content).includes("@scout map"),
+			);
+			expect(records.map((record) => record.details.mentions.map((m) => m.name))).toEqual([
+				["scout"],
+			]);
+			expect(records[0]?.details.messageTimestamp).toBe(scoutMessage?.timestamp);
+			const sent = requests.join("\n");
+			expect(sent).toContain('subagent_type \\"scout\\"');
+			expect(sent).not.toContain('subagent_type \\"worker\\"');
+		} finally {
+			finish.resolve();
+			await turn.catch(() => {});
+			await removeSession(sessionId);
+		}
+	}));
 
 test.each([
 	["steering", "handled"],

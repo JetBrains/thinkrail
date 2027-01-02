@@ -24,20 +24,23 @@ import type {
 	WireUserMessage,
 } from "@thinkrail/contracts";
 import type { ToolRenderProps } from "@thinkrail/extension-api/web";
-import { type Translator, useT } from "@thinkrail/locales/react";
+import { localeOf, type Translator, useT } from "@thinkrail/locales/react";
 import { Button, InlineButton, withIconClass } from "@thinkrail/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@thinkrail/ui/dialog";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@thinkrail/ui/tooltip";
 import { cn } from "@thinkrail/ui/utils";
 import {
 	memo,
 	type MouseEvent as ReactMouseEvent,
 	type ReactNode,
+	useContext,
 	useEffect,
 	useState,
 } from "react";
 import { CustomIcon } from "@/components/CustomIcon";
 import { parseSkillInvocation, projectRelativePath, type SkillInvocation, userText } from "@/lib";
 import { ActivityGroup } from "./ActivityGroup";
+import { mentionSpans, type RecordedMention, spellsMention } from "./agentMentions";
 import {
 	type AssistantFailure,
 	errorTurnText,
@@ -56,6 +59,7 @@ import { FileChip } from "./FileChip";
 import type { OpenChatFile } from "./fileTargets";
 import { useFold, useSelection } from "./foldState";
 import { Markdown } from "./Markdown";
+import { MentionAgentsContext } from "./mentionAgentsContext";
 import { ReviewPackageComments } from "./ReviewPackageComments";
 import { parseReviewPackage, reviewFixCommentsToItems, reviewPackageLabel } from "./reviewPackage";
 import { type ChatRow, LARGE_USER_MESSAGE, type TurnDividerData } from "./rows";
@@ -98,6 +102,7 @@ function ChatTurnViewImpl({
 					id={row.id}
 					message={row.message}
 					attachmentNames={row.attachmentNames}
+					mentions={row.mentions}
 					agentResponded={agentResponded}
 				/>
 			);
@@ -284,11 +289,13 @@ function UserTurn({
 	id,
 	message,
 	attachmentNames,
+	mentions,
 	agentResponded,
 }: {
 	id: string;
 	message: WireUserMessage;
 	attachmentNames?: string[] | undefined;
+	mentions?: RecordedMention[] | undefined;
 	agentResponded: boolean;
 }) {
 	const t = useT();
@@ -306,7 +313,11 @@ function UserTurn({
 					<SkillInvocationCard foldId={`${id}:skill`} invocation={skill} />
 					{skill.userMessage ? (
 						<div data-testid="skill-user-request" className={USER_BUBBLE}>
-							{skill.userMessage}
+							{mentions ? (
+								<MentionedText text={skill.userMessage} mentions={mentions} />
+							) : (
+								skill.userMessage
+							)}
 						</div>
 					) : null}
 				</div>
@@ -342,19 +353,70 @@ function UserTurn({
 	}
 
 	return (
-		<PlainUserTurn id={id} text={text} attachments={attachments} agentResponded={agentResponded} />
+		<PlainUserTurn
+			id={id}
+			text={text}
+			attachments={attachments}
+			mentions={mentions}
+			agentResponded={agentResponded}
+		/>
 	);
+}
+
+function MentionTag({ mention, spelling }: { mention: RecordedMention; spelling: string }) {
+	const t = useT();
+	const agents = useContext(MentionAgentsContext);
+	const agent = agents?.find(
+		(candidate) => candidate.name === mention.name && candidate.system === mention.system,
+	);
+	const gone = agents !== null && !agent;
+	return (
+		<Tooltip>
+			<TooltipTrigger
+				data-testid="user-mention"
+				data-mention-state={gone ? "gone" : "live"}
+				className={cn(
+					"inline cursor-default rounded-xs focus-visible:focus-ring",
+					gone ? "bg-control-bg-hovered text-text-muted" : "bg-primary-soft text-text-default",
+				)}
+			>
+				@{spelling}
+			</TooltipTrigger>
+			<TooltipContent data-testid="user-mention-tooltip" className="max-w-[20rem]">
+				<span className="block text-text-default">{mention.name}</span>
+				<span className="block text-text-muted">
+					{gone ? t("chat.mentions.gone") : (agent?.summary ?? "")}
+				</span>
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
+function MentionedText({ text, mentions }: { text: string; mentions: RecordedMention[] }) {
+	const parts: ReactNode[] = [];
+	let cursor = 0;
+	for (const span of mentionSpans(text)) {
+		const mention = mentions.find((candidate) => spellsMention(candidate, span.spelling));
+		if (!mention) continue;
+		if (span.start > cursor) parts.push(text.slice(cursor, span.start));
+		parts.push(<MentionTag key={span.start} mention={mention} spelling={span.spelling} />);
+		cursor = span.end;
+	}
+	if (cursor < text.length) parts.push(text.slice(cursor));
+	return parts;
 }
 
 function PlainUserTurn({
 	id,
 	text,
 	attachments,
+	mentions,
 	agentResponded,
 }: {
 	id: string;
 	text: string;
 	attachments: ReturnType<typeof userAttachments>;
+	mentions?: RecordedMention[] | undefined;
 	agentResponded: boolean;
 }) {
 	const t = useT();
@@ -381,7 +443,7 @@ function PlainUserTurn({
 								: large && "max-h-[60vh] overflow-y-auto overscroll-contain",
 						)}
 					>
-						{text}
+						{mentions ? <MentionedText text={text} mentions={mentions} /> : text}
 					</div>
 					{large ? (
 						<button
@@ -1044,7 +1106,22 @@ export function TurnDivider({
 	stillRunning?: StillRunning | undefined;
 }) {
 	const t = useT();
-	const { outcome, elapsedMs, toolCount, specs, changedFiles, artifacts, receipt } = data;
+	const { outcome, elapsedMs, toolCount, specs, changedFiles, artifacts, receipt, undelegated } =
+		data;
+	const notice =
+		undelegated && undelegated.length > 0 ? (
+			<p
+				data-testid="mention-undelegated"
+				className="text-center text-text-subtle tr-text-metadata"
+			>
+				{t("chat.mentions.undelegated", {
+					count: undelegated.length,
+					tags: new Intl.ListFormat(localeOf(t), { type: "conjunction" }).format(
+						undelegated.map((mention) => `@${mention.token}`),
+					),
+				})}
+			</p>
+		) : null;
 	const artifactLabels = new Map(artifacts.map((artifact) => [artifact.path, artifact.label]));
 	const [selected, select] = useSelection(`${id}:artifacts`);
 	const stats = receipt
@@ -1111,7 +1188,14 @@ export function TurnDivider({
 	const elapsed = elapsedMs != null && elapsedMs >= 1000 ? formatElapsed(t, elapsedMs) : null;
 	const status = roundStatus(t, outcome, elapsed);
 	if (!status && toolCount === 0 && groups.length === 0 && !running) {
-		return <div data-testid="turn-divider" className="my-4 h-px bg-border-muted" />;
+		return notice ? (
+			<div className="my-4 flex flex-col gap-4">
+				<div data-testid="turn-divider" className="h-px bg-border-muted" />
+				{notice}
+			</div>
+		) : (
+			<div data-testid="turn-divider" className="my-4 h-px bg-border-muted" />
+		);
 	}
 	return (
 		<div
@@ -1169,6 +1253,7 @@ export function TurnDivider({
 						workspaceRoot={workspaceRoot}
 					/>
 				))}
+			{notice}
 		</div>
 	);
 }

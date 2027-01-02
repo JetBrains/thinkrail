@@ -146,7 +146,10 @@ What ThinkRail does, at product level; the linked spec owns the detail.
   restarts ([[submodule-web-chat-resources]], [[submodule-server-resource-history]]). Settings → Subagents
   lists the built-in, personal and trusted current-workspace roles with their model policies; global
   per-role switches block new launches without interrupting work already running, beside delegation
-  defaults and workspace concurrency controls ([[submodule-web-panels]]).
+  defaults and workspace concurrency controls ([[submodule-web-panels]]). Typing `@` in the composer
+  also tags agents — ThinkRail's own and, when the npm `pi-subagents` package is installed, its agents —
+  and the agent must hand that message's work to every tagged agent, several in parallel
+  ([[submodule-web-chat]], [[submodule-server-agent]]).
 - **Workspaces from chat** — on request ("in a side workspace"), the agent starts ordinary workspaces
   with their own chats in any open project and checks their chats', PRs', and diffs' status; the agent,
   not the host, decides what to do with them ([[submodule-server-agent]], [[submodule-server-host]]).

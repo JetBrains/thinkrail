@@ -56,6 +56,7 @@ import {
 	listCustomEndpoints,
 	listModelContextSettings,
 	listProjectAliasSkillNames,
+	listSessionMentionAgents,
 	listSessionStates,
 	listSessions,
 	listSkillCatalog,
@@ -87,6 +88,7 @@ import {
 	type StageInput,
 	saveCustomEndpoint,
 	sendReviewFixToSession,
+	sendWithSubagentMentions,
 	setModelContextWindow,
 	setSessionModel,
 	setSessionThinkingLevel,
@@ -1470,6 +1472,7 @@ const handlers: WsHandlers = {
 		setSubagentEnabled(p?.name, p?.enabled);
 		return { ok: true };
 	},
+	"subagent.mentionCatalog": (p) => listSessionMentionAgents(p.sessionId),
 	"subagent.list": (p) => {
 		if (p.workspaceId === undefined) return listSubagentCatalog();
 		const ws = getWorkspace(p.workspaceId);
@@ -1581,17 +1584,23 @@ const handlers: WsHandlers = {
 	},
 	"session.prompt": (p, ctx) => {
 		return sendUserMessage("prompt", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			promptSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				promptSession(p.sessionId, p.text, p.images, { stage: tagged }),
+			),
 		);
 	},
 	"session.steer": (p, ctx) => {
 		return sendUserMessage("steer", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			steerSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				steerSession(p.sessionId, p.text, p.images, { stage: tagged }),
+			),
 		);
 	},
 	"session.followUp": (p, ctx) => {
 		return sendUserMessage("follow_up", p.sessionId, p.text, ctx.clientKey, (stage) =>
-			followUpSession(p.sessionId, p.text, p.images, { stage }),
+			sendWithSubagentMentions(p.sessionId, p.mentions, stage, (tagged) =>
+				followUpSession(p.sessionId, p.text, p.images, { stage: tagged }),
+			),
 		);
 	},
 	"session.clearQueue": (p) => clearQueueSession(p.sessionId, p.requireTextOnly),
