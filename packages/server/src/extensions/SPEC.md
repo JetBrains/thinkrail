@@ -18,8 +18,9 @@ imports carry the factories into the compiled CLI binary and the desktop server-
 the normal server graph, so the packagers generate no factory list for registry extensions, and build
 support stages only these. `serverExtensions()` is the **runtime registry**: the built-ins first, then
 the server halves the [[submodule-server-extensions-installed]] sub-module loaded, each as an entry whose
-`specifier` is its absolute entry file and whose `installed.skillRoots` are the roots its loader
-resolved. It returns the same array until the loaded set changes (entries are memoised per loaded
+`specifier` is its absolute entry file, whose `installed.skillRoots` are its loader's roots, and
+whose `installed.fingerprint` is the descriptor's stat fingerprint (the record's own), so a replacement
+under an unchanged name stays distinguishable. It returns the same array until the loaded set changes (entries are memoised per loaded
 server half), which is what the agent's loader compares to decide on a rebuild. Everything that composes
 extensions — inline flattening, the switch filter, tool precedence, interactive and artifact tools, owner
 lookup, skill roots — defaults to it, so an installed extension is composed exactly like a built-in.
