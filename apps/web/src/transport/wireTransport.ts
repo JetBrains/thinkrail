@@ -167,10 +167,20 @@ let sessionStateHydration: SessionStateHydration | null = null;
 const SESSION_STATE_BUFFER_LIMIT = 4_096;
 
 export function mergeSessionStateRecords(
-	snapshot: readonly SessionStateRecord[],
+	snapshot: WsResult<"session.stateList">,
 	buffered: readonly SessionStateRecord[],
+	previous: ReturnType<typeof useAppStore.getState>["sessionStateByWorkspace"] = {},
 ): SessionStateRecord[] {
-	const latestBySession = new Map(snapshot.map((record) => [record.sessionId, record]));
+	const latestBySession = new Map<string, SessionStateRecord>();
+	if (!Array.isArray(snapshot)) {
+		for (const id of snapshot.incompleteWorkspaceIds) {
+			for (const record of Object.values(previous[id] ?? {}))
+				latestBySession.set(record.sessionId, record);
+		}
+	}
+	for (const record of Array.isArray(snapshot) ? snapshot : snapshot.records) {
+		latestBySession.set(record.sessionId, record);
+	}
 	for (const record of buffered) latestBySession.set(record.sessionId, record);
 	return [...latestBySession.values()];
 }
@@ -191,18 +201,27 @@ function hydrateSessionStates(connectionGeneration: number): void {
 	};
 	sessionStateHydration = hydration;
 	let retryDelay = 500;
+	const active = () =>
+		sessionStateHydration === hydration &&
+		isConnectedGeneration(useAppStore.getState(), connectionGeneration);
+	const retry = () => {
+		if (!active()) return;
+		setTimeout(attempt, retryDelay);
+		retryDelay = Math.min(retryDelay * 2, 8_000);
+	};
 	const attempt = (): void => {
+		if (!active()) return;
+		hydration.installed = false;
 		void getTransport()
-			.request("session.stateList", {})
+			.request("session.stateList", { allowPartial: true })
 			.then((records) => {
 				const current = useAppStore.getState();
-				if (
-					sessionStateHydration !== hydration ||
-					!isConnectedGeneration(current, connectionGeneration)
-				) {
-					return;
-				}
-				const ordered = mergeSessionStateRecords(records, hydration.buffered);
+				if (!active()) return;
+				const ordered = mergeSessionStateRecords(
+					records,
+					hydration.buffered,
+					current.sessionStateByWorkspace,
+				);
 				current.installSessionStateSnapshot(ordered);
 				for (const record of ordered) {
 					if (record.state.needsInput?.kind === "dialog") {
@@ -211,18 +230,9 @@ function hydrateSessionStates(connectionGeneration: number): void {
 				}
 				hydration.installed = true;
 				hydration.buffered = [];
+				if (!Array.isArray(records)) retry();
 			})
-			.catch(() => {
-				const current = useAppStore.getState();
-				if (
-					sessionStateHydration !== hydration ||
-					!isConnectedGeneration(current, connectionGeneration)
-				) {
-					return;
-				}
-				setTimeout(attempt, retryDelay);
-				retryDelay = Math.min(retryDelay * 2, 8_000);
-			});
+			.catch(retry);
 	};
 	attempt();
 }

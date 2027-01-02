@@ -6208,6 +6208,36 @@ test("disk snapshot cache refreshes same-size restored-mtime edits and atomic re
 		}
 	}));
 
+test("partial hydration keeps healthy sessions visible until a zero-byte transcript returns", () =>
+	withFreshDataDir(async () => {
+		const cwd = tmpCwd("trpi-partial-");
+		const workspace = { id: "partial", projectId: "p", cwd };
+		const healthy = writeFinishedDiskSession(cwd);
+		await initializeSessionStates([workspace]);
+		const restored = writeFinishedDiskSession(cwd);
+		const path = (await SessionManager.list(cwd)).find((info) => info.id === restored.id)?.path;
+		if (!path) throw new Error("fixture transcript missing");
+		const content = readFileSync(path);
+		writeFileSync(path, "");
+		const skipped = new Set<string>();
+		const scan = () => listSessionStates([workspace], (id) => skipped.add(id));
+		await expect(listSessions(workspace.id, cwd)).rejects.toThrow("unreadable or malformed");
+		await expect(listSessionStates([workspace])).rejects.toThrow("unreadable or malformed");
+		for (let i = 0; i < 2; i++) {
+			skipped.clear();
+			expect((await scan()).map((row) => row.sessionId)).toEqual([healthy.id]);
+			expect([...skipped]).toEqual([workspace.id]);
+		}
+		writeFileSync(path, "truncated");
+		await expect(scan()).rejects.toThrow("unreadable or malformed");
+		writeFileSync(path, content);
+		skipped.clear();
+		const rows = await scan();
+		expect(skipped.size).toBe(0);
+		expect(rows).toHaveLength(2);
+		expect(rows.find((row) => row.sessionId === restored.id)?.state.completionUnread).toBe(true);
+	}));
+
 test("disk snapshot cache cannot hide corrupt, deleted or recreated transcripts", () =>
 	withFreshDataDir(async () => {
 		const cwd = tmpCwd("trpi-cache-strict-");

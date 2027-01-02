@@ -473,7 +473,9 @@ re-opened transcripts provider-valid.
     transcript only as an acknowledged call (repair ack), while disk state still reads an unanswered
     dangling call, which attach-time repair will ack. Disk state
     is reconstructed from the complete active branch; a file read/parse failure fails the all-workspace
-    snapshot rather than omitting a row. Receipt initialization runs unless both metadata files load (first
+    snapshot rather than omitting a row. Only a state reader supplying an incomplete-workspace callback
+    may continue past a zero-byte file. Report its workspace even if no other sessions exist there.
+    Reconnect, deletion, receipt mutations and ordinary state reads remain strict. Receipt initialization runs unless both metadata files load (first
     install, or a file persistence set aside as unreadable, which is logged): it marks existing completion
     ids handled but never suppresses unresolved input. Because it runs before serving, it is the one
     best-effort reader: an unreadable transcript or session directory is logged and left unbaselined

@@ -150,6 +150,25 @@ function record(sessionId: string, completionId: string): SessionStateRecord {
 	};
 }
 
+test("partial hydration retains only affected rows and lets fresh records and pushes win", () => {
+	const previous = {
+		workspace: { kept: record("kept", "old"), changed: record("changed", "old") },
+		other: { gone: { ...record("gone", "old"), workspaceId: "other" } },
+	};
+	const fresh = record("changed", "fresh");
+	const pushed = record("pushed", "latest");
+	const partial = {
+		records: [fresh, record("pushed", "stale")],
+		incompleteWorkspaceIds: ["workspace"],
+	};
+	expect(mergeSessionStateRecords(partial, [pushed], previous)).toEqual([
+		previous.workspace.kept,
+		fresh,
+		pushed,
+	]);
+	expect(mergeSessionStateRecords([fresh], [], previous)).toEqual([fresh]);
+});
+
 test("buffered state replaces its stale snapshot row before activation binding", () => {
 	const other = record("other", "completion:other");
 	expect(

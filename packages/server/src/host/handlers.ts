@@ -744,9 +744,14 @@ async function sendToFileChat(
 	return { ...created, reused: false };
 }
 
-const sharedSessionStateList = trailingSingleFlight(() =>
-	listSessionStates(listAllWorkspaceRecords().map(sessionStateWorkspace)),
-);
+const sharedSessionStateList = trailingSingleFlight(async () => {
+	const incomplete = new Map<string, Error>();
+	const records = await listSessionStates(
+		listAllWorkspaceRecords().map(sessionStateWorkspace),
+		(id, error) => incomplete.set(id, error),
+	);
+	return { records, incomplete };
+});
 
 function sessionStateWorkspace(workspace: Workspace) {
 	return { id: workspace.id, projectId: workspace.projectId, cwd: workspace.worktreePath };
@@ -1660,11 +1665,18 @@ const handlers: WsHandlers = {
 			}
 		});
 	},
-	"session.stateList": async (_params, ctx) => {
-		const records = await sharedSessionStateList();
-		return seesChats(ctx.protocolVersion)
+	"session.stateList": async (params, ctx) => {
+		const { records, incomplete } = await sharedSessionStateList();
+		const firstError = incomplete.values().next().value;
+		if (firstError && params.allowPartial !== true) throw firstError;
+		const includeChats = seesChats(ctx.protocolVersion);
+		const rows = includeChats
 			? records
 			: records.filter((record) => !isChatWorkspaceId(record.workspaceId));
+		const incompleteWorkspaceIds = [...incomplete.keys()].filter(
+			(id) => includeChats || !isChatWorkspaceId(id),
+		);
+		return incompleteWorkspaceIds.length ? { records: rows, incompleteWorkspaceIds } : rows;
 	},
 	"session.acknowledgeCompletion": (p) => {
 		return acknowledgeCompletion(p.sessionId, p.completionId);
